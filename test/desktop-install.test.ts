@@ -5,14 +5,23 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchdRespawn } from '../src/daemon/restart'
-import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper } from '../src/desktop/install'
+import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, orbAppPlatformError, desktopPlist, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper } from '../src/desktop/install'
 
 describe('desktop installation', () => {
-  it('rejects unsupported systems and supports macOS 14 on Apple Silicon', () => {
-    expect(desktopPlatformError('linux', 'arm64', '6.8')).toBeTruthy()
-    expect(desktopPlatformError('darwin', 'x64', '24.1')).toBeTruthy()
-    expect(desktopPlatformError('darwin', 'arm64', '22.6')).toBeTruthy()
+  it('supports Apple silicon and Intel Macs from macOS 12 and names what is missing otherwise (#3673)', () => {
+    expect(desktopPlatformError('linux', 'arm64', '6.8')).toContain('needs a Mac')
+    expect(desktopPlatformError('darwin', 'ia32', '21.6')).toContain('Apple silicon or Intel')
+    expect(desktopPlatformError('darwin', 'x64', '20.6')).toContain('macOS 12 or newer')
+    expect(desktopPlatformError('darwin', 'arm64', 'garbage')).toContain('macOS 12 or newer')
+    expect(desktopPlatformError('darwin', 'x64', '21.0')).toBeNull()
+    expect(desktopPlatformError('darwin', 'x64', '24.1')).toBeNull()
+    expect(desktopPlatformError('darwin', 'arm64', '22.6')).toBeNull()
     expect(desktopPlatformError('darwin', 'arm64', '23.0')).toBeNull()
+  })
+  it('keeps the desktop app with the orb on Apple silicon and macOS 14', () => {
+    expect(orbAppPlatformError('darwin', 'x64', '24.1')).toContain('agentx desktop install')
+    expect(orbAppPlatformError('darwin', 'arm64', '22.6')).toBeTruthy()
+    expect(orbAppPlatformError('darwin', 'arm64', '23.0')).toBeNull()
   })
   it('selects an existing agent and refuses missing agents', () => {
     expect(selectDesktopAgent({ coder: {} })).toBe('coder')

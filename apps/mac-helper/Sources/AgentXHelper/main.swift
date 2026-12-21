@@ -234,6 +234,9 @@ case "stream":
     // --refuse "Notes,Messages,…": apps it never streams, checked on the
     // app the name resolves to, before capture.
     guard let app = flag("app") else { fail("stream needs --app NAME") }
+    // ScreenCaptureKit is macOS 12.3 (#3673): before it the stream does
+    // not start and the daemon reports why; buffer still works.
+    guard #available(macOS 12.3, *) else { fail("stream needs macOS 12.3 or newer", code: 2) }
     Stream.run(app: app,
                refuse: PrivateApps.parse(flag("refuse")),
                fps: Double(flag("fps") ?? "") ?? 4,

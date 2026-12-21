@@ -501,7 +501,7 @@ struct RequestsView: View {
                         .padding(.horizontal, 6)
                         .padding(.bottom, 8)
                     }
-                    .onChange(of: model.selected) { _, id in
+                    .onChange(of: model.selected) { id in  // the one-value form: macOS 12 (#3673)
                         if let id { scroller.scrollTo(id) }
                     }
                 }
@@ -717,12 +717,7 @@ struct RequestRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.voiceOver)
         .accessibilityAddTraits(row.action == nil ? [] : .isButton)
-        .accessibilityActions {
-            if let action = row.action {
-                Button(action, action: pick)
-            }
-            if row.agent == nil { Button("Close", action: close) }
-        }
+        .modifier(RowActions(action: row.action, closes: row.agent == nil, pick: pick, close: close))
     }
 
     /// The words carry colour only where the side menu's icon does: waiting
@@ -785,5 +780,31 @@ struct HubStateIcon: View {
         .foregroundStyle(Self.color(state))
         .frame(width: 12, height: 12)
         .accessibilityHidden(true)
+    }
+}
+
+/// A row's VoiceOver actions. `accessibilityActions` is macOS 13; macOS 12
+/// gets the same actions one by one (#3673).
+private struct RowActions: ViewModifier {
+    let action: String?
+    let closes: Bool
+    let pick: () -> Void
+    let close: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 13, *) {
+            content.accessibilityActions {
+                if let action { Button(action, action: pick) }
+                if closes { Button("Close", action: close) }
+            }
+        } else if let action, closes {
+            content.accessibilityAction(named: Text(action), pick).accessibilityAction(named: Text("Close"), close)
+        } else if let action {
+            content.accessibilityAction(named: Text(action), pick)
+        } else if closes {
+            content.accessibilityAction(named: Text("Close"), close)
+        } else {
+            content
+        }
     }
 }

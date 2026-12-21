@@ -81,7 +81,7 @@ agentx desktop stop
 agentx desktop start
 ```
 
-`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. Apple Silicon, macOS 14+, and Apple's command-line tools are required. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
+`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. It needs macOS 12 or newer on Apple silicon or Intel, and Apple's command-line tools. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
 
 ## Daemon and configuration
 

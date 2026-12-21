@@ -6,7 +6,7 @@ AgentX Voice is a menu-bar assistant for your Mac with voice, smart paste, and n
 
 ## Install and activate
 
-You need a Mac with Apple Silicon and macOS 14 or newer, a running daemon (the AgentX background service), and at least one agent.
+You need a Mac with Apple silicon or Intel and macOS 12 or newer, a running daemon (the AgentX background service), and at least one agent.
 
 1. **Terminal:** preview what the installer will do, without changing anything:
    ```sh
@@ -59,6 +59,28 @@ By default each build of the app is signed ad hoc, and macOS treats every new bu
 5. **Mac:** allow the permissions once more, for the first build with the certificate.
 
 The next install keeps them.
+
+### Intel Macs and macOS 12 or 13
+
+`agentx desktop install` builds both apps on your Mac, for its own chip. It works on Apple silicon and Intel Macs from macOS 12 (Monterey). On another system it stops with one line saying what is missing, for example `AgentX Voice needs macOS 12 or newer. Update macOS, then run this again.`
+
+Some parts need a newer macOS. On an older one they work more simply:
+
+| Part | Needs | On an older Mac |
+|---|---|---|
+| Orb colours that flow | macOS 15 | A simpler gradient. |
+| Section titles in the menu | macOS 14 | Grey, unclickable lines. |
+| A spoken answer ends when its sound stops | macOS 14.2 | It ends when the voice program finishes, a moment later. |
+| **Launch at login** switch in Settings | macOS 13 | The installer's login item still starts the app. The switch only shows it; to change it, run `agentx desktop install` again. |
+| Settings layout | macOS 13 | Plain rows instead of grouped boxes. |
+| Live screen stream (helper `stream`) | macOS 12.3 | On 12.0 to 12.2 the helper says it needs 12.3. Screenshots still work. |
+| Local speech to text on the Neural Engine | Apple silicon | On Intel it runs on the processor and graphics, more slowly. |
+
+[Switch a Mac from AgentX Voice to the orb](../guides/desktop-app.md#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) still needs Apple silicon and macOS 14.
+
+To check it worked on an older Mac: after the install, `agentx desktop status` prints `AgentX Voice <version>`, and holding **Option–Space** shows the pill.
+
+If the build fails with a Swift error, update Apple's command-line tools (`softwareupdate --list`, then install the newest **Command Line Tools** listed). On macOS 12 the newest is Xcode 14.2's tools.
 
 ## Choose who answers
 
@@ -1876,7 +1898,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **`agentx voice lessons` finds no lesson, or its lines have no time:** the daemon running is older than 0.94.0, or the lesson never started (the presence seat chose `talk`, which the daemon log shows on a `[presence]` line). Update the daemon, restart it, then run `agentx desktop install` again so the app matches.
 - **A lesson ended as soon as you spoke to it:** the check prints **not ok** with *a hush ended it*. The daemon is older than 0.94.0; update and restart it. On a current daemon, a lesson that hears nothing for a minute after you clicked the pill ends on its own (*no words after the hush*).
 - **The first step took more than 10 seconds:** the check names the slow part. A long **plan** means the planning model was slow, which happens on a Mac that is busy or has just started; try again once it is idle. A long **screen** read means the app's window had to be read from a screenshot, which takes a second or two more.
-- **The pill doesn't appear:** it was hidden with **×**, **Esc** or **Hide pill**. Hold **Option–Space**, or choose **Show floating pill** in the menu, to bring it back. The orb needs macOS 14 or later; on macOS 14 it uses a simpler gradient than on macOS 15.
+- **The pill doesn't appear:** it was hidden with **×**, **Esc** or **Hide pill**. Hold **Option–Space**, or choose **Show floating pill** in the menu, to bring it back. Before macOS 15 the orb uses a simpler gradient (see [Intel Macs and macOS 12 or 13](#intel-macs-and-macos-12-or-13)).
 - **The pill is off screen or in an odd place:** click the AgentX icon in the menu bar and choose **Reset position**.
 - **The character runs from the pointer and can't be dragged:** hold **Command** first. It then waits, and you can drag it. See [Move or hide the character](#move-or-hide-the-character).
 - **The character is gone:** it was hidden with its bubble. Hold **Option–Space**, or choose **Show character** in the menu.

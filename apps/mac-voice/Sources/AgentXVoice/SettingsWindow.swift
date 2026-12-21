@@ -127,11 +127,22 @@ enum LoginItem {
         }
     }
 
-    static var isOn: Bool { managedByInstaller || SMAppService.mainApp.status == .enabled }
+    // SMAppService is macOS 13. On macOS 12 only the installer's login item
+    // (agentx desktop install) starts the app at login (#3673).
+    static var isOn: Bool {
+        if managedByInstaller { return true }
+        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
+        return false
+    }
 
     static func set(_ on: Bool) throws {
+        guard #available(macOS 13, *) else { throw LoginItemUnsupported() }
         if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
     }
+}
+
+struct LoginItemUnsupported: LocalizedError {
+    var errorDescription: String? { "On macOS 12, run agentx desktop install to start AgentX Voice at login." }
 }
 
 struct SettingsView: View {
@@ -230,7 +241,7 @@ private struct AgentForm: View {
             workSection
             shortcutSection
         }
-        .formStyle(.grouped)
+        .groupedForm()
     }
 
     private var voiceSection: some View {
@@ -267,7 +278,7 @@ private struct AgentForm: View {
 
     @ViewBuilder private var systemVoicePicker: some View {
         if agent.voice.systemPerLanguage {
-            LabeledContent("Mac voice", value: "One voice per language, set in agentx.json")
+            Labeled("Mac voice", value: "One voice per language, set in agentx.json")
         } else {
             Picker("Mac voice", selection: $agent.voice.system) {
                 Text("Assigned automatically").tag(String?.none)
@@ -366,8 +377,8 @@ private struct GeneralTab: View {
                     HotkeyField(title: "Talk (hold)", value: nonOptional(\.talk, draft.general.hotkeys.talk), optional: false, model: model, id: "talk")
                     HotkeyField(title: "Stop every voice", value: nonOptional(\.stop, draft.general.hotkeys.stop), optional: false, model: model, id: "stop")
                     HotkeyField(title: "Smart paste", value: nonOptional(\.paste, draft.general.hotkeys.paste), optional: false, model: model, id: "paste")
-                    LabeledContent("Open the menu", value: HotkeySpec.display(draft.menuHotkey))
-                    LabeledContent("Open requests", value: HotkeySpec.display("cmd+opt+o"))
+                    Labeled("Open the menu", value: HotkeySpec.display(draft.menuHotkey))
+                    Labeled("Open requests", value: HotkeySpec.display("cmd+opt+o"))
                 } header: {
                     Text("Shortcuts")
                 } footer: {
@@ -432,7 +443,7 @@ private struct GeneralTab: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .groupedForm()
     }
 
     private func nonOptional(_ path: WritableKeyPath<VoiceSettings.Hotkeys, String>, _ now: String) -> Binding<String?> {
@@ -481,7 +492,7 @@ private struct SpeechTab: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .groupedForm()
     }
 
     private func binding(_ path: WritableKeyPath<VoiceSettings.General, String>) -> Binding<String> {
@@ -505,7 +516,7 @@ private struct HotkeyField: View {
     private var recording: Bool { model.recording == id }
 
     var body: some View {
-        LabeledContent(title) {
+        Labeled(title) {
             HStack(spacing: 6) {
                 if !hint.isEmpty { Text(hint).font(.axCaption).foregroundStyle(.secondary) }
                 Button(recording ? "Type the shortcut…" : value.map(HotkeySpec.display) ?? "None") {

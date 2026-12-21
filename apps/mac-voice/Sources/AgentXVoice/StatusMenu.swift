@@ -147,15 +147,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// The icon follows the pill's state.
     func show(_ state: Panel.State) {
-        let (symbol, label): (String, String) = switch state {
-        case .idle: Hold.isOn ? ("bell.slash", "Notifications held") : ("waveform", "Idle")
-        case .listening: ("mic.fill", "Listening")
-        case .thinking, .working: ("ellipsis.circle", "Thinking")
-        case .speaking, .saying: ("speaker.wave.2.fill", "Speaking")
-        case .error: ("exclamationmark.triangle", "Error")
-        case .ringing: ("phone.arrow.down.left.fill", "Incoming call")
-        case .onCall: ("phone.fill", "On a call")
-        case .note: ("waveform", "Idle")
+        // A switch statement, not an expression: Swift 5.7 builds this on macOS 12 (#3673).
+        let symbol: String, label: String
+        switch state {
+        case .idle: (symbol, label) = Hold.isOn ? ("bell.slash", "Notifications held") : ("waveform", "Idle")
+        case .listening: (symbol, label) = ("mic.fill", "Listening")
+        case .thinking, .working: (symbol, label) = ("ellipsis.circle", "Thinking")
+        case .speaking, .saying: (symbol, label) = ("speaker.wave.2.fill", "Speaking")
+        case .error: (symbol, label) = ("exclamationmark.triangle", "Error")
+        case .ringing: (symbol, label) = ("phone.arrow.down.left.fill", "Incoming call")
+        case .onCall: (symbol, label) = ("phone.fill", "On a call")
+        case .note: (symbol, label) = ("waveform", "Idle")
         }
         guard item.button?.toolTip != "AgentX Voice — \(label)" else { return }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "AgentX Voice: \(label)")
@@ -235,7 +237,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(disabled("AgentX daemon isn't reachable"))
             menu.addItem(action("Retry", #selector(retry), key: "r", modifiers: []))
         case .loaded(let agents):
-            menu.addItem(NSMenuItem.sectionHeader(title: pinned ? "Agent (set by AGENTX_VOICE_AGENT)" : "Talk to"))
+            menu.addItem(NSMenuItem.sectionTitle(pinned ? "Agent (set by AGENTX_VOICE_AGENT)" : "Talk to"))
             if agents.isEmpty { menu.addItem(disabled("No agents configured")) }
             for (i, agent) in agents.enumerated() {
                 // Digits pick an agent while the menu is open.

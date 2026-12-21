@@ -281,7 +281,7 @@ final class RecentExchanges: NSObject {
     func addItems(to menu: NSMenu, name: (String) -> String) {
         guard !items.isEmpty else { return }
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem.sectionHeader(title: "Recent · click to replay"))
+        menu.addItem(NSMenuItem.sectionTitle("Recent · click to replay"))
         for e in items {
             let row = NSMenuItem(title: HistoryLogic.menuTitle(e, agentName: name(e.agentId)),
                                  action: #selector(replay(_:)), keyEquivalent: "")

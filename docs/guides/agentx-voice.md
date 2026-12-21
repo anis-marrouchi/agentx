@@ -20,7 +20,7 @@ The agents do the work on the AgentX daemon (the background service that runs yo
 
 You need:
 
-- a Mac with Apple Silicon (M1 or newer) and macOS 14 or newer;
+- a Mac with Apple silicon or Intel, and macOS 12 or newer (a few parts are simpler before macOS 15: see [Intel Macs and macOS 12 or 13](../dashboard/voice.md#intel-macs-and-macos-12-or-13));
 - AgentX installed, with the daemon running and at least one agent (see [Install AgentX](../install.md) and [Create your first agent](../first-agent.md));
 - a microphone (the one built into your Mac is fine).
 

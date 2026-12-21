@@ -90,7 +90,7 @@ Banners come from a small app called **AgentX Helper**. With it, banners show th
 
 Before you start, check that:
 
-- your Mac has an Apple chip (M1 or newer) and runs macOS 14 Sonoma or newer;
+- your Mac runs macOS 12 Monterey or newer, on Apple silicon or Intel;
 - Apple's command-line tools are installed. If you are not sure, run `xcode-select --install` in the Terminal. It either starts the install or says they are already there.
 
 `agentx desktop install` also installs the [AgentX Voice assistant](../dashboard/voice.md) and starts it when you log in. Run `agentx desktop install --dry-run` first to see what it will install, without changing anything.

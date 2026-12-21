@@ -30,25 +30,33 @@ struct SpeechEnd {
 }
 
 enum AudioOutput {
+    // Core Audio's process objects are macOS 14.2, and the macOS 13 SDK a
+    // macOS 12 Mac builds with does not name them, so their codes are
+    // spelt out (#3673). Before 14.2 the reads fail, `playing` stays false
+    // and a line ends when `say` exits.
+    private static let processObjectList = AudioObjectPropertySelector(0x7072_7323)  // 'prs#'
+    private static let processPID = AudioObjectPropertySelector(0x7070_6964)         // 'ppid'
+    private static let processIsRunningOutput = AudioObjectPropertySelector(0x7069_726F)  // 'piro'
+
     /// True when `pid`, or a child of it (the script's `say`), is playing
     /// audio. Core Audio's per-process view; another process's speech is
     /// not visible to NSSpeechSynthesizer.isAnyApplicationSpeaking.
     static func playing(pid: pid_t) -> Bool {
         let pids = Set([pid] + children(of: pid))
         return processObjects().contains { obj in
-            value(obj, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0
-                && pids.contains(value(obj, kAudioProcessPropertyPID, pid_t(0)))
+            value(obj, processIsRunningOutput, UInt32(0)) != 0
+                && pids.contains(value(obj, processPID, pid_t(0)))
         }
     }
 
     private static func children(of pid: pid_t) -> [pid_t] {
         var buf = [pid_t](repeating: 0, count: 16)
-        let n = proc_listchildpids(pid, &buf, Int32(buf.count * MemoryLayout<pid_t>.size))
+        let n = listChildPIDs(pid, &buf, Int32(buf.count * MemoryLayout<pid_t>.size))
         return n > 0 ? Array(buf.prefix(Int(n))) : []
     }
 
     private static func processObjects() -> [AudioObjectID] {
-        var addr = address(kAudioHardwarePropertyProcessObjectList)
+        var addr = address(processObjectList)
         let system = AudioObjectID(kAudioObjectSystemObject)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return [] }
@@ -69,3 +77,7 @@ enum AudioOutput {
                                    mElement: kAudioObjectPropertyElementMain)
     }
 }
+
+/// libproc's proc_listchildpids, which older SDKs do not export to Swift (#3673).
+@_silgen_name("proc_listchildpids")
+private func listChildPIDs(_ ppid: pid_t, _ buffer: UnsafeMutableRawPointer?, _ size: Int32) -> Int32

@@ -159,7 +159,7 @@ final class AnswerView: NSView {
         links.arrangedSubviews.forEach { links.removeArrangedSubview($0); $0.removeFromSuperview() }
         for (label, url) in buttons.prefix(4) {
             let b = NSButton(title: label, target: self, action: #selector(openLink(_:)))
-            b.bezelStyle = .push
+            b.bezelStyle = .rounded  // .push from the macOS 14 SDK on; same style (#3673)
             b.controlSize = .small
             b.toolTip = url
             b.identifier = NSUserInterfaceItemIdentifier(url)
@@ -173,7 +173,7 @@ final class AnswerView: NSView {
             // and the answer is useful without it.
             URLSession.shared.dataTask(with: u) { [weak self] data, _, _ in
                 guard let data, let img = NSImage(data: data) else { return }
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     guard let self, !self.isEmpty else { return }
                     self.thumb.image = img
                     self.thumb.isHidden = false

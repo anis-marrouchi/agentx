@@ -531,7 +531,7 @@ final class App: NSObject, NSApplicationDelegate {
             HistoryWindow.shared.show(agent: agent)
         }
         requestsWindow.model.onAskAgain = { [weak self] id in self?.askAgain(id) }
-        requestsWindow.model.onRetry = { [weak self] in Task { @MainActor in await self?.syncRequests() } }
+        requestsWindow.model.onRetry = { [weak self] in Task { @MainActor [weak self] in await self?.syncRequests() } }
         requestsWindow.model.onDashboard = {
             if let url = URL(string: Config.dashboardURL + "/admin") { NSWorkspace.shared.open(url) }
         }
@@ -541,7 +541,7 @@ final class App: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in
             while true {
                 await self?.syncRequests()
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
         panel.onOpenList = { [weak self] in self?.openList(keyboard: false) }
@@ -617,13 +617,13 @@ final class App: NSObject, NSApplicationDelegate {
                 guard let saved = await AgentClient.settings() else {
                     failures += 1
                     if failures == 1 { Log.warn("settings: the daemon did not answer, asking again") }
-                    try? await Task.sleep(for: .seconds(VoiceSettings.retryDelay(after: failures)))
+                    try? await Task.sleep(nanoseconds: UInt64(VoiceSettings.retryDelay(after: failures) * 1_000_000_000))
                     continue
                 }
                 failures = 0
                 if !play.running, !recorder.isRecording,
                    VoiceSettings.replaces(saved, held: settings, heldWhenAsked: asked) { apply(saved) }
-                try? await Task.sleep(for: .seconds(VoiceSettings.rereadDelay))
+                try? await Task.sleep(nanoseconds: UInt64(VoiceSettings.rereadDelay * 1_000_000_000))
             }
         }
 
@@ -670,7 +670,7 @@ final class App: NSObject, NSApplicationDelegate {
             Log.info("agent: \(Config.effectiveAgentID.isEmpty ? "the daemon's default" : Config.effectiveAgentID)")
         }
         recorder.requestPermission { [weak self] granted in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 if !granted { self.panel.render(.error("Microphone denied")) }
                 else { Log.info("ready — hold ⌥Space to talk") }
@@ -1705,7 +1705,7 @@ final class App: NSObject, NSApplicationDelegate {
         // Progress delivers on its own serial queue; hop to main before
         // touching any view.
         progress = Progress(agentID: agent) { [weak self] step, voice in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.busy else { return }
                 if let voice { self.voice = voice }
                 self.lastStep = step
@@ -1717,7 +1717,7 @@ final class App: NSObject, NSApplicationDelegate {
         progress?.start()
 
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.busy else { return }
                 self.panel.render(.working(self.lastStep, Int(Date().timeIntervalSince(self.startedAt))))
             }

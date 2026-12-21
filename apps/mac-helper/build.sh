@@ -16,6 +16,11 @@ set -euo pipefail
 ICON=""
 if [ "${1:-}" = "--icon" ]; then ICON="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; fi
 cd "$(dirname "$0")"
+# macOS 12 or newer, on Apple silicon or Intel (#3673): build for this Mac's
+# chip, even from a shell running under Rosetta. AGENTX_SWIFT_TARGET overrides.
+ARCH="$(uname -m)"
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && ARCH=arm64
+TARGET="${AGENTX_SWIFT_TARGET:-$ARCH-apple-macosx12.0}"
 ICON="${ICON:-Resources/AppIcon.png}"
 
 APP="build/AgentX Helper.app"
@@ -25,8 +30,9 @@ rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 swiftc -O -o "$BIN/agentx-mac-helper" \
   Sources/AgentXHelper/*.swift \
   -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
-  -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage -framework AVFoundation \
-  -target arm64-apple-macosx14.0
+  -framework CoreMedia -framework CoreImage -framework AVFoundation \
+  -target "$TARGET" \
+  -Xlinker -weak_framework -Xlinker ScreenCaptureKit
 
 case "$ICON" in
   *.icns) cp "$ICON" "$APP/Contents/Resources/AppIcon.icns" ;;

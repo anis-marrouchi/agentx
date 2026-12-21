@@ -40,7 +40,11 @@ final class Parakeet: @unchecked Sendable {
     private let vocabulary: [Int: String]
 
     private static let lock = NSLock()
+    #if compiler(>=5.10)
     nonisolated(unsafe) private static var shared: Parakeet?
+    #else
+    private static var shared: Parakeet?
+    #endif
 
     /// The loaded engine, kept for the life of the app: loading costs
     /// seconds (Core ML prepares the encoder for the Neural Engine), a
@@ -63,16 +67,37 @@ final class Parakeet: @unchecked Sendable {
         }
         // The same placement FluidAudio uses: the mel front end on the CPU,
         // the rest wherever Core ML runs it best (the Neural Engine).
+        // .cpuAndNeuralEngine is macOS 13; before it (and on Intel, which
+        // has no Neural Engine) Core ML picks from all units (#3673).
+        let rest: MLComputeUnits
+        if #available(macOS 13, *) { rest = .cpuAndNeuralEngine } else { rest = .all }
         preprocessor = try load("Preprocessor.mlmodelc", .cpuOnly)
-        encoder = try load("Encoder.mlmodelc", .cpuAndNeuralEngine)
-        decoder = try load("Decoder.mlmodelc", .cpuAndNeuralEngine)
-        joint = try load("JointDecisionv3.mlmodelc", .cpuAndNeuralEngine)
+        encoder = try load("Encoder.mlmodelc", rest)
+        decoder = try load("Decoder.mlmodelc", rest)
+        joint = try load("JointDecisionv3.mlmodelc", rest)
 
         let data = try Data(contentsOf: store.url("parakeet_vocab.json"))
         let raw = try JSONSerialization.jsonObject(with: data) as? [String: String] ?? [:]
         var vocab: [Int: String] = [:]
         for (k, v) in raw { if let id = Int(k) { vocab[id] = v } }
         vocabulary = vocab
+    }
+
+    /// An IEEE half-precision value's bits as a Float, for Intel Macs where
+    /// Swift has no Float16.
+    static func halfToFloat(_ bits: UInt16) -> Float {
+        let sign = UInt32(bits & 0x8000) << 16
+        var exponent = Int32((bits >> 10) & 0x1f)
+        var mantissa = UInt32(bits & 0x3ff)
+        if exponent == 0x1f { return Float(bitPattern: sign | 0x7f80_0000 | mantissa << 13) }
+        if exponent == 0 {
+            if mantissa == 0 { return Float(bitPattern: sign) }
+            // Subnormal: shift until the leading bit is the implicit one.
+            while mantissa & 0x400 == 0 { mantissa <<= 1; exponent -= 1 }
+            exponent += 1
+            mantissa &= 0x3ff
+        }
+        return Float(bitPattern: sign | UInt32(exponent + 112) << 23 | mantissa << 13)
     }
 
     /// A 16 kHz mono 16-bit WAV, as Recorder makes.
@@ -189,7 +214,7 @@ final class Parakeet: @unchecked Sendable {
         let audio = try MLMultiArray(shape: [1, NSNumber(value: Self.window)], dataType: .float32)
         let ptr = audio.dataPointer.bindMemory(to: Float.self, capacity: Self.window)
         ptr.initialize(repeating: 0, count: Self.window)
-        chunk.withUnsafeBufferPointer { src in ptr.update(from: src.baseAddress!, count: min(chunk.count, Self.window)) }
+        chunk.withUnsafeBufferPointer { src in ptr.initialize(from: src.baseAddress!, count: min(chunk.count, Self.window)) }
         let length = try MLMultiArray(shape: [1], dataType: .int32)
         length[0] = NSNumber(value: chunk.count)
 
@@ -218,8 +243,14 @@ final class Parakeet: @unchecked Sendable {
         func load(frame t: Int) {
             switch frames.dataType {
             case .float16:
+                // Swift has no Float16 on Intel Macs: read the bits there.
+                #if arch(arm64)
                 let src = frames.dataPointer.bindMemory(to: Float16.self, capacity: frames.count)
                 for h in 0..<hiddenSize { encDest[h * encStride] = Float(src[h * hStride + t * tStride]) }
+                #else
+                let src = frames.dataPointer.bindMemory(to: UInt16.self, capacity: frames.count)
+                for h in 0..<hiddenSize { encDest[h * encStride] = Self.halfToFloat(src[h * hStride + t * tStride]) }
+                #endif
             default:
                 let src = frames.dataPointer.bindMemory(to: Float.self, capacity: frames.count)
                 for h in 0..<hiddenSize { encDest[h * encStride] = src[h * hStride + t * tStride] }

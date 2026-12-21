@@ -6,14 +6,17 @@ import { homedir, release, tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
-import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
+import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbAppPlatformError, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
 import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
 import { copyAppBundle } from '@/desktop/app-build'
 import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
 
-function checkPlatform() {
-  const error = desktopPlatformError(process.platform, process.arch, release())
-  if (error) throw new Error(error)
+/** An unsupported Mac gets one plain line and exit 1, not a stack trace. */
+function checkPlatform(check = desktopPlatformError) {
+  const error = check(process.platform, process.arch, release())
+  if (!error) return
+  console.error(error)
+  process.exit(1)
 }
 /** The voice app's login item, adopting one an older install left under
  *  another label, and any duplicates of it. */
@@ -179,7 +182,8 @@ desktop.command('orb').description('switch this Mac from the AgentX Voice widget
   .option('--dry-run', 'show what changes without building or moving anything')
   .option('--undo', 'go back: AgentX Voice starts at login again and the orb app does not')
   .action(async opts => {
-    checkPlatform()
+    // --undo only moves login items back, so it works on any supported Mac.
+    checkPlatform(opts.undo ? desktopPlatformError : orbAppPlatformError)
     if (opts.undo) return undoOrb(homedir(), join(homedir(), 'Applications', ORB_APP), !!opts.dryRun)
     const root = packageRoot()
     if (!root || !existsSync(join(root, 'apps/desktop/package.json'))) throw new Error('apps/desktop is missing from this installation. Update AgentX to a release containing it.')

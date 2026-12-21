@@ -18,6 +18,8 @@ import ScreenCaptureKit
 /// `dump SECONDS DIR` line on stdin. Unlike `buffer`, a dump writes JPEGs
 /// and, after the first frame, only the area that changed, so a small
 /// change costs a small picture. EOF stops the stream and the process.
+/// ScreenCaptureKit, so macOS 12.3 or newer (#3673).
+@available(macOS 12.3, *)
 enum Stream {
 
     static func run(app: String, refuse: [String], fps: Double, seconds: Double, maxPixels: Int, threshold: Double) {
@@ -36,15 +38,17 @@ enum Stream {
         // Detached: top-level code runs on the main actor, which the
         // semaphore below blocks.
         let ready = DispatchSemaphore(value: 0)
-        var started: Result<(SCStream, CGRect), Error> = .failure(StreamError("not started"))
+        // A box, not a captured var: Swift 5.7 refuses to mutate a var from
+        // the detached task (#3673). The semaphore orders the accesses.
+        let started = Started()
         Task.detached {
-            do { started = .success(try await open(app: app, refuse: refuse, fps: fps, output: output)) }
-            catch { started = .failure(error) }
+            do { started.result = .success(try await open(app: app, refuse: refuse, fps: fps, output: output)) }
+            catch { started.result = .failure(error) }
             ready.signal()
         }
         ready.wait()
         let stream: SCStream, region: CGRect
-        switch started {
+        switch started.result {
         case .success(let s): (stream, region) = s
         case .failure(let e): fail("stream not started: \(e.localizedDescription)", code: 2)
         }
@@ -113,6 +117,10 @@ enum Stream {
         guard var data = try? JSONSerialization.data(withJSONObject: payload) else { return }
         data.append(0x0A)
         FileHandle.standardOutput.write(data)
+    }
+
+    private final class Started: @unchecked Sendable {
+        var result: Result<(SCStream, CGRect), Error> = .failure(StreamError("not started"))
     }
 
     struct StreamError: LocalizedError {

@@ -103,7 +103,7 @@ For a first setup, the browser wizard's **Anthropic API (BYO key)** option is a 
 
 ## Desktop assistant
 
-**Required:** Apple Silicon Mac, macOS **14 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version.
+**Required:** a Mac with Apple silicon or Intel, macOS **12 or newer** (some parts are simpler before macOS 15: see [Intel Macs and macOS 12 or 13](dashboard/voice.md#intel-macs-and-macos-12-or-13)), Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version.
 
 1. **Terminal:** install Apple's tools if needed:
 

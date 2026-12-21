@@ -10,6 +10,11 @@
 # prompt and will fail with an inscrutable silence instead.
 set -euo pipefail
 cd "$(dirname "$0")"
+# macOS 12 or newer, on Apple silicon or Intel (#3673): build for this Mac's
+# chip, even from a shell running under Rosetta. AGENTX_SWIFT_TARGET overrides.
+ARCH="$(uname -m)"
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && ARCH=arm64
+TARGET="${AGENTX_SWIFT_TARGET:-$ARCH-apple-macosx12.0}"
 
 APP="build/AgentX Voice.app"
 BIN="$APP/Contents/MacOS"
@@ -19,7 +24,7 @@ swiftc -O \
   -o "$BIN/AgentXVoice" \
   Sources/AgentXVoice/*.swift \
   -framework AppKit -framework AVFoundation -framework Carbon -framework CoreML -framework SwiftUI -framework Vision \
-  -target arm64-apple-macosx14.0
+  -target "$TARGET"
 
 # The on-device models from a terminal: fetch them, transcribe a file, see
 # where a turn would end. Same sources as the app; the models themselves
@@ -28,7 +33,7 @@ swiftc -O \
   -o "$BIN/agentx-voice-local" \
   Sources/AgentXVoice/ModelStore.swift Sources/AgentXVoice/SileroVAD.swift \
   Sources/AgentXVoice/Parakeet.swift Sources/AgentXVoice/TurnEnd.swift Tools/LocalSTT/main.swift \
-  -framework CoreML -target arm64-apple-macosx14.0
+  -framework CoreML -target "$TARGET"
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 

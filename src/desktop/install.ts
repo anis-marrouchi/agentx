@@ -9,9 +9,19 @@ export const DESKTOP_APP = 'AgentX Voice.app'
 /** The name `agentx desktop install` used before the app had one name (#2095). */
 export const OLD_DESKTOP_APP = 'AgentX Desktop.app'
 export const HELPER_APP = 'AgentX Helper.app'
+/** AgentX Voice and AgentX Helper are built on this Mac for its own chip,
+ *  so Apple silicon and Intel both work from macOS 12 (Darwin 21) (#3673). */
 export function desktopPlatformError(platform: string, arch: string, release: string): string | null {
-  if (platform !== 'darwin' || arch !== 'arm64' || Number(release.split('.')[0]) < 23)
-    return 'AgentX Voice currently requires Apple Silicon and macOS 14 or newer.'
+  if (platform !== 'darwin') return 'AgentX Voice needs a Mac. It does not run on this system.'
+  if (arch !== 'arm64' && arch !== 'x64') return `AgentX Voice needs an Apple silicon or Intel Mac (this one reports ${arch}).`
+  if (!(Number(release.split('.')[0]) >= 21)) return 'AgentX Voice needs macOS 12 or newer. Update macOS, then run this again.'
+  return null
+}
+/** The desktop app with the orb (`agentx desktop orb`) is an arm64-only
+ *  Electron build that still needs Apple silicon and macOS 14. */
+export function orbAppPlatformError(platform: string, arch: string, release: string): string | null {
+  if (platform !== 'darwin' || arch !== 'arm64' || !(Number(release.split('.')[0]) >= 23))
+    return 'The desktop app with the orb needs Apple silicon and macOS 14 or newer. On this Mac, use AgentX Voice: agentx desktop install.'
   return null
 }
 export function selectDesktopAgent(agents: Record<string, unknown>, requested?: string): string {
