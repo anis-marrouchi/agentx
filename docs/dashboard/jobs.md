@@ -31,13 +31,13 @@ The daemon's own messages are not jobs: an answer coming back from a hand-off, a
 2. The page opens on the **Open** jobs, most recently active first. Its address is `/hub#page=jobledger`.
 3. The number beside **Jobs** in the nav is how many jobs are stalled or blocked. It shows after the page has been opened once.
 
-On **Open** with **All doors**, the work comes first, in three groups:
+On **Open** with **All sources**, the work comes first, in three groups:
 
 1. **Needs you:** a job that is blocked, or waiting on you. When there is none, the line reads "Nothing waits on you.". A job you asked for that an agent is still working on does not count here.
 2. **Moving:** the jobs under way. It shows 3 rows, then **Show all** with the count.
 3. **Nobody on it:** stalled jobs. It starts folded, and only shows when there is one.
 
-The state chips, the **Door** filter and the [Queue block](#the-queue-block) come after the groups. When you pick another state or one door, the chips and the filter stay at the top and the list is not grouped.
+The state chips, the **Started by** filter and the [Queue block](#the-queue-block) come after the groups. When you pick another state or one door, the chips and the filter stay at the top and the list is not grouped.
 
 The page reads every machine the Hub reads. With more than one machine, each row names its machine. A machine that does not answer is named above the list. The list is read again every minute while the page is open.
 
@@ -48,7 +48,7 @@ Each row has:
 - **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes, for open jobs opened in the last 7 days, a few per pass. A call that fails or times out is tried again an hour later, at most three calls per job. A job with no headline yet takes the headline of the job it was handed from, or of a hand-off it made. With neither, it takes the daemon's tag (for example **Event: task:completed from Coder** or **GitHub PR #2900 CI FAILED**) or the whole message when it is 80 characters or less, or the message's first line when that line is 3 words or more and 80 characters or less. Any other job reads **Untitled job from** and the name of whoever asked, in grey, so the gap shows and is counted. The page never cuts the start of the message into a title.
 - **The status line:** the main thing on the row. See [What the status line means](#what-the-status-line-means).
 - **Who asked and who owes it:** for example `PM → Coder`. Each agent goes by the name the side menu shows; its id is in the tooltip. "you" is you, and an agent on another machine reads, for example, "DevOps on clawd".
-- **What would move it:** on a blocked, waiting or stalled job, one more line, for example "Moves when you answer Coder.". A job that waits on someone other than you names what wakes it, for example "Wakes when DevOps answers, or a person comments on or labels noqta/agentx#12; else it looks again at 18:00.". It can be an answer to one of its hand-offs, a job it handed out that ends, a comment or label on its GitLab issue or merge request, or anything that happens on an issue or merge request its waiting line names (that part reads "something happens on noqta/agentx#12"). When nothing wakes it, the line reads "No event wakes it: it looks again at …" (or "has no check time"). The page reads this from the same records the daemon uses to wake the job, so the two always agree; nothing new is stored.
+- **What would move it:** on a blocked, waiting or stalled job, one more line, for example "Moves when you answer Coder.". A blocked job reads "Blocked until the thing it waits for is cleared. Then Coder goes on.". A job that waits on someone other than you names what wakes it, for example "Wakes when DevOps answers, or a person comments on or labels noqta/agentx#12; else it looks again at 18:00.". It can be an answer to one of its hand-offs, a job it handed out that ends, a comment or label on its GitLab issue or merge request, or anything that happens on an issue or merge request its waiting line names (that part reads "something happens on noqta/agentx#12"). When nothing wakes it, the line reads "No event wakes it: it looks again at …" (or "has no check time"). The page reads this from the same records the daemon uses to wake the job, so the two always agree; nothing new is stored.
 - **The door.**
 - **The home:** a link to the issue or merge request, when the job has one.
 - **Last move:** the job's latest change of state, what made it and how long ago, for example "Waiting, by Coder 5 min ago" or "Sleeping, woken by a comment on noqta/agentx#12 2 min ago". What made it is the agent that owes the job when its own run stated it, the person who opened or closed it, "woken by …" when an event woke it, "no word from its run" when the daemon marked it stalled, or "by AgentX" otherwise. A job with no move recorded shows **updated** and how long ago it last changed. The full local time is in the tooltip.
@@ -98,7 +98,7 @@ Jobs leave the list by themselves after the number of days set in **Keep closed 
 ## Filter by state or door
 
 1. Select a chip to list one state: **Open** (every state that is not finished), **Working**, **Sleeping**, **Waiting**, **Blocked**, **Stalled**, **Done** or **All**. Each chip shows how many jobs it holds.
-2. Choose a door under **Door** to keep only the jobs that came in that way.
+2. Choose a door under **Started by** to keep only the jobs that came in that way. Point at **Started by** to read what it filters. **All sources** shows every door again. When no job of that door is in the state you picked, the list reads "No jobs were started this way in this state.".
 3. The address keeps both, so you can share or bookmark a filtered list.
 
 The list shows the 100 most recently active jobs that match. A line under the list says so when there are more.

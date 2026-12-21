@@ -5,7 +5,7 @@ import path from "path"
 import Database from "better-sqlite3"
 import { JobStore } from "../src/jobs/store"
 import { JOBS_HUB_PATH, isJobsHubPath, jobsHubReply } from "../src/jobs/hub-api"
-import { jlDetailHtml, jlGroup, jlHomeHtml, jlName, jlPlain, jlRowHtml, jlSpan, jlTitle, jlTitleHtml, jlTone, jlWhen, jobLedgerPageHtml, type HubJob, type JobLedgerModel } from "../src/daemon/ui/pages/wall-jobledger"
+import { jlDetailHtml, jlDoors, jlGroup, jlHomeHtml, jlName, jlPlain, jlRowHtml, jlSpan, jlTitle, jlTitleHtml, jlTone, jlWhen, jobLedgerPageHtml, type HubJob, type JobLedgerModel } from "../src/daemon/ui/pages/wall-jobledger"
 import { renderWallPage } from "../src/daemon/ui/pages/wall"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 import { CRON_VALUE_SCRIPT } from "../src/daemon/ui/cron-value"
@@ -148,6 +148,14 @@ describe("the rows", () => {
     expect(jlHomeHtml({ kind: "issue", link: "javascript:alert(1)" })).toBe("javascript:alert(1)")
     expect(jlHomeHtml({ kind: "issue", link: "shop#12" })).toBe("shop#12")
     expect(jlHomeHtml(null)).toBe("")
+  })
+
+  it("calls the door filter Started by, with a tooltip, and the all-option All sources (#1001)", () => {
+    expect(jlDoors()[0]).toEqual(["", "All sources"])
+    const html = jobLedgerPageHtml({ list: [], counts: { working: 0, continue: 0, waiting: 0, blocked: 0, stalled: 0, done: 0, dropped: 0 }, total: 0, state: "open", door: "", open: "", detail: null, detailErr: "", missed: [], error: "", multi: false, now: NOW } as any)
+    expect(html).toContain("Started by <select id=\"jl-door\">")
+    expect(html).toContain('title="Who or what started the job')
+    expect(html).not.toContain("Door")
   })
 
   it("shows who asked whom, the door, when it moved, and tags an owner request", () => {

@@ -177,7 +177,7 @@ export function jlGroup(j: { state: string; status: string; waitingOn?: string |
  *  its check time will. */
 export function jlMoves(j: { state: string; status: string; assignee: string; waitingOn?: string | null; until?: number | null; on?: Array<{ kind: string; ref?: string; who?: string }> | null }, names?: Record<string, string>, now?: number): string {
   const who = jlName(j.assignee, names)
-  if (j.state === "blocked") return "Moves when what it names is cleared; then " + who + " goes on."
+  if (j.state === "blocked") return "Blocked until the thing it waits for is cleared. Then " + who + " goes on."
   if (j.state === "waiting" && /^(owner|you)$/i.test(String(j.waitingOn || ""))) return "Moves when you answer " + who + "."
   if (j.state === "waiting" && j.on && j.on.length) {
     const check = j.until ? "looks again at " + jlWhen(j.until, now) : "has no check time"
@@ -239,7 +239,7 @@ export function jlStates(): Array<[string, string, string[]]> {
 
 /** The doors, in order: [key, label]. */
 export function jlDoors(): Array<[string, string]> {
-  return [["", "All doors"], ["owner", "Owner"], ["a2a", "Agent hand-off"], ["mention", "Issue mention"], ["cron", "Cron"], ["workflow", "Workflow"], ["api", "API"]]
+  return [["", "All sources"], ["owner", "Owner"], ["a2a", "Agent hand-off"], ["mention", "Issue mention"], ["cron", "Cron"], ["workflow", "Workflow"], ["api", "API"]]
 }
 
 export function jlDoorLabel(door: string): string {
@@ -397,7 +397,7 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
   // Same markup as hubFoldHtml (hub-folds.ts), written out: this function is shipped through injectFns.
   const tools = '<div class="wjl__tools"><details class="axp-fold wjl__fold" data-fold="jobs.states" open><summary class="axp-fold__h"><span class="axp-fold__t">State' + (on ? ": " + on : "") + "</span>" +
     (onN == null ? "" : '<span class="ax-af-count" data-n="' + onN + '">' + onN + "</span>") + '</summary><div class="wjl__chips" role="group" aria-label="Jobs by state">' + chips + "</div></details>" +
-    '<label class="wjl__by">Door <select id="jl-door">' + doors + "</select></label></div>"
+    '<label class="wjl__by" title="Who or what started the job: you, another agent, an issue mention, a schedule, a workflow or the API">Started by <select id="jl-door">' + doors + "</select></label></div>"
   const warn = m.missed.length ? '<p class="wjl__warn" role="status">Not read: ' + m.missed.map((x) => jlEsc(x.name) + " " + jlEsc(x.why)).join("; ") + ".</p>" : ""
   if (m.error) return '<p class="ax-wall__empty" role="alert">Could not read the jobs: ' + jlEsc(m.error) + ". Select Refresh to try again.</p>" + tools
   if (!m.list) return warn + '<p class="ax-wall__empty">Loading…</p>' + tools
@@ -456,7 +456,7 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
         (g.stuck.length ? jlGroupHtml("stuck", "Nobody on it", g.stuck, { cap: true, closed: true }) : "")
     return warn + topHtml + work + more + tools + queue
   }
-  const empty = m.door ? "No jobs came through this door in this state. Pick All doors to see the rest." : "No jobs in this state. Pick Open to see the work under way."
+  const empty = m.door ? "No jobs were started this way in this state. Pick All sources to see the rest." : "No jobs in this state. Pick Open to see the work under way."
   const rows = shown.map((j) => jlRowHtml(j, opts(j))).join("")
   return tools + warn + topHtml + (rows ? '<div class="wjl__list">' + rows + "</div>" : '<p class="ax-wall__empty">' + empty + "</p>") + more + queue
 }
