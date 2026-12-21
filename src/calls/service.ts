@@ -221,6 +221,10 @@ export const IN_TALK_NOTE = "said in the open live talk"
 export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
 /** The note on a call-back waiting for the pause after a hang-up. */
 export const HANGUP_PAUSE_NOTE = "waits: the owner just hung up"
+/** The note on a call-back waiting after the agent's last call rang unanswered (#2854). */
+export const MISSED_PAUSE_NOTE = "waits: the owner just missed a call from this agent"
+/** How a call that rang and was not answered is noted. */
+const NOT_ANSWERED = ["not answered", "widget busy"]
 /** The note on a call-back ended unrung: nothing it was about waits on the owner (#3079). */
 export const NOTHING_WAITS_NOTE = "not rung: nothing waits on the owner any more"
 /** A call held in quiet hours (#3256); it rings when they end. */
@@ -420,6 +424,18 @@ export class CallService {
     return now - last < pause ? last + pause : null
   }
 
+  /** When the pause after this agent's last unanswered ring ends, or null
+   *  when it is over (or off) (#2854). Held calls (Focus, another call)
+   *  never rang, so they start no pause. */
+  private missedPauseUntil(agentId: string, now: number): number | null {
+    const pause = this.deps.config().callback.pauseAfterMissedSeconds * 1000
+    if (!pause) return null
+    const last = this.deps.store.list({ status: ["missed"], kind: "voice", limit: 50 })
+      .filter((c) => c.agentId === agentId && NOT_ANSWERED.includes(c.note ?? ""))
+      .reduce((m, c) => Math.max(m, c.endedAt ?? c.createdAt), 0)
+    return now - last < pause ? last + pause : null
+  }
+
   /** A call-back's request still needs the owner (#3079). */
   private isLive(ref: CallbackRef): boolean {
     try { return this.deps.callbackLive?.(ref) ?? true } catch { return true }
@@ -441,10 +457,18 @@ export class CallService {
     const critical = about.some((r) => { try { return this.deps.callbackCritical?.(r) ?? false } catch { return false } })
     // A live talk with this agent open: said there (sayInTalk), no pause.
     const inTalk = this.openTalks().some((t) => t.agentId === call.agentId)
-    const pauseUntil = critical || inTalk ? null : this.hungUpPauseUntil(this.now())
-    if (pauseUntil === null) return null
-    if (this.deps.store.transition(call.id, "ringing", { status: "later", ringingSince: null, ringAgainAt: pauseUntil, note: HANGUP_PAUSE_NOTE })) {
-      this.deps.log?.(`[calls] call-back ${call.id} from ${call.agentId} waits until ${new Date(pauseUntil).toISOString()}: the owner just hung up`)
+    if (critical || inTalk) return null
+    // The later of the two pauses holds it: after a hang-up, and after
+    // this agent's last ring went unanswered (#2854).
+    const now = this.now()
+    const hungUp = this.hungUpPauseUntil(now)
+    const missed = this.missedPauseUntil(call.agentId, now)
+    if (hungUp === null && missed === null) return null
+    const byMissed = (missed ?? 0) > (hungUp ?? 0)
+    const pauseUntil = byMissed ? missed! : hungUp!
+    if (this.deps.store.transition(call.id, "ringing", { status: "later", ringingSince: null, ringAgainAt: pauseUntil, note: byMissed ? MISSED_PAUSE_NOTE : HANGUP_PAUSE_NOTE })) {
+      const why = byMissed ? "the owner just missed a call from this agent" : "the owner just hung up"
+      this.deps.log?.(`[calls] call-back ${call.id} from ${call.agentId} waits until ${new Date(pauseUntil).toISOString()}: ${why}`)
     }
     return false
   }
@@ -920,7 +944,8 @@ export class CallService {
           await this.release(call, "phone", "the owner opened the phone app")
         }
       } else if (call.status === "ringing" && call.ringingSince !== null && now - call.ringingSince >= ringFor) {
-        if (!this.deps.store.transition(call.id, "ringing", { status: "missed", ringingSince: null, note: this.waiting.has(call.id) ? "widget busy" : "not answered" })) continue
+        // endedAt: when it stopped ringing, which starts the pause after a missed call (#2854).
+        if (!this.deps.store.transition(call.id, "ringing", { status: "missed", ringingSince: null, endedAt: now, note: this.waiting.has(call.id) ? "widget busy" : "not answered" })) continue
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} missed`)
         await this.notice(call, this.missedTitle(call), undefined, call.kind === "voice" ? { callId: call.id, state: "missed", since: now } : undefined)
       } else if (call.status === "answered" && call.answeredAt !== null && now - call.answeredAt >= talkFor) {
@@ -930,7 +955,7 @@ export class CallService {
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} ended: no hang-up in ${this.deps.config().maxCallMinutes} min`)
       } else if (call.status === "later" && call.ringAgainAt !== null && now >= call.ringAgainAt) {
         const again = this.deps.store.transition(call.id, "later", {
-          status: "ringing", ringingSince: now, ringAgainAt: null, ...(call.note === HANGUP_PAUSE_NOTE || call.note === QUIET_NOTE ? { note: null } : {}),
+          status: "ringing", ringingSince: now, ringAgainAt: null, ...(call.note === HANGUP_PAUSE_NOTE || call.note === MISSED_PAUSE_NOTE || call.note === QUIET_NOTE ? { note: null } : {}),
         })
         if (!again) continue
         // A wait from before the snooze does not carry over.

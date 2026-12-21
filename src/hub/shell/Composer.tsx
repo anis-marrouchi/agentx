@@ -23,6 +23,8 @@ import { HubApiError } from "../api"
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { MicButton, appendWords, useRecorder } from "./Mic"
 import { ContextCard, isLocalCommand } from "./ContextCard"
+import { useSpaceTalk } from "./space-talk"
+import type { HubVoiceTurn } from "../../daemon/hub-voice-turn"
 
 /** Files one message may carry (assistant-upload.ts ATTACH_MAX). */
 export const ATTACH_MAX = 5
@@ -160,7 +162,7 @@ export async function sayAnswer(threadId: string, node: string | undefined, text
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status)
 }
 
-export function Composer({ agent, node, busy, onSend, onStop, pause, children }: {
+export function Composer({ agent, node, busy, onSend, onStop, pause, spaceTalk, children }: {
   agent?: ComposerAgent
   /** The node that holds the conversation, so files go up where the agent runs. */
   node?: string
@@ -171,6 +173,9 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
   onStop?: () => void
   /** Set for a run that can pause: Pause beside Stop, then Resume. */
   pause?: ComposerPause
+  /** Hold Space in the empty box to talk, as Option-Space (#2108): the
+   *  agent Chat only. `onTurn` hears each spoken turn's outcome. */
+  spaceTalk?: { onTurn?: (t: HubVoiceTurn) => void }
   /** Lines under the card (the machine, a send error). */
   children?: ReactNode
 }) {
@@ -276,7 +281,12 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
     setText("")
     void sendNow(was).then((ok) => { if (!ok) setText((t) => t || was) })
   }
+  const talk = useSpaceTalk({
+    agent, enabled: !!spaceTalk && !off, onNote: (n) => setNote(n), onTurn: spaceTalk?.onTurn,
+    onTap: () => setText((t) => t + " "),
+  })
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (talk.onKeyDown(e, text === "")) return
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (canSend) submit() }
   }
 
@@ -319,9 +329,9 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
         className={cn(
           "flex flex-col gap-1.5 rounded-2xl border border-input bg-card px-3 py-2.5 shadow-[0_1px_0_var(--ax-border),0_8px_24px_rgba(10,20,40,.06)] transition-[border-color,box-shadow] duration-150",
           "focus-within:border-[var(--ax-blue-e)]",
-          recording && "border-[var(--ax-blue-d)] shadow-[0_0_0_4px_var(--ax-blue-t)]",
+          (recording || talk.recording) && "border-[var(--ax-blue-d)] shadow-[0_0_0_4px_var(--ax-blue-t)]",
         )}
-        data-live={recording ? "true" : undefined}
+        data-live={recording || talk.recording ? "true" : undefined}
       >
         {agent ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -345,9 +355,9 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
         ) : null}
         <ContextCard text={text} onPick={(name) => { setText(name); box.current?.focus() }} />
         <textarea
-          ref={box} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
+          ref={box} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onKeyUp={talk.onKeyUp} onBlur={talk.onBlur} onPaste={onPaste}
           disabled={off} aria-label={agent ? `Message ${agent.name}` : "Message"}
-          placeholder={pause?.state === "pausing" ? "Pausing: the agent writes its plan to resume from…" : pause?.state === "paused" ? "Paused. Resume goes on from its plan." : agent ? `Message ${agent.name}…` : "Pick an agent first"}
+          placeholder={pause?.state === "pausing" ? "Pausing: the agent writes its plan to resume from…" : pause?.state === "paused" ? "Paused. Resume goes on from its plan." : agent ? `Message ${agent.name}…${spaceTalk ? " Hold Space to talk." : ""}` : "Pick an agent first"}
           className="block max-h-40 min-h-[30px] w-full resize-none bg-transparent px-0.5 pb-1.5 pt-1 text-base leading-snug outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed md:text-sm"
         />
         <div className="flex items-center gap-2">

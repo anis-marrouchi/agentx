@@ -555,6 +555,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   records?: TalkRecordStore
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  otherRuns?: ClaudeVoiceDeps["otherRuns"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -576,6 +577,8 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(o.records ? { records: o.records } : {}),
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
+    // The owner's other runs, as a Gemini talk hears them (#3572).
+    ...(o.otherRuns ? { otherRuns: o.otherRuns } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {
       // One at a time, in the order said (#3612).

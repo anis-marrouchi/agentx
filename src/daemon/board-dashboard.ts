@@ -89,6 +89,7 @@ import { appPresence, type AppChatDeps, type AppMeshPeer } from "./app-chat"
 import { AppCallbackPuller, type CallbackEvent, type CallbackReplyBody } from "./app-chat-callbacks"
 import type { AppVoiceDeps } from "./app-voice"
 import { handleHubChatMedia, isHubChatMediaPath } from "./hub-chat-media"
+import { daemonCall, handleHubVoice, isHubVoicePath } from "./hub-voice-turn"
 import type { AppCameraDeps } from "./app-camera"
 import { pushKeysPath, readPushKeys } from "@/channels/push-keys"
 import { openDb } from "@/storage/sqlite"
@@ -1718,6 +1719,17 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   if (isWrite && path.startsWith("/api/")) {
     const xr = req.headers["x-requested-with"]
     if (xr !== "agentx-board") { sendJson(res, 400, { error: "missing X-Requested-With: agentx-board" }); return }
+  }
+
+  // A spoken turn from the Hub (#2108 PR B): Option-Space's calls, made for
+  // the owner's Hub window. Below the checks above: it makes this Mac speak.
+  if (isHubVoicePath(path)) {
+    await handleHubVoice(req, res, path, {
+      owner: isDashboardOwner(req, ctx),
+      call: daemonCall(appVoiceDeps(ctx.config).daemon),
+      log: (m) => console.log(m),
+    })
+    return
   }
 
   // Wiki page curator (#818). The wiki on this dashboard is the local

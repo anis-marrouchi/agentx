@@ -238,6 +238,14 @@ export function progressNews(p: WorkProgress): string {
   return progressLine(p)
 }
 
+/** A step as Claude voice says it (#3572): with what it acts on when
+ *  that is plain words ("Running a command: Run the tests."), else its
+ *  label alone; a command, path or pattern is never read out. */
+export function progressSaid(p: WorkProgress): string {
+  if (p.kind === "step" && p.detail && !UNSAFE_BIT.test(p.detail)) return `${p.doing}: ${p.detail}.`
+  return progressLine(p)
+}
+
 /** One step as a line the voice can say. */
 export function progressLine(p: WorkProgress): string {
   if (p.kind === "step") return `${p.doing}.`

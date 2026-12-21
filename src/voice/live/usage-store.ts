@@ -27,7 +27,31 @@ export interface LiveUsageRow {
   /** Where the talk came from (#2823): the phone's Talk call through the
    *  dashboard, else the desktop orb. Rows written before it count as orb. */
   via?: "orb" | "phone"
+  /** Each answered turn of a Claude voice talk (#2902): ms from the end of
+   *  speech to the agent's first words, and the tokens its run read. */
+  turns?: LiveTurnSpeed[]
 }
+
+export interface LiveTurnSpeed {
+  firstWordsMs: number
+  tokens?: number
+}
+
+/** How fast the voice answered in a window (#2902: first words in 2-3 s). */
+export interface LiveSpeed {
+  turns: number
+  firstWordsMedianMs: number | null
+  firstWordsP90Ms: number | null
+  /** Share of turns whose first words came within 3 s, 0-100. */
+  within3sPercent: number | null
+  readTokensMedian: number | null
+}
+
+export const FAST_ANSWER_MS = 3000
+
+/** The value at quantile q (0-1) of sorted numbers, nearest rank. */
+const rank = (sorted: number[], q: number): number | null =>
+  sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] : null
 
 export class LiveUsageStore {
   constructor(private file = LIVE_USAGE_FILE, private now = () => Date.now()) {}
@@ -53,6 +77,22 @@ export class LiveUsageStore {
     return this.read()
       .filter((r) => Date.parse(r.endedAt) >= sinceMs && (!via || (r.via ?? "orb") === via))
       .reduce((n, r) => n + r.seconds, 0)
+  }
+
+  /** Answer speed over the talks that ended in [fromMs, toMs). */
+  speed(fromMs: number, toMs: number): LiveSpeed {
+    const turns = this.read()
+      .filter((r) => { const at = Date.parse(r.endedAt); return at >= fromMs && at < toMs })
+      .flatMap((r) => r.turns ?? [])
+    const ms = turns.map((t) => t.firstWordsMs).sort((a, b) => a - b)
+    const tokens = turns.flatMap((t) => (t.tokens ? [t.tokens] : [])).sort((a, b) => a - b)
+    return {
+      turns: ms.length,
+      firstWordsMedianMs: rank(ms, 0.5),
+      firstWordsP90Ms: rank(ms, 0.9),
+      within3sPercent: ms.length ? Math.round((ms.filter((m) => m <= FAST_ANSWER_MS).length / ms.length) * 100) : null,
+      readTokensMedian: rank(tokens, 0.5),
+    }
   }
 
   private old(r: LiveUsageRow): boolean {

@@ -33,6 +33,8 @@ import { cfParseLive, type CfLive, type CfStep } from "@/daemon/ui/pages/wall-ch
 import { answerMarker } from "../ask"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
+import { SpokenHead, SpokenTurn, useSpokenTurns } from "../shell/SpokenTurns"
+import { mergeByTime } from "../shell/voice-thread"
 import { AgentSwitch, answeringAgent, useAgentPictures } from "../shell/AgentSwitch"
 import { PanelGrip, useHistoryNav, useShellPanels, useViewport } from "../shell/PanelGrip"
 import { shellPanelRange, shellWidths, type HubPanelId } from "../shell/panels"
@@ -356,6 +358,12 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
   }, [thread.data, threadId])
 
   const messages = thread.data?.messages ?? []
+  // The agent's spoken turns and "talk to" switches, between the typed ones by time (#2108 part 2).
+  const said = useSpokenTurns(about ? undefined : agent?.id)
+  const rows = useMemo(() => mergeByTime(messages, said.items), [messages, said.items])
+  // Hold Space in the empty box to talk (#2108 PR B); a turn shows in the spoken turns above.
+  const spaceTalk = useMemo(() => (about ? undefined : { onTurn: () => { void client.invalidateQueries({ queryKey: ["hub-voice-thread"] }) } }), [about, client])
+  const nameOf = useCallback((id: string) => agents?.find((a) => a.id === id)?.name ?? id, [agents])
   // Who answers: the thread's own agent, so the label never names another
   // one (#2721); the agent in view until the thread is read.
   const pictures = useAgentPictures()
@@ -374,7 +382,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
     if (el) setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 80)
   }
   const toEnd = () => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
-  useEffect(() => { if (!away) toEnd() }, [thread.data, live, away])
+  useEffect(() => { if (!away) toEnd() }, [thread.data, said.items, live, away])
   return (
     <section aria-label="Chat" data-shell="chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
@@ -395,7 +403,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
                 <EmptyState title="Pick an agent to chat with">Your agents are in the side menu.</EmptyState>
               ) : !showThread ? null : thread.isLoading ? (
                 <AfSkeletonRows />
-              ) : messages.length === 0 ? (
+              ) : rows.length === 0 ? (
                 <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
                   <h2 className="text-base font-semibold">{about ? `Ask ${agent.name} about this` : `Ask ${agent.name} anything`}</h2>
                   <div className="flex flex-wrap justify-center gap-2">
@@ -404,15 +412,25 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
                     ))}
                   </div>
                 </div>
-              ) : messages.map((m, i) => (
-                <ChatTurn
-                  key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
-                  work={turnWork(m, m === waiting ? liveRun : null, thread.data?.runs)}
-                  onRetry={m.status === "error" ? retry(i) : undefined} who={who}
-                  asked={m.role === "assistant" ? askedBefore(messages, i) : null}
-                  marker={m.seq === lastSeq ? marker : undefined}
-                />
-              ))}
+              ) : (
+                <>
+                  <SpokenHead
+                    agentName={agent.name} unreachable={said.unreachable} older={said.older} loadingOlder={said.loadingOlder}
+                    onOlder={() => { void said.loadOlder() }} onRetry={() => { void said.retry() }}
+                  />
+                  {rows.map((r) => r.kind === "spoken" ? (
+                    <SpokenTurn key={r.item.id} item={r.item} agentId={agent.id} name={nameOf} onSwitch={onSwitch} />
+                  ) : (
+                    <ChatTurn
+                      key={r.m.seq} m={r.m} live={r.m === waiting ? live : ""} last={r.m.seq === lastSeq && r.m.role === "assistant"}
+                      work={turnWork(r.m, r.m === waiting ? liveRun : null, thread.data?.runs)}
+                      onRetry={r.m.status === "error" ? retry(r.i) : undefined} who={who}
+                      asked={r.m.role === "assistant" ? askedBefore(messages, r.i) : null}
+                      marker={r.m.seq === lastSeq ? marker : undefined}
+                    />
+                  ))}
+                </>
+              )}
             </AnswerSendContext.Provider>
           </div>
         </div>
@@ -428,7 +446,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
         ) : null}
       </div>
       {/* The approved composer card (#2182), as on every other way into a chat (#2453). */}
-      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined}>
+      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk}>
         <p className="mt-1.5 flex items-center gap-1.5 px-1 text-xs text-muted-foreground" data-shell="machine">
           <Icon name="monitor" className="size-3.5" /> {machine}
         </p>

@@ -516,6 +516,55 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     expect(said).toEqual(["On it.", "Using the browser.", "Searching the web.", "About what you asked earlier:", "Done."])
   })
 
+  it("#3572: asks for step detail, says a step with what it acts on unless that is a command or pattern, and the next turn hears the last steps with what they found", async () => {
+    let progress!: (p: WorkProgress) => void
+    let finish: (a: string) => void = () => {}
+    let detail: boolean | undefined
+    let heard = "open a 2048 game"
+    const asked: string[] = []
+    const { s, orb, said } = session({
+      transcribe: async () => heard,
+      ask: async (_a, m, on) => { asked.push(m); on.onText(asked.length === 1 ? "On it. HANDOFF: open a 2048 game" : "It is running the tests."); return "" },
+      work: (_a, _b, _step, _mark, onProgress, _sig, d) => { detail = d; progress = onProgress!; return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!progress)
+    expect(detail).toBe(true)
+    progress({ kind: "step", doing: "Running a command", detail: "Run the tests" })
+    await until(() => said.length === 2)
+    progress({ kind: "done", doing: "Running a command", failed: false, detail: "Run the tests", found: "12 passed" })
+    progress({ kind: "step", doing: "Searching files", detail: "for foo|bar" })
+    await until(() => said.length === 3)
+    expect(said.slice(1)).toEqual(["Running a command: Run the tests.", "Searching files."])
+    heard = "what is it doing now"
+    talk(orb)
+    await until(() => asked.length === 2)
+    expect(asked[1]).toMatch(/Its last steps: \(\d+ s\) Running a command: Run the tests\. \(\d+ s\) Running a command \(Run the tests\) returned: 12 passed \(\d+ s\) Searching files: for foo\|bar\./)
+    finish("Done.")
+  })
+
+  it("#3572: the owner's other runs reach the next turn once, and the feed is dropped when the talk ends", async () => {
+    let push!: (line: string) => void
+    let unsubscribed = false
+    const asked: string[] = []
+    const { s, orb } = session({
+      ask: async (_a, m, on) => { asked.push(m); on.onText("Fine."); return "" },
+      otherRuns: (on) => { push = on; return () => { unsubscribed = true } },
+    })
+    await s.start()
+    push("Nadia finished: the invoice is sent.")
+    talk(orb)
+    await until(() => asked.length === 1)
+    expect(asked[0]).toContain("[News of the owner's other work since the last turn: Nadia finished: the invoice is sent.")
+    await wait(20)
+    talk(orb)
+    await until(() => asked.length === 2)
+    expect(asked[1]).not.toContain("News of the owner's other work")
+    s.stop("close_requested")
+    expect(unsubscribed).toBe(true)
+  })
+
   it("the wiring feeds the work run's events and text to its steps", async () => {
     const r = claudeVoiceRuns({
       registry: {
