@@ -189,6 +189,22 @@ enum Vision {
         return Watch.difference(g1, g2)
     }
 
+    /// Whether a click changed `a` since `b`: the mean moved (a menu, a
+    /// new page), or at least 3 cells of a 32×32 averaged grid moved more
+    /// than 24 grey levels (a word selected, a selection cleared). Averaging
+    /// keeps a blinking caret under that (#3457 live run: caret 16 levels at
+    /// most, a selected word 15 cells). nil when it cannot be read.
+    static func clickChanged(_ a: CGRect, _ b: CGImage?, nominal: Bool = false, mean threshold: Double = 0.015) -> Bool? {
+        guard let now = snapshot(a, nominal: nominal), let before = b,
+              let g1 = grid(before), let g2 = grid(now), let mean = Watch.difference(g1, g2)
+        else { return nil }
+        if mean > threshold { return true }
+        guard let f1 = grid(before, side: 32, quality: .high), let f2 = grid(now, side: 32, quality: .high),
+              let moved = Watch.cellsMoved(f1, f2)
+        else { return false }
+        return moved >= 3
+    }
+
     /// A `side`×`side` grey grid of `rect`, captured at nominal
     /// resolution: cheap enough to take several times a second.
     static func quickGrid(_ rect: CGRect, side: Int = 48) -> [UInt8]? {
@@ -214,14 +230,14 @@ enum Vision {
 
     /// 16×16 greyscale, which is plenty to notice a page changing and
     /// cheap enough to run between every action.
-    static func grid(_ image: CGImage, side: Int = 16) -> [UInt8]? {
+    static func grid(_ image: CGImage, side: Int = 16, quality: CGInterpolationQuality = .low) -> [UInt8]? {
         let space = CGColorSpaceCreateDeviceGray()
         var pixels = [UInt8](repeating: 0, count: side * side)
         guard let ctx = CGContext(data: &pixels, width: side, height: side,
                                   bitsPerComponent: 8, bytesPerRow: side,
                                   space: space, bitmapInfo: 0)
         else { return nil }
-        ctx.interpolationQuality = .low
+        ctx.interpolationQuality = quality
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         return pixels
     }
