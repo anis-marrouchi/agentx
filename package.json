@@ -30,6 +30,7 @@
     "agentx.example.json",
     "apps/mac-voice/Sources",
     "apps/mac-voice/Resources",
+    "apps/mac-voice/Tools",
     "apps/mac-voice/build.sh",
     "apps/mac-helper/Sources",
     "apps/mac-helper/Resources",

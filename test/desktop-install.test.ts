@@ -112,4 +112,14 @@ describe('desktop installation', () => {
     expect(plist).not.toContain('AgentX Desktop')
     expect(readFileSync(join(root, 'apps/mac-voice/install.sh'), 'utf8')).toContain(`APP_NAME="${DESKTOP_APP}"`)
   })
+  it('ships every folder the Mac build scripts read in the npm package (#3670)', () => {
+    const root = resolve(fileURLToPath(import.meta.url), '../..')
+    const files: string[] = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).files
+    for (const app of ['mac-voice', 'mac-helper']) {
+      const script = readFileSync(join(root, `apps/${app}/build.sh`), 'utf8')
+      const read = [...new Set([...script.matchAll(/\b(Sources|Resources|Tools)\//g)].map(m => `apps/${app}/${m[1]}`))]
+      expect(read.length).toBeGreaterThan(0)
+      for (const dir of read) expect(files, `${dir} is read by apps/${app}/build.sh`).toContain(dir)
+    }
+  })
 })
