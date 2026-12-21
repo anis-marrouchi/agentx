@@ -419,10 +419,10 @@ export const HUB_USAGE_CSS = `
 .hsu__w { display: inline-flex; align-items: center; gap: 4px; --hsu-c: var(--ax-accent); }
 .hsu__k { color: var(--ax-muted); font-size: 10.5px; }
 .hsu__w b { font-weight: 600; color: var(--ax-text-2); }
-.hsu__rs { color: var(--ax-muted); font-size: 11px; white-space: nowrap; }
-/* Below 1440 px the "resets HH:MM" text drops out so the line fits at the default 1280 px window; the time stays in the item's tooltip and the drop-down (#1002). */
-@media (max-width: 1439px) { .hsu__rs { display: none; } }
-.hsu__m { position: relative; width: 26px; height: 4px; border-radius: 2px; background: var(--ax-border); overflow: hidden; }
+/* The bar's usage item stays compact at every width: logo, "5h"/"wk", a small bar and the %.
+   The engine name, the reset time and the full limits are in the hover drop-down (#1002, #3690). */
+.hsu__rs, .hsu__n, .hsu .hs__long { display: none; }
+.hsu__m { position: relative; width: 18px; height: 4px; border-radius: 2px; background: var(--ax-border); overflow: hidden; }
 .hsu__m i, .hsu__bar i { display: block; width: 100%; height: 100%; background: var(--hsu-c); transform-origin: left; transition: transform 200ms cubic-bezier(.2, .8, .2, 1); }
 [data-tone="warn"] { --hsu-c: var(--ax-amber); }
 [data-tone="high"] { --hsu-c: var(--ax-red); }

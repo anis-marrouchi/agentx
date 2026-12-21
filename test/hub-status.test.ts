@@ -88,8 +88,10 @@ describe("Hub bottom status", () => {
     const narrow = HUB_STATUS_CSS.slice(HUB_STATUS_CSS.indexOf("@media (max-width: 1180px)"))
     expect(narrow).toContain(".hs__btn[data-wall-theme] > span { display: none; }")
     expect(HUB_STATUS_CSS).not.toContain(".hs__usage:not(.hs__i)")
-    // Accounts is its one word there, never cut mid-word (#2101 C2).
-    expect(narrow).toContain(".hs__acct-s { display: none; }")
+    // Accounts is its one word at every width, never cut mid-word (#2101 C2, #3690).
+    expect(HUB_STATUS_CSS.slice(0, HUB_STATUS_CSS.indexOf("@media (max-width: 1180px)"))).toContain(".hs__acct-s { display: none; }")
+    // The CLI button gives way first, so the version at the right end is never cut (#3690).
+    expect(HUB_STATUS_CSS).toContain("#hs-cli { flex: 0 1 auto; min-width: 0; }")
     // The plan usage moved to per-engine items (hub-status-usage.ts, #2101 R28).
     expect(HUB_STATUS_CSS).not.toContain("hs__usage")
   })
