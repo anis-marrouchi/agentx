@@ -55,13 +55,13 @@ import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
-import type { LiveUsageStore } from "./usage-store"
+import type { LiveTurnSpeed, LiveUsageStore } from "./usage-store"
 import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise, NOISE_REPLY } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
-import { progressLine, progressLog, type WorkProgress } from "./work-progress"
+import { progressLog, progressNews, progressSaid, type WorkProgress } from "./work-progress"
 import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
@@ -122,6 +122,10 @@ export type WorkMark = "ready" | "tool" | "computer" | "wheel"
 
 /** Longest brief of still-running work told to a turn. */
 const BRIEF_NOTE_MAX = 300
+/** Last steps of running work the next turn is told (#3572). */
+const RUN_NEWS_MAX = 4
+/** Lines of the owner's other work kept for the next turn (#3572). */
+const OTHER_NEWS_MAX = 5
 
 /** Handed-over work still running, as a turn is told it (#2902 step 5),
  *  so the talk answers "still on it" from what it knows of the progress. */
@@ -137,11 +141,18 @@ export function unfinished(words: string): boolean {
   return OPEN_ENDS.has(last)
 }
 
-export function runningNote(brief: string, forMs: number, doing?: string, n?: number): string {
-  const step = doing ? ` Its last step: ${doing}.` : " No step yet."
+/** `news`: its last steps with what they acted on and found (#3572), so
+ *  "what is it doing now" gets the real answer. */
+export function runningNote(brief: string, forMs: number, doing?: string, n?: number, news: string[] = []): string {
+  const step = news.length ? ` Its last steps: ${news.join(" ")}` : doing ? ` Its last step: ${doing}.` : " No step yet."
   const which = n === undefined ? "" : ` (hand-over ${n})`
   const cancel = n === undefined ? "" : ` If they no longer want it, end with a line "${CANCELS} ${n}".`
   return `[Work you handed over${which} is still running (${Math.round(forMs / 1000)} s so far): ${brief.slice(0, BRIEF_NOTE_MAX)}.${step} If the person asks about it, say where it is; do not hand it over again.${cancel}]`
+}
+
+/** The owner's other runs and requests that changed during the talk (#3572). */
+export function otherRunsNote(lines: string[]): string {
+  return `[News of the owner's other work since the last turn: ${lines.join(" ")} Tell the person if it matters to them.]`
 }
 
 /** Work handed over in a talk with guests carries the owner's own words
@@ -188,6 +199,10 @@ export interface ClaudeVoiceDeps {
    *  `detail`: its steps say what they acted on and found (Gemini, #3565).
    *  `rule`: added to the run's system prompt (the `URGENT:` rule, #3346). */
   work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal, detail?: boolean, rule?: string) => Promise<string>
+  /** The owner's other runs ending and requests changing state during the
+   *  talk, one short line each (#3572, Gemini's feed of #3565); gives
+   *  back the unsubscribe. */
+  otherRuns?: (on: (line: string) => void) => () => void
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -287,6 +302,8 @@ export class ClaudeVoiceSession {
   private falseStart: FalseStart
   private cancelledAt = 0
   private turns = 0
+  /** Each answered turn's first words and tokens read, saved with the talk's usage (#2902). */
+  private speed: LiveTurnSpeed[] = []
   /** Turns dropped as not words, by why: for the per-talk log (#2848). */
   private dropped = { empty: 0, noise: 0 }
   /** Dropped turns in a row, since the last words (#2848). */
@@ -300,7 +317,10 @@ export class ClaudeVoiceSession {
   private late = new LateResults()
   private lateSaying = false
   /** Handed-over work still running, by the turn that handed it over. */
-  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; ac: AbortController }>()
+  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; news: string[]; ac: AbortController }>()
+  /** News of the owner's other work, for the next turn (#3572). */
+  private otherNews: string[] = []
+  private unOtherRuns?: () => void
   /** Steps of handed-over work waiting for the voice to be free (#3476). */
   private progressLines: Array<{ n: number; agent: string; line: string; step: boolean; at: number }> = []
   private progressSaying = false
@@ -341,6 +361,13 @@ export class ClaudeVoiceSession {
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
     })
     orb.on("close", () => this.stop("close_requested"))
+    // The owner's other runs reach the next turn (#3572), as in a Gemini talk (#3565).
+    if (d.otherRuns) this.unOtherRuns = d.otherRuns((line) => {
+      if (this.ended) return
+      this.d.log(`[voice-live] ${this.id} other run news (${line.length} chars)`)
+      this.otherNews.push(line)
+      if (this.otherNews.length > OTHER_NEWS_MAX) this.otherNews.shift()
+    })
   }
 
   async start(): Promise<boolean> {
@@ -400,6 +427,7 @@ export class ClaudeVoiceSession {
     if (this.ended) return
     this.ended = true
     if (this.idleTimer) clearInterval(this.idleTimer)
+    this.unOtherRuns?.()
     if (this.turn && this.turn !== this.kept) this.abort(this.turn)
     for (const h of this.hearing) h.ac.abort()
     this.early?.ac.abort()
@@ -412,6 +440,7 @@ export class ClaudeVoiceSession {
       this.d.usage.record({
         id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(this.now()).toISOString(),
         seconds, model: CLAUDE_VOICE_MODEL, agent: this.d.agent, reason, via: this.d.via ?? "orb",
+        ...(this.speed.length ? { turns: this.speed } : {}),
       })
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
@@ -710,7 +739,7 @@ export class ClaudeVoiceSession {
     const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - silenceMs, silenceMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
-    const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
+    const mark = (what: string): number => { const ms = this.now() - endAt; times.push(`${what} ${ms} ms`); return ms }
 
     // Written down first: the answer under way goes on until these are
     // known to be words. A cough, a door or the voice's own echo tail used
@@ -922,11 +951,16 @@ export class ClaudeVoiceSession {
   }
 
   /** The agent's answer to `t.words`, said sentence by sentence as it is written. */
-  private async reply(t: Turn, mark: (what: string) => void, times: string[]): Promise<void> {
+  /** `mark` gives the ms since the end of speech on a turn the owner spoke
+   *  (counted for the talk's speed, #2902); an opener's gives nothing. */
+  private async reply(t: Turn, mark: (what: string) => number | void, times: string[]): Promise<void> {
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const cutter = new SentenceCutter()
     let chain = Promise.resolve()
     let streamed = false
+    // For the talk's speed count (#2902): first words, and tokens read.
+    let firstWordsMs: number | undefined
+    let readTokens: number | undefined
     let working = false
     let doingSent = ""
     /** Lines queued or being said: 0 means the voice is quiet. */
@@ -964,9 +998,11 @@ export class ClaudeVoiceSession {
     const room = this.roomNotes(t)
     const notes = [
       ...this.late.notes(t.agent),
-      ...[...this.running].filter(([, w]) => w.agent === t.agent).map(([n, w]) => runningNote(w.brief, this.now() - w.at, w.doing, n)),
+      ...[...this.running].filter(([, w]) => w.agent === t.agent).map(([n, w]) => runningNote(w.brief, this.now() - w.at, w.doing, n, w.news)),
+      ...(this.otherNews.length ? [otherRunsNote(this.otherNews)] : []),
       ...room.notes,
     ]
+    this.otherNews = []
     const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
     const handWork = (): void => {
       if (!tap?.work || t.handed) return
@@ -979,10 +1015,10 @@ export class ClaudeVoiceSession {
     try {
       const answer = await this.d.ask(t.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
-        onRead: (tokens) => { times.push(`read ${tokens} tokens`) },
+        onRead: (tokens) => { readTokens = tokens; times.push(`read ${tokens} tokens`) },
         onText: (delta) => {
           if (!live() || !delta) return
-          if (!streamed) { streamed = true; mark("first words") }
+          if (!streamed) { streamed = true; firstWordsMs = mark("first words") ?? undefined }
           const say = tap ? tap.push(delta) : delta
           if (say) for (const s of cutter.push(say)) queue(s)
         },
@@ -1036,6 +1072,7 @@ export class ClaudeVoiceSession {
     await chain
     if (live()) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
+      if (firstWordsMs !== undefined) this.speed.push({ firstWordsMs, ...(readTokens ? { tokens: readTokens } : {}) })
       t.words = "" // answered, even if its speech failed
       this.turn = null
       // Said in full: the held results it gave are not said again (#3346).
@@ -1150,9 +1187,16 @@ export class ClaudeVoiceSession {
     const ms = (v?: number): string => (v === undefined ? "none" : `${v} ms`)
     this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
     let answer: string
-    const job = { agent, brief, at, doing: undefined as string | undefined, ac: new AbortController() }
+    const job = { agent, brief, at, doing: undefined as string | undefined, news: [] as string[], ac: new AbortController() }
     this.running.set(n, job)
-    const progress = (p: WorkProgress): void => this.workProgress(n, agent, at, p)
+    const progress = (p: WorkProgress): void => {
+      // What each step acted on and found, for the next turn (#3572).
+      if (p.kind === "step" || p.kind === "done") {
+        job.news.push(`(${Math.round((this.now() - at) / 1000)} s) ${progressNews(p)}`)
+        if (job.news.length > RUN_NEWS_MAX) job.news.shift()
+      }
+      this.workProgress(n, agent, at, p)
+    }
     const capMs = this.d.workCapMs ?? WORK_CAP_MS
     let capped = false
     let cap: ReturnType<typeof setTimeout> | undefined
@@ -1160,7 +1204,7 @@ export class ClaudeVoiceSession {
     try {
       // A run that never ends is stopped at the cap, even when it ignores the signal.
       const over = new Promise<never>((_, no) => { cap = setTimeout(() => { capped = true; job.ac.abort(); no(new Error(`still running after ${capMs} ms`)) }, capMs) })
-      answer = (await Promise.race([this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress, job.ac.signal, undefined, WORK_URGENT_RULE), over])).trim()
+      answer = (await Promise.race([this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress, job.ac.signal, true, WORK_URGENT_RULE), over])).trim()
       ok = true
     } catch (e: any) {
       // Stopped by the person (#3597): "Stopped." was said already.
@@ -1307,7 +1351,7 @@ export class ClaudeVoiceSession {
     this.d.log(`[voice-live] ${this.id} turn ${n} work step +${this.now() - at} ms: ${progressLog(p)}`)
     if (p.kind === "step") this.text({ type: "working", tasks: this.running.size, doing: p.doing })
     if (p.kind === "done" && !p.failed && !p.said) return
-    const line = speakable(progressLine(p))
+    const line = speakable(progressSaid(p))
     if (!line) return
     const step = p.kind !== "text"
     if (step) this.progressLines = this.progressLines.filter((l) => !(l.n === n && l.step))

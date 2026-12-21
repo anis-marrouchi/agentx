@@ -1724,6 +1724,11 @@ export const callsSchema = z.object({
      *  it. 0 rings at once. 600 (#3079): 120 let one ring 135 s after a
      *  talk ended (2026-12-05). */
     pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
+    /** After a call-back of an agent rang and was not answered, its next
+     *  call-back waits this long before it rings; later ones join it. A
+     *  critical request skips it. 0 rings at once. 600 (#2854): pm-agent
+     *  rang the phone 2 to 8 minutes after a missed one (2026-12-08). */
+    pauseAfterMissedSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
   /** Quiet hours (#3256, Anis 2026-12-10): a call an agent places inside
    *  this window (call request, call-back) does not ring. It is held and

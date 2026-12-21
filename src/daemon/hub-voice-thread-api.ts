@@ -180,7 +180,9 @@ export async function readVoiceThread(
   let page = items.slice(0, limit)
   const more = full || items.length > limit
   // Keep every turn sharing the boundary millisecond on this page, so the
-  // next page (strictly older) neither repeats nor drops one.
+  // next page (strictly older) neither repeats nor drops one. Only the
+  // limit+1 rows read per source are seen: more than that in one source at
+  // the edge millisecond would skip the rest (not seen in practice).
   if (more && page.length) {
     const edge = page[page.length - 1].at
     page = items.filter((it, i) => i < limit || it.at === edge)
