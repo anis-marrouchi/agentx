@@ -1102,6 +1102,8 @@ export class DelegationManager {
       // The callee's own sends count on from here (MAX_SEND_DEPTH).
       ...(record.kind === "send" ? { sendDepth: depth + 1 } : {}),
       ...(home ? { home } : {}),
+      // The Queue page names the run by the sender's headline (#3267).
+      ...(record.headline ? { queueCard: { headline: record.headline } } : {}),
       // A busy callee's refusal comes back to the hand-off queue (#3122):
       // the registry keeps no notice of it as well.
       ...(this.queuesBusy(record) ? { handoffQueue: true } : {}),
