@@ -87,14 +87,15 @@ import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
-import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
+import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type FocusStyle, type Shape } from "@/computer-use/annotate"
 import { isPanelSize, PANEL_ID, PANEL_SECONDS, stepSize, PANEL_SIZES, type PanelHost, type PanelSize } from "@/computer-use/panel"
 import { PANEL_PLACES, type PanelPlace } from "@/computer-use/annotate"
 import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
+import { pageArgs, type PageDeps } from "@/computer-use/page-dom"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "page"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -151,6 +152,8 @@ export interface ComputerDeps {
   mouse?(step: MouseStep, at: { x: number; y: number }, button: MouseButton, modifiers: string[]): Promise<{ error: string | null }>
   /** A key with its modifiers down and left there, or up (#3457). */
   keyStep?(step: "down" | "up", keys: string): Promise<{ error: string | null }>
+  /** Page changes in the agent Chrome over CDP (#3027); unset: not here. */
+  page?: PageDeps
 }
 
 export type MouseStep = "down" | "move" | "up"
@@ -525,6 +528,10 @@ export async function handleComputer(
     }
     return done({ drawn: res.ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
   }
+
+  // The page itself, in the agent Chrome (#3027): client side only, like
+  // a mark, so any agent may. The drawn cursor moves with it.
+  if (action === "page") return pageAction(deps, body, { agentId, style, refuse, done, now, narrate })
 
   if (action === "show") {
     const panel = deps.panel
@@ -1306,6 +1313,39 @@ function clickHow(body: Record<string, unknown>): { button?: Exclude<MouseButton
 type Refuse = (error: string, status?: number) => Reply
 type Done = (out: Record<string, unknown>, timings: Record<string, number>) => Reply
 
+/** The drawn cursor's glide to the element before a carry starts. */
+export const CARRY_LEAD_MS = 400
+
+async function pageAction(deps: ComputerDeps, body: Record<string, unknown>, c: {
+  agentId: string; style: FocusStyle | undefined; refuse: Refuse; done: Done; now: () => number; narrate: () => void
+}): Promise<Reply> {
+  if (!deps.page) return c.refuse("Page changes are not available on this computer.", 501)
+  const args = pageArgs(body)
+  if ("error" in args) return c.refuse(args.error, 400)
+  const t = c.now()
+  const tab = await deps.page.front()
+  if (!tab) {
+    return c.refuse("Page changes need the agent Chrome (scripts/agent-chrome.sh) with a web page in front. " +
+      "For other windows, point or draw instead.", 503)
+  }
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  if (args.verb !== "restore") c.narrate()
+  // A carry starts moving after `lead` ms: the cursor glides onto the
+  // element first, then both travel together.
+  const r = await deps.page.run(tab, args.verb === "carry" ? { ...args, lead: CARRY_LEAD_MS } : args)
+  if (!r.ok) return c.refuse(r.error ?? "The page did not change.", r.error?.startsWith("Nothing on the page") ? 404 : 502)
+  if (args.verb !== "restore") {
+    const p = deps.pointer(c.agentId)
+    const look = { highlight: true, ...(c.style ? { style: c.style } : {}) }
+    if (r.from) p.moveTo(r.from, look)
+    if (r.to) { await sleep(CARRY_LEAD_MS); p.moveTo(r.to, look) }
+    if (args.label) p.say(args.label)
+  }
+  return c.done({ page: { do: args.verb, url: tab.url, ...(r.label ? { label: r.label } : {}), ...(r.from ? { from: r.from } : {}),
+    ...(r.to ? { to: r.to } : {}), ...(r.undone !== undefined ? { undone: r.undone } : {}), ...(args.seconds ? { seconds: args.seconds } : {}) } },
+  { cdpMs: c.now() - t })
+}
+
 export interface Placed { app: string; title: string; display: string; tile: string | null; rect: Rect }
 
 /** The window an app has, waiting for one when the app is started here. */
@@ -1559,6 +1599,12 @@ export function describeComputer(data: any, status: number): string {
     case "zoom": return `Zoomed ${data.zoomed}${data.steps > 1 ? ` ${data.steps} times` : ""}${data.app ? ` in ${data.app}` : ""} (${data.via})${ms}.`
     case "menu": return `Chose ${data.clicked}${data.app ? ` in ${data.app}` : ""}${ms}.`
     case "undo": return `Undid ${data.undone} in ${data.app}${ms}.`
+    case "page": {
+      const pg = data.page
+      if (pg.do === "restore") return `Put the page back as it was (${pg.undone} change${pg.undone === 1 ? "" : "s"} undone)${ms}.`
+      const what = pg.do === "carry" ? `Carrying "${pg.label}" from ${r(pg.from)} to ${r(pg.to)}` : `Outlined "${pg.label}" at ${r(pg.from)}`
+      return `${what} on ${pg.url}${ms}. Only this tab's view changed; it is undone after ${pg.seconds} s, by do: restore, or by a reload.`
+    }
     case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.`
       : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.`
       : `Selected "${data.selected}" in ${data.app}${ms}.`
