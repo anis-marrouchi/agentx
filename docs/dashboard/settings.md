@@ -266,6 +266,22 @@ If writing down what you said fails (a network drop, a provider error), it is tr
 
 Agent voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: after the silence that ends your turn (the line names it, such as `after 2000 ms of silence`), the time to the written words, to the agent's start, to its first words and to the first sound. Your words start being written down during the pause, and the line ends with `(written down during the pause)` when that text was used. A cut-in line, or a `voice played, no cut-in` line when you spoke only after the voice ended, gives the loudest microphone level heard while it played and the level speech had to pass to cut in.
 
+**How fast agent voice answers, week by week.** When a talk ends, AgentX saves, for each turn you spoke and the agent answered, the time from the end of your speech to its first words and the tokens its run read. Nothing you said is saved. The aim is first words within 2 to 3 seconds ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902)). `GET /voice/live/speed` on the daemon (`http://127.0.0.1:18800` unless you changed `node.bind`) gives the last 7 days, or the days you name with `?from=2026-12-14&to=2026-12-20`: `turns`, `firstWordsMedianMs`, `firstWordsP90Ms`, `within3sPercent` (the share of turns with first words within 3 seconds) and `readTokensMedian`. Turns where the agent worked the screen itself count too, so they raise the median. Talks from before this change have no turns saved. To follow it as a [tracked number](../jobs/numbers.md), give the number an `http-json` source:
+
+```json
+"voice-first-words": {
+  "name": "Agent voice: median time to first words",
+  "owner": "pm-agent",
+  "unit": "ms",
+  "target": 3000,
+  "direction": "down",
+  "rhythm": "weekly",
+  "source": { "kind": "http-json", "url": "http://127.0.0.1:18800/voice/live/speed?from={start}&to={end}", "path": "firstWordsMedianMs" }
+}
+```
+
+A week with no answered turns has no value, so the reading fails with a reason and is not recorded as 0.
+
 ### Voice providers for each job
 
 Voice does three jobs: the **live talk**, **speech to text** (writing down what you say) and **text to speech** (saying the agent's words). Each job picks a provider, then a model and a voice from that provider's list. The providers are:
