@@ -243,7 +243,10 @@ function run(argv) {
   return ''
 }`
 
-export function macAppBehind(skip: string): Promise<string | null> {
+/** Through the warm helper (#3633), else osascript, which takes ~0.3 s to start. */
+export async function macAppBehind(skip: string, call: (argv: string[]) => Promise<HelperReply> = residentCall): Promise<string | null> {
+  const r = await call(["front", "--skip", skip])
+  if (!r.error) return String(r.out.behind ?? "") || null
   return new Promise((resolve) => {
     execFile("osascript", ["-l", "JavaScript", "-e", BEHIND_JS, skip], { timeout: 3_000 }, (err, out) =>
       resolve(err ? null : String(out).trim() || null))

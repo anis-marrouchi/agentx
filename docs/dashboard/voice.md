@@ -1618,7 +1618,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "press left", "move right", "up arrow", "swipe down" | Presses that arrow key in the app in front, for example to play a game. "move up" and "move down" scroll instead | Yes |
 | "press command shift 4", "hit control c", "press escape", "press page down" | Presses the keys you name, in the app in front. A combination needs a modifier (command, shift, option, control). A combination with Enter or Delete, and a shortcut that leaves or closes the app, go to the agent instead | Yes |
 | "select all", "copy", "cut", "paste", "undo", "redo" | Presses the matching shortcut in the app in front. "Select all, copy" (two different shortcuts) goes to the agent | Yes |
-| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
+| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page", "keep scrolling" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
 | "minimize this window", "close this window", "full screen", "maximize the window", "minimize the Notes window" | Minimizes, closes, maximizes (fills the screen but keeps the menu bar and Dock) or makes full screen the window of the app in front, or of the app you name. "Close" needs the word "window". If the AgentX orb is in front, the window behind it is used, never the orb's own. A window with unsaved work asks to save first, and you hear that. In a live talk, closing waits for 1 second of quiet after your last word, so a short pause mid-sentence does not close it | Yes |
@@ -1659,7 +1659,7 @@ On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`. 
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
-Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`.
+Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`. A scroll counts as done when the page starts to move. If scrolls stay slow after an update, the desktop helper on your Mac may be older than AgentX: open Terminal and run `agentx desktop install`.
 
 In `act` mode, the agent now does each step first and says it while it moves on, so its voice never holds up the clicks. With [presence mode](#presence-mode) on, the fast model is also started while the seat decides, so the first step comes sooner.
 

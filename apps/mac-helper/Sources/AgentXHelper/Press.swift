@@ -257,6 +257,40 @@ enum Press {
         return ["ok": true, "scrolled": true]
     }
 
+    /// The wheel of a `glide` still turning after its answer.
+    private static let gliding = DispatchGroup()
+
+    /// The voice's scroll of the front window (#3633), in one call: the
+    /// pointer to its middle (--lower: lower in the same column), then the
+    /// wheel. Answers when the window first moves, not when the glide ends,
+    /// and says `changed` false when nothing moved within --settle. Only
+    /// that window is watched, so the orb moving on top of it is no scroll.
+    static func glide(_ a: Argv) throws -> [String: Any] {
+        let dx = Int32(a.flag("dx") ?? "0") ?? 0, dy = Int32(a.flag("dy") ?? "0") ?? 0
+        guard let win = Target.resolve(), let element = win.window, let frame = Target.frame(element) else {
+            throw Refusal(message: "no window in front to scroll")
+        }
+        let id = Target.number(pid: win.app.processIdentifier, frame: frame)
+        Pointer.move(x: frame.minX, y: frame.minY, width: frame.width,
+                     height: a.has("lower") ? frame.height * 1.5 : frame.height, instant: true)
+        let sample = { Vision.quickGrid(frame, window: id) }
+        let first = sample()
+        DispatchQueue.global(qos: .userInteractive).async(group: gliding) { Typer.scroll(dx: dx, dy: dy) }
+        // No Screen Recording: scrolled, and not known whether it moved.
+        guard first != nil else { return ["ok": true, "scrolled": true, "changed": NSNull()] }
+        let changed = watch(settle: Double(a.flag("settle") ?? "") ?? 1.2, first: first, sample: sample)
+        return ["ok": true, "scrolled": true, "changed": changed as Any]
+    }
+
+    /// The app in front, and with --skip the app of the first window that
+    /// is not that one's (the app behind AgentX's orb, #3476).
+    static func front(_ a: Argv) throws -> [String: Any] {
+        guard let app = NSWorkspace.shared.frontmostApplication?.localizedName else { throw Refusal(message: "no app in front") }
+        var reply: [String: Any] = ["ok": true, "app": app]
+        if let skip = a.flag("skip") { reply["behind"] = Target.behind(Target.onScreen(), skip: skip) ?? "" }
+        return reply
+    }
+
     /// The resident helper (#3626): one process for every key, click and
     /// point. A line in, {"id", "argv"}; a line out, the verb's own answer
     /// with the same id. Started fresh, a helper spends ~0.8 s per checked
@@ -276,6 +310,9 @@ enum Press {
                 let argv = Argv(list: (obj["argv"] as? [String]) ?? [])
                 DispatchQueue.main.async { last = Date() }
                 var reply: [String: Any]
+                // The wheel goes where the pointer is: nothing else acts
+                // before the last glide is over (at most ~160 ms).
+                if argv.list.first != "front" { gliding.wait() }
                 do {
                     switch argv.list.first ?? "" {
                     case "key": reply = try key(argv, resident: true)
@@ -285,8 +322,10 @@ enum Press {
                     case "read": reply = try read(argv)
                     case "press": reply = try press(argv, resident: true)
                     case "scroll": reply = try scroll(argv, resident: true)
+                    case "glide": reply = try glide(argv)
+                    case "front": reply = try front(argv)
                     case "ping": reply = ["ok": true]
-                    default: throw Refusal(message: "serve answers key, click, press, point, window, read and scroll; run \"\(argv.list.first ?? "")\" on its own")
+                    default: throw Refusal(message: "serve answers key, click, press, point, window, read, scroll, glide and front; run \"\(argv.list.first ?? "")\" on its own")
                     }
                 } catch let r as Refusal {
                     reply = ["ok": false, "error": r.message]
