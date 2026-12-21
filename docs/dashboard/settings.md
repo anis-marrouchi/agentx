@@ -256,6 +256,8 @@ So that it answers fast, the lighter model has no tools of its own except the sc
 
 **Your other runs during a talk.** On Gemini Live, when another of your agents' runs ends during the talk, the voice hears one short line, such as "Reviewer finished the scheduled job nightly-check in 42 s." or "Reviewer failed a workflow step after 2 min: …". Voice talks and runs stopped by a cut-in are left out. When one of your requests is done, dropped, blocked, waiting or stalled, the voice hears that too, such as 'Reviewer's request "Check the nightly report" is blocked.' A request moving to working is left out: the run's own steps say that. The log shows `other run news (… chars)` for both.
 
+**Agent voice hears steps and other runs too.** Agent voice now gets the same step words as Gemini Live ([#3572](https://github.com/anis-marrouchi/agentx/issues/3572)). It says each step with what it acts on, such as "Running a command: Run the tests.", when that is plain words. When it is a command, a path or a search pattern, it says the step's label alone ("Searching files."). It does not read out what a step found. Instead, your next turn carries the work's last 4 steps, each with its time since the hand-over and what it acted on and found, so "what is it doing now?" gets the real answer. The same lines as above about your other runs and requests are kept, the last 5, and handed to your next turn once. The log shows `other run news (… chars)`. Talking to the running work is still Gemini Live only.
+
 **The voice says only what really happened.** The voice tells only the steps and the answer it received from the agent. With no new step, it says the work is still going on. It never says it is opening or checking something it did not hand over ([#3524](https://github.com/anis-marrouchi/agentx/issues/3524)). Each task the voice hands over goes to the agent in its own chat, the same one Agent voice uses for its hand-overs, so a reply still running from an earlier talk cannot hold it up. If the agent has not started after 5 seconds, the voice hears "Not started yet." and can tell you so. To check a talk, search the daemon log for `unconfirmed claim`. That line marks a turn where the voice said it was doing something while nothing was handed over or running. It also marks a turn where the voice gave a result of its own, such as "nothing went through yet", when nothing was handed over and no answer came back from the agent. In that case your question is sent to the agent anyway, and the voice tells you the real answer and corrects what it said before ([#3533](https://github.com/anis-marrouchi/agentx/issues/3533)).
 
 **Replies are written to be heard.** With Agent voice, the agent is told that its answer will be spoken. It answers in a few short sentences, one idea each, with no lists, headings, links, file names or ids ([#3545](https://github.com/anis-marrouchi/agentx/issues/3545)). If some formatting still gets through, it is cleaned before it is spoken, in the answer and in the agent's own words between steps. List marks, bold, headings and code marks are dropped. A link is said by its words only. A table is read row by row. A file path or file name becomes "a file". A "Sources" list of links is not said at all. The text on screen keeps its formatting.
@@ -265,6 +267,22 @@ So that it answers fast, the lighter model has no tools of its own except the sc
 If writing down what you said fails (a network drop, a provider error), it is tried once more, then with the other provider that can hear (ElevenLabs or OpenAI) when its key is set; only then does the voice say it did not catch that. The log shows `speech to text failed on … trying again` or `trying OpenAI`. A cloud try with no answer after 4 seconds counts as failed (`no answer in 4000 ms`), so the next try starts. A long turn gets more time: 0.4 seconds per second you spoke, up to 10 seconds. Hearing on this computer has no such limit.
 
 Agent voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: after the silence that ends your turn (the line names it, such as `after 2000 ms of silence`), the time to the written words, to the agent's start, to its first words and to the first sound. Your words start being written down during the pause, and the line ends with `(written down during the pause)` when that text was used. A cut-in line, or a `voice played, no cut-in` line when you spoke only after the voice ended, gives the loudest microphone level heard while it played and the level speech had to pass to cut in.
+
+**How fast agent voice answers, week by week.** When a talk ends, AgentX saves, for each turn you spoke and the agent answered, the time from the end of your speech to its first words and the tokens its run read. Nothing you said is saved. The aim is first words within 2 to 3 seconds ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902)). `GET /voice/live/speed` on the daemon (`http://127.0.0.1:18800` unless you changed `node.bind`) gives the last 7 days, or the days you name with `?from=2026-12-14&to=2026-12-20`: `turns`, `firstWordsMedianMs`, `firstWordsP90Ms`, `within3sPercent` (the share of turns with first words within 3 seconds) and `readTokensMedian`. Turns where the agent worked the screen itself count too, so they raise the median. Talks from before this change have no turns saved. To follow it as a [tracked number](../jobs/numbers.md), give the number an `http-json` source:
+
+```json
+"voice-first-words": {
+  "name": "Agent voice: median time to first words",
+  "owner": "pm-agent",
+  "unit": "ms",
+  "target": 3000,
+  "direction": "down",
+  "rhythm": "weekly",
+  "source": { "kind": "http-json", "url": "http://127.0.0.1:18800/voice/live/speed?from={start}&to={end}", "path": "firstWordsMedianMs" }
+}
+```
+
+A week with no answered turns has no value, so the reading fails with a reason and is not recorded as 0.
 
 ### Voice providers for each job
 

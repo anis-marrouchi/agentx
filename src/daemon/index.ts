@@ -188,6 +188,7 @@ import { checkNumber } from "@/numbers/goal-check"
 import { DEFAULT_NUMBER_SETTINGS, readDueNumbers, syncConfigNumbers } from "@/numbers/sweep"
 import { shellRunner } from "@/numbers/sources"
 import { handleNumbersApi } from "@/numbers/daemon-api"
+import { parsePeriod } from "@/numbers/model"
 import { raiseMissedTwiceCards } from "@/numbers/review"
 import { numberReviewerMessage } from "@/approvals/origin"
 import {
@@ -359,6 +360,7 @@ import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
+import { cdpPage } from "@/computer-use/page-dom"
 import { PanelHost } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
@@ -2029,6 +2031,7 @@ export class AgentXDaemon {
       mouse: process.platform === "darwin" ? macMouse : undefined,
       keyStep: process.platform === "darwin" ? macKeyStep : undefined,
       apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
+      page: cdpPage(),
       log: (m) => this.log(m),
     }
   }
@@ -6021,7 +6024,7 @@ export class AgentXDaemon {
           return this.registry.offerToRun(agent, c.channel, c.chatId, message, "The owner, through the live voice (answer in your next words; they are said to him)")
         },
         // The owner's other runs ending, and his requests changing state,
-        // during a Gemini talk (#3565).
+        // during a Gemini (#3565) or Claude voice (#3572) talk.
         otherRuns: (on) => {
           const bus = getAgentEventBus()
           const fn = (e: Parameters<typeof otherRunLine>[1]) => { const line = otherRunLine(this.config, e); if (line) on(line) }
@@ -11449,6 +11452,17 @@ export class AgentXDaemon {
         // the Test button, which opens a Qwen Live session and closes it.
         case "GET /voice/live/usage": {
           this.json(res, 200, { sessions: this.liveUsage.list(20), last30DaysSeconds: this.liveUsage.total(), last30DaysPhoneSeconds: this.liveUsage.total(undefined, "phone") })
+          break
+        }
+
+        // How fast Claude voice answered (#2902): ?from=&to= whole days, both
+        // inclusive (a tracked number's {start} and {end}); default the last 7 days.
+        case "GET /voice/live/speed": {
+          const q = new URL(req.url || "/", "http://local").searchParams
+          const now = Date.now()
+          const window = q.get("from") ? parsePeriod(q.get("from"), q.get("to")) : { start: now - 7 * 86_400_000, end: now }
+          if ("error" in window) { this.json(res, 400, { error: window.error }); break }
+          this.json(res, 200, { from: new Date(window.start).toISOString(), to: new Date(window.end).toISOString(), ...this.liveUsage.speed(window.start, window.end) })
           break
         }
 
