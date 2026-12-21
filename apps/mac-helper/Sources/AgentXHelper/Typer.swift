@@ -261,8 +261,8 @@ enum Typer {
             if quick { Burst.wait(Double.random(in: 0.02...0.03)) } else { Thread.sleep(forTimeInterval: Double.random(in: 0.05...0.09)) }
             post(b.up, p, b, mods, source: source, clickState: Int64(i))
             // Inside the system double-click interval, or the second click
-            // starts a new sequence.
-            if i < clicks { Thread.sleep(forTimeInterval: 0.08) }
+            // starts a new sequence. Burst.wait: Thread.sleep made 80 ms ~300 ms.
+            if i < clicks { Burst.wait(0.08) }
         }
     }
 
@@ -296,7 +296,9 @@ enum Typer {
             CGEvent(scrollWheelEvent2Source: source, units: .pixel,
                     wheelCount: 2, wheel1: stepY, wheel2: stepX, wheel3: 0)?
                 .post(tap: .cghidEventTap)
-            Thread.sleep(forTimeInterval: 0.016)
+            // Burst.wait: Thread.sleep ran ~4× long here (10 steps took
+            // ~600 ms, not ~160 ms), the slowest part of a voice scroll (#3457).
+            Burst.wait(0.016)
         }
     }
 
