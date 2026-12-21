@@ -77,8 +77,73 @@ const callbacks = () => callStore.list({ limit: 200 }).filter((c) => c.origin ==
 const rings = () => notices.filter((n) => n.ring?.state === "ringing")
 
 describe("call-back settings", () => {
-  it("defaults: on, 3 minutes, quiet in Focus, a 10-minute pause after a hang-up (#3079)", () => {
-    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true, pauseAfterHangupSeconds: 600 })
+  it("defaults: on, 3 minutes, quiet in Focus, a 10-minute pause after a hang-up (#3079) and after a missed call (#2854)", () => {
+    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true, pauseAfterHangupSeconds: 600, pauseAfterMissedSeconds: 600 })
+  })
+})
+
+// #2854: pm-agent rang the phone again 2 to 8 minutes after each missed
+// call-back (2026-12-08). After a ring goes unanswered, the next call-back
+// of that agent waits; the ones in that time join it, so it rings once.
+describe("pause after a missed call-back (#2854)", () => {
+  async function missOne(): Promise<void> {
+    const id = ask()
+    waitOn(id)
+    await settle()
+    now += cfg.ringSeconds * 1000
+    await calls.sweep()
+  }
+
+  it("the next call-back waits out the pause, the ones meanwhile join it, then it rings once", async () => {
+    await calls.ringing()
+    await missOne()
+    const [first] = callbacks()
+    expect(first).toMatchObject({ status: "missed", note: "not answered", endedAt: now })
+    const missedAt = now
+    expect(rings()).toHaveLength(1)
+
+    now += 2 * MIN
+    const a = ask(); waitOn(a); await settle()
+    now += 3 * MIN
+    const b = ask(); waitOn(b); await settle()
+    const waiting = callbacks().filter((c) => c.id !== first.id)
+    expect(waiting).toHaveLength(1)
+    expect(waiting[0]).toMatchObject({ status: "later", note: "waits: the owner just missed a call from this agent", ringAgainAt: missedAt + 600_000 })
+    expect(waiting[0].about!.map((r) => r.id).sort()).toEqual([a, b].sort())
+    expect(rings()).toHaveLength(1)
+    expect(logs.some((l) => l.includes("the owner just missed a call from this agent"))).toBe(true)
+
+    now = missedAt + 600_000
+    await calls.sweep()
+    expect(calls.get(waiting[0].id)).toMatchObject({ status: "ringing", note: null })
+    expect(rings()).toHaveLength(2)
+  })
+
+  it("another agent's call-back is not held by it", async () => {
+    await calls.ringing()
+    await missOne()
+    const other = ask({ agentId: "ops" }); waitOn(other); await settle()
+    expect(callbacks().find((c) => c.agentId === "ops")!.status).toBe("ringing")
+  })
+
+  it("a call-back held without ringing (Focus) starts no pause", async () => {
+    await calls.ringing()
+    inFocus = true
+    const held = ask(); waitOn(held); await settle()
+    expect(callbacks()[0]).toMatchObject({ status: "missed", ringOn: "notice" })
+    inFocus = false
+    now += 2 * MIN
+    const next = ask(); waitOn(next); await settle()
+    expect(callbacks().find((c) => c.about![0].id === next)!.status).toBe("ringing")
+  })
+
+  it("0 turns it off", async () => {
+    cfg = callsSchema.parse({ callback: { pauseAfterMissedSeconds: 0 } })
+    await calls.ringing()
+    await missOne()
+    now += 2 * MIN
+    const next = ask(); waitOn(next); await settle()
+    expect(callbacks().find((c) => c.about![0].id === next)!.status).toBe("ringing")
   })
 })
 
@@ -444,7 +509,12 @@ describe("Focus (C2)", () => {
 })
 
 describe("never lost (C5)", () => {
+  // These ring every few minutes to fill calls.maxPerHour: the pause after
+  // a missed call (#2854) has its own tests below.
+  const noMissedPause = (c: object = {}) => callsSchema.parse({ ...c, callback: { pauseAfterMissedSeconds: 0 } })
+
   it("five waiting on him in an hour from one agent: five reach the owner", async () => {
+    cfg = noMissedPause()
     await calls.ringing()
     const ids = [ask(), ask(), ask(), ask(), ask()]
     for (const id of ids) {
@@ -478,7 +548,7 @@ describe("never lost (C5)", () => {
   }
 
   it("call-backs that rang count toward the agent's own calls", async () => {
-    cfg = callsSchema.parse({ allow: ["*"] })
+    cfg = noMissedPause({ allow: ["*"] })
     await calls.ringing()
     for (let i = 0; i < cfg.maxPerHour; i++) { await doneRingsOut(); now += 5 * MIN }
     const r = await ownCalls().request({ agentId: "coder", reason: "Need you" }, { taskId: "t" })
@@ -487,7 +557,7 @@ describe("never lost (C5)", () => {
   })
 
   it("held call-backs do not keep the limit full: the agent's own call goes through", async () => {
-    cfg = callsSchema.parse({ allow: ["*"] })
+    cfg = noMissedPause({ allow: ["*"] })
     await calls.ringing()
     const start = now
     for (let i = 0; i < cfg.maxPerHour; i++) { await doneRingsOut(); now += 5 * MIN }
