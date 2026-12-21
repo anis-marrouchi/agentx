@@ -25,6 +25,7 @@ import {
   Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger,
   buttonVariants, cn,
 } from "../ui"
+import { helperRows, type HelperRow } from "../helper-plans"
 
 /** An agent's display name by its id, from the live snapshot the shell
  *  keeps under LIVE_KEY. It opens no stream of its own, so it works where
@@ -273,6 +274,39 @@ export function RequestsBlock({ items, now = Date.now() }: { items: WaitingItem[
   )
 }
 
+/** What the decision helper would do today, folded under the list (#2499
+ *  part 4, M5). Shadow only: it says so, and nothing here acts. */
+export function WouldDecide({ rows, defaultOpen = false }: { rows: HelperRow[]; defaultOpen?: boolean }) {
+  const nameOf = useAgentNameOf()
+  if (!rows.length) return null
+  return (
+    <Collapsible defaultOpen={defaultOpen} data-waiting="would-decide" className="flex flex-col gap-2">
+      <CollapsibleTrigger className="group flex items-center gap-2 rounded-md px-1 py-1 text-left text-[13px] font-medium can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Icon name="chevron-right" className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90 reduce-effects:transition-none" />
+        <span>Would decide</span>
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">{rows.length}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-2">
+        <p className="px-1 text-xs text-muted-foreground">The decision helper is trying this out. Nothing was answered or changed: this is what it would do.</p>
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <a href={waitingHref(r.key)} data-would-item={r.key} className="flex items-start gap-3 px-3 py-2.5 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-[13px]">{r.title}</span>
+                  <span className="text-xs text-foreground">{r.would}</span>
+                  {r.why ? <span className="text-xs text-muted-foreground">{r.why}</span> : null}
+                </span>
+                <span className="hidden max-w-[120px] truncate pt-px text-xs text-muted-foreground sm:block">{r.agent ? nameOf(r.agent) : ""}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 /** A waiting item's agent, the filter's key. */
 const agentOf = (i: WaitingItem) => i.agent
 
@@ -334,7 +368,10 @@ export function WaitingPane({ open, by = null, phoneBar }: { open: string | null
             : !item ? <EmptyState title="No longer waiting" action={<a className="text-sm text-link hover:underline" href={waitingHref()}>Waiting on you</a>}>It was answered, put off for later, or it expired.</EmptyState>
             : <WaitingDetail item={item} copies={copies} onAsk={setAsking} />
         ) : (
-          <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+          <div className="flex flex-col gap-4">
+            <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+            {list && !q.isError ? <WouldDecide rows={helperRows(q.data?.helper, live)} /> : null}
+          </div>
         )}
       </div>
     </section>
