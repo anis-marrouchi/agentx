@@ -159,7 +159,13 @@ case "capture":
         let sample = { Vision.snapshot(region).flatMap { Vision.grid($0) } }
         let baseline = untilChanged ? sample() : nil
         if untilChanged && baseline == nil { fail("capture failed — check Screen Recording permission") }
-        if args.contains("--armed") { FileHandle.standardError.write("armed\n".data(using: .utf8)!) }
+        if args.contains("--armed") {
+            // The region first, on its own line: a caller watching the
+            // front window aims there without a screenshot of its own
+            // (#3457). A caller from before reads only the armed line.
+            let r = "region \(region.minX) \(region.minY) \(region.width) \(region.height)\narmed\n"
+            FileHandle.standardError.write(r.data(using: .utf8)!)
+        }
         var o = Watch.Options()
         if let v = Double(flag("threshold") ?? "") { o.threshold = v }
         if let v = Double(flag("interval") ?? "") { o.interval = v / 1000 }

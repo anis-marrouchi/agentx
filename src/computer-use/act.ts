@@ -109,39 +109,47 @@ export async function scrollChecked(
   }
   const capture = deps.capture ?? captureShot
   const settings = deps.settings ?? DEFAULT_SCREEN
-  let over = rect
-  if (!over) {
+  const usable = (b: Box | null | undefined): Box | null => b && b.width > 0 && b.height > 0 ? b : null
+  // The front window, from a screenshot: only for a helper from before
+  // the watch said where it looks (#3457).
+  const frontWindow = async (): Promise<Box | null> => {
     try {
       const shot = await capture({ kind: "window" }, {}, { settings, maxPixels: 10_000 })
       rmSync(shot.path, { force: true })
-      if (shot.region.width > 0 && shot.region.height > 0) over = shot.region
-    } catch { /* not watchable: scroll where the mouse is, as before */ }
+      return usable(shot.region)
+    } catch { return null }
   }
-  if (!over) return act(text, null)
-  const box = over
-  // Arm a watch on the box, turn the wheel over `aim`, take the first frame
-  // that differs. False only when the watch ran and saw nothing move.
-  const turn = async (aim: Box): Promise<{ err: string | null; moved: boolean }> => {
-    let arm!: () => void
-    const armed = new Promise<void>((r) => { arm = r })
-    const watch = capture({ kind: "rect", ...box }, { untilChanged: true, onArmed: () => arm() }, {
+  // Arm a watch on `watched` (the front window when null), turn the wheel
+  // over `aim` (the watched region when null), take the first frame that
+  // differs. One process finds the window and watches it: a screenshot
+  // first cost 85–100 ms before the wheel turned (#3457). `moved` is false
+  // only when the watch ran and saw nothing move.
+  const turn = async (watched: Box | null, aim: Box | null): Promise<{ err: string | null; moved: boolean; box: Box | null }> => {
+    let arm!: (seen: Box | undefined) => void
+    const armed = new Promise<Box | undefined>((r) => { arm = r })
+    const watch = capture(watched ? { kind: "rect", ...watched } : { kind: "window" }, { untilChanged: true, onArmed: (seen) => arm(seen) }, {
       settings: { ...settings, timeoutMs: SCROLL_CHECK_MS }, maxPixels: 40_000,
     })
     watch.catch(() => undefined)
-    await Promise.race([armed, watch.then(() => undefined, () => undefined)])
-    const err = await act(text, aim)
+    // null: the watch failed before arming (no window, no Screen Recording).
+    const seen = await Promise.race([armed, watch.then(() => null, () => null)])
+    const box = watched ?? (seen === null ? null : usable(seen) ?? await frontWindow())
+    // Not watchable: scroll where the mouse is, as before.
+    if (!box) return { err: await act(text, null), moved: true, box: null }
+    const err = await act(text, aim ?? box)
     const shot = await watch.catch(() => null)
     if (shot) rmSync(shot.path, { force: true })
-    return { err, moved: shot?.changed !== false }
+    return { err, moved: shot?.changed !== false, box }
   }
-  let r = await turn(box)
+  let r = await turn(rect, null)
   // Aimed by us, not by the caller: the middle may be something that does
   // not scroll (a picture, a video), with the page below it. Try once more
   // lower down in the same middle column. Never the left side: that is the
   // sidebar in a two-pane window (Settings, Mail), and a page already at
   // its end would then scroll the sidebar and report success (#3407).
-  if (!r.err && !r.moved && !rect) {
-    r = await turn({ x: box.x + box.width / 4, y: box.y + box.height * 0.6, width: box.width / 2, height: box.height * 0.3 })
+  if (!r.err && !r.moved && !rect && r.box) {
+    const box = r.box
+    r = await turn(box, { x: box.x + box.width / 4, y: box.y + box.height * 0.6, width: box.width / 2, height: box.height * 0.3 })
   }
   if (r.err) return r.err
   if (!r.moved) return `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
