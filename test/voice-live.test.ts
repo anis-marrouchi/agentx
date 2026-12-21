@@ -692,7 +692,8 @@ describe("a live talk", () => {
     const line = logs.find((l) => l.startsWith("[voice-timing]"))!
     const [, word, mic, quiet] = /: (\d+) ms word to action, (\d+) ms mic to action .*mic quiet to words (\d+) ms/.exec(line)!.map(Number)
     expect(quiet).toBeGreaterThanOrEqual(280)
-    expect(mic - word).toBe(quiet)
+    // word and mic are read from separate clock reads and rounded: allow 1 ms.
+    expect(Math.abs(mic - word - quiet)).toBeLessThanOrEqual(1)
     s.stop("close_requested")
   })
 

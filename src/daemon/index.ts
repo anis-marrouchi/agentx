@@ -361,7 +361,7 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
-import { PanelHost } from "@/computer-use/panel"
+import { PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
@@ -6001,6 +6001,16 @@ export class AgentXDaemon {
           owner: (ctx) => operatorContext(ctx),
           isQueued: (error) => !!parseQueued(error),
         }),
+        // Caption mode (#3668): speech to the act loop, its lines on the panel.
+        caption: {
+          lesson: (agent, goal, speech) => this.voiceTalk.captionLesson(agent, goal, speech),
+          warm: (agent) => this.voiceTalk.warmLesson(agent),
+          show: async (text) => {
+            const up = this.panel.up
+            const r = await this.panel.show({ text, size: up?.size ?? "M", at: up?.at ?? "bottom", seconds: PANEL_SECONDS })
+            if (r.error) throw new Error(r.error)
+          },
+        },
         // An agent's call answered on the orb or the phone opens live on its opener.
         callOpener: (id) => this.calls?.liveOpener(id) ?? null,
         // The agent ended an idle talk and its work went on (#3076): the

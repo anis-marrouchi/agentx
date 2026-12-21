@@ -60,7 +60,7 @@ export function liveIsOn(settings: unknown): boolean {
   return liveEngineOf(settings) !== null
 }
 
-export type LiveEngine = "qwen" | "claude" | "gemini"
+export type LiveEngine = "qwen" | "claude" | "gemini" | "caption"
 
 /** The live engine GET /voice/settings names and can open, or null. */
 export function liveEngineOf(settings: unknown): LiveEngine | null {
@@ -68,7 +68,7 @@ export function liveEngineOf(settings: unknown): LiveEngine | null {
   const g = s?.general
   // liveEngine names Gemini; a daemon before #3463 gives only engine.
   const engine = g?.liveEngine ?? g?.engine
-  if (engine === "claude") return "claude"
+  if (engine === "claude" || engine === "caption") return engine
   if (engine === "gemini") {
     const list = s?.providers
     const p = Array.isArray(list) ? list.find((x: { id?: unknown }) => x?.id === "gemini") : undefined
@@ -79,7 +79,7 @@ export function liveEngineOf(settings: unknown): LiveEngine | null {
 
 /** The pill's title for a live talk. */
 export const liveTitle = (engine: LiveEngine): string =>
-  engine === "claude" ? "Agent voice" : engine === "gemini" ? "Gemini Live" : "Qwen Live"
+  engine === "claude" ? "Agent voice" : engine === "gemini" ? "Gemini Live" : engine === "caption" ? "Caption mode" : "Qwen Live"
 
 /** What the pill says during a live talk. `doing`: the step the agent is
  *  on, in plain words (#2838); a daemon without it gives none. With no
