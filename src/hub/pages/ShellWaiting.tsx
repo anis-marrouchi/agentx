@@ -200,7 +200,7 @@ export function BulkAgree({ items, onDone }: { items: WaitingItem[]; onDone?: ()
     <div data-waiting="bulk" className="flex flex-col gap-2 rounded-md border border-border px-3 py-2 text-[13px]">
       {confirm ? (
         <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="min-w-0 flex-1"><b className="font-medium">Close {n} {word} as superseded.</b> Their agents are not asked again. It cannot be taken back.</p>
+          <p className="min-w-0 flex-1"><b className="font-medium">Close {n} {word} as superseded.</b> {n === 1 ? "Its agent is" : "Their agents are"} not asked again. It cannot be taken back.</p>
           <span className="inline-flex gap-2">
             <Button variant="ghost" size="sm" disabled={done !== null} onClick={() => setConfirm(false)}>Back</Button>
             <Button size="sm" disabled={done !== null} onClick={() => void run()} data-waiting="bulk-go">{done !== null ? `Closing ${done} of ${n}…` : `Close ${n}`}</Button>
@@ -209,7 +209,7 @@ export function BulkAgree({ items, onDone }: { items: WaitingItem[]; onDone?: ()
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="min-w-0 flex-1">{n} {word} shown {n === 1 ? "was" : "were"} closed by {n === 1 ? "its agent" : "their agents"} as superseded.</p>
-          <Button size="sm" onClick={() => setConfirm(true)} data-waiting="bulk-agree">Agree with all {n}</Button>
+          <Button variant="outline" size="sm" onClick={() => setConfirm(true)} data-waiting="bulk-agree">{n === 1 ? "Agree" : `Agree with all ${n}`}</Button>
         </div>
       )}
       {failed.length ? <p role="alert" className="text-xs text-err-ink">Not closed: {failed.map((a) => `${a.title} (${a.error})`).join("; ")}</p> : null}

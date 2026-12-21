@@ -78,7 +78,8 @@ describe("chips and search (#3092)", () => {
     expect(out).toContain('data-waiting-item="request:req-s1"')
     expect(out).not.toContain('data-waiting-item="request:req-s2"')
     expect(out).not.toContain('data-waiting-item="card:c1"')
-    expect(out).toContain("Agree with all 1")
+    // One is not "all 1".
+    expect(out).toMatch(/data-waiting="bulk-agree"[^>]*>Agree<\/button>/)
     const none = html(createElement(WaitingBody, { list: { items, later: 0, errors: [] }, search: "nothing like this" }))
     expect(none).toContain("Nothing matches")
     expect(none).toContain("Show all")
