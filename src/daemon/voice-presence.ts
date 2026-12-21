@@ -100,7 +100,22 @@ export function wantsScreen(message: string): boolean {
   return asksToBeShown(message) || DO_ON_SCREEN.test(message) || ABOUT_SCREEN.test(message)
 }
 
+/** A held answer lives this long: a run of spoken keys ("left", "left", "down")
+ *  asks once, not once per key, and a switch of app is seen within a second (#3623). */
+export const FRONT_TTL_MS = 800
+let frontCache: { app: string; at: number } | null = null
+
 export async function helperFrontmostApp(): Promise<string | null> {
+  if (frontCache && Date.now() - frontCache.at < FRONT_TTL_MS) return frontCache.app
+  const app = await askFrontmostApp()
+  frontCache = app ? { app, at: Date.now() } : null
+  return app
+}
+
+/** Forget the held answer (tests, and any caller that just changed the front app). */
+export function forgetFrontmostApp(): void { frontCache = null }
+
+async function askFrontmostApp(): Promise<string | null> {
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
     const app = (JSON.parse(stdout).app as string) || null
