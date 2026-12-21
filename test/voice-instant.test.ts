@@ -340,3 +340,13 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(on.done).toEqual([])
   })
 })
+
+describe("key names are never read as a click target (#3457 per-item bench)", () => {
+  it.each(["Press forward delete.", "Press command plus.", "Press and hold the mouse.", "Press shift.", "Press command left bracket."])("%s goes to the planner", (say) => {
+    expect(instantCommand(say, () => null)).toBeNull()
+  })
+  it("a function key is a key, and a named control is still a click", () => {
+    expect(instantCommand("Press F5.", () => null)).toMatchObject({ kind: "key", keys: "f5" })
+    expect(instantCommand("Click the command palette.", () => null)).toMatchObject({ kind: "click", target: "command palette" })
+  })
+})

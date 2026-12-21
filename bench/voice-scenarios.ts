@@ -28,7 +28,8 @@
  *   pnpm voice:bench --soak 300 --audio    # Agent voice on recorded audio + Whisper
  *   pnpm voice:bench --engines claude --json
  *   pnpm voice:bench --engines claude --quick-pause 150   # voice.live.quickPauseMs (#3615)
- *   pnpm voice:bench --hold                # how long an aborted turn holds Whisper
+ *   pnpm voice:bench --parity              # one row per #3457 parity item instead of the seven
+ *   pnpm voice:bench --hold              # how long an aborted turn holds Whisper
  */
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { LiveSession, type OrbSocket } from "../src/voice/live/session"
@@ -65,6 +66,35 @@ export const SCENARIOS: Scenario[] = [
   { name: "multi-step", lines: ["Scroll down.", "Next tab.", "Copy."], gapMs: 1_200 },
   // Five presses as fast as a talk tells them apart (just over the longest pause, 600 ms).
   { name: "rapid burst", lines: ["Press left.", "Press left.", "Press left.", "Press left.", "Press left."], gapMs: 650 },
+]
+
+/** One row per #3457 parity item (the mouse and keyboard by voice, Anis 2026-12-20).
+ *  `pnpm voice:bench --parity`. A line the short path does not take shows
+ *  path "agent" or "none": it goes to the planner, and its time is not
+ *  modelled here (the live walkthrough measures it). */
+export const PARITY_SCENARIOS: Scenario[] = [
+  { name: "double-click", lines: ["Double-click Send."], gapMs: 0 },
+  { name: "right-click", lines: ["Right-click the file."], gapMs: 0 },
+  { name: "modifier-click", lines: ["Command click the link."], gapMs: 0 },
+  { name: "middle-click", lines: ["Middle click the tab."], gapMs: 0 },
+  { name: "hover", lines: ["Hover over Send."], gapMs: 0 },
+  { name: "move pointer", lines: ["Move the mouse left."], gapMs: 0 },
+  { name: "press and hold", lines: ["Press and hold the mouse."], gapMs: 0 },
+  { name: "hold modifier", lines: ["Hold the shift key."], gapMs: 0 },
+  { name: "page down", lines: ["Press page down."], gapMs: 0 },
+  { name: "home / end", lines: ["Press home."], gapMs: 0 },
+  { name: "forward delete", lines: ["Press forward delete."], gapMs: 0 },
+  { name: "F key", lines: ["Press F5."], gapMs: 0 },
+  { name: "zoom in", lines: ["Press command plus."], gapMs: 0 },
+  { name: "zoom out", lines: ["Press command minus."], gapMs: 0 },
+  { name: "dictate at cursor", lines: ["Dictate hello there."], gapMs: 0 },
+  { name: "scroll top", lines: ["Scroll to the top."], gapMs: 0 },
+  { name: "scroll a little", lines: ["Scroll down a little."], gapMs: 0 },
+  { name: "app switcher", lines: ["Switch app."], gapMs: 0 },
+  { name: "Spotlight", lines: ["Open Spotlight."], gapMs: 0 },
+  { name: "Mission Control", lines: ["Mission Control."], gapMs: 0 },
+  { name: "next space", lines: ["Next space."], gapMs: 0 },
+  { name: "drag window", lines: ["Drag the window left."], gapMs: 0 },
 ]
 
 /** One spoken line, timed. `ms`: last word to action done; `startMs`: to the
@@ -522,7 +552,7 @@ async function main(): Promise<void> {
     if (runs > 0) {
       log(`Voice scenarios: ${engines.join(", ")}; ${runs} runs each; Agent voice speech to text ${claudeOpts.worker ? `real Whisper ${model} on recorded audio` : `${sttMs} ms (modelled)`}${quickPauseMs ? `; quick pause ${quickPauseMs} ms` : ""}; actions modelled (ACTION_MS)\n`)
       log(`${"scenario".padEnd(16)} ${"engine".padEnd(7)} ${"line".padEnd(22)} ${"to start".padStart(8)} ${"to done".padStart(8)} ${"bar".padStart(5)}  path`)
-      for (const sc of SCENARIOS) for (const e of engines) {
+      for (const sc of args.includes("--parity") ? PARITY_SCENARIOS : SCENARIOS) for (const e of engines) {
         const all: Timed[][] = []
         for (let r = 0; r < runs; r++) all.push(await runScenario(e, sc, claudeOpts))
         all[0].forEach((t, i) => {
