@@ -1553,6 +1553,31 @@ Ask an agent "show 'Meeting with Sami at 3 pm 🎉' big on my screen" and it put
 
 When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent on the orb's Agent voice, the line is said at once, while the pointer moves, in the same words as the bubble; it waits only for a sentence already playing, and stops when you start speaking. On Gemini Live or Qwen Live, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent. Click, scroll, open and draw take the same kind of line (`say`): it shows in the bubble and is said as the action starts, and the result tells the agent not to say it again.
 
+#### The agent changes the web page
+
+On a web page in the agent Chrome (started with `scripts/agent-chrome.sh`), an agent can change what the page shows while it explains it. Ask "show me where the README is" and it outlines the README on the page, with a label. Ask "move the Code button next to the README" and the button slides there while the pointer moves with it.
+
+- **annotate** draws an outline round a part of the page, with an optional label. The outline is part of the page, so it scrolls with it.
+- **carry** lifts a part of the page and slides it to another part, or to a place on the screen. The pointer starts on it and moves to the new place as it slides.
+- **restore** puts the page back as it was at once.
+
+The agent names the part of the page by its words (the text you see, or the button's name), not by code. If no part has those words, it is told so and nothing changes.
+
+Safety limits:
+
+- Only what this tab shows changes. The agent cannot click, send a form, type in a field, load anything, or read or write cookies or stored data through this. It runs only fixed scripts that ship with AgentX, never code the model writes.
+- Every change is undone after 60 seconds unless the agent gives another time, up to 10 minutes. Reloading the page also puts it back.
+- It works only on the tab in front in the agent Chrome. On any other window the agent is told "page changes need the agent Chrome" and can point or draw instead.
+- While someone else holds the floor (a demo, a recording), the agent cannot change the page.
+
+**Check it worked:** in the agent Chrome, open a page and ask an agent to outline a word you can see. The outline shows round it. Say "put it back" or reload: the page is as before.
+
+**If something is wrong:**
+
+- "Page changes need the agent Chrome": start it with `scripts/agent-chrome.sh` and bring a web page (`http` or `https`) to the front. Chrome's own pages (settings, new tab) do not count.
+- "Nothing on the page reads …": the words are not on the page, or they are spelled differently. Ask with the exact words you see.
+- The agent Chrome listens on port 9222. If yours uses another port, set `AGENTX_CHROME_PORT` for the daemon.
+
 ### Start a lesson from the terminal
 
 1. **Terminal:** run the lesson. This example opens Numbers and teaches in your assistant agent's voice:

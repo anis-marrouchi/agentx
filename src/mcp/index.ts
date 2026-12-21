@@ -959,17 +959,20 @@ const TOOLS = [
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "watch: app keeps one live stream of that app's windows open (only them, cropped, up to 4 frames a second, and only frames that changed are kept), ending by itself after seconds; frames: the changed frames of the last seconds as JPEG paths, the first whole and each later one only the area that changed, with no new screenshot wait; unwatch stops it; Notes, Messages, Mail and excluded apps are never watched. Watch when you will look at the same app again and again (a game, a long page), then read frames instead of screenshot. " +
+      "page: changes the web page itself in the agent Chrome's front tab while you animate, client side only (#3027). do annotate: an outline on the element whose words are target, text its label. " +
+      "do carry: lifts the element (target) and moves it to to (words) or toRect, your drawn cursor travelling with it. do restore: puts the page back. " +
+      "Nothing is clicked, sent or saved; every change is undone after seconds (default 60), by restore, or by a reload. Other windows: point or draw instead. " +
       "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "watch", "unwatch", "frames"] },
-        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "page", "watch", "unwatch", "frames"] },
+        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right", "middle", "back", "forward"], description: "click, hold, drag, down, move, up: which mouse button. Default left; back and forward are the side buttons." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click, hold or drag: keys held while clicking, holding or dragging, like cmd, alt or cmd+shift." },
-        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3. show: how long the panel stays, default 30, 0 until closed." },
+        seconds: { type: "number", description: "page: until the change is undone by itself, 1 to 600. Default 60. hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3. show: how long the panel stays, default 30, 0 until closed." },
         until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line. show: the words or emoji on the panel." },
@@ -990,8 +993,8 @@ const TOOLS = [
         x: { type: "number", description: "click, hover, point, scroll, drag, down, move or up: a screen point to act at, with y, instead of rect." },
         y: { type: "number", description: "With x: the screen point." },
         points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "drag: a mouse path [[x,y],…], 2 to 200 screen points: down at the first, through each, up at the last." },
-        to: { type: "string", description: "drag: the words on where it goes." },
-        toRect: { type: "object", description: "drag: {x, y, width, height} where it goes." },
+        to: { type: "string", description: "drag, page carry: the words on where it goes." },
+        toRect: { type: "object", description: "drag, page carry: {x, y, width, height} where it goes, in screen points." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
         shapes: { type: "array", items: { type: "object" }, description: "draw: up to 50 of {kind, points?, rect?, text?, color?, width?, fill?, size?, id?, style? (focus), label?, labelAt? (above|below|left|right), group?, follow? (true: the mark moves with the page when the person scrolls; not on focus or panel)}. Colours: #RRGGBB or red, orange, yellow, green, blue, purple, pink, white, black." },
         fade: { type: "number", description: "draw: seconds until these marks go by themselves. Default: they stay." },

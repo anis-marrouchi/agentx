@@ -359,6 +359,7 @@ import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
+import { cdpPage } from "@/computer-use/page-dom"
 import { PanelHost } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
@@ -2029,6 +2030,7 @@ export class AgentXDaemon {
       mouse: process.platform === "darwin" ? macMouse : undefined,
       keyStep: process.platform === "darwin" ? macKeyStep : undefined,
       apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
+      page: cdpPage(),
       log: (m) => this.log(m),
     }
   }
