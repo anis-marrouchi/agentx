@@ -25,18 +25,23 @@ jobs:
   install:
     # Release PRs only bump versions and the changelog; the push to main that
     # merges them still runs this smoke test (#3467).
-    # The macOS leg runs only after merge (push to main), on schedule or by hand,
+    # The macOS and Windows legs run only after merge (push to main), on schedule or by hand,
     # not on pull requests (Anis 2026-12-18, #3520). The matrix is built here because
     # the matrix context is not available in a job-level `if`.
     if: ${{ (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')) }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     # Own runner (#3520): the Ubuntu leg only, when repo variable CI_SELF_HOSTED_SLOW
     # is 'true' and the code is ours (not a fork PR). 'false' falls back to GitHub-hosted.
     runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && vars.CI_SELF_HOSTED_SLOW == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","agentx-ci"]' || format('"{0}"', matrix.os)) }}
-    timeout-minutes: 15
+    # Every OS gets install + build + tsc + package smoke (#2971). Unit tests run
+    # in ci.yml on Linux; Windows unit tests wait for the port in #3032.
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -48,9 +53,15 @@ jobs:
       - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - name: Build source package
         if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        # TypeScript 5.9's declaration build needs more than macOS's default heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+      - name: Typecheck
+        if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        run: pnpm typecheck
       - name: Install and exercise package
         env:
           PACKAGE_SPEC: ${{ github.event_name == 'schedule' && 'agentix-cli@latest' || inputs.package }}
