@@ -163,7 +163,7 @@ function WaitingTools({ items, chip, onChip, search, onSearch }: {
           className="min-w-0 flex-1 border-0 bg-transparent p-0 text-base outline-none placeholder:text-muted-foreground md:text-sm"
         />
       </label>
-      <div role="group" aria-label="Kind" className="flex gap-1.5 overflow-x-auto pb-0.5" data-waiting="chips">
+      <div role="group" aria-label="Kind" className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]" data-waiting="chips">
         {waitingChips(items).map((c) => (
           <button
             key={c.id} type="button" aria-pressed={chip === c.id} data-chip={c.id || "all"} onClick={() => onChip(c.id)}
