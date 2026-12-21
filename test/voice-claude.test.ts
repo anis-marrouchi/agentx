@@ -1515,6 +1515,27 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(t.work).toBe("check the release notes")
   })
 
+  it("HandoffTap: a hand-over written first is whole at SAY:, and only the SAY: line is said (#3623)", () => {
+    const t = new HandoffTap()
+    expect(t.push("HANDOFF: About the deploy | Check the deploy.\n")).toBe("")
+    expect(t.briefDone).toBe(false)
+    expect(t.push("REPLACES: 2\nSA")).toBe("")
+    expect(t.push("Y: On it, ch")).toBe("On it, ch")
+    expect(t.briefDone).toBe(true)
+    expect(t.work).toBe("About the deploy | Check the deploy.")
+    expect(t.replaces).toEqual([2])
+    expect(t.push("ecking.\nTOLD: 1")).toBe("ecking.\n")
+    expect(t.told).toEqual([1])
+    expect(t.flush()).toBe("")
+  })
+
+  it("HandoffTap: the old order (lead-in, then HANDOFF:) still works and is not briefDone", () => {
+    const t = new HandoffTap()
+    expect(t.push("On it.\nHANDOFF: X | do x")).toBe("On it.\n")
+    expect(t.briefDone).toBe(false)
+    expect(t.work).toBe("X | do x")
+  })
+
   it("HandoffTap: text that only looks like the marker's start is said in the end", () => {
     const t = new HandoffTap()
     expect(t.push("Ask HA")).toBe("Ask ")
@@ -1522,6 +1543,14 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(t.push(" H")).toBe(" ")
     expect(t.flush()).toBe("H")
     expect(t.work).toBe("")
+  })
+
+  it("HandoffTap: flush says the end of a SAY: line that ends like a marker's start (#3623)", () => {
+    const t = new HandoffTap()
+    const said = t.push("HANDOFF: Check PR | Check PR 3684\nSAY: On it, checking the PR")
+    expect(said).toBe("On it, checking the P")
+    expect(said + t.flush()).toBe("On it, checking the PR")
+    expect(t.flush()).toBe("")
   })
 
   it("starts the work when the brief's block ends, once, and logs the hand-off timings (#3410)", async () => {

@@ -62,7 +62,7 @@ import { isLiveNoise, NOISE_REPLY } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
 import { progressLog, progressNews, progressSaid, type WorkProgress } from "./work-progress"
-import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
+import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, SAY, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
 import type { RunOffer } from "./session"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
@@ -111,8 +111,8 @@ interface RunTell { agent: string; offer: RunOffer; at: number; un?: () => void 
 export const TALK_MODEL_RULE = [
   "You are the quick voice of this agent in a live talk. Answer short questions yourself, at once, in a sentence or two.",
   "When the question needs real work (looking things up, reading files, running commands, writing, sending, anything that takes more than a quick look), do not do it yourself:",
-  `say one short line that you are on it, then end your answer with one line that starts with "${HANDOFF}", then a short name of what it is about in the talk's language, "|", and a clear brief of the work with everything the person said that it needs. For example: "${HANDOFF} About the deploy | Check whether today's deploy finished and say what failed."`,
-  "That line is never spoken. The agent's own model does the work in the background; its answer is said at the next pause, after that short name (#3346).",
+  `start your answer with one line that starts with "${HANDOFF}", then a short name of what it is about in the talk's language, "|", and a clear brief of the work with everything the person said that it needs. Then one line that starts with "${SAY}" and one short line that you are on it, which is the only part spoken. For example: "${HANDOFF} About the deploy | Check whether today's deploy finished and say what failed.\\n${SAY} On it, checking the deploy."`,
+  "The lines before the spoken one are never spoken. The agent's own model does the work in the background; its answer is said at the next pause, after that short name (#3346).",
   `A note may say a hand-over finished but is not said yet. Answer the person first. If your answer gives that result, end with one line "${TOLD} <its number>", never spoken, so it is not said twice.`,
   `When new work you hand over makes an earlier hand-over out of date (the person changed what they asked), add one line "${REPLACES} <its number>" after the ${HANDOFF} line: the earlier answer is then not said. When the person no longer wants a hand-over and asks nothing new ("never mind"), end with one line "${CANCELS} <its number>". Its answer stays in the chat.`,
   // #3524 (Anis 12-18: "the agent is saying things not true").
@@ -1080,6 +1080,8 @@ export class ClaudeVoiceSession {
           if (!live() || !delta) return
           if (!streamed) { streamed = true; firstWordsMs = mark("first words") ?? undefined }
           const say = tap ? tap.push(delta) : delta
+          // Hand-over written first: the work starts before the lead-in is said (#3623).
+          if (tap?.briefDone) handWork()
           if (say) for (const s of cutter.push(say)) queue(s)
         },
         // The brief is whole once its text block ends: the work starts then,
