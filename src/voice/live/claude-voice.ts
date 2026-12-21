@@ -176,7 +176,7 @@ export interface ClaudeVoiceDeps {
    *  plain words when known (#2838), `onRead` the tokens the run read
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
    *  is complete (#3410). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string }) => Promise<string>
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's

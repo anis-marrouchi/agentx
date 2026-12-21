@@ -42,7 +42,7 @@ export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
  *  at the end, as Gemini takes it. */
 export function workAsStream(work: NonNullable<ClaudeVoiceRuns["work"]>): NonNullable<LiveSessionDeps["askStream"]> {
   // Gemini hears what each step acted on and found (#3565).
-  return (agent, message, on, signal) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true)
+  return (agent, message, on, signal, opts) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true, opts?.rule)
 }
 
 /** What another run's end is called in a talk (#3565), by its channel. */
@@ -383,7 +383,8 @@ export function claudeVoiceRuns(o: {
       const r = await o.registry.execute({
         agentId: agent, message,
         // A talk model talks and hands real work over (#2902).
-        systemPromptAppend: opts?.model ? `${o.append(agent)}\n${TALK_MODEL_RULE}` : o.append(agent),
+        // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
+        systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
         // It only talks and hands over (#3410): no built-in tools, only the
         // screen tool, and a small session, so a turn reads far less.
         ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),

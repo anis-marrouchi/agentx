@@ -197,6 +197,9 @@ With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 1. Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
 2. Ask a real question or for something to be done. The voice hands it to the agent at once, says a short line such as "Let me check", and tells you the agent's answer from its first sentence on, while the agent finishes. If you are talking when an answer comes in, the voice waits until you stop.
+   - **A late answer is named first** (Qwen Live and Gemini Live, [#3346](https://github.com/anis-marrouchi/agentx/issues/3346)). If you have moved on to something else by the time the answer comes in, the voice first gives a short name for what it answers, such as "About the deploy:", and then tells it. The log shows `answer is late (exchange … asked it, now …)`.
+   - **An urgent answer goes first.** The agent can mark an answer urgent by starting it with `URGENT: <why>`, but only when waiting would cause harm or a yes is needed before a deadline. That answer waits for you to stop talking, but not for the voice to finish what it is saying, and it goes ahead of anything else waiting to be said. The log shows `answer is urgent (…): it goes first, after the person`.
+   - On these two engines, an answer cannot be replaced or cancelled by a later turn as it can with Agent voice. To drop work that is still running, say "stop".
 3. Press the orb again to end the talk.
 
 The live voice speaks as the agent picked on the orb: it starts from that agent's persona (the first paragraph of its system prompt) and the last turns of its newest Hub chat, so it carries on what you were talking about. What you say and what it answers are added to that chat, and the next talk remembers them.

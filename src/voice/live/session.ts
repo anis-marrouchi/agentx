@@ -24,6 +24,12 @@
 // told by the voice itself; a lost connection or a refused open is sent as
 // a note the orb speaks with the classic voice, and "fallback" tells the
 // orb to carry on turn by turn.
+//
+// Late results (#3346 PR 3): an answer that lands after the person moved
+// on is sent with a note to start with a short name for what was asked
+// ("About the deploy:"). An answer the work run starts with `URGENT: <why>`
+// goes ahead of the other parts waiting and waits only for the person, not
+// for the voice to finish. The work run is told when it may use URGENT.
 
 import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
@@ -36,6 +42,7 @@ import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
+import { URGENT, WORK_URGENT_RULE, urgentOf } from "./late-results"
 
 export interface OrbSocket {
   send(data: string | Buffer): void
@@ -57,7 +64,7 @@ export interface LiveSessionDeps {
   /** The same, streaming the answer's text as it is written and each tool
    *  call (the Claude voice engine's runs). Used instead of `ask` when set,
    *  so the voice can tell the first sentence while the agent works on. */
-  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal) => Promise<string>
+  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { rule?: string }) => Promise<string>
   usage: LiveUsageStore
   /** Where the talk is saved when it ends (#2979); absent: not saved. */
   records?: TalkRecordStore
@@ -151,6 +158,12 @@ const HOLD_POLL_MS = 50
  *  refused with CONFLICT, live endpoint 12-01); what the agent says after
  *  its first part goes as plain commentary, opened with this. */
 export const MORE_PREFIX = "More from the agent on that task: "
+/** Leads an answer that lands after the person moved on (#3346): the voice
+ *  names what it answers first, in the talk's language. */
+export const lateNote = (asked: string): string =>
+  `This answer comes late: the talk has moved on since it was asked (${asked}). Start with a short name for what it answers, such as "About the deploy:", then tell it. `
+/** Leads an answer the work run marked urgent (#3346). */
+export const urgentNote = (why: string): string => `Urgent (${why}): tell this now, before anything else. `
 /** The end of a sentence in streamed text: the first part goes at the first one. */
 const SENTENCE_END = /[.!?…](?=\s)|\n/g
 
@@ -360,7 +373,12 @@ export class LiveSession {
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
-  private parts: Array<{ task: string; content: string; asResult: boolean; done?: (sent: boolean) => void }> = []
+  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; done?: (sent: boolean) => void }> = []
+  /** Each task's exchange number and what was asked, at its hand-over:
+   *  a later exchange when its answer lands makes it late (#3346). */
+  private askedIn = new Map<string, { turn: number; asked: string }>()
+  /** Ends floorFree's sleep early: an urgent part came in (#3346). */
+  private wakeFloor: (() => void) | null = null
   /** Sends the waiting parts; done when none is left. */
   private outbox: Promise<void> = Promise.resolve()
   private draining = false
@@ -928,6 +946,8 @@ export class LiveSession {
     this.tasks.set(id, ac)
     this.text({ type: "working", tasks: this.tasks.size })
     const handedAt = this.now()
+    const asked = message.split("\n")[0].trim()
+    this.askedIn.set(id, { turn: this.turnNo, asked: asked.length > 120 ? `${asked.slice(0, 120)}…` : asked })
     this.runs = this.runs.then(() => this.runTask(id, message, ac, handedAt))
   }
 
@@ -944,6 +964,11 @@ export class LiveSession {
     // Sends what is pending up to its last sentence end (all of it when
     // `all`): the first part as the task's result, later ones as commentary.
     const send = (all: boolean): void => {
+      // An URGENT line waits for a sentence of the answer after it.
+      if (first && !all && pending.trimStart().startsWith(URGENT)) {
+        const nl = pending.indexOf("\n")
+        if (nl < 0 || ![...pending.slice(nl + 1).matchAll(SENTENCE_END)].length) return
+      }
       let cut = pending.length
       if (!all) {
         cut = 0
@@ -953,9 +978,18 @@ export class LiveSession {
       pending = pending.slice(cut)
       if (!part || sentChars >= RESULT_MAX_CHARS) return
       const room = RESULT_MAX_CHARS - sentChars
-      const text = part.length > room ? part.slice(0, room) + " … (the rest is on the Hub)" : part
+      let text = part.length > room ? part.slice(0, room) + " … (the rest is on the Hub)" : part
       sentChars += part.length
-      this.toQwen(id, first ? text : MORE_PREFIX + text, first)
+      let urgent = false
+      if (first) {
+        const u = urgentOf(text)
+        const at = this.askedIn.get(id)
+        const late = !!at && this.turnNo > at.turn
+        if (u.why) { urgent = true; this.d.log(`[voice-live] ${this.id} task ${id} answer is urgent (${clipLog(u.why)}): it goes first, after the person`) }
+        if (late) this.d.log(`[voice-live] ${this.id} task ${id} answer is late (exchange ${at!.turn} asked it, now ${this.turnNo}): the voice names it first`)
+        text = (u.why ? urgentNote(u.why) : "") + (late ? lateNote(at!.asked) : "") + u.text
+      }
+      this.toQwen(id, first ? text : MORE_PREFIX + text, first, undefined, urgent)
       if (first) { first = false; firstSentAt = clock() }
     }
     let outcome: string
@@ -996,7 +1030,7 @@ export class LiveSession {
           onTool: () => { if (!this.detached && !whole && !stopped()) send(true) },
           // Gemini hears each step as it lands (#3476): see progress().
           ...(whole ? { onProgress: (p: WorkProgress) => this.progress(id, startedAt, p) } : {}),
-        }, ac.signal)
+        }, ac.signal, { rule: WORK_URGENT_RULE })
         : await this.d.ask(this.d.agent, message, ac.signal)
       if (this.detached) {
         handOn(answer.trim() || "The agent finished the work from your voice talk but gave no answer.")
@@ -1041,6 +1075,7 @@ export class LiveSession {
       `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}${wheelTimings(wordsAt, wheelAt)}`)
     await this.outbox
     this.tasks.delete(id)
+    this.askedIn.delete(id)
     this.stopped.delete(id)
     this.begun.delete(id)
     this.taskGone()
@@ -1115,8 +1150,13 @@ export class LiveSession {
   }
 
   /** Queues one part of a task's result; it goes once nobody is talking. */
-  private toQwen(task: string, content: string, asResult: boolean, done?: (sent: boolean) => void): void {
-    this.parts.push({ task, content, asResult, done })
+  private toQwen(task: string, content: string, asResult: boolean, done?: (sent: boolean) => void, urgent = false): void {
+    // Urgent goes ahead of every part that is not urgent (#3346).
+    const at = urgent ? this.parts.findIndex((p) => !p.urgent) : -1
+    if (at < 0) this.parts.push({ task, content, asResult, urgent, done })
+    else this.parts.splice(at, 0, { task, content, asResult, urgent, done })
+    // A wait for the voice on a part behind it ends now.
+    if (urgent) this.wakeFloor?.()
     if (this.draining) return
     this.draining = true
     this.outbox = this.drain()
@@ -1130,7 +1170,12 @@ export class LiveSession {
     try {
       while (this.parts.length && !this.ended) {
         // Gemini takes a result without cutting itself (#3476).
-        if (!("ownsFloor" in this.q)) await this.floorFree(this.parts[0].task)
+        // An urgent part waits for the person only, not for the voice (#3346).
+        if (!("ownsFloor" in this.q)) {
+          // An urgent part that came in while waiting waits again, for the person only.
+          let head
+          do { head = this.parts[0]; await this.floorFree(head.task, !!head.urgent) } while (!this.ended && this.parts[0] !== head)
+        }
         if (this.ended) break
         // The answer to the person's own words is what the hold waits for:
         // it goes now, not after the voice's 15 s reply hold (#3476).
@@ -1170,17 +1215,22 @@ export class LiveSession {
 
   /** Waits while the person speaks (up to HOLD_MAX_MS) or the voice is
    *  still telling something (up to VOICE_HOLD_MAX_MS). */
-  private async floorFree(task: string): Promise<void> {
+  private async floorFree(task: string, personOnly = false): Promise<void> {
     const from = this.now()
-    let who = this.talking(), last = who
-    while (!this.ended && who && this.now() - from < (who === "person" ? HOLD_MAX_MS : VOICE_HOLD_MAX_MS)) {
+    const talking = () => { const w = this.talking(); return personOnly && w === "voice" ? "" : w }
+    let who = talking(), last = who
+    while (!this.ended && who && (personOnly || !this.parts[0]?.urgent) && this.now() - from < (who === "person" ? HOLD_MAX_MS : VOICE_HOLD_MAX_MS)) {
       last = who
       // Sleeps until the talk can end, not in 50 ms polls (#3590): words or
       // audio that came meanwhile move that end, and it sleeps again.
       const limit = from + (who === "person" ? HOLD_MAX_MS : VOICE_HOLD_MAX_MS)
-      const end = Math.max(this.lastHeardAt + HEARING_MS, this.playsUntil, this.partSentAt ? this.partSentAt + VOICE_START_MS : 0)
-      await new Promise((r) => setTimeout(r, Math.max(1, Math.min(end, limit) - this.now())))
-      who = this.talking()
+      const end = personOnly ? this.lastHeardAt + HEARING_MS : Math.max(this.lastHeardAt + HEARING_MS, this.playsUntil, this.partSentAt ? this.partSentAt + VOICE_START_MS : 0)
+      await new Promise<void>((r) => {
+        const timer = setTimeout(r, Math.max(1, Math.min(end, limit) - this.now()))
+        this.wakeFloor = () => { clearTimeout(timer); r() }
+      })
+      this.wakeFloor = null
+      who = talking()
     }
     const held = this.now() - from
     if (held >= HOLD_POLL_MS) {
