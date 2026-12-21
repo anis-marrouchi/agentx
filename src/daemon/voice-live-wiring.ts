@@ -411,7 +411,7 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark, onProgress, signal, detail) => {
+    work: async (agent, brief, onStep, onMark, onProgress, signal, detail, rule) => {
       // Its steps as they land, said by the voice while it works (#3476).
       const feed = onProgress ? new ProgressFeed(onProgress, { detail }) : null
       // Still queued behind an earlier run: say so, as a real step (#3524).
@@ -421,7 +421,8 @@ export function claudeVoiceRuns(o: {
       const unwheel = onMark ? onWheelTurned(() => onMark("wheel")) : () => {}
       const r = await o.registry.execute({
         agentId: agent, message: brief,
-        systemPromptAppend: o.append(agent),
+        // The talk's own rule for its answer (`URGENT:`, #3346).
+        systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
         ...(signal ? { callerSignal: signal } : {}),

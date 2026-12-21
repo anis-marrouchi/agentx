@@ -264,6 +264,37 @@ describe("a guest in the Claude voice talk (#3075)", () => {
     s.stop("close_requested")
   })
 
+  it("a guest's late result after the guest left is not said: it goes to the chat and the log (#3346 PR 2)", async () => {
+    let finish!: (a: string) => void
+    const delivered: string[] = []
+    const { s, orb, nadia, spoken, logs } = threeWay({
+      heard: ["Hakim, draft the first email."],
+      answers: {
+        "pm-agent": ["On it. Nadia, can you write it?"],
+        "marketing-agent": ["I will draft it now.\nHANDOFF: About the email | Draft the first outreach email."],
+      },
+      over: {
+        talkModel: "claude-haiku-5-5",
+        work: (agent) => new Promise<string>((r) => { if (agent === "marketing-agent") finish = r; else r("") }),
+        deliver: async (agent, text) => { delivered.push(`${agent}: ${text}`) },
+        latePauseMs: 50,
+      },
+    })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => !!finish)
+    await until(() => spoken.some((l) => l.text.startsWith("I will draft it now")))
+    expect(s.removeGuest("marketing-agent")).toBe(true)
+    const before = spoken.length
+    finish("Here is the draft.")
+    await until(() => logs.some((l) => l.includes("late result of marketing-agent not said: the guest left (it is in the chat)")))
+    await sleep(200)
+    expect(spoken.length).toBe(before)
+    expect(delivered).toEqual(["marketing-agent: Here is the draft."])
+    s.stop("close_requested")
+  })
+
   it("words carried into the next turn go in the room once (#3311)", async () => {
     let release!: () => void
     const asked: Array<{ agent: string; message: string }> = []
