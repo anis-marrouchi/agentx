@@ -298,7 +298,9 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 /* The status bar takes 30 px: the columns stop above it, so no page scrolls past the window (C23, #2352). */
 @media (min-width: 641px) { body { padding-bottom: 30px; } .ax-wall, .ax-wall__main { min-height: calc(100vh - 30px); } .ax-wall__nav, .hc { height: calc(100vh - 30px); } }
 @media (min-width: 1181px) { .wcx { height: calc(100vh - 30px); } }
-.hs__acct { font: inherit; color: var(--ax-text-2); background: none; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); padding: 1px 10px; cursor: pointer; }
+.hs__acct { font: inherit; color: var(--ax-text-2); background: none; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); padding: 1px 8px; cursor: pointer; }
+/* Accounts is its one word at every width; who is in use is in its tooltip and drop-down (#3690). */
+.hs__acct-s { display: none; }
 .hs__acct[aria-expanded="true"] { border-color: var(--ax-accent); color: var(--ax-text); }
 /* Account rows (#2113 D3, D4): the account in use is marked; a click on another row switches. */
 .hsa__h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
@@ -350,11 +352,12 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
    (hub-status-usage.ts) (#2101 "fits 900 px"). */
 .hs > * { flex: none; }
 .hs [hidden] { display: none !important; }
-#hs-cli-t { overflow: hidden; text-overflow: ellipsis; }
+/* The CLI button is the one item that gives way, so the version at the right end is never cut (#3690). */
+#hs-cli { flex: 0 1 auto; min-width: 0; }
+#hs-cli-t { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
 @media (max-width: 1180px) {
   .hs { gap: 12px; padding: 0 10px; overflow-x: hidden; }
   .hs__btn[data-wall-theme] > span { display: none; }
-  .hs__acct-s { display: none; }
   #hs-cli-t { max-width: 120px; }
 }
 @media (max-width: 640px) { .hs, .hsa { display: none; } }

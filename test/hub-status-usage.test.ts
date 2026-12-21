@@ -221,6 +221,8 @@ describe("status bar items and drop-downs", () => {
   it("fits 900 px: names go, logos and bars stay; motion respects reduced motion", () => {
     const narrow = HUB_USAGE_CSS.slice(HUB_USAGE_CSS.indexOf("@media (max-width: 1180px)"))
     expect(narrow).toContain(".hsu__n, .hs__long { display: none; }")
+    // Compact at every width (#3690): name, reset time and "today" wait in the drop-down.
+    expect(HUB_USAGE_CSS.slice(0, HUB_USAGE_CSS.indexOf("@media (max-width: 1180px)"))).toContain(".hsu__rs, .hsu__n, .hsu .hs__long { display: none; }")
     // One popover recipe for the bar (hub-status.ts): scale(.98) over 150ms, none under reduced motion.
     expect(HUB_STATUS_CSS).toContain(".hsa:not([hidden]), .hsu-pop:not([hidden]) { animation: hs-pop 150ms")
     expect(HUB_STATUS_CSS).toContain("@media (prefers-reduced-motion: reduce) { .hsa:not([hidden]), .hsu-pop:not([hidden]) { animation: none; } }")
