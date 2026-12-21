@@ -185,8 +185,8 @@ function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; o
             <span className="min-w-0 truncate text-[13px] font-semibold text-foreground" title={r.name !== r.id ? r.id : undefined}>{r.name}</span>
             {stats ? (
               <span className="inline-flex shrink-0 items-center gap-[7px] text-[11px] tabular-nums text-muted-foreground max-[640px]:hidden" title={stats}>
-                {r.runs ? <span className="inline-flex items-center gap-0.5"><Icon name="activity" className="size-3" />{r.runs}</span> : null}
-                {r.today ? <span className="inline-flex items-center gap-0.5"><Icon name="history" className="size-3" />{r.today}</span> : null}
+                {r.runs ? <span className="inline-flex items-center gap-0.5" title={r.runs + " running now"}><Icon name="activity" className="size-3" />{r.runs}</span> : null}
+                {r.today ? <span className="inline-flex items-center gap-0.5" title={r.today + (r.today === 1 ? " run" : " runs") + " today"}><Icon name="history" className="size-3" />{r.today}</span> : null}
                 <span className="sr-only">{stats}</span>
               </span>
             ) : null}
@@ -206,7 +206,7 @@ function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; o
       </button>
       <EngineMark r={r} owner={owner} onChat={onPick} />
       {r.unread ? (
-        <span className="mr-2 shrink-0" data-slot="menu-for-you">
+        <span className="mr-2 shrink-0" data-slot="menu-for-you" title={ask.count || r.unread + (r.unread === 1 ? " question" : " questions") + " for you"}>
           {ask.count
             ? <span data-slot="af-count" className="ax-af-count whitespace-nowrap" style={{ fontFamily: "inherit" }} data-n={r.unread} data-tone="warn">{ask.count}</span>
             : <AfCount n={r.unread} tone="warn" label={r.unread + (r.unread === 1 ? " question" : " questions") + " for you"} />}

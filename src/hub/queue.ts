@@ -90,7 +90,22 @@ export function incidentOwnerWords(i: QueueIncident, nameOf: (id: string) => str
   return `${i.owners.map(nameOf).join(", ")} is handling it`
 }
 
-/** A run's headline: its label, else where it came from. */
-export function runTitle(r: { label: string; channel: string }): string {
-  return r.label?.trim() || `A ${r.channel} run`
+const CHANNEL_WORDS: Record<string, string> = {
+  gitlab: "A GitLab issue or merge request", github: "A GitHub issue or pull request", voice: "A voice conversation",
+  telegram: "A Telegram message", whatsapp: "A WhatsApp message", discord: "A Discord message", slack: "A Slack message",
+  cron: "A scheduled job", a2a: "A hand-off from another agent", heavy: "A heavy job", api: "A request from the API", app: "An app chat",
+}
+
+/** A run's headline: its label, else what it is about: an issue or merge
+ *  request by its number (chat ids read `group/project:issue:123`), else
+ *  where it came from in plain words. */
+export function runTitle(r: { label: string; channel: string; chatId?: string | null }): string {
+  const label = r.label?.trim()
+  if (label) return label
+  const m = /^(.+):(issue|merge_request|pull_request|pull|pr):(\d+)$/.exec(r.chatId || "")
+  if (m) {
+    const what = m[2] === "issue" ? "issue" : m[2] === "merge_request" ? "merge request" : "pull request"
+    return `${what[0].toUpperCase()}${what.slice(1)} ${m[3]} in ${m[1]}`
+  }
+  return CHANNEL_WORDS[r.channel] || `A run from ${r.channel}`
 }

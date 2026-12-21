@@ -72,8 +72,13 @@ describe("the queue in plain words", () => {
     expect(queueHolds(reply())).toEqual([])
     expect(queueHolds(reply({ gate: { open: false, reasons: ["disk: 800 MB free, needs 2048 MB"] } }))).toEqual(["Not enough free disk (800 MB free, needs 2048 MB)"])
   })
-  it("names a run with no label by where it came from", () => {
-    expect(runTitle({ label: "", channel: "telegram" })).toBe("A telegram run")
+  it("names a run with no label by what it is about, else where it came from", () => {
+    expect(runTitle({ label: "", channel: "telegram" })).toBe("A Telegram message")
+    expect(runTitle({ label: "", channel: "voice" })).toBe("A voice conversation")
+    expect(runTitle({ label: "", channel: "gitlab", chatId: "noqta/noqta:issue:1001" })).toBe("Issue 1001 in noqta/noqta")
+    expect(runTitle({ label: "", channel: "github", chatId: "o/r:pull_request:7" })).toBe("Pull request 7 in o/r")
+    expect(runTitle({ label: "", channel: "odd" })).toBe("A run from odd")
+    expect(runTitle({ label: " Fix it ", channel: "gitlab" })).toBe("Fix it")
   })
 })
 
@@ -98,7 +103,7 @@ describe("the pane's states", () => {
     expect(out).toContain("devops-agent")
     expect(out).toContain("1 h 5 min")
     expect(out).toContain("Not enough free disk")
-    expect(out).toContain("A telegram run")
+    expect(out).toContain("A Telegram message")
     expect(out).toContain("Waiting its turn")
   })
 })

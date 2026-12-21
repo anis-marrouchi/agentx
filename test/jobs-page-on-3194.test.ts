@@ -171,6 +171,10 @@ describe("the row's words (#3194 S7)", () => {
     expect(jlMoves({ ...w, until: null, on: [{ kind: "none" }] }, names, T0)).toBe("No event wakes it: it has no check time.")
   })
 
+  it("says a blocked job is blocked, in plain words (#1001)", () => {
+    expect(jlMoves({ ...w, state: "blocked", status: "blocked: needs a token", waitingOn: null, on: null }, names, T0)).toBe("Blocked until the thing it waits for is cleared. Then Coder goes on.")
+  })
+
   it("keeps the owner line for a job waiting on the owner", () => {
     expect(jlMoves({ ...w, waitingOn: "owner", on: [{ kind: "owner" }] }, names, T0)).toBe("Moves when you answer Coder.")
   })
