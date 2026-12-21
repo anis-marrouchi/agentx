@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.473.2](https://github.com/anis-marrouchi/agentx/compare/v0.473.1...v0.473.2) (2026-12-21)
+
+
+### Performance Improvements
+
+* **computer:** a voice scroll finds the window in its change-watch ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3663](https://github.com/anis-marrouchi/agentx/issues/3663)) ([dd4c0eb](https://github.com/anis-marrouchi/agentx/commit/dd4c0eb3d89bb3d63ff7539e330188c9438d3fa5))
+
 ## [0.473.1](https://github.com/anis-marrouchi/agentx/compare/v0.473.0...v0.473.1) (2026-12-21)
 
 
