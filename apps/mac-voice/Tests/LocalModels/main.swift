@@ -29,7 +29,13 @@ check((480_000_000..<490_000_000).contains(ModelStore.parakeet.totalBytes), "the
 
 check(!ModelStore.parakeet.runs(onMacOS: 12) && !ModelStore.parakeet.runs(onMacOS: 13), "Parakeet does not run before macOS 14")
 check(ModelStore.parakeet.runs(onMacOS: 14) && ModelStore.parakeet.runs(onMacOS: 15), "Parakeet runs on macOS 14 and newer")
-check(ModelStore.vad.runs(onMacOS: 12), "the VAD runs on macOS 12")
+#if arch(x86_64)
+check([12, 13, 14, 15].allSatisfy { !ModelStore.vad.runs(onMacOS: $0) } && ModelStore.vad.runs(onMacOS: 26), "Intel: the VAD runs on macOS 26 and newer only (#3699)")
+#else
+check(ModelStore.vad.runs(onMacOS: 12), "Apple Silicon: the VAD runs on macOS 12")
+#endif
+let vadRefusal = ModelStore.StoreError.needsMacOS(ModelStore.vad.name, 26).localizedDescription
+check(vadRefusal.contains("macOS 26") && vadRefusal.contains("by volume") && !vadRefusal.contains("key"), "the VAD's refusal names the volume check, not a speech key")
 
 // A model this Mac is too old for, with its files and stamp in place.
 let tooNew = LocalModel(name: "future", repo: "test/future", revision: "r1", minMacOS: 999, files: [])

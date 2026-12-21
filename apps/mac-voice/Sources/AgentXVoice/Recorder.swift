@@ -42,6 +42,8 @@ final class Recorder {
     /// Bumped by every start, so VAD work queued for an earlier recording
     /// never lands in this one.
     private var generation = 0
+    /// The log says once per launch, not once per turn, that this Mac cannot run the VAD.
+    private static var saidUnsupported = false
     private let vadQueue = DispatchQueue(label: "tn.acme.agentx.voice.vad")
 
     /// Where the hands-free turn stands: nothing said, talking (a pause
@@ -146,12 +148,18 @@ final class Recorder {
 
     /// A fresh turn for a new recording, judged by Silero VAD when its
     /// model is installed and loads; otherwise by the volume threshold,
-    /// with the model downloading in the background for next time.
+    /// with the model downloading in the background for next time (never
+    /// on a Mac that cannot run it).
     private func prepareTurn() {
         var detector: SileroVAD?
         // Only a hands-free turn listens for its own end; push-to-talk ("hold")
         // ends on key release, so it never loads or runs the model.
-        if endOfTurn == "vad" {
+        if endOfTurn == "vad", !ModelStore.vad.isSupported {
+            if !Self.saidUnsupported {
+                Self.saidUnsupported = true
+                Log.info(ModelStore.StoreError.needsMacOS(ModelStore.vad.name, ModelStore.vad.minMacOS).localizedDescription)
+            }
+        } else if endOfTurn == "vad" {
             do {
                 if let model = try SileroVAD.loadModel() {
                     detector = try SileroVAD(model: model)

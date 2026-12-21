@@ -477,9 +477,16 @@ private struct SpeechTab: View {
                             .font(.axCaption).foregroundStyle(.secondary)
                         Link("Installation steps and test command", destination: URL(string: "https://github.com/anis-marrouchi/agentx/blob/main/docs/requirements.md#option-b-local-whisper")!)
                     }
-                    Picker("End of a hands-free turn", selection: binding(\.endOfTurn)) {
-                        Text("Voice detection (Silero)").tag("vad")
-                        Text("Volume").tag("volume")
+                    if ModelStore.vad.isSupported {
+                        Picker("End of a hands-free turn", selection: binding(\.endOfTurn)) {
+                            Text("Voice detection (Silero)").tag("vad")
+                            Text("Volume").tag("volume")
+                        }
+                    } else {
+                        // What this Mac really uses, whatever is saved; the saved value stays.
+                        Picker("End of a hands-free turn", selection: .constant("volume")) {
+                            Text("Volume (voice detection needs macOS \(ModelStore.vad.minMacOS) or newer)").tag("volume")
+                        }
                     }
                     Picker("Default voice provider", selection: binding(\.provider)) {
                         Text("Mac voices (free)").tag("system")
