@@ -42,6 +42,16 @@ enum Watch {
         return total / Double(a.count)
     }
 
+    /// How many cells of two grids moved more than `cellThreshold` grey
+    /// levels; nil when they cannot be compared. A word selected under the
+    /// pointer moves a few cells a lot but the mean hardly at all (#3457).
+    static func cellsMoved(_ a: [UInt8], _ b: [UInt8], cellThreshold: Int = 24) -> Int? {
+        guard a.count == b.count, !a.isEmpty else { return nil }
+        var n = 0
+        for i in 0..<a.count where abs(Int(a[i]) - Int(b[i])) > cellThreshold { n += 1 }
+        return n
+    }
+
     /// The part of a picture that changed between two `side`×`side` grids
     /// (rows top first), as a fraction of the picture (x, y, w, h in 0…1),
     /// padded by one cell so the change's edges are not cut. Nil when no

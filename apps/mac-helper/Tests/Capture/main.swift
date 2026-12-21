@@ -117,6 +117,20 @@ do {
     check(Watch.changedArea(still, [1, 2], side: side) == nil, "grids of different sizes are not compared")
 }
 
+// Cells moved (#3457): a selected word is a few cells moved a lot, a caret
+// a faint one; the mean of either stays under the click threshold.
+do {
+    let white = [UInt8](repeating: 255, count: 32 * 32)
+    var word = white
+    for i in 0..<15 { word[500 + i] = 208 }   // selection highlight, 47 levels
+    check(Watch.cellsMoved(white, word) == 15, "a selected word moves its cells")
+    check(Watch.difference(white, word)! < 0.015, "and hardly moves the mean")
+    var caret = white
+    caret[500] = 239; caret[532] = 239        // caret blink, 16 levels
+    check(Watch.cellsMoved(white, caret) == 0, "a caret blink moves none")
+    check(Watch.cellsMoved(white, [1]) == nil, "grids of different sizes are not compared")
+}
+
 // Click guard: the hit Chrome gives for a web control (#2984 repro).
 do {
     let found = { true }, missing = { false }

@@ -190,19 +190,18 @@ enum Press {
             // on mouse down, so it is often already drawn.
             if !resident { Burst.wait(min(0.016, settle)) }
             while true {
-                // 1.5% mean absolute difference over a 16x16 grid: enough to
-                // catch a button state or a menu opening, high enough to
-                // ignore a blinking caret.
-                guard let diff = Vision.difference(patch, beforeShot, nominal: resident) else { break }
-                changed = diff > 0.015
+                // A button state, a menu opening or a word selected; not a
+                // blinking caret (see clickChanged).
+                guard let now = Vision.clickChanged(patch, beforeShot, nominal: resident) else { break }
+                changed = now
                 if changed == true || clock() >= end { break }
                 Burst.wait(min(0.008, end - clock()))
             }
         } else {
             Burst.wait(settle)
         }
-        if changed != true, let w = clickWindow, let d = Vision.difference(w, windowBefore, nominal: resident) {
-            changed = d > 0.004
+        if changed != true, let w = clickWindow, let d = Vision.clickChanged(w, windowBefore, nominal: resident, mean: 0.004) {
+            changed = d
         }
         return ["ok": true, "clicked": true, "changed": changed as Any]
     }
