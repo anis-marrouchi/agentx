@@ -346,6 +346,9 @@ case "keys":
 case "click":
     answer { try Press.click($0) }
 
+case "press":
+    answer { try Press.press($0) }
+
 case "scroll":
     answer { try Press.scroll($0) }
 
@@ -486,5 +489,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, window, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, type, key, window, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }

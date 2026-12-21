@@ -59,3 +59,34 @@ describe("act: key bursts and the click's own check (Skydive 2048 run, 12-17)", 
     expect(seen).toEqual([["key", "--name", "z", "--mod", "cmd", "--check"], ["key", "--name", "up"]])
   })
 })
+
+describe("act: a plain click goes through Accessibility first (#3504)", () => {
+  const button = { ...step, role: "AXButton" }
+
+  it("presses the control where it is and leaves the real pointer alone", async () => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return { error: null, out: { ok: true, clicked: true, via: "ax", changed: true } } }, true)
+    expect(await act(button)).toEqual({ error: null, changed: true })
+    expect(seen).toEqual([["press", "--x", "16", "--y", "12", "--settle", "0.1", "--expect", "Equals"]])
+  })
+
+  it("clicks with the pointer when there is no press, and logs why", async () => {
+    const seen: string[][] = []
+    const logged: string[] = []
+    const act = actWith(async (argv) => { seen.push(argv); return argv[0] === "press" ? { error: "no Accessibility press at 16,12", out: {} } : null }, true, (l) => logged.push(l))
+    expect(await act(button)).toEqual({ error: null, changed: null })
+    expect(seen.map((a) => a[0])).toEqual(["press", "point", "click"])
+    expect(logged).toEqual(['[computer] Accessibility press not used for "Equals": no Accessibility press at 16,12; clicking with the pointer'])
+  })
+
+  it("keeps the pointer for other clicks, OCR words, typing and lessons", async () => {
+    for (const [s, quick] of [
+      [{ ...button, button: "right" as const }, true], [{ ...button, clicks: 2 }, true], [{ ...button, modifiers: ["cmd"] }, true],
+      [{ ...step, role: "OCRText" }, true], [{ ...button, action: "type" as const, text: "hi" }, true], [button, false],
+    ] as const) {
+      const seen: string[][] = []
+      await actWith(async (argv) => { seen.push(argv); return null }, quick)(s)
+      expect(seen.map((a) => a[0])).not.toContain("press")
+    }
+  })
+})

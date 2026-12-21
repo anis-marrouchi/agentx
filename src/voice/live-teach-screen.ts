@@ -34,7 +34,7 @@ const changedOf = (out: Record<string, unknown>) => typeof out.changed === "bool
  *  not click what something else covers, nor type into a send field.
  *  `quick` skips the real mouse's travel and the helper's own ring, for a
  *  caller whose drawn pointer already shows the target (#3410). */
-export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => async (step): Promise<ActResult> => {
+export const actWith = (call: Run = helper, quick = false, log: (line: string) => void = (l) => process.stderr.write(l + "\n")): TeachDeps["act"] => async (step): Promise<ActResult> => {
   const run = async (argv: string[]) => replyOf(await call(argv)).error
   if (step.action === "open") return { error: (await openOnScreen(step.target)).error }
   if (step.action === "scroll") {
@@ -91,6 +91,15 @@ export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => 
   // named only "0" (an unlabelled web text box) are checked by role.
   const named = role !== "AXImage" && /\p{L}{2}/u.test(label)
   const expect = named || !role ? label.slice(0, 40) : role
+  // A plain click on a control from the tree: pressed through Accessibility
+  // first, so the real pointer stays with the person (#3504). The lesson
+  // (not quick) shows the real mouse on purpose.
+  if (quick && action === "click" && named && role?.startsWith("AX") && !button &&!(clicks && clicks > 1) && !modifiers?.length) {
+    const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2))]
+    const pressed = replyOf(await call(["press", ...at, "--settle", "0.1", "--expect", expect]))
+    if (!pressed.error) return { error: null, changed: changedOf(pressed.out) }
+    log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking with the pointer`)
+  }
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]
   const shown = quick ? ["--instant", "--hold", "0"] : ["--label", label.slice(0, 40), "--hold", "0.3"]
   const pointed = await run(["point", ...where, ...shown])

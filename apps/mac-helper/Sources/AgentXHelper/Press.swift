@@ -207,6 +207,33 @@ enum Press {
         return ["ok": true, "clicked": true, "changed": changed as Any]
     }
 
+    /// A plain click through Accessibility, at --x --y (#3504): the real
+    /// pointer stays where the person left it, and the control's window
+    /// need not be in front. Refuses when nothing there takes a press, or it
+    /// is not --expect, so the caller clicks with the pointer instead.
+    static func press(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
+        guard let x = Double(a.flag("x") ?? ""), let y = Double(a.flag("y") ?? "") else { throw Refusal(message: "press needs --x --y") }
+        let expect = a.flag("expect")
+        guard let hit = Vision.pressable(x: x, y: y, expect: expect) else {
+            throw Refusal(message: "no Accessibility press at \(Int(x)),\(Int(y))\(expect.map { " for \"\($0)\"" } ?? "")")
+        }
+        let window = hit.window ?? OCR.focusedWindowFrame()
+        let before = window.flatMap { Vision.snapshot($0, nominal: resident) }
+        let err = AXUIElementPerformAction(hit.element, kAXPressAction as CFString)
+        guard err == .success else { throw Refusal(message: "the Accessibility press on \(hit.role) \"\(hit.label)\" failed (\(err.rawValue))") }
+        // Watched as a click is: the answer comes at the first change.
+        let settle = Double(a.flag("settle") ?? "") ?? 0.45
+        let end = clock() + settle
+        var changed: Bool?
+        while let w = window, before != nil, let d = Vision.difference(w, before, nominal: resident) {
+            changed = d > 0.004
+            if changed == true || clock() >= end { break }
+            Burst.wait(min(0.016, end - clock()))
+        }
+        if changed == nil { Burst.wait(settle) }
+        return ["ok": true, "clicked": true, "via": "ax", "role": hit.role, "label": hit.label, "changed": changed as Any]
+    }
+
     /// The accessibility tree, as `read` prints it (#3635).
     static func read(_ a: Argv) throws -> [String: Any] {
         guard AXTree.trusted() else {
@@ -257,9 +284,10 @@ enum Press {
                     case "point": reply = try point(argv, resident: true)
                     case "window": reply = try Window.run(argv)
                     case "read": reply = try read(argv)
+                    case "press": reply = try press(argv, resident: true)
                     case "scroll": reply = try scroll(argv, resident: true)
                     case "ping": reply = ["ok": true]
-                    default: throw Refusal(message: "serve answers key, click, point, window, read and scroll; run \"\(argv.list.first ?? "")\" on its own")
+                    default: throw Refusal(message: "serve answers key, click, press, point, window, read and scroll; run \"\(argv.list.first ?? "")\" on its own")
                     }
                 } catch let r as Refusal {
                     reply = ["ok": false, "error": r.message]
