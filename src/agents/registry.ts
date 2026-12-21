@@ -171,6 +171,7 @@ const STEP_BUDGET_MS: Record<string, number> = {
 import { appAttachHint } from "@/utils/artifact-sentinel"
 import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
 import { waitRefusalText } from "@/admission/wait-notice"
+import { runCard } from "@/admission/card"
 import { ResourceSampler } from "@/native/resources"
 import { prepareOutbox } from "@/utils/app-outbox"
 import { parentRunOf } from "./run-workers"
@@ -3575,8 +3576,13 @@ export class AgentRegistry {
       }
       const parked = voiceKey && voiceClaim === voiceKey && !task.liveTalk ? voiceKey : null
       if (parked) this.parkedVoiceClaims.add(parked)
+      // What the Queue page says about it (#3267), built before the daemon's
+      // notes are put in front of the message.
+      const card = runCard(task, runPreview(task), this.config.people?.find((p) => p.id === person?.id)?.name)
       const outcome = await this.admission.admit({
         agentId: task.agentId,
+        label: card.headline,
+        facts: () => ({ ...card.facts, runId: task.runningTaskId, step: this.planStepOf(state, task) }),
         channel: qChannel,
         chatId: qChatId,
         person: person?.id ?? null,
@@ -6292,6 +6298,14 @@ export class AgentRegistry {
       const line = out ? lastActivityLine(out.buffer.slice(-2000)) : undefined
       return line ? { ...t, lastActivity: line } : t
     })
+  }
+
+  /** The plan step a started run is on, "Run the tests (2/4)"; unknown
+   *  for a run with no plan. */
+  private planStepOf(state: { runningTasks: RunningTask[] }, task: AgentTask): string | undefined {
+    const runId = state.runningTasks.find((t) => t.id === task.runningTaskId)?.workflow?.runId
+    const run = runId ? this.workflowRuns?.get(runId) : undefined
+    return run?.meta?.plan ? liveStep(run) : undefined
   }
 
   /** Running tasks with the workflow run each belongs to and the step it

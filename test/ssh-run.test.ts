@@ -111,7 +111,11 @@ describe("runOverSsh (fake ssh)", () => {
   })
 })
 
-describe("the box's worktree and hook (real git, local sh)", () => {
+// The box needs GNU `timeout` (prepare refuses without it); stock macOS and
+// Windows runners have none, so these real-sh checks run where it exists.
+const hasTimeout = spawnSync("sh", ["-c", "command -v timeout"], { encoding: "utf8" }).status === 0
+
+describe.skipIf(!hasTimeout)("the box's worktree and hook (real git, local sh)", () => {
   let tmp: string
   let remote: string
   let checkout: string
