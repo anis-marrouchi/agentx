@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.472.0](https://github.com/anis-marrouchi/agentx/compare/v0.471.0...v0.472.0) (2026-12-21)
+
+
+### Features
+
+* **computer-use:** a plain click presses through Accessibility first ([#3504](https://github.com/anis-marrouchi/agentx/issues/3504)) ([#3642](https://github.com/anis-marrouchi/agentx/issues/3642)) ([a3d4e22](https://github.com/anis-marrouchi/agentx/commit/a3d4e22bb19ccebb0ad2fe93c6a8ab2ad45351ae))
+* **voice:** hold late results for a pause and name their thread ([#3346](https://github.com/anis-marrouchi/agentx/issues/3346)) ([#3645](https://github.com/anis-marrouchi/agentx/issues/3645)) ([ad6f2a6](https://github.com/anis-marrouchi/agentx/commit/ad6f2a6abb754fb84f030fdddce1a20567df2567))
+* **voice:** per-item parity bench and key names no longer read as clicks ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3647](https://github.com/anis-marrouchi/agentx/issues/3647)) ([e5cb4e2](https://github.com/anis-marrouchi/agentx/commit/e5cb4e2122ec1e9ac5ef1c98640f56dc8a63e3e1))
+
 ## [0.471.0](https://github.com/anis-marrouchi/agentx/compare/v0.470.0...v0.471.0) (2026-12-20)
 
 
