@@ -1143,6 +1143,34 @@ describe("ClaudeVoiceSession", () => {
     expect(s.open).toBe(false)
   })
 
+  it("saves each answered turn's first words and tokens read with the usage, for the speed count (#2902)", async () => {
+    const { s, orb, said, logs, store } = session({ ask: async (_a, _m, on) => { on.onRead?.(21_000); on.onText("Two things."); return "" } })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    await until(() => logs.some((l) => l.includes("timings")))
+    orb.say(JSON.stringify({ type: "stop" }))
+    const turns = store.list()[0].turns!
+    expect(turns).toHaveLength(1)
+    expect(turns[0].tokens).toBe(21_000)
+    expect(turns[0].firstWordsMs).toBeGreaterThanOrEqual(0)
+    const speed = store.speed(0, Date.now() + 1000)
+    expect(speed).toMatchObject({ turns: 1, readTokensMedian: 21_000, firstWordsMedianMs: turns[0].firstWordsMs })
+  })
+
+  it("the speed count gives the median, 90th percentile and share within 3 s of the window's turns (#2902)", () => {
+    const store = usage()
+    const row = (endedAt: string, turns: Array<{ firstWordsMs: number; tokens?: number }>) =>
+      store.record({ id: endedAt, startedAt: endedAt, endedAt, seconds: 1, model: CLAUDE_VOICE_MODEL, agent: "pm-agent", reason: "close_requested", turns })
+    row(new Date().toISOString(), [{ firstWordsMs: 1000, tokens: 20_000 }, { firstWordsMs: 2000, tokens: 30_000 }, { firstWordsMs: 4000 }])
+    row(new Date().toISOString(), [{ firstWordsMs: 3000, tokens: 40_000 }, { firstWordsMs: 20_000, tokens: 50_000 }])
+    store.record({ id: "old", startedAt: "2026-01-01T00:00:00Z", endedAt: new Date(Date.now() - 10 * 86_400_000).toISOString(), seconds: 1, model: "m", agent: "a", reason: "r", turns: [{ firstWordsMs: 99_000 }] })
+    expect(store.speed(Date.now() - 7 * 86_400_000, Date.now() + 1000)).toEqual({
+      turns: 5, firstWordsMedianMs: 3000, firstWordsP90Ms: 20_000, within3sPercent: 60, readTokensMedian: 30_000,
+    })
+    expect(store.speed(0, 1)).toEqual({ turns: 0, firstWordsMedianMs: null, firstWordsP90Ms: null, within3sPercent: null, readTokensMedian: null })
+  })
+
   it("stop saves the talk: who spoke, in order, with times, and logs its Hub link (#2979)", async () => {
     const records = talks()
     const { s, orb, said, logs } = session({ records, name: "Hakim" })

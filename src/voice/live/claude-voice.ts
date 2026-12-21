@@ -55,7 +55,7 @@ import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
-import type { LiveUsageStore } from "./usage-store"
+import type { LiveTurnSpeed, LiveUsageStore } from "./usage-store"
 import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise, NOISE_REPLY } from "../noise"
@@ -293,6 +293,8 @@ export class ClaudeVoiceSession {
   private falseStart: FalseStart
   private cancelledAt = 0
   private turns = 0
+  /** Each answered turn's first words and tokens read, saved with the talk's usage (#2902). */
+  private speed: LiveTurnSpeed[] = []
   /** Turns dropped as not words, by why: for the per-talk log (#2848). */
   private dropped = { empty: 0, noise: 0 }
   /** Dropped turns in a row, since the last words (#2848). */
@@ -429,6 +431,7 @@ export class ClaudeVoiceSession {
       this.d.usage.record({
         id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(this.now()).toISOString(),
         seconds, model: CLAUDE_VOICE_MODEL, agent: this.d.agent, reason, via: this.d.via ?? "orb",
+        ...(this.speed.length ? { turns: this.speed } : {}),
       })
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
@@ -727,7 +730,7 @@ export class ClaudeVoiceSession {
     const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - silenceMs, silenceMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
-    const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
+    const mark = (what: string): number => { const ms = this.now() - endAt; times.push(`${what} ${ms} ms`); return ms }
 
     // Written down first: the answer under way goes on until these are
     // known to be words. A cough, a door or the voice's own echo tail used
@@ -939,11 +942,16 @@ export class ClaudeVoiceSession {
   }
 
   /** The agent's answer to `t.words`, said sentence by sentence as it is written. */
-  private async reply(t: Turn, mark: (what: string) => void, times: string[]): Promise<void> {
+  /** `mark` gives the ms since the end of speech on a turn the owner spoke
+   *  (counted for the talk's speed, #2902); an opener's gives nothing. */
+  private async reply(t: Turn, mark: (what: string) => number | void, times: string[]): Promise<void> {
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const cutter = new SentenceCutter()
     let chain = Promise.resolve()
     let streamed = false
+    // For the talk's speed count (#2902): first words, and tokens read.
+    let firstWordsMs: number | undefined
+    let readTokens: number | undefined
     let working = false
     let doingSent = ""
     /** Lines queued or being said: 0 means the voice is quiet. */
@@ -997,10 +1005,10 @@ export class ClaudeVoiceSession {
     try {
       const answer = await this.d.ask(t.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
-        onRead: (tokens) => { times.push(`read ${tokens} tokens`) },
+        onRead: (tokens) => { readTokens = tokens; times.push(`read ${tokens} tokens`) },
         onText: (delta) => {
           if (!live() || !delta) return
-          if (!streamed) { streamed = true; mark("first words") }
+          if (!streamed) { streamed = true; firstWordsMs = mark("first words") ?? undefined }
           const say = tap ? tap.push(delta) : delta
           if (say) for (const s of cutter.push(say)) queue(s)
         },
@@ -1052,6 +1060,7 @@ export class ClaudeVoiceSession {
     await chain
     if (live()) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
+      if (firstWordsMs !== undefined) this.speed.push({ firstWordsMs, ...(readTokens ? { tokens: readTokens } : {}) })
       t.words = "" // answered, even if its speech failed
       this.turn = null
       // Said in full: the held results it gave are not said again (#3346).

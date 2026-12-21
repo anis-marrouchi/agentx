@@ -188,6 +188,7 @@ import { checkNumber } from "@/numbers/goal-check"
 import { DEFAULT_NUMBER_SETTINGS, readDueNumbers, syncConfigNumbers } from "@/numbers/sweep"
 import { shellRunner } from "@/numbers/sources"
 import { handleNumbersApi } from "@/numbers/daemon-api"
+import { parsePeriod } from "@/numbers/model"
 import { raiseMissedTwiceCards } from "@/numbers/review"
 import { numberReviewerMessage } from "@/approvals/origin"
 import {
@@ -11449,6 +11450,17 @@ export class AgentXDaemon {
         // the Test button, which opens a Qwen Live session and closes it.
         case "GET /voice/live/usage": {
           this.json(res, 200, { sessions: this.liveUsage.list(20), last30DaysSeconds: this.liveUsage.total(), last30DaysPhoneSeconds: this.liveUsage.total(undefined, "phone") })
+          break
+        }
+
+        // How fast Claude voice answered (#2902): ?from=&to= whole days, both
+        // inclusive (a tracked number's {start} and {end}); default the last 7 days.
+        case "GET /voice/live/speed": {
+          const q = new URL(req.url || "/", "http://local").searchParams
+          const now = Date.now()
+          const window = q.get("from") ? parsePeriod(q.get("from"), q.get("to")) : { start: now - 7 * 86_400_000, end: now }
+          if ("error" in window) { this.json(res, 400, { error: window.error }); break }
+          this.json(res, 200, { from: new Date(window.start).toISOString(), to: new Date(window.end).toISOString(), ...this.liveUsage.speed(window.start, window.end) })
           break
         }
 
