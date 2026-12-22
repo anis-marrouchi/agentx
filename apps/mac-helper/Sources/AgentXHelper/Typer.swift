@@ -153,13 +153,57 @@ enum Typer {
         var held = CGEventFlags()
         let used = modifierCodes.filter { mods.contains($0.0) }
         for (flag, key) in used { held.insert(flag); post(key, true, held) }
-        var own = mods
-        if functionKeys.contains(code) { own.insert(.maskSecondaryFn) }
-        if (123...126).contains(code) || keypadCodes.contains(code) { own.insert(.maskNumericPad) }
+        let own = mods.union(marks(code))
         post(code, true, own.union(modifierOfCode[code] ?? []), gap: hold)
         post(code, false, own, gap: used.isEmpty ? 0 : 0.012)
         for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
         return true
+    }
+
+    /// The flags a real keyboard puts on this key by itself.
+    private static func marks(_ code: CGKeyCode) -> CGEventFlags {
+        var f = CGEventFlags()
+        if functionKeys.contains(code) { f.insert(.maskSecondaryFn) }
+        if (123...126).contains(code) || keypadCodes.contains(code) { f.insert(.maskNumericPad) }
+        return f
+    }
+
+    /// One held key (#3718) going down or coming up, with the modifiers
+    /// held beside it. No wait: `Held` decides the pace.
+    static func heldKey(_ name: String, down: Bool, mods: [String], pid: pid_t?) {
+        guard let code = code(name) else { return }
+        var f = flags(from: mods).union(marks(code))
+        if name.lowercased() == "plus" { f.insert(.maskShift) }
+        if down { f.formUnion(modifierOfCode[code] ?? []) }
+        let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: code, keyDown: down)
+        e?.flags = f
+        if let pid { e?.postToPid(pid) } else { e?.post(tap: .cghidEventTap) }
+    }
+
+    /// One held mouse button (#3718) going down or coming up, at a point
+    /// or where the pointer is.
+    static func heldButton(_ name: String, down: Bool, at: CGPoint?, mods: [String]) {
+        guard let b = button(name) else { return }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let p = at ?? CGEvent(source: nil)?.location ?? .zero
+        if down, at != nil { arrive(at: p, source: source) }
+        post(down ? b.down : b.up, p, b, flags(from: mods), source: source)
+    }
+
+    /// One small pointer move with whatever is held (#3718): to a point, or
+    /// by dx,dy. The event also carries the distance itself, which is what a
+    /// game reads when it keeps the pointer in place.
+    static func heldMove(to: CGPoint?, dx: Double, dy: Double, button name: String?, mods: [String]) {
+        guard let from = CGEvent(source: nil)?.location else { return }
+        let p = to ?? Pointer.awayFromCorners(CGPoint(x: from.x + dx, y: from.y + dy), from: from)
+        let b = name.flatMap { button($0) }
+        let e = CGEvent(mouseEventSource: CGEventSource(stateID: .combinedSessionState), mouseType: b?.dragged ?? .mouseMoved,
+                        mouseCursorPosition: p, mouseButton: b?.cg ?? .left)
+        if let b { e?.setIntegerValueField(.mouseEventButtonNumber, value: b.number) }
+        e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx.rounded()))
+        e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy.rounded()))
+        e?.flags = flags(from: mods)
+        e?.post(tap: .cghidEventTap)
     }
 
     /// Half a press (#3457): the key (and its modifiers) `down` and left

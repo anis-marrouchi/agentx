@@ -60,7 +60,7 @@ enum Pointer {
 
     /// A hover keeps off the screen corners: a hot corner there opens
     /// Mission Control or the desktop, which needs the person's yes.
-    private static func awayFromCorners(_ p: CGPoint, from: CGPoint) -> CGPoint {
+    static func awayFromCorners(_ p: CGPoint, from: CGPoint) -> CGPoint {
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         CGGetActiveDisplayList(16, &ids, &count)
