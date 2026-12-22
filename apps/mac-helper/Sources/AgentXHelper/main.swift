@@ -281,7 +281,7 @@ case "type":
         }
     }
     let typing = args.contains("--quiet") ? nil : Pointer.chip("Typing \(Focus.shown(text))")
-    Typer.type(text, wpm: Double(flag("wpm") ?? "") ?? 260)
+    Typer.type(text, wpm: TypePace.wpm(flag("wpm")))
     typing?.close()
     FileHandle.standardOutput.write(#"{"ok":true,"typed":true}"#.data(using: .utf8)!)
 

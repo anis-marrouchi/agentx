@@ -8,40 +8,33 @@ import AppKit
 /// they go wherever focus happens to be, and nothing downstream can tell
 /// them from a person. There is no undo.
 ///
-/// Two consequences are built in rather than left to callers. Typing is
-/// paced like a hand, so a field with its own debouncing or autocomplete
-/// behaves the way it would for a person instead of receiving a paste-like
-/// burst it never sees in production. And `submit` is a separate verb from
+/// Two consequences are built in rather than left to callers. Typing goes
+/// one character at a time, so a field with its own autocomplete sees keys
+/// instead of a paste; how fast is `TypePace`. And `submit` is a separate verb from
 /// `type`, so committing a form is always its own deliberate call — never
 /// a trailing newline that slipped into some text.
 enum Typer {
 
-    /// Type text at human cadence.
+    /// Type text, `wpm` words of five characters a minute.
     ///
     /// CGEventKeyboardSetUnicodeString rather than keycodes: keycodes are
     /// layout-dependent, so the same call produces different characters on
     /// an AZERTY machine, and this host is French.
-    static func type(_ text: String, wpm: Double = 260) {
-        // A character every ~46ms at 260wpm — brisk but visibly typed, so
-        // someone watching a lesson can read along.
-        let base = 60.0 / (wpm * 5.0)
+    static func type(_ text: String, wpm: Double = TypePace.task) {
         let source = CGEventSource(stateID: .combinedSessionState)
 
         for ch in text {
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
             else { continue }
-            var utf16 = Array(String(ch).utf16)
+            var utf16 = TypePace.units(ch)
             down.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
             up.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
             down.post(tap: .cghidEventTap)
             up.post(tap: .cghidEventTap)
 
-            // Jitter, and a longer pause after a space — real typing is
-            // bursty at word boundaries, and a metronome is the tell.
-            var delay = base * Double.random(in: 0.65...1.45)
-            if ch == " " { delay += base * 0.9 }
-            Thread.sleep(forTimeInterval: delay)
+            // Burst.wait: Thread.sleep runs 3-4 times long here.
+            Burst.wait(TypePace.delay(after: ch, wpm: wpm, jitter: .random(in: TypePace.jitter)))
         }
     }
 
