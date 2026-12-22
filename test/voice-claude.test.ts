@@ -2166,6 +2166,22 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(seen[1].effort).toBeUndefined()
   })
 
+  it("voice.live.workEffort sets the agent's effort in the talk and for handed-over work, not a talk model's", async () => {
+    const seen: any[] = []
+    let effort: "max" | undefined = "max"
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "ok" } }, cancelChatTasks: () => 0 },
+      append: () => "", owner: (ctx) => ctx, isQueued: () => false, workEffort: () => effort,
+    })
+    const ask = (opts?: { model: string }) => r.ask("ops", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, opts)
+    await ask()
+    await r.work!("ops", "do it")
+    await ask({ model: "claude-haiku-5-5" })
+    effort = undefined
+    await ask()
+    expect(seen.map((t) => t.effort)).toEqual(["max", "max", "low", "low"])
+  })
+
   it("work passes its steps on, in plain words, while it runs", async () => {
     const r = claudeVoiceRuns({
       registry: {

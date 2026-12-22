@@ -6119,6 +6119,7 @@ export class AgentXDaemon {
           append: (agent) => `${VOICE_MODE_INSTRUCTION}\n${introInstruction(resolveAgentVoice(agent, this.config.agents, this.config.voice), false)}`,
           owner: (ctx) => operatorContext(ctx),
           isQueued: (error) => !!parseQueued(error),
+          workEffort: () => this.config.voice.live.workEffort,
         }),
         // Caption mode (#3668): speech to the act loop, its lines on the panel.
         caption: {

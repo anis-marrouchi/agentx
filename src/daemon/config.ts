@@ -3419,6 +3419,10 @@ export const daemonConfigSchema = z.object({
        *  Messages, Mail and excludedApps are never sent. Off by default:
        *  the pictures use more paid tokens (#3693). */
       screen: z.boolean().default(false),
+      /** How hard the agent thinks when it does the work of a live talk.
+       *  Left out: low while it answers in the talk, its own default for
+       *  handed-over work. A lighter talk model always stays at low. */
+      workEffort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),
