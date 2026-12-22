@@ -124,8 +124,19 @@ export class PublishStop {
     // A refusal stands on what was read; a pass does not, nor does a refusal
     // that may only come from files that were not compared.
     if (unread.length && (decision.pass || !filesRead)) decision = { pass: true, checked: false, why: `not read: ${unread.join(", ")}` }
-    if (!works.length) decision = { pass: true, checked: true, why: "no issue is named in what is pushed" }
+    // The agent that publishes can edit the text that names the issue, so a
+    // pass needs an issue in it, and no open question on this change (#3750).
+    if (decision.pass && !decision.approved) {
+      if (this.waitingCard(change, published)) decision = { pass: false, why: "the owner was asked about it on a card and has not answered", others: [], exit: { kind: "card" } }
+      else if (!namesIssue(change)) decision = { pass: false, why: `no issue is named in ${textOf(change)}, so what the owner said about it cannot be looked up`, others: [], exit: { kind: "name-issue" } }
+    }
     return { decision, published, works, records }
+  }
+
+  /** The stop's own card for this version, or for this merge request. */
+  private waitingCard(change: PublishChange, published: ReadonlySet<string>): DecisionCard | undefined {
+    return listCards(this.deps.root, "pending").find((c) => c.origin?.kind === "publish-stop"
+      && ((c.version && published.has(c.version.hash)) || (change.work && c.origin.publish === change.ref)))
   }
 
   /** The issues named, the ones linked to them, and the change itself. */
@@ -223,6 +234,10 @@ export function namedWorks(change: Pick<PublishChange, "project" | "title" | "te
   }).slice(0, NAMED_MAX)
 }
 
+/** Does its text name an issue? The number in a branch name is only a guess. */
+const namesIssue = (change: PublishChange) => namedWorks({ ...change, branch: "" }).some((w) => !w.ref.change)
+const textOf = (change: PublishChange) => (change.work ? `the description of ${change.ref}` : "the commit message")
+
 /** What the agent reads: what was stopped, both links, and the way out. */
 function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { error: string } | undefined): string {
   const lines = [
@@ -233,6 +248,8 @@ function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { e
   if (d.exit.kind === "said-no") {
     lines.push(`Their words: "${d.exit.words}" (${d.exit.where}).`,
       "Way out: change the version as the owner says; the new one is asked on its own card. If the owner has since said yes to this same version, record their words with agentx_version and run the same command again.")
+  } else if (d.exit.kind === "name-issue") {
+    lines.push(`Way out: write the issue this work belongs to in ${textOf(change)}, for example "For group/project#7", then run the same command again.`)
   } else if (card && "id" in card) {
     lines.push(`Way out: the owner is asked once, on approval card ${card.id}. When the answer is yes, run the same command again: it passes, with nothing else to do.`)
   } else {

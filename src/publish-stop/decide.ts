@@ -24,12 +24,13 @@ export interface PublishFacts {
 export interface OtherVersion { what: string; link: string }
 
 export type PublishDecision =
-  | { pass: true; checked: boolean; why: string }
+  | { pass: true; checked: boolean; why: string; approved?: true }
   | { pass: false; why: string; others: OtherVersion[]; exit: Exit }
 
-/** How the refusal ends: the owner answers a card, or already answered no.
+/** How the refusal ends: the owner answers a card, or already answered no, or
+ *  the agent names the issue the change belongs to.
  *  `differs`: another version has the yes, so what differs helps them answer. */
-export type Exit = { kind: "card"; differs?: true } | { kind: "said-no"; words: string; where: string }
+export type Exit = { kind: "card"; differs?: true } | { kind: "said-no"; words: string; where: string } | { kind: "name-issue" }
 
 const pass = (why: string, checked = true): PublishDecision => ({ pass: true, checked, why })
 const saidAt = (v: WorkVersion) => v.saidAt ?? 0
@@ -40,7 +41,7 @@ export function decidePublish(f: PublishFacts): PublishDecision {
   if (!f.versions.length) return fromComments(f)
   const mine = f.versions.filter((v) => f.published.has(v.hash))
   const answer = newest(mine.filter((v) => v.state !== "shown"))
-  if (answer?.state === "approved") return pass(`the owner approved this version on ${day(saidAt(answer))} (${answer.saidWhere})`)
+  if (answer?.state === "approved") return { pass: true, checked: true, approved: true, why: `the owner approved this version on ${day(saidAt(answer))} (${answer.saidWhere})` }
   if (answer) {
     return {
       pass: false, why: `the owner said no to this version on ${day(saidAt(answer))}`, others: [],

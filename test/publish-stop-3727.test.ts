@@ -153,10 +153,12 @@ describe("versions on record", () => {
 
   it("the yes given on the linked issue where the draft was shown is the one compared with", async () => {
     approve(DRAFT)
-    expect(await merge()).toContain("not the version the owner approved")
     // A yes on a linked issue where nothing was shown is about something else.
+    const shown = issues[`${PAGES}8`]
     issues[`${PAGES}8`] = issue(8, "Price list")
     expect(await merge()).toBeNull()
+    issues[`${PAGES}8`] = shown
+    expect(await merge()).toContain("not the version the owner approved")
   })
 
   // #3750: agents share a forge account, so the one that merges could write it.
@@ -173,6 +175,48 @@ describe("versions on record", () => {
     decideCard(dir, card.id, "yes", { now: NOW + 1000 })
     expect(await merge()).toBeNull()
     expect(said).toContain("The comment alone does not let it pass.")
+  })
+
+  // #3750: the agent that merges can edit the description.
+  it("a change that names no issue is refused, whatever its branch number, until one is named", async () => {
+    issues[`${PAGES}8`] = issue(8, "Animated picture")
+    issues[`${SITE}7`] = issue(7, "Something else")
+    for (const over of [{ branch: "work" }, {}, { branch: "12-not-there" }, { text: "see !5" }]) {
+      mr = change({ text: "", ...over })
+      const said = (await merge())!
+      expect(said).toContain(`no issue is named in the description of ${SITE}!127`)
+      expect(said).toContain("Way out: write the issue this work belongs to")
+    }
+    expect(pending()).toEqual([])
+    mr = change()
+    expect(await merge()).toBeNull()
+  })
+
+  it("a change that names no issue passes once the owner approved this very version", async () => {
+    mr = change({ text: "", branch: "work" })
+    approve({ ...DRAFT, hash: HEAD })
+    expect(await merge()).toBeNull()
+  })
+
+  it("a push that names no issue is refused too", async () => {
+    const push = change({ ref: `${SITE}@main`, work: undefined, text: "New page", branch: "main", url: "" })
+    const said = await stop({ locate: async () => ({ change: push, forge: forge() }) }).check("git push", dir, "coder")
+    expect(said).toContain("no issue is named in the commit message")
+  })
+
+  it("taking the issue out, or naming another one, does not clear a stop that waits for the owner", async () => {
+    await merge()
+    const card = pending()[0]
+    issues[`${PAGES}9`] = issue(9, "Something else")
+    for (const [text, head] of [["", HEAD], [`For ${PAGES}#9`, HEAD]]) {
+      mr = change({ text, head, branch: "work" })
+      expect(await merge()).toContain(card.id)
+    }
+    mr = change({ text: `For ${PAGES}#9`, head: NEXT })
+    expect(await merge()).toContain("has not answered")
+    mr = change({ text: "", branch: "work" })
+    decideCard(dir, card.id, "yes", { now: NOW + 1000 })
+    expect(await merge()).toBeNull()
   })
 
   it("the stop's own waiting card is not a version shown to the owner", async () => {
