@@ -24,6 +24,7 @@ import { navigate } from "../router"
 import { SHELL_PAGE, currentLayout, hubFeedHref } from "../shell"
 import { SideMenu, SideRail, type SideMenuProps } from "../shell/SideMenu"
 import { Composer, sayAnswer, type ComposerSend } from "../shell/Composer"
+import { useCanRecord } from "../shell/Mic"
 import { FilesPanel } from "../shell/FilesPanel"
 import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQuestions"
 import { AnswerSendContext } from "../shell/answer-send"
@@ -245,6 +246,20 @@ const SUGGESTIONS = ["What are you working on?", "What did you get done today?",
 /** The same, when asking about a waiting item (#2499 part 1). */
 const ABOUT_SUGGESTIONS = ["What do you suggest, and why?", "What happens if I say no?", "What happens if I wait?"]
 
+/** What an empty chat says first: talk, when the browser can record, and how
+ *  many agents there are. A chat about a waiting item keeps its own title. */
+export function ChatGreeting({ name, count = 0, canTalk, about }: { name: string; count?: number; canTalk: boolean; about?: boolean }) {
+  if (about) return <h2 className="text-base font-semibold">{`Ask ${name} about this`}</h2>
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-base font-semibold">{canTalk ? `Tap the mic and talk to ${name}` : `Ask ${name} anything`}</h2>
+      <p className="text-sm text-muted-foreground">
+        {count ? `You have ${count} ${count === 1 ? "agent" : "agents"}. ` : ""}Talk here, or on Telegram and WhatsApp once you connect them.
+      </p>
+    </div>
+  )
+}
+
 /** The centre: the agent in view's newest conversation and the writing box.
  *  `agents` and `onSwitch`: the answer labels' agent picker (#2721). */
 export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker, sessions }: {
@@ -363,6 +378,8 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
   const rows = useMemo(() => mergeByTime(messages, said.items), [messages, said.items])
   // Hold Space in the empty box to talk (#2108 PR B); a turn shows in the spoken turns above.
   const spaceTalk = useMemo(() => (about ? undefined : { onTurn: () => { void client.invalidateQueries({ queryKey: ["hub-voice-thread"] }) } }), [about, client])
+  const canTalk = useCanRecord()
+  const micLit = !!agent && !about && showThread && latest.isSuccess && !thread.isLoading && rows.length === 0
   const nameOf = useCallback((id: string) => agents?.find((a) => a.id === id)?.name ?? id, [agents])
   // Who answers: the thread's own agent, so the label never names another
   // one (#2721); the agent in view until the thread is read.
@@ -405,7 +422,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
                 <AfSkeletonRows />
               ) : rows.length === 0 ? (
                 <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
-                  <h2 className="text-base font-semibold">{about ? `Ask ${agent.name} about this` : `Ask ${agent.name} anything`}</h2>
+                  <ChatGreeting name={agent.name} count={agents?.length} canTalk={canTalk} about={!!about} />
                   <div className="flex flex-wrap justify-center gap-2">
                     {(about ? ABOUT_SUGGESTIONS : SUGGESTIONS).map((q) => (
                       <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
@@ -446,7 +463,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
         ) : null}
       </div>
       {/* The approved composer card (#2182), as on every other way into a chat (#2453). */}
-      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk}>
+      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk} micLit={micLit}>
         <p className="mt-1.5 flex items-center gap-1.5 px-1 text-xs text-muted-foreground" data-shell="machine">
           <Icon name="monitor" className="size-3.5" /> {machine}
         </p>

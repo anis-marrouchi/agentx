@@ -40,7 +40,10 @@ describe("agentx start: first config (#1163)", () => {
     expect(cfg.dashboard.port).toBe(4212)
     expect(cfg.dashboard.daemonUrl).toBe("http://localhost:18810")
     expect(pickAgent(cfg)).toBe(FIRST_AGENT_ID)
-    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/hub#page=chat&agent=assistant")
+    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/hub#page=home&agent=assistant")
+    // An install that keeps the old Hub opens the old Hub's chat.
+    expect(chatUrl({ dashboard: { hub: { react: false } } }, "ops")).toBe("http://127.0.0.1:4202/hub#page=chat&agent=ops")
+    expect(chatUrl({ dashboard: { hub: { legacyPages: ["home"] } } }, "ops")).toContain("#page=chat&agent=ops")
     expect(existsSync(join(dir, "agents", FIRST_AGENT_ID, "CLAUDE.md"))).toBe(true)
   })
 

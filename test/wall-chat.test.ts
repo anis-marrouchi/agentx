@@ -139,7 +139,7 @@ describe("Hub chat: what it draws (#1528)", () => {
   })
 
   it("draws the empty state, a pending answer and a rendered reply", () => {
-    expect(chatLogHtml([], { agent: "Scout" })).toContain("<b>Tap the mic and talk to Scout</b>")
+    expect(chatLogHtml([], { agent: "Scout" })).toContain("<b>Ask Scout</b>")
     const html = chatLogHtml([
       { role: "user", content: "Why <did> it fail?", status: "done" },
       { role: "assistant", content: "**403**", status: "done" },
@@ -672,7 +672,7 @@ describe("Hub chat: each agent keeps its own conversation (#2101 R12)", () => {
     await w.fire("hc-btn", "click")
     w.el("hc-agent").value = "forge"
     await w.fire("hc-agent", "change")
-    expect(w.el("hc-log").innerHTML).toContain("<b>Tap the mic and talk to Forge</b>")
+    expect(w.el("hc-log").innerHTML).toContain("<b>Ask Forge</b>")
     expect(w.ls.get("ax-assistant-thread")).toBeUndefined()
     w.el("hc-text").value = "Hello forge"
     await w.fire("hc-form", "submit")

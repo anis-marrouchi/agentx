@@ -418,10 +418,8 @@ export const WALL_CHAT_SCRIPT = String.raw`
     log.innerHTML = chatLogHtml(msgs, {
       agent: agentName(), md: markdownToHtml, notSent: notSent, notSentWhy: notSentWhy, live: p && p.taskId === streamed ? live : '', runHref: runHref(p),
       stopFailed: !!p && p.taskId === stopFailed, runs: runs, fold: FOLD, open: openFolds, now: Date.now(),
-      foldTurns: true, openTurns: openTurns, agents: agentsKnown ? agentIds.length : 0,
+      foldTurns: true, openTurns: openTurns,
     });
-    // The mic is lit while the chat is empty: talking is the first thing to do.
-    var mic = $('hc-mic'); if (mic && mic.classList) mic.classList.toggle('is-ready', !msgs.length && !notSent);
     // Another conversation opens at its newest; the same one follows only when the reader is at the bottom.
     if (threadId !== paintedThread) { paintedThread = threadId; openTurns = {}; follow.jump(); } else follow.stick();
     paintStrip();
