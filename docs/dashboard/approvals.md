@@ -7,7 +7,7 @@ The list brings together these kinds of item:
 | Kind | What it is | Yes does | No does |
 |---|---|---|---|
 | **Card** | A question an agent asked you directly (a *decision card*, explained below) | Tells the agent yes | Tells the agent no |
-| **Publish this version** | A decision card for a merge or push that was stopped, as you had not approved that version ([stop an unapproved version](../jobs/publish-stop.md)). It has the links to the versions | Lets the agent publish this version | Keeps it unpublished |
+| **Publish this version** | A decision card for a merge, push or deploy that was stopped, as you had not approved that version ([stop an unapproved version](../jobs/publish-stop.md)). It has the links to the versions | Lets the agent publish this version | Keeps it unpublished |
 | **Schedule** | A schedule an agent asked to create or remove ([schedules from chat](../automations/schedules-from-chat.md)) | Turns it on, or removes it | Drops the request, or keeps the schedule |
 | **Memory fact** | Something an agent learned from an outside source ([review what agents learn](../jobs/agent-memory.md)) | Lets the agent use it | Keeps it out for good |
 | **Wiki lesson** | A lesson proposed for the shared wiki | Writes the article | Declines it |

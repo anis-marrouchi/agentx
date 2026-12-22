@@ -2,7 +2,7 @@
 
 You approve one draft of a page. Days later an agent merges another one, and that is what your visitors see.
 
-The **publish stop** checks the version before it goes live. On the projects you list, an agent's merge or push to the live branch is refused until you have said yes to that exact version. The refusal names one approval card. Answer **Yes** on it, and the same merge passes.
+The **publish stop** checks the version before it goes live. On the projects you list, an agent's merge or push to the live branch, or a deploy command you name, is refused until you have said yes to that exact version. The refusal names one approval card. Answer **Yes** on it, and the same merge passes.
 
 It is off until you list a project.
 
@@ -57,6 +57,36 @@ It compares headings, words, images, animations, prices and links. Each side is 
 
 Start with the one or two projects your visitors see. The GitLab or GitHub channel must be set up: AgentX uses its token to read the merge request and its issues.
 
+## Check your deploy commands too
+
+Some projects go live with a command that sends files, such as `rsync` or a hosting tool, without a merge or a push. Say which commands do that:
+
+1. **In a text editor:** open `agentx.json` in your install folder.
+2. Write the project with its deploy commands:
+
+   ```json
+   {
+     "precedents": {
+       "publishStop": [
+         { "project": "your-org/your-app", "deploy": ["vercel --prod", "npm run deploy", "rsync"] }
+       ]
+     }
+   }
+   ```
+
+3. **In a terminal:** restart the daemon with `agentx daemon restart`.
+
+A command matches when it runs the same tool and has all the other words you wrote, in any order. So `vercel --prod` also covers `npx vercel --yes --prod`, and does not cover `vercel` alone. Keep each entry short.
+
+The table above applies to these commands. The version is the commit (the saved state in git) that the folder is on, with the content of the files it changed. When that commit came from a merge request, your yes on the merge request counts.
+
+Two more things are refused, with no card:
+
+- **A folder with changes that are not committed.** The agent is told to commit it first.
+- **A deploy after other work in the same command**, such as `git pull && npm run deploy`. The check runs before the whole line, so it would look at the old files. The agent is told to run the deploy on its own. `cd`, `export`, `source .env` and an `echo` that writes no file may stay in front.
+
+A deploy whose version cannot be worked out runs, and is logged as **unchecked**. For example, the folder is not a copy of a project on GitLab or GitHub, or the command runs on the server through `ssh`.
+
 ## When a stop was not needed
 
 Answer **Yes** and write `for nothing` in the note. AgentX counts these. **In a terminal**, run:
@@ -74,11 +104,13 @@ The line `Publishes stopped` says how many versions were stopped in the last 7 d
 
 ## Limits
 
-It checks the merge and push commands an agent runs in its shell: `glab mr merge`, `gh pr merge`, the same through `glab api`, `gh api` or `curl`, and `git push`. It does not stop:
+It checks the merge and push commands an agent runs in its shell: `glab mr merge`, `gh pr merge`, the same through `glab api`, `gh api` or `curl`, `git push`, and the deploy commands you list. It does not stop:
 
 - **a person** who clicks **Merge** on GitLab or GitHub, or who runs the command in their own terminal;
 - a merge made through a connected tool instead of a command;
-- a deploy command that puts files live without a merge or a push, such as `rsync` or a hosting tool;
+- built files that no longer match the commit. Git usually leaves the build folder out, so AgentX cannot see that it is old or was edited by hand;
+- a deploy command that is not in your list, or that is inside a script you did not list;
+- an earlier change that goes live in the same deploy. AgentX checks the change that the folder's last commit came from;
 - a merge request that named the wrong issue from the start. AgentX reads the issue that is named, and nothing there was shown to you;
 - a command whose project or merge request is worked out while it runs, for example in a loop. It is logged as **unchecked**;
 - anything while the daemon is not running;
@@ -97,6 +129,8 @@ To close these gaps, protect the live branch on GitLab or GitHub too.
 
 - **A merge was not stopped:** look in the daemon log for `publish stop`. The line gives the reason. With no line, the project is not in the list, or the merge request does not go to the live branch.
 - **"No issue is named":** AgentX cannot tell which work the merge request or the push belongs to. Write the issue in the description of the merge request, or in the commit message of a push, for example `Closes #7`. A number in the branch name is not enough.
+- **A deploy was not stopped:** look for `publish stop` in the daemon log. With no line, the command does not match your list, or the folder belongs to another project. With **unchecked**, the line says what could not be worked out.
+- **"Changes that are not committed" and the agent changed nothing:** a file made by a tool is in the folder. Commit it, or add it to `.gitignore`.
 - **"Not read" with 401 or 403:** the agent's token may not read that project or that issue.
 - **You said yes in a chat and it is still refused:** your yes was not saved on this version. Answer the card, or ask the agent to record your words.
 - **"The approval card could not be raised":** the refusal gives the reason. The version stays unpublished until the card is raised or your words are recorded.

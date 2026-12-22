@@ -26,11 +26,26 @@ const NAMED_MAX = 6
 const ISSUES_MAX = 12
 
 /** A publish with the forge it goes to; `number` is unset for a push. */
-export interface Located { change: PublishChange; forge: ForgeReader; number?: number }
+export interface Located {
+  change: PublishChange
+  forge: ForgeReader
+  number?: number
+  /** Another commit that is this same version: the merged change's last one. */
+  same?: string
+  /** SHA-256 of its files, when there is no change to read them from. */
+  files?: () => Promise<string[]>
+}
+
+/** Thrown by `locate`: it may not run as it stands, whatever is on record. */
+export class NotPublishable extends Error {
+  constructor(readonly ref: string, readonly why: string, readonly wayOut: string) { super(why) }
+}
 
 export interface PublishStopDeps {
   root: string
   enabled: () => boolean
+  /** The deploy commands of the listed projects. */
+  deploys?: () => string[]
   cardSettings: () => CardSettings
   store: () => WorkVersionStore | undefined
   /** The change behind a command; null when it does not go live, or not in
@@ -55,11 +70,15 @@ export class PublishStop {
   /** Why this command may not run, or null. Never throws. */
   async check(command: string, cwd: string, agentId: string): Promise<string | null> {
     if (!this.deps.enabled()) return null
-    const { commands, unchecked } = readPublishes(command, cwd)
+    const { commands, unchecked } = readPublishes(command, cwd, this.deps.deploys?.())
     for (const why of unchecked) this.note(agentId, "unchecked", why)
     const refusals: string[] = []
     for (const c of commands) {
       const refusal = await this.inTime(this.checkOne(c, agentId)).catch((e) => {
+        if (e instanceof NotPublishable) {
+          this.note(agentId, "refused", e.why, e.ref)
+          return `[agentx publish-stop] Not published: ${e.why}.\nWay out: ${e.wayOut}`
+        }
         this.note(agentId, "unchecked", errorText(e))
         return null
       })
@@ -101,16 +120,18 @@ export class PublishStop {
     const named = namedWorks(change)
     const { records, linked, unread } = await this.readWorks(at, named)
     const ids = [...named.map((w) => w.id), ...(change.work ? [change.work] : [])]
-    const published = new Set([change.head])
+    const published = new Set([change.head, ...(at.same ? [at.same] : [])])
+    const { number } = at
+    const files = at.files ?? (number ? () => forge.fileHashes(change, number) : undefined)
     this.takeAnswers(store, published)
     // A linked issue may be about something else: its answers count when the
     // version was shown there, else only what still waits.
     const ofLinked = ({ work, record }: ReadWork) => (lastShown({ named: [], records: [record] }).length ? store.of([work.id]) : store.waiting(work.id))
     const versions = () => merged(store.of(ids), store.withHash([...published]), linked.flatMap(ofLinked))
     let filesRead = true
-    if (at.number && versions().some((v) => v.hash.length === 64)) {
+    if (files && versions().some((v) => v.hash.length === 64)) {
       try {
-        for (const h of await forge.fileHashes(change, at.number)) published.add(h)
+        for (const h of await files()) published.add(h)
         this.takeAnswers(store, published)
       } catch (e) {
         filesRead = false
