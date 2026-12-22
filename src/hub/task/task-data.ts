@@ -106,6 +106,8 @@ export interface TaskPost {
   awaitingQa?: boolean
   loop?: { promise?: boolean; owedTo?: string | null; dueAt?: number | null; check?: string | null; verifyState?: string | null; verifyDetail?: string | null } | null
   standing?: string | null
+  /** The last version the owner approved, or was shown (#3727). */
+  resumedFrom?: { text: string; versions: { text: string; link: string }[] } | null
   node?: TaskNode | null
 }
 

@@ -4,7 +4,7 @@ You say "yes, go with this one". A week later another agent picks up the work, f
 
 AgentX keeps a record of **which exact version you were shown, and what you answered**. The next agent on that work reads it in its [resume brief](/jobs/resume-brief): the version, the date, your words and where you said them.
 
-There is nothing to turn on.
+There is nothing to turn on. To also keep a version you have not approved from going live, see [Stop an unapproved version from going live](/jobs/publish-stop).
 
 ## What counts as an approval
 

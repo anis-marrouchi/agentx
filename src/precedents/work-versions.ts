@@ -7,8 +7,7 @@ import type { VersionRef } from "./version-ref"
 // card that names the version, or from the owner's own recorded words
 // (versions-api.ts), never from a comment.
 
-/** "live" is written by the publish check, not here. */
-export type VersionState = "shown" | "approved" | "refused" | "live"
+export type VersionState = "shown" | "approved" | "refused"
 
 export interface WorkVersion extends VersionRef {
   id: number
@@ -97,6 +96,12 @@ export class WorkVersionStore {
       ORDER BY MAX(COALESCE(shown_at, 0), COALESCE(said_at, 0)) DESC, id DESC
     `).all(...works)
     return rows.map(versionOf)
+  }
+
+  /** What is on record for these exact versions, under whatever work item. */
+  withHash(hashes: readonly string[]): WorkVersion[] {
+    if (!hashes.length) return []
+    return this.db.prepare(`SELECT * FROM work_versions WHERE hash IN (${hashes.map(() => "?").join(", ")})`).all(...hashes).map(versionOf)
   }
 
   /** The versions that wait for an answer: shown after the last one. */

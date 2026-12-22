@@ -224,7 +224,24 @@ export function cronGoalLines(origin: CronGoalOrigin, card: { verdict?: string; 
   return [head, "The daemon has retired the job: it never runs again. Write one note on the goal's issue saying why it ended."]
 }
 
-export type CardOrigin = StepRaisedOrigin | CronGoalOrigin |LearnedDraftsOrigin | SourceConsentOrigin | NumberOrigin | McpWriteOrigin | ReminderOrigin | RequestOrigin | RetroOrigin | RetroCheckOrigin | PlanStepOrigin | WorkflowOrigin | WorkflowProposalOrigin | MergePolicyOrigin | OrgProposalOrigin
+/** A merge or push to the live branch was stopped, as the owner did not say
+ *  yes to that version (src/publish-stop, #3727). The card names the version,
+ *  so its answer is read when the same command runs again. */
+export interface PublishStopOrigin {
+  kind: "publish-stop"
+  /** What was being published: `group/project!12`, or `group/project@branch`. */
+  publish: string
+}
+
+/** Lines for the agent whose publish was stopped. */
+export function publishStopLines(origin: PublishStopOrigin, card: { status: string; verdict?: string }): string[] {
+  if (card.status !== "decided") return [`${origin.publish} stays unpublished: no answer is not a yes. Running the same command again asks the owner on a new card.`]
+  return [card.verdict === "yes"
+    ? `Run the same command for ${origin.publish} again: it passes now. If you changed the version since, it is another version and is asked again.`
+    : `Do not publish this version of ${origin.publish}. Change it as the owner says; the new version gets its own card.`]
+}
+
+export type CardOrigin = PublishStopOrigin | StepRaisedOrigin | CronGoalOrigin |LearnedDraftsOrigin | SourceConsentOrigin | NumberOrigin | McpWriteOrigin | ReminderOrigin | RequestOrigin | RetroOrigin | RetroCheckOrigin | PlanStepOrigin | WorkflowOrigin | WorkflowProposalOrigin | MergePolicyOrigin | OrgProposalOrigin
 
 /** Retro cards of either kind: raised for an agent, not by it. */
 export function isRetroOrigin(origin: CardOrigin | undefined): origin is RetroOrigin | RetroCheckOrigin {

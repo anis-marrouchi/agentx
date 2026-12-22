@@ -97,4 +97,11 @@ describe("one request has one state word on the feed and on its Task page (#2557
     expect(words(post("dropped", { closeReason: "the shop is closed" }))).toMatch(/^Cancelled·the shop is closed·Coder·/)
     expect(words(post("declined"))).toMatch(/^Cancelled·Coder·/)
   })
+  it("says which version the work resumes from, and nothing when none is on record (#3727)", () => {
+    const resumedFrom = { text: "version 1a2b3c4d5e, approved 12 Dec", versions: [{ text: "Version 1a2b3c4d5e, approved 12 Dec", link: "https://acme.example/draft" }] }
+    const html = taskPage(post("in_progress", { resumedFrom }), idle)
+    expect(html).toContain("Resumed from: version 1a2b3c4d5e, approved 12 Dec</summary>")
+    expect(html).toContain('href="https://acme.example/draft"')
+    expect(taskPage(post("in_progress"), idle)).not.toContain("Resumed from")
+  })
 })

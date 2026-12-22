@@ -27,7 +27,7 @@ An agent that goes on in the same session is not given the same brief twice. It 
 | Who did the work | The last people or agents who made a change. |
 | Not read | Every source that failed or did not answer in time, by name, and the part of a very long GitHub history that was left out. |
 
-AgentX finds the "shown" and "decision" comments by their words, and copies them as they are. It knows the English words only ("shown", "approved" and the like), so a comment in another language is not found. It never turns a comment into an approval: only your own recorded answer is one. It also it skips open checklist boxes and table rows that say "not met".
+AgentX finds the "shown" and "decision" comments by their words, and copies them as they are. It knows the English words only ("shown", "approved" and the like), so a comment in another language is not found. It never turns a comment into an approval: only your own recorded answer is one. It also skips open checklist boxes and table rows that say "not met".
 
 ## How it picks the project
 

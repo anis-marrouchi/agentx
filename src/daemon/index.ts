@@ -446,7 +446,9 @@ import { recordCardVersion } from "@/precedents/card-versions"
 import { ownerMessages } from "@/precedents/owner-words"
 import { handleVersions, type VersionsReply } from "@/precedents/versions-api"
 import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-wiring"
+import { createPublishStop } from "@/daemon/publish-stop-wiring"
 import { attachResumeBrief } from "@/daemon/resume-wiring"
+import type { PublishStop } from "@/publish-stop/service"
 import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { appChannel } from "@/daemon/app-channel"
@@ -966,6 +968,13 @@ export class AgentXDaemon {
       // Attached further down, once the database is open.
       versions: () => this.precedents?.versions,
       registry: this.registry,
+      log: (msg) => this.log(msg),
+    })
+    this.publishStop = createPublishStop({
+      root: process.cwd(),
+      config: () => this.config,
+      githubToken: async (repo) => this.github?.getTokenForRepo(repo),
+      versions: () => this.precedents?.versions,
       log: (msg) => this.log(msg),
     })
 
@@ -3615,6 +3624,7 @@ export class AgentXDaemon {
   private reach: AttachedReach | null = null
   private reachTimer?: ReturnType<typeof setInterval>
   private precedents: AttachedPrecedents | null = null
+  private publishStop: PublishStop | null = null
   /** Agents told to ask the owner which version they mean (#3727). */
   private versionAsked = new Map<string, number>()
   private toldPrunedAt = 0
@@ -7270,6 +7280,13 @@ export class AgentXDaemon {
     return reply
   }
 
+  /** Why this shell command may not publish, or null (src/publish-stop). */
+  private async publishStopDenial(payload: PreToolUsePayload, agentId?: string): Promise<string | null> {
+    const command = payload.tool_input?.command
+    if (payload.tool_name !== "Bash" || typeof command !== "string") return null
+    return await this.publishStop?.check(command, payload.cwd || process.cwd(), agentId ?? "unknown") ?? null
+  }
+
   /** A card that names a version writes its record. Never in the way of the card. */
   private cardVersion(card: DecisionCard): void {
     if (!card.version || !this.precedents) return
@@ -8115,6 +8132,15 @@ export class AgentXDaemon {
           res.writeHead(200, { "Content-Type": "application/json" })
           res.end(JSON.stringify({
             hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mcpDenial },
+          }))
+          return
+        }
+        // A version the owner did not say yes to does not go live (#3727).
+        const notPublished = await this.publishStopDenial(payload as PreToolUsePayload, agentId)
+        if (notPublished) {
+          res.writeHead(200, { "Content-Type": "application/json" })
+          res.end(JSON.stringify({
+            hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: notPublished },
           }))
           return
         }

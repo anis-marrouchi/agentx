@@ -11,7 +11,7 @@ import { Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../
 import { CopyButton } from "../settings/fields"
 import {
   EVENT_WORD, eventFailed, foldEvents, shortAgo,
-  type Fact, type TaskEvent, type TaskLink,
+  type Fact, type TaskEvent, type TaskLink, type TaskPost,
 } from "./task-data"
 
 /** The full stamp a time's tooltip shows. */
@@ -73,6 +73,25 @@ export function TaskSection({ id, title, count, action, defaultOpen = true, chil
 /** Rows split by hairlines inside one bordered box (C4, C7). */
 export function Rows({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("overflow-hidden rounded-xl border border-border bg-card/50 shadow-xs [&>*+*]:border-t [&>*+*]:border-border", className)}>{children}</div>
+}
+
+// --- Where the work was taken up ---
+
+const VERSION_LINK = "min-w-0 underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring can-hover:hover:text-foreground"
+
+/** The last version the owner approved or was shown; every one on record
+ *  opens under it (#3727). */
+export function ResumedFrom({ from }: { from: NonNullable<TaskPost["resumedFrom"]> }) {
+  return (
+    <details data-slot="task-resumed-from" className="text-[13px] text-muted-foreground">
+      <summary className="cursor-pointer rounded-sm [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Resumed from: {from.text}
+      </summary>
+      <ul aria-label="Versions on record" className="mt-1.5 flex flex-col gap-1 pl-4">
+        {from.versions.map((v, i) => <li key={i}><a href={v.link} target="_blank" rel="noreferrer" className={VERSION_LINK}>{v.text}</a></li>)}
+      </ul>
+    </details>
+  )
 }
 
 // --- The facts ---

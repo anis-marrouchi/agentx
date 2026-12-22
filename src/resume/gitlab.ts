@@ -23,16 +23,22 @@ function commentsOf(notes: any[], url: string): ResumeComment[] {
     .map((n) => ({ at: time(n.created_at), by: n.author?.username ?? "?", text: n.body ?? "", url: `${url}#note_${n.id}` }))
 }
 
-/** `token` is read at each call: the asking agent's own, when it has one. */
-export function gitlabReader(host: string, token: () => string | undefined, fetchImpl: typeof fetch = fetch): WorkReader {
+/** One read of GitLab's API; throws on anything but a good answer. `token` is
+ *  read at each call: the asking agent's own, when it has one. */
+export function gitlabGet(host: string, token: () => string | undefined, fetchImpl: typeof fetch = fetch): (path: string) => Promise<Response> {
   const base = `${host.replace(/\/+$/, "")}/api/v4`
-  const get = async (path: string): Promise<any> => {
+  return async (path) => {
     const t = token()
     if (!t) throw new Error("no GitLab token")
     const res = await fetchImpl(`${base}${path}`, { headers: { "PRIVATE-TOKEN": t }, signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (!res.ok) throw new Error(`GitLab answered ${res.status}`)
-    return res.json()
+    return res
   }
+}
+
+export function gitlabReader(host: string, token: () => string | undefined, fetchImpl: typeof fetch = fetch): WorkReader {
+  const read = gitlabGet(host, token, fetchImpl)
+  const get = async (path: string): Promise<any> => (await read(path)).json()
   return async (project, ref, withLinks): Promise<WorkRecord> => {
     const at = `/projects/${encodeURIComponent(project)}/${ref.change ? "merge_requests" : "issues"}/${ref.number}`
     const seen = ref.seen as any
