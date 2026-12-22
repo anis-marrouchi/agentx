@@ -64,16 +64,21 @@ export function dashboardBaseUrl(cfg: { dashboard?: { bind?: string; port?: numb
   return localUrl(`${host}:${cfg.dashboard?.port || 4202}`)
 }
 
-/** The agent page with its chat open (agent.ts opens it on #chat). */
-export function chatUrl(cfg: { dashboard?: { bind?: string; port?: number } }, agentId: string): string {
-  return `${dashboardBaseUrl(cfg)}/admin/agents/${encodeURIComponent(agentId)}#chat`
+interface DashboardCfg { dashboard?: { bind?: string; port?: number; hub?: { react?: boolean; legacyPages?: readonly string[] } } }
+
+/** The agent's chat in the Hub. `home` is the React shell; an install that
+ *  keeps the old Hub has its chat on `page=chat`. */
+export function chatUrl(cfg: DashboardCfg, agentId: string): string {
+  const hub = cfg.dashboard?.hub
+  const page = hub?.react === false || hub?.legacyPages?.includes("home") ? "chat" : "home"
+  return `${dashboardBaseUrl(cfg)}/hub#page=${page}&agent=${encodeURIComponent(agentId)}`
 }
 
 /** Where `agentx start` opens the browser (#2143): the guided setup page
  *  on a first run, or while the agent's model account is not connected, so
  *  a new user is walked to a first answer; else the agent's chat. */
 export function startOpenUrl(
-  cfg: { dashboard?: { bind?: string; port?: number } }, agentId: string, opts: { created: boolean; ready: boolean },
+  cfg: DashboardCfg, agentId: string, opts: { created: boolean; ready: boolean },
 ): string {
   return opts.created || !opts.ready ? `${dashboardBaseUrl(cfg)}/setup` : chatUrl(cfg, agentId)
 }

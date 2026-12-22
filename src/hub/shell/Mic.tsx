@@ -54,18 +54,13 @@ export function useRecorder({ onText, onNote, onFail, stopHint = "Recording… p
   onFail?: () => void
   stopHint?: string
 }): Recorder {
-  const [canRecord, setCanRecord] = useState(false)
+  const canRecord = useCanRecord()
   const [recording, setRecording] = useState(false)
   const [lastUrl, setLastUrl] = useState("")
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; chunks: Blob[]; at: number; timer: ReturnType<typeof setTimeout> } | null>(null)
   const cb = useRef({ onText, onNote, onFail })
   cb.current = { onText, onNote, onFail }
 
-  // The browser's own parts are read after the first draw, so the server render matches.
-  useEffect(() => {
-    const nav = window.navigator as Navigator | undefined
-    setCanRecord(!!(nav?.mediaDevices?.getUserMedia && typeof window.MediaRecorder === "function"))
-  }, [])
   useEffect(() => () => { if (lastUrl) URL.revokeObjectURL(lastUrl) }, [lastUrl])
   // Leaving the page stops the mic.
   useEffect(() => () => {
@@ -113,6 +108,16 @@ export function useRecorder({ onText, onNote, onFail, stopHint = "Recording… p
     new Audio(lastUrl).play().catch(() => cb.current.onNote({ text: "Could not play the recording.", err: true }))
   }
   return { canRecord, recording, lastUrl, start, stop, toggle: () => (recording ? stop() : start()), play }
+}
+
+/** The browser can record. Read after the first draw, so the server render matches. */
+export function useCanRecord(): boolean {
+  const [can, setCan] = useState(false)
+  useEffect(() => {
+    const nav = window.navigator as Navigator | undefined
+    setCan(!!(nav?.mediaDevices?.getUserMedia && typeof window.MediaRecorder === "function"))
+  }, [])
+  return can
 }
 
 /** The round mic button. `className` is the box's own round-button style. */
