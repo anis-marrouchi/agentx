@@ -14,14 +14,10 @@ export interface PublishFacts {
   versions: readonly WorkVersion[]
   /** Hashes of what is being published: its commit, and its changed files. */
   published: ReadonlySet<string>
-  /** The commit being published. */
-  head: string
   /** The issues named by the change, and those linked to them. */
   named: readonly WorkRef[]
   /** What was read of them, comments included. */
   records: readonly WorkRecord[]
-  /** The description and the comments of the change itself. */
-  written: readonly string[]
 }
 
 /** The other version the owner has to choose against. */
@@ -32,8 +28,8 @@ export type PublishDecision =
   | { pass: false; why: string; others: OtherVersion[]; exit: Exit }
 
 /** How the refusal ends: the owner answers a card, or already answered no.
- *  `differences`: writing them on the change also lets it pass. */
-export type Exit = { kind: "card"; differences?: string } | { kind: "said-no"; words: string; where: string }
+ *  `differs`: another version has the yes, so what differs helps them answer. */
+export type Exit = { kind: "card"; differs?: true } | { kind: "said-no"; words: string; where: string }
 
 const pass = (why: string, checked = true): PublishDecision => ({ pass: true, checked, why })
 const saidAt = (v: WorkVersion) => v.saidAt ?? 0
@@ -70,22 +66,17 @@ function waiting(f: PublishFacts, mine: readonly WorkVersion[]): PublishDecision
   }
 }
 
-/** Another version has the yes. Passes once the change says how it differs. */
+/** Another version has the yes. Only the owner can pass this one: agents share
+ *  a forge account, so a comment does not prove who wrote it (#3750). */
 function differs(f: PublishFacts): PublishDecision | null {
   const yes = newest(f.versions.filter((v) => v.state === "approved"))
   if (!yes) return null
-  if (f.written.some((text) => writesDifferences(text, yes.hash, f.head))) return pass(`the differences from the approved version ${shortHash(yes.hash)} are written on the change`)
   return {
     pass: false, why: "this is not the version the owner approved",
     others: [{ what: `${labelOf(yes)}, approved ${day(saidAt(yes))}`, link: yes.link }],
-    exit: { kind: "card", differences: `Differences from ${shortHash(yes.hash)} in ${shortHash(f.head)}:` },
+    exit: { kind: "card", differs: true },
   }
 }
-
-/** One text that names both versions and says what differs. Naming the
- *  published one too keeps an old note from covering a later change. */
-const writesDifferences = (text: string, approved: string, head: string) =>
-  /\bdiffer(?:s|ent|ences?)\b/i.test(text) && text.includes(shortHash(approved)) && text.includes(shortHash(head))
 
 function fromComments(f: PublishFacts): PublishDecision {
   const shown = lastShown(f)

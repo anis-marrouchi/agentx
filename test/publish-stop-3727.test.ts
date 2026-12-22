@@ -159,18 +159,20 @@ describe("versions on record", () => {
     expect(await merge()).toBeNull()
   })
 
-  it("another version than the approved one passes once the change says how it differs from it", async () => {
+  // #3750: agents share a forge account, so the one that merges could write it.
+  it("another version than the approved one waits for the card, whatever is written on the change", async () => {
     approve({ ...DRAFT, work: `${PAGES}#7` })
     const said = (await merge())!
-    const opening = `Differences from ${DRAFT.hash.slice(0, 10)} in ${HEAD.slice(0, 10)}:`
-    expect(said).toContain(opening)
-    expect(said).toContain(pending()[0].id)
-    const write = (text: string) => { issues[`${SITE}127`] = { ...issues[`${SITE}127`], comments: [{ ...SHOWN_NOTE, text }] } }
-    // A note about an earlier commit does not cover this one.
-    write(`Differences from ${DRAFT.hash.slice(0, 10)} in ${NEXT.slice(0, 10)}: none`)
-    expect(await merge()).not.toBeNull()
-    write(`${opening} no animation, new price.`)
+    const card = pending()[0]
+    expect(said).toContain(`Way out: the owner is asked once, on approval card ${card.id}`)
+    const differences = `Differences from ${DRAFT.hash.slice(0, 10)} in ${HEAD.slice(0, 10)}: no animation, new price.`
+    issues[`${SITE}127`] = { ...issues[`${SITE}127`], comments: [{ ...SHOWN_NOTE, text: differences }] }
+    mr = change({ text: `For ${PAGES}#7. ${differences}` })
+    expect(await merge()).toContain(card.id)
+    expect(pending()).toHaveLength(1)
+    decideCard(dir, card.id, "yes", { now: NOW + 1000 })
     expect(await merge()).toBeNull()
+    expect(said).toContain("The comment alone does not let it pass.")
   })
 
   it("the stop's own waiting card is not a version shown to the owner", async () => {

@@ -99,7 +99,7 @@ export class PublishStop {
   private async decide(at: Located, store: WorkVersionStore) {
     const { change, forge } = at
     const named = namedWorks(change)
-    const { records, own, linked, unread } = await this.readWorks(at, named)
+    const { records, linked, unread } = await this.readWorks(at, named)
     const ids = [...named.map((w) => w.id), ...(change.work ? [change.work] : [])]
     const published = new Set([change.head])
     this.takeAnswers(store, published)
@@ -119,8 +119,7 @@ export class PublishStop {
     }
     const works = named.length ? named : change.work ? [{ id: change.work }] : []
     let decision = decidePublish({
-      versions: versions(), published, head: change.head, named: named.map((w) => w.ref), records,
-      written: [change.text, ...(own?.comments.map((c) => c.text) ?? [])],
+      versions: versions(), published, named: named.map((w) => w.ref), records,
     })
     // A refusal stands on what was read; a pass does not, nor does a refusal
     // that may only come from files that were not compared.
@@ -157,7 +156,7 @@ export class PublishStop {
     }
     const second = await Promise.all(linked.map((w) => readOne(w, false)))
     const records = [own, ...first, ...second].flatMap((r) => (r ? [r.record] : []))
-    return { records, own: own?.record, linked: second.flatMap((r) => r ?? []), unread }
+    return { records, linked: second.flatMap((r) => r ?? []), unread }
   }
 
   /** A card answered a moment ago counts now, not at the next sweep. */
@@ -239,8 +238,8 @@ function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { e
   } else {
     lines.push(`Way out: the approval card could not be raised (${card?.error}). Fix that and run the same command again, or ask the owner and record their words with agentx_version.`)
   }
-  if (d.exit.kind === "card" && d.exit.differences) {
-    lines.push(`Or write the differences on ${change.ref} in one comment that starts with "${d.exit.differences}", then run the same command again. "agentx precedents compare <approved> <this>" lists them.`)
+  if (d.exit.kind === "card" && d.exit.differs && change.work) {
+    lines.push(`To help them answer, write what differs in a comment on ${change.ref}: "agentx precedents compare <approved> <this>" lists it. The comment alone does not let it pass.`)
   }
   lines.push("Do not publish it another way.")
   return lines.join("\n")

@@ -14,7 +14,7 @@ The live branch is the project's default branch, usually `main`.
 |---|---|
 | You said yes to this version | It goes live. |
 | You were shown a version and have not answered | Refused. You get one card, with the links to both versions. |
-| You said yes to another version | Refused. You get one card, or the agent writes down what differs (see below). |
+| You said yes to another version | Refused. You get one card, with the links to both versions. |
 | You said no to this version | Refused, with your words. The agent has to change it. |
 | Nothing was ever shown to you | It goes live. One line is written in the log. |
 | The records cannot be read | It goes live, and is logged as **unchecked**. |
@@ -25,7 +25,9 @@ A version gets one card, however often the agent tries. A new commit is a new ve
 
 ## When the version changed a little after your yes
 
-A small fix after your yes is also another version. The agent then has a second way out: one comment on the merge request that starts with the line the refusal gives it, such as `Differences from 1a2b3c4d5e in 9f8e7d6c5b:`, followed by what changed. The merge passes, and you can read later what was different.
+A small fix after your yes is also another version, so you are asked about it on a card. The agent is told to write what changed in a comment on the merge request, to help you answer. That comment never lets the merge pass: only your yes does.
+
+Your yes can also be one you gave in a chat. The agent saves it with the `agentx_version` tool, and the words it saves must quote you. AgentX refuses words that are not in a message you really sent. See [Record which version you approved](/jobs/work-versions).
 
 To list the differences, **in a terminal**, run:
 

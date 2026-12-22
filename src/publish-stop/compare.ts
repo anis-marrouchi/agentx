@@ -1,8 +1,9 @@
 // --- What differs between two versions of a page (#3727) ---
 //
-// For the note an agent writes before it publishes another version than the
-// approved one. Reads the source of HTML, Markdown or a component by plain
-// patterns: a guide to what to look at, not a proof that two pages match.
+// For the note that helps the owner answer when another version than the
+// approved one is to be published. Reads the source of HTML, Markdown or a
+// component by plain patterns: a guide to what to look at, not a proof that
+// two pages match.
 
 interface Page {
   headings: string[]
