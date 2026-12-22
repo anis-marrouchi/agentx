@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.479.0](https://github.com/anis-marrouchi/agentx/compare/v0.478.0...v0.479.0) (2026-12-22)
+
+
+### Features
+
+* **voice:** Captions only in Settings › Voice, Talk engine ([#3713](https://github.com/anis-marrouchi/agentx/issues/3713)) ([b4c8136](https://github.com/anis-marrouchi/agentx/commit/b4c8136fd1389ac632b29a0933ea383e2bc03b6e)), closes [#3668](https://github.com/anis-marrouchi/agentx/issues/3668)
+
+
+### Bug Fixes
+
+* **hub:** one state word on the feed and the Task page ([#2557](https://github.com/anis-marrouchi/agentx/issues/2557)) ([#3716](https://github.com/anis-marrouchi/agentx/issues/3716)) ([4602807](https://github.com/anis-marrouchi/agentx/commit/4602807add737b8d3c48eed6bfe3ba8af1a81f1f))
+* **voice:** a spoken send shortcut asks for a yes first ([#3714](https://github.com/anis-marrouchi/agentx/issues/3714)) ([#3715](https://github.com/anis-marrouchi/agentx/issues/3715)) ([a8c583e](https://github.com/anis-marrouchi/agentx/commit/a8c583eaf30e89b8aa5ff7a39e418bab3a66c0eb))
+
 ## [0.478.0](https://github.com/anis-marrouchi/agentx/compare/v0.477.0...v0.478.0) (2026-12-22)
 
 
