@@ -229,6 +229,13 @@ export function shellLandingHash(hash: string, boot: Pick<HubBoot, "pages" | "la
   return "#page=" + SHELL_PAGE
 }
 
+/** Whether the address /hub was opened with is the shell's own chat: an empty
+ *  hash, or the address `agentx start` opens (`#page=home&agent=<id>`). */
+export function opensOnChat(hash: string): boolean {
+  const h = hash.replace(/^#/, ""), q = new URLSearchParams(h)
+  return h === "" || (q.get("page") === SHELL_PAGE && !q.get("pane"))
+}
+
 /** The layout now: Settings › Layout writes the saved view to
  *  `window.AX_HUB_LAYOUT` (hub-layout.ts), so a switch turned on shows in the
  *  shell with no reload. Before any save, the view the page loaded with. */
