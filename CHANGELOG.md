@@ -2,6 +2,46 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.478.0](https://github.com/anis-marrouchi/agentx/compare/v0.477.0...v0.478.0) (2026-12-22)
+
+
+### Features
+
+* **admission:** an upgrade keeps queued runs across the switch instead of dropping them ([#2436](https://github.com/anis-marrouchi/agentx/issues/2436) PR 1) ([#3176](https://github.com/anis-marrouchi/agentx/issues/3176)) ([d7915bc](https://github.com/anis-marrouchi/agentx/commit/d7915bcef1f4510649e071ebf367ae7a8299e674))
+* **approvals:** decision helper in shadow on the check-in pass ([#2499](https://github.com/anis-marrouchi/agentx/issues/2499) part 4) ([#3159](https://github.com/anis-marrouchi/agentx/issues/3159)) ([bdece72](https://github.com/anis-marrouchi/agentx/commit/bdece72bc46ab498ef77e8404d192a762c74066f))
+* **bench:** agentx bench freeze — benchmark v0 baseline and fixed case list ([#3138](https://github.com/anis-marrouchi/agentx/issues/3138)) ([#3155](https://github.com/anis-marrouchi/agentx/issues/3155)) ([ce3f6ee](https://github.com/anis-marrouchi/agentx/commit/ce3f6ee89d13f1349a64cd462c349d4a035cea75))
+* **desktop:** agentx desktop orb on Intel Macs from macOS 12.3 ([#3711](https://github.com/anis-marrouchi/agentx/issues/3711)) ([#3712](https://github.com/anis-marrouchi/agentx/issues/3712)) ([f8f31c7](https://github.com/anis-marrouchi/agentx/commit/f8f31c75c6de60418e460f3a17af43ed4ac0f253))
+* **hub:** Queue rows say what each run is doing and open it ([#3267](https://github.com/anis-marrouchi/agentx/issues/3267)) ([#3365](https://github.com/anis-marrouchi/agentx/issues/3365)) ([34bb9fc](https://github.com/anis-marrouchi/agentx/commit/34bb9fc168bc516627e4b1fe7f983cdd0f4848f6))
+* **hub:** search, kind chips and bulk Agree on Waiting on you ([#3092](https://github.com/anis-marrouchi/agentx/issues/3092)) ([#3144](https://github.com/anis-marrouchi/agentx/issues/3144)) ([8587676](https://github.com/anis-marrouchi/agentx/commit/85876769172092d092bdefd1e501ba1687afe4b9))
+* **hub:** Settings agent list shows names, id in the tooltip ([#2557](https://github.com/anis-marrouchi/agentx/issues/2557)) ([#3708](https://github.com/anis-marrouchi/agentx/issues/3708)) ([7a3c43d](https://github.com/anis-marrouchi/agentx/commit/7a3c43d20cef9ad4f70e8c334c233ff83f4299c9))
+* **traces:** run flow — tokens, time and cost per model call, Flow tab, accuracy check ([#3138](https://github.com/anis-marrouchi/agentx/issues/3138) PR 1) ([#3147](https://github.com/anis-marrouchi/agentx/issues/3147)) ([40146dd](https://github.com/anis-marrouchi/agentx/commit/40146dd33d9e5f7b82716aa2affc2c4f7d1b919c))
+* **usage:** forecast account runway and warn before a limit ([#3137](https://github.com/anis-marrouchi/agentx/issues/3137)) ([#3230](https://github.com/anis-marrouchi/agentx/issues/3230)) ([bfb7075](https://github.com/anis-marrouchi/agentx/commit/bfb7075040ca6d550d97ef4e4b7e2d93a533b5d8))
+* **usage:** log tokens of every bare side call ([#3139](https://github.com/anis-marrouchi/agentx/issues/3139)) ([#3150](https://github.com/anis-marrouchi/agentx/issues/3150)) ([74c8baf](https://github.com/anis-marrouchi/agentx/commit/74c8baf6124785f4c831b682a13df5a067b5f35c))
+* **voice:** a hands-free task checks what each step did before the next ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3705](https://github.com/anis-marrouchi/agentx/issues/3705)) ([6c8368f](https://github.com/anis-marrouchi/agentx/commit/6c8368f5e6653242881d438caa2bac4819584d5a))
+* **voice:** Gemini screen sharing is off by default, with a switch in Settings ([#3693](https://github.com/anis-marrouchi/agentx/issues/3693)) ([#3695](https://github.com/anis-marrouchi/agentx/issues/3695)) ([beec453](https://github.com/anis-marrouchi/agentx/commit/beec45324676abca99af998e21bbe3b9def9c399))
+
+
+### Bug Fixes
+
+* **delegation:** read the leading time of an until with words after it ([#3580](https://github.com/anis-marrouchi/agentx/issues/3580)) ([434365d](https://github.com/anis-marrouchi/agentx/commit/434365dfa613b8db3a6e1e153c69fb6090e36a1d)), closes [#3579](https://github.com/anis-marrouchi/agentx/issues/3579)
+* **hub:** read the address again once React listens, so Settings always opens ([#3243](https://github.com/anis-marrouchi/agentx/issues/3243)) ([#3698](https://github.com/anis-marrouchi/agentx/issues/3698)) ([04ab17d](https://github.com/anis-marrouchi/agentx/commit/04ab17d01b0689762bbf00cd64a346d88dda6e65))
+* **hub:** stand alert toasts above the chat box's Send button ([#3240](https://github.com/anis-marrouchi/agentx/issues/3240)) ([#3241](https://github.com/anis-marrouchi/agentx/issues/3241)) ([67bf5a7](https://github.com/anis-marrouchi/agentx/commit/67bf5a7742fc3bbe4214c5942e31969b1552bac3))
+* **jobs:** a run that only reads notices no longer starts the next one ([#3707](https://github.com/anis-marrouchi/agentx/issues/3707)) ([561238d](https://github.com/anis-marrouchi/agentx/commit/561238d62e5d2c1d595cf88aae12a8155f013ef6)), closes [#3706](https://github.com/anis-marrouchi/agentx/issues/3706)
+* **jobs:** agentx_job_state takes a hand-off's dlg- id and flags a wait with no until ([#3258](https://github.com/anis-marrouchi/agentx/issues/3258)) ([#3259](https://github.com/anis-marrouchi/agentx/issues/3259)) ([54c93ce](https://github.com/anis-marrouchi/agentx/commit/54c93ce34c155574976fa21b7d2917e0e51a60aa))
+* **jobs:** daemon-made jobs get a headline at creation; a notices run is no job ([#3007](https://github.com/anis-marrouchi/agentx/issues/3007)) ([#3015](https://github.com/anis-marrouchi/agentx/issues/3015)) ([a515df9](https://github.com/anis-marrouchi/agentx/commit/a515df9d21aaf4b768259f6ed5d0b3705c439b56))
+* **orchestrator:** apply session.rateLimit and agent responseFormat edits live on save ([#2895](https://github.com/anis-marrouchi/agentx/issues/2895) follow-up) ([#2980](https://github.com/anis-marrouchi/agentx/issues/2980)) ([18f3fbf](https://github.com/anis-marrouchi/agentx/commit/18f3fbfbba4e4a0f0e7b89916eb4a23d0c912fb1))
+* **voice:** default Gemini speech to text to gemini-3.5-flash-lite ([#3709](https://github.com/anis-marrouchi/agentx/issues/3709)) ([#3710](https://github.com/anis-marrouchi/agentx/issues/3710)) ([07e6abc](https://github.com/anis-marrouchi/agentx/commit/07e6abc8f53e7cbbc55c8ca046036f06ae7d2118))
+* **voice:** do not offer Parakeet on a macOS that cannot load it ([#3696](https://github.com/anis-marrouchi/agentx/issues/3696)) ([#3700](https://github.com/anis-marrouchi/agentx/issues/3700)) ([837fb72](https://github.com/anis-marrouchi/agentx/commit/837fb723381763ee1551002ccd734f9c4bc69a5c))
+* **voice:** do not run Silero VAD on an Intel Mac before macOS 26 ([#3699](https://github.com/anis-marrouchi/agentx/issues/3699)) ([#3701](https://github.com/anis-marrouchi/agentx/issues/3701)) ([aa729bd](https://github.com/anis-marrouchi/agentx/commit/aa729bde9127136dbeec1f69b4c26601f58307e6))
+* **voice:** end the loaded Whisper when idle or too big ([#3694](https://github.com/anis-marrouchi/agentx/issues/3694)) ([#3697](https://github.com/anis-marrouchi/agentx/issues/3697)) ([bea275e](https://github.com/anis-marrouchi/agentx/commit/bea275ebb0a916eaa3eaaa12b983c0092ddc7c78))
+
+
+### Performance Improvements
+
+* **classifier:** send a shortlist of likely work types, not all of them ([#3145](https://github.com/anis-marrouchi/agentx/issues/3145)) ([#3146](https://github.com/anis-marrouchi/agentx/issues/3146)) ([1140ccc](https://github.com/anis-marrouchi/agentx/commit/1140ccc3f949b417063c7ed84d3a4e840edfcdd8))
+* **voice:** a spoken scroll or minimize no longer starts a process first ([#3633](https://github.com/anis-marrouchi/agentx/issues/3633), [#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3704](https://github.com/anis-marrouchi/agentx/issues/3704)) ([f01a720](https://github.com/anis-marrouchi/agentx/commit/f01a720ac0ec9a349f5d8a5c37bf6d2ec6815e10))
+* **voice:** Gemini and Qwen talks do a clear command before the engine's words ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615), [#3636](https://github.com/anis-marrouchi/agentx/issues/3636)) ([#3703](https://github.com/anis-marrouchi/agentx/issues/3703)) ([fb5206e](https://github.com/anis-marrouchi/agentx/commit/fb5206ea6e30bcd71ac6684df96bbc462aacc694))
+
 ## [0.477.0](https://github.com/anis-marrouchi/agentx/compare/v0.476.1...v0.477.0) (2026-12-21)
 
 
