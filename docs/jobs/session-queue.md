@@ -63,7 +63,7 @@ Use it for alerts only. Any other value of `priority` is ignored, and a message 
 
 For the first five minutes after AgentX starts, at most two sessions start every 30 seconds (`admission.boot`). Any two starts are also at least 10 seconds apart (`admission.minStartGapSeconds`), so the machine's memory reading includes the last session before the next one starts. Owner work skips both.
 
-When AgentX stops, chat messages still waiting are not lost: they run again after the restart, through the queue. Other waiting work (a scheduled job, a message from another agent) is answered as interrupted, so the job's run is recorded and the other agent hears back.
+When AgentX stops, waiting work is not lost. Chat messages run again after the restart, through the queue. A message from another agent, or one another machine forwarded, is kept and runs once after the restart; the answer goes back to that agent or machine, and the log says `[parked] … started`. A workflow step that had not started pauses and runs again after the restart. A scheduled job's run that had not started is caught up once after the restart. A kept run that waited longer than `admission.maxWaitMinutes` (24 hours when that is 0) is logged and not run.
 
 ## Tell the person their message is waiting
 
@@ -152,6 +152,35 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 3. For the same data as JSON, run `agentx queue --json`, or open `/api/queue` on the daemon (by default `http://localhost:18800/api/queue`).
 4. To see idle sessions making room, look in the daemon log for `[process-registry] closed idle`. There is one line for each session closed, with the reason.
 5. To see a critical message go past a swap hold, look in the daemon log for `[admission] started <agent> (critical) past the gate (swap: …)`.
+
+## See it in the Hub
+
+Select **Queue** in the Hub's side menu. The page shows what holds new work, then what is **Waiting** and what is **Running**, and reads again every 15 seconds.
+
+Each run is one row:
+
+- **A headline** that says what the run is doing: the headline given with a hand-off, the title of the job it continues, or the first words of the request.
+- **Under it,** the agent, who asked, the issue or pull request (select it to open it) and the step the run is on. A part that is not known is left out.
+- **On the right,** how long it has run or waited, and since when, in your own time.
+
+Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.
+
+![Queue showing who asked for each run, its issue, step and start time](/screenshots/queue/light-1180.png)
+
+<details>
+<summary>See the Queue on other screens and in dark mode</summary>
+
+![Queue in light mode at 1440 pixels](/screenshots/queue/light-1440.png)
+
+![Queue in dark mode at 1440 pixels](/screenshots/queue/dark-1440.png)
+
+![Queue in dark mode at 1180 pixels](/screenshots/queue/dark-1180.png)
+
+![Queue in light mode at 390 pixels](/screenshots/queue/light-390.png)
+
+![Queue in dark mode at 390 pixels](/screenshots/queue/dark-390.png)
+
+</details>
 
 ## If something is wrong
 

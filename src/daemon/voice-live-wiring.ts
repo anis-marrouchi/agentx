@@ -290,8 +290,8 @@ export function liveSessionFactory(o: {
       ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
       : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
-    // Gemini sees the front window (#3624), unless voice.live.screen is off.
-    const screenFeed = gemini && cfg.voice.live.screen !== false ? o.screenFeed : undefined
+    // Gemini sees the front window (#3624) only with voice.live.screen on (#3693).
+    const screenFeed = gemini && cfg.voice.live.screen ? o.screenFeed : undefined
     return new LiveSession(socket, {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
@@ -313,6 +313,7 @@ export function liveSessionFactory(o: {
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
+      ...(o.instant ? sideEar(cfg, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log, gemini ? "Gemini Live" : "Qwen Live") : {}),
       ...(o.instant ? (() => {
         // One at a time, in the order said (#3612).
         const queue = new InstantQueue({ onLimit: limitLog(o.log, agent) })
@@ -571,6 +572,18 @@ export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) =>
       ears.id === "system" ? undefined : cloudEarsCap,
     ),
   }
+}
+
+/** Gemini Live's or Qwen Live's own ears for short commands (#3615), with
+ *  voice.live.quickPauseMs on. Without usable ears the talk opens anyway:
+ *  commands then wait for the provider's words. */
+export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => void, engine: string): Pick<LiveSessionDeps, "ear"> {
+  const { quickPauseMs } = cfg.voice.live
+  if (!quickPauseMs) return {}
+  const ears = liveEars(cfg, keyOf, log, engine)
+  if ("refuse" in ears) { log(`[voice-live] quick pause is not used: ${ears.refuse}`); return {} }
+  const hear = hearOf(cfg)
+  return { ear: { quickPauseMs, transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe } }
 }
 
 /** Caption mode (#3668): no talking model; speech goes to the act loop and

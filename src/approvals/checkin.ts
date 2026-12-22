@@ -2,6 +2,7 @@ import { readClaims } from "@/reminders/store"
 import type { Reminder, ReminderSource } from "@/reminders/source"
 import { isMirrorTrailer, parseTrailer } from "@/reminders/trailer"
 import { createCard, readCard, type CardSettings } from "./cards"
+import { runHelperPass, type HelperDeps, type HelperSettings } from "./helper"
 import { composePrompt, parseCompose } from "./checkin-compose"
 import { pruneItems, readCheckinState, writeCheckinState, type CheckinState } from "./checkin-state"
 import { recordPass } from "./state"
@@ -43,6 +44,8 @@ export interface CheckinSettings {
   maxAsksPerPass: number
   /** How long the agent's turn may take. Waiting for a free seat is not counted. */
   composeTimeoutSeconds: number
+  /** The decision helper's step (helper.ts). Unset or off: skipped. */
+  helper?: HelperSettings
 }
 
 /** Failed attempts a reminder gets in one day: the first, and one more at the next pass. */
@@ -68,6 +71,8 @@ export interface CheckinDeps {
   notify?: (title: string, message: string) => Promise<void>
   log: (msg: string) => void
   now?: number
+  /** The helper's class for a card (tests). Default: the desk-triage seat. */
+  classify?: HelperDeps["classify"]
 }
 
 export interface PassResult {
@@ -208,6 +213,10 @@ export async function checkinTick(deps: CheckinDeps, force?: PassKind): Promise<
     }
     const r = await runCheckinPass(deps, due.kind)
     deps.log(`[checkin] ${r.kind} pass: ${r.looked} open, ${r.carded.length} card(s), ${r.skipped} not needed, ${r.failed} failed`)
+    // The helper's step: after the reminders, so their new cards are not stale.
+    if (deps.settings.helper?.enabled) {
+      await runHelperPass({ root: deps.root, settings: deps.settings.helper, log: deps.log, now, ...(deps.classify ? { classify: deps.classify } : {}) })
+    }
     // Failures and no card: the operator would otherwise see nothing at all.
     if (r.failed && !r.carded.length && deps.notify) {
       const lines = r.failures.map((f) => `"${f.title}": ${f.why}`)

@@ -78,6 +78,8 @@ export interface VoiceSettingsPatch {
     engine?: LiveEngine
     /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
     turnPause?: number
+    /** Gemini Live sees the front window (#3693): voice.live.screen. */
+    liveScreen?: boolean
     /** Qwen Live's place and model; the key is saved apart (live-settings.ts).
      *  null or "" puts a field back to its default. */
     qwen?: { workspace?: string | null; region?: QwenLiveRegion | null; model?: string | null }
@@ -137,6 +139,8 @@ export interface VoiceSettingsView {
     liveEngine: LiveEngine
     /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
     turnPause: number
+    /** Gemini Live sees the front window (#3693); off by default, it costs more. */
+    liveScreen: boolean
     /** Qwen Live's settings. The key itself is never shown: only whether
      *  one is set. */
     qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
@@ -208,6 +212,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       engine,
       liveEngine,
       turnPause: v.live?.turnPauseMs ?? DEFAULT_END_MS,
+      liveScreen: v.live?.screen ?? false,
       qwen: {
         workspace: v.live?.qwen?.workspace ?? "",
         region: v.live?.qwen?.region ?? "ap-southeast-1",
@@ -263,7 +268,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -279,6 +284,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
   if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen, claude, gemini or caption")
   if (g.turnPause !== undefined && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
+  if (g.liveScreen !== undefined && typeof g.liveScreen !== "boolean") err("general.liveScreen", "Share my screen with Gemini must be on or off")
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")
     else {
@@ -419,6 +425,10 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.turnPause !== undefined) {
       raw.voice.live ??= {}
       raw.voice.live.turnPauseMs = g.turnPause
+    }
+    if (g.liveScreen !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.screen = g.liveScreen
     }
     if (g.engine !== undefined) {
       raw.voice.live ??= {}

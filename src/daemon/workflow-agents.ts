@@ -48,6 +48,7 @@ export function workflowAgents(registry: Pick<AgentRegistry, "execute">): { exec
           content: resp.content ?? "",
           error: resp.error,
           errorKind: resp.errorKind,
+          ...(resp.queueClosed ? { queueClosed: true } : {}),
           autonomyBlocks: resp.autonomyBlocks,
           taskId: `wf-${req.workflowRunId ?? "na"}-${start.toString(36)}`,
           ...(runTaskId ? { runTaskId } : {}),

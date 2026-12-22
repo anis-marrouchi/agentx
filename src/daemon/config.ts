@@ -2563,6 +2563,20 @@ export const approvalsConfigSchema = z.object({
     /** How long an agent may take to write one card, counted from the start
      *  of its turn. The turn is stopped at the limit. */
     composeTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
+    /** The decision helper (src/approvals/helper.ts, #2499), one step of
+     *  each pass. Shadow only: it records what it would decide, park or
+     *  discard, and changes nothing. */
+    helper: z.object({
+      enabled: z.boolean().default(false),
+      /** A card waiting longer than this, or expiring within it, is looked at. */
+      staleHours: z.number().positive().max(24 * 30).default(24),
+      /** Earlier owner answers of the same kind, all the same, needed to decide. */
+      minMatches: z.number().int().min(2).max(20).default(2),
+      /** Least probability of the desk-triage seat for the card's class. */
+      minConfidence: z.number().min(0.5).max(1).default(0.9),
+      /** Most cards one pass looks at. */
+      maxPerPass: z.number().int().min(1).max(200).default(20),
+    }).default({}),
   }).default({}),
 }).default({})
 
@@ -3388,13 +3402,15 @@ export const daemonConfigSchema = z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
       /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
       turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
-      /** Claude voice: a short command is written down after this much quiet
-       *  and done at once, before the normal pause (#3615). 0 = off. */
+      /** A short command is written down after this much quiet and done at
+       *  once, before the normal pause (#3615). On Gemini and Qwen Live short
+       *  speech then also goes to the speech-to-text job's provider. 0 = off. */
       quickPauseMs: z.number().int().min(0).max(400).default(0),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
-       *  Messages, Mail and excludedApps are never sent. Off: no picture. */
-      screen: z.boolean().default(true),
+       *  Messages, Mail and excludedApps are never sent. Off by default:
+       *  the pictures use more paid tokens (#3693). */
+      screen: z.boolean().default(false),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),

@@ -3,7 +3,7 @@ import { spawn } from "child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { ResidentHelper, SERVED } from "../../src/computer-use/resident"
+import { NO_SERVE_VERB, ResidentHelper, SERVED } from "../../src/computer-use/resident"
 import type { HelperReply } from "../../src/computer-use/act"
 
 // #3626: key, click and point go through one warm helper. A fake helper in
@@ -76,6 +76,26 @@ describe("resident helper (#3626)", () => {
     expect(await h.call(["key", "--name", "f19"])).toMatchObject({ error: null, out: { verb: "key" } })
     expect(oneShots.map((a) => a[0])).toEqual(["read", "read"])
     expect(spawned.length).toBe(1)
+  })
+
+  it("glide and front never start a process of their own (#3633)", async () => {
+    const served = fake("serve")
+    expect(await served.h.call(["glide", "--dy", "-320"])).toMatchObject({ error: null, out: { verb: "glide" } })
+    for (const mode of ["keys", "old"] as const) {
+      const { h, oneShots } = fake(mode)
+      expect((await h.call(["glide", "--dy", "-320"])).error).toBe(NO_SERVE_VERB)
+      expect((await h.call(["front"])).error).toBe(NO_SERVE_VERB)
+      expect(oneShots).toEqual([])
+    }
+  })
+
+  it("asks a new serve process again: the helper may be newer (#3633)", async () => {
+    const { h, spawned, oneShots } = fake("keys")
+    await h.call(["read"])
+    h.close()
+    await h.call(["read"])
+    expect(spawned.length).toBe(2)
+    expect(oneShots.length).toBe(2)
   })
 
   it("passes a refusal back as the error", async () => {

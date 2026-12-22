@@ -35,9 +35,11 @@ import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
-import { careful, correction, instantCommand } from "../instant"
+import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
+import { wavOf } from "./endpointer"
+import { Echoes, SideEar, type SideEarOptions } from "./side-ear"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -85,6 +87,12 @@ export interface LiveSessionDeps {
   instant?: (words: string[]) => Promise<string | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
+  /** Our own speech-to-text for short speech, so a clear screen command is
+   *  done before the provider's words for it come (#3615). Needs `instant`. */
+  ear?: SideEarOptions
+  /** How long the voice has to answer such a command itself before its
+   *  result is told to it (EAR_TELL_MS). */
+  earTellMs?: number
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
   /** A task's answer after the agent ended the talk (#3076): it reaches
@@ -223,6 +231,10 @@ export function smallTalk(words: string, name = ""): boolean {
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their
  *  result goes as a message (QwenLive.sendText), not under a delegation id. */
 const GUARD_TASK = "guard-"
+/** After a command the side ear did: the provider hears it later and may ask
+ *  for it itself; that call is answered with the result, which is then not
+ *  told a second time. */
+const EAR_TELL_MS = 2_500
 /** Opens a guard task's result, so Qwen tells it as the answer it promised. */
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
 /** The voice hands over words the guard already handed over (#3568): the
@@ -400,6 +412,11 @@ export class LiveSession {
   /** When the microphone last heard speech, for the timing lines (#3615). */
   private mic!: MicClock
   private falseStart!: FalseStart
+  /** Hears short commands before the provider's words come (#3615). */
+  private ear: SideEar | null = null
+  private echoes!: Echoes
+  /** When the provider last took words of the person itself: words, or a call. */
+  private providerAt = 0
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
@@ -440,6 +457,7 @@ export class LiveSession {
     const now = this.now = d.now ?? Date.now
     this.mic = new MicClock(now)
     this.falseStart = new FalseStart(now, (l) => this.d.log(l))
+    this.echoes = new Echoes(now)
     this.startedAt = now()
     this.talk = new TalkLog({ id: d.agent, name: d.name || d.agent }, now)
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
@@ -465,7 +483,11 @@ export class LiveSession {
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
       },
-      userSpeech: (words, standIn) => {
+      userSpeech: (heard, standIn) => {
+        const words = this.ear ? this.echoes.rest(heard, this.ear.startedAt) : heard
+        if (words !== heard) this.d.log(`[voice-live] ${this.id} the provider's words for a command already done: "${clipLog(heard)}"${words ? `, left: "${clipLog(words)}"` : ""}`)
+        if (!words && heard) { this.personOn = false; return }
+        this.providerAt = now()
         // Stand-in words (no final ones came) are not a new turn of the person:
         // the voice is already answering, so no cut-in or exchange reset, and
         // the time is that of their last interim words, not of the answer.
@@ -534,9 +556,11 @@ export class LiveSession {
         if (dup) {
           this.handed--
           this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
+          if (dup.answer !== undefined) dup.byTool = true
           this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
           return
         }
+        this.providerAt = now()
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         const brief = [t.summary, t.context].filter(Boolean).join("\n\n")
         const message = this.d.hear ? this.d.hear(brief) : brief
@@ -552,6 +576,14 @@ export class LiveSession {
       screen: (command) => this.screenTool(command),
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
+    if (d.ear && d.instant) this.ear = new SideEar(d.ear, wavOf,
+      (words, startedAt) => {
+        if (!this.earTakes(words, startedAt)) return false
+        cutIn()
+        this.earActs(words)
+        return true
+      },
+      (l) => this.d.log(`[voice-live] ${this.id} ${l}`), now)
     // The owner's other runs finishing reach the voice too (#3565, Gemini only:
     // its news waits for the voice; Qwen would cut in with each).
     if (d.gemini && d.otherRuns) this.unOtherRuns = d.otherRuns((line) => {
@@ -560,7 +592,13 @@ export class LiveSession {
       this.q.sendText(line)
     })
     orb.on("message", (data, isBinary) => {
-      if (isBinary) { if (this.mic.push(data, this.now() < this.playsUntil)) this.falseStart.heard(); this.q.sendAudio(data); return }
+      if (isBinary) {
+        const loud = this.now() < this.playsUntil
+        if (this.mic.push(data, loud)) this.falseStart.heard()
+        this.q.sendAudio(data)
+        if (!this.ended) this.ear?.push(data, loud)
+        return
+      }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
     })
     orb.on("close", () => this.stop("close_requested"))
@@ -742,8 +780,19 @@ export class LiveSession {
     const cmd = instantCommand(this.quick.replace(/\s+/g, " ").trim())
     const quiet = this.micQuiet()
     const left = Math.max(0, QUICK_MS - (this.now() - this.lastHeardAt))
-    if (!cmd || careful(cmd) || quiet === null) return armed ? QUICK_MS : left
+    if (cmd && careful(cmd)) return this.carefulWait(quiet)
+    if (!cmd || quiet === null) return armed ? QUICK_MS : left
     return Math.min(Math.max(0, QUIET_MS - quiet), left)
+  }
+
+  /** What is left of CAREFUL_QUICK_MS for a command the next word could
+   *  change: counted from the microphone's quiet, as the provider's words
+   *  come up to two seconds after it, with QUIET_MS after the words for the
+   *  rest of them. From the words when the microphone heard nothing. */
+  private carefulWait(quiet: number | null): number {
+    const sinceWords = this.now() - this.lastHeardAt
+    if (quiet === null) return Math.max(0, CAREFUL_QUICK_MS - sinceWords)
+    return Math.max(0, Math.min(CAREFUL_QUICK_MS - sinceWords, Math.max(CAREFUL_QUICK_MS - quiet, QUIET_MS - sinceWords)))
   }
 
   /** Quiet microphone up to now; null with no microphone audio heard. */
@@ -770,16 +819,55 @@ export class LiveSession {
     if (this.ended || this.guarded || !words) return
     const cmd = instantCommand(words)
     if (!cmd) return
+    // Nothing running: the voice itself stops talking. Its words are
+    // used up, so the next command is not read after them (#3612 soak).
+    if (cmd.kind === "stop" && !this.liveTasks()) { this.quick = ""; return }
+    if (cmd.kind !== "stop" && cmd.kind !== "queue") {
+      const wait = this.quickWait(false)
+      if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
+      const quiet = this.micQuiet()
+      // Done before QUICK_MS: if the person goes on talking, it was early.
+      if (!careful(cmd) && quiet !== null && this.now() - this.lastHeardAt < QUICK_MS) this.falseStart.acted(this.engineId, this.id, cmd, quiet, "short quiet")
+    }
+    this.runQuick(cmd, words, "the short path")
+  }
+
+  /** Whether the side ear's words are a command to do now. Not one the next
+   *  word could change, nor one the provider's own words already brought. */
+  private earTakes(words: string, startedAt: number): boolean {
+    const cmd = instantCommand(words)
+    if (this.ended || !cmd || careful(cmd) || this.providerAt >= startedAt) return false
+    return cmd.kind !== "stop" || this.liveTasks() > 0
+  }
+
+  /** Does the command the side ear heard, as if the provider's words had
+   *  come (#3615): theirs come later and are only its echo. */
+  private earActs(words: string): void {
+    const cmd = instantCommand(words)!
+    const quiet = this.micQuiet()
+    this.lastHeardAt = this.now()
+    this.d.log(`[voice-live] ${this.id} side ear heard "${clipLog(words)}" at +${this.lastHeardAt - this.startedAt}ms into the talk`)
+    if (this.said.trim()) this.keepExchange()
+    if (!this.heard) this.heardAt = this.lastHeardAt
+    this.heard += ` ${words}`
+    this.told = false; this.guarded = null; this.delegated = false
+    this.clearClaim()
+    this.dropQuick()
+    this.echoes.did(words, cmd)
+    if (quiet !== null) this.falseStart.acted(this.engineId, this.id, cmd, quiet, "side ear")
+    this.runQuick(cmd, words, "the side ear", this.d.earTellMs ?? EAR_TELL_MS)
+  }
+
+  /** Does one whole command now. `tellMs`: how long the voice may answer it
+   *  itself before the result is told. */
+  private runQuick(cmd: InstantCommand, words: string, by: string, tellMs = 0): void {
     if (cmd.kind === "stop") {
-      // Nothing running: the voice itself stops talking. Its words are
-      // used up, so the next command is not read after them (#3612 soak).
-      if (!this.liveTasks()) { this.quick = ""; return }
       this.quick = ""
       this.ask = ""; this.reply = ""; this.replyOpen = false
       this.clearGuard()
       const id = `${GUARD_TASK}${++this.guardNo}`
       this.handed++
-      this.toQwen(id, this.stopWork(id, "the short path", words), true)
+      this.toQwen(id, this.stopWork(id, by, words), true)
       return
     }
     if (cmd.kind === "queue") {
@@ -795,20 +883,15 @@ export class LiveSession {
       this.toQwen(id, said, true)
       return
     }
-    const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : this.quickWait(false)
-    if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
-    const quiet = this.micQuiet()
-    // Done before QUICK_MS: if the person goes on talking, it was early.
-    if (!careful(cmd) && quiet !== null && this.now() - this.lastHeardAt < QUICK_MS) this.falseStart.acted(this.engineId, this.id, cmd, quiet, "short quiet")
     this.quick = ""
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()
-    this.newestWins(words, "the short path")
+    this.newestWins(words, by)
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id }
     this.handed++
     this.d.log(`[voice-live] ${this.id} heard a screen command: task ${id} handed over by the session ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
-    void this.instantOr(id, [words], words)
+    void this.instantOr(id, [words], words, tellMs)
   }
 
   /** From the last loud microphone audio up to `wordsAt` to now (#3615);
@@ -887,14 +970,16 @@ export class LiveSession {
   /** "Scroll down", "next tab": the words already say what to press, so
    *  it is pressed now and its result goes back, with no agent run
    *  (#3410). Anything else goes to the agent as usual. */
-  private async instantOr(id: string, words: string[], message: string): Promise<void> {
+  private async instantOr(id: string, words: string[], message: string, tellMs = 0): Promise<void> {
     if (words.some((w) => instantCommand(w)?.kind === "queue")) { if (!this.ended) this.toQwen(id, this.queueSaid(), true); return }
     const done = this.runInstant(id, words)
-    if (this.guarded?.id === id) this.guarded.done = done
+    const mine = this.guarded?.id === id ? this.guarded : null
+    if (mine) mine.done = done
     const said = await done
     if (said === null) { this.queueTask(id, message); return }
-    // Gemini's screen call took this result as its answer: not told twice.
-    if (this.guarded?.id === id && this.guarded.byTool) return
+    if (tellMs && !mine?.byTool) await new Promise((r) => { setTimeout(r, tellMs).unref?.() })
+    // The voice's own call took this result as its answer: not told twice.
+    if (mine?.byTool) return
     if (!this.ended) this.toQwen(id, said, true)
   }
 
@@ -951,6 +1036,7 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} screen call is no quick screen action: ${clipLog(command)}`)
       return NOT_A_SCREEN_ACTION
     }
+    this.providerAt = this.now()
     this.dropQuick()
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()
@@ -1397,6 +1483,7 @@ export class LiveSession {
     this.clearClaim()
     this.clearEarly()
     this.dropQuick()
+    this.ear?.stop()
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
     this.taskGone()

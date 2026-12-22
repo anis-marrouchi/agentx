@@ -888,6 +888,8 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper`, the local transcription executable |
 | `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo`; when set, it wins over the model picked in Settings |
 | `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
+| `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
+| `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
@@ -1444,7 +1446,15 @@ Say “stop” or press × to end
 
 The first line names the control of the current step ("this control" when it has no name), the second what you asked for. Between steps the pointer keeps the last two lines.
 
-A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit.
+A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit, or after 40 when the agent does the steps itself (`act`).
+
+In `act` mode, one instruction can take many steps ("fill in this form", "play the game"). The agent looks at the screen, does one step, checks what that step changed, and only then goes on, until the goal is reached or you say "stop":
+
+- A step that changed nothing is not repeated: the rest of that plan is dropped and the agent looks for another way.
+- After three tries in a row that failed or changed nothing, it says so and stops.
+- When it reaches the step limit first, it says the task is not finished.
+
+Each step leaves one line in the daemon log, for example `[teach] 2026-01-05T10:00:00.000Z 3. effect: changed`. The other answers are `no change` and `unknown` (the screen could not be compared, or the key is one with nothing to see, such as ⌘C). A moving advert in the same window also counts as a change.
 
 A lesson also ends by itself when you have not done two steps in a row: the screen did not change and you said nothing. The agent says "I'll leave it there. Ask me to show you again whenever you like." and its pointer goes.
 
@@ -1621,7 +1631,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "press left", "move right", "up arrow", "swipe down" | Presses that arrow key in the app in front, for example to play a game. "move up" and "move down" scroll instead | Yes |
 | "press command shift 4", "hit control c", "press escape", "press page down" | Presses the keys you name, in the app in front. A combination needs a modifier (command, shift, option, control). A combination with Enter or Delete, and a shortcut that leaves or closes the app, go to the agent instead | Yes |
 | "select all", "copy", "cut", "paste", "undo", "redo" | Presses the matching shortcut in the app in front. "Select all, copy" (two different shortcuts) goes to the agent | Yes |
-| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
+| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page", "keep scrolling" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
 | "minimize this window", "close this window", "full screen", "maximize the window", "minimize the Notes window" | Minimizes, closes, maximizes (fills the screen but keeps the menu bar and Dock) or makes full screen the window of the app in front, or of the app you name. "Close" needs the word "window". If the AgentX orb is in front, the window behind it is used, never the orb's own. A window with unsaved work asks to save first, and you hear that. In a live talk, closing waits for 1 second of quiet after your last word, so a short pause mid-sentence does not close it | Yes |
@@ -1650,7 +1660,9 @@ French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safar
 
 It gives two times. **Mic to action** runs from the last loud sound the microphone sent to the action done, the same on every engine: this is the one held to the bar. **Word to action** runs from when the words were known: on Agent voice that is the same moment; on Gemini Live and Qwen Live it is when their transcript came, so the difference (`mic quiet to words`) is the engine's own wait for silence. The orb sends the microphone in 64 ms pieces, so your real last word can be up to 64 ms earlier still. The bar is 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
 
-On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window still wait a full second, because the next word could change them. If the microphone sent nothing, the half second stays.
+On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window wait for a full second of quiet, because the next word could change them. If the microphone sent nothing, the half second stays.
+
+These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#voice-providers-for-each-job): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
 
 **When a command ran too early.** If you start speaking again within 1.5 seconds of a command that ran on a short pause, the log writes one line, so you can see whether the pause is too short:
 
@@ -1658,11 +1670,11 @@ On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web p
 [voice-false-start] qwen live-1a2b scroll "scroll down": done 310 ms after the last loud mic audio (short quiet); speech again 420 ms after the action
 ```
 
-On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
+On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`; on Gemini Live and Qwen Live it says `(side ear)` when AgentX's own writing-down was first. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
-Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`.
+Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`. A scroll counts as done when the page starts to move. If scrolls stay slow after an update, the desktop helper on your Mac may be older than AgentX: open Terminal and run `agentx desktop install`.
 
 In `act` mode, the agent now does each step first and says it while it moves on, so its voice never holds up the clicks. With [presence mode](#presence-mode) on, the fast model is also started while the seat decides, so the first step comes sooner.
 

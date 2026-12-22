@@ -124,7 +124,7 @@ export class Whisper {
     if (!key) throw new Error("OPENAI_API_KEY not set")
     // multipart/form-data without a third-party lib — Node 18+ has FormData/Blob globally.
     const fd = new FormData()
-    fd.set("file", new Blob([wav], { type: "audio/wav" }), "chunk.wav")
+    fd.set("file", new Blob([wav as Uint8Array<ArrayBuffer>],{ type: "audio/wav" }), "chunk.wav")
     fd.set("model", this.opts.model || "whisper-1")
     if (this.opts.language && this.opts.language !== "auto") {
       fd.set("language", this.opts.language)

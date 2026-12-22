@@ -12,7 +12,12 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll"])
+export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll", "glide", "front"])
+
+/** Verbs only `serve` has (#3633): no process of their own to fall back
+ *  to, so the caller hears NO_SERVE_VERB and takes its older path. */
+const SERVE_ONLY = new Set(["glide", "front"])
+export const NO_SERVE_VERB = "this helper does not have that verb"
 
 /** How a serving helper refuses a verb it does not serve (Press.swift). */
 const NOT_SERVED = /^serve answers /
@@ -39,13 +44,19 @@ export class ResidentHelper {
 
   constructor(
     private helper = HELPER,
-    private oneShot: OneShot = helperCall,
+    private spawnOne: OneShot = helperCall,
     private spawnHelper = (path: string, argv: string[]) => spawn(path, argv) as ChildProcessWithoutNullStreams,
     private log: (line: string) => void = (l) => process.stderr.write(l + "\n"),
   ) {}
 
+  private oneShot(argv: string[], helper: string): Promise<HelperReply> {
+    return SERVE_ONLY.has(argv[0] ?? "") ? Promise.resolve({ error: NO_SERVE_VERB, out: {} }) : this.spawnOne(argv, helper)
+  }
+
   call(argv: string[]): Promise<HelperReply> {
     const verb = argv[0] ?? ""
+    // A new serve process may be a newer helper: it is asked again.
+    if (!this.child) this.notServed.clear()
     if (this.unsupported || !SERVED.has(verb) || this.notServed.has(verb)) return this.oneShot(argv, this.helper)
     const child = this.ensure()
     if (!child) return this.oneShot(argv, this.helper)

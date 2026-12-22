@@ -1075,4 +1075,11 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     due("job-4"); live.add("job-4")
     expect(wake.stateListed("job-4", "coder", { state: "done", proof: "p" }, "w1")).toMatch(/has a run on it/)
   })
+
+  it("a hand-off's job is stated by its dlg- id too (#3258)", () => {
+    due("job-dlg-abc")
+    expect(wake.stateListed("dlg-abc", "coder", { state: "waiting", on: "budget reset", until: "2026-12-14T01:00:00Z" }, "w1")).toBeNull()
+    expect(jobs.get("job-dlg-abc")).toMatchObject({ state: "waiting", waitingOn: "budget reset" })
+    expect(wake.stateListed("dlg-abc", "devops", { state: "done", proof: "p" }, "w1")).toMatch(/job-dlg-abc is coder's job/)
+  })
 })

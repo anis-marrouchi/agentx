@@ -285,7 +285,8 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
       if (atClose) {
         outcome.drain.keptAtSwitch = atClose.kept
         outcome.drain.refusedAtSwitch = atClose.refused
-        log(`old daemon's queue at the switch: ${atClose.kept} chat message(s) kept for replay, ${atClose.refused} other run(s) refused`)
+        outcome.drain.carriedAtSwitch = atClose.parked ?? 0
+        log(`old daemon's queue at the switch: ${atClose.kept} chat message(s) kept for replay, ${atClose.parked ?? 0} run(s) carried to the new daemon, ${atClose.refused} other run(s) refused`)
       } else log(`no record of the old daemon's queue at the switch in ${resolve(agentxDir, "upgrade", QUEUE_AT_CLOSE_FILE)}; keptAtSwitch/refusedAtSwitch not recorded`)
       // Widget messages kept during the drain and sent by the new daemon (#2502).
       const widget = readWidgetKeep(agentxDir, outcome.drain.startedAt)

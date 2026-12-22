@@ -82,6 +82,35 @@ export function scrollArgv(text: string, quiet = false): string[] | string {
 /** How long a scroll has to show on screen before it counts as not done. */
 export const SCROLL_CHECK_MS = 1_200
 
+const nothingMoved = (text: string) => `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
+
+/** A spoken scroll of the front window (#3633): the warm helper finds the
+ *  window, turns the wheel and answers at its first movement, with no
+ *  capture process. Same check and same second try lower down as
+ *  scrollChecked, which `older` runs when the helper cannot do this. */
+export async function scrollFront(
+  text: string,
+  call: (argv: string[]) => Promise<HelperReply>,
+  older: () => Promise<string | null>,
+): Promise<string | null> {
+  const d = scrollDelta(text)
+  if (!d) return `no direction in "${text}": say up, down, left or right`
+  const argv = ["glide", "--dx", String(d.dx), "--dy", String(d.dy), "--settle", String(SCROLL_CHECK_MS / 1000)]
+  let r = await call(argv)
+  // It refuses before the wheel turns, so the older way does not scroll twice.
+  // No answer at all is another matter: the wheel may have turned.
+  if (r.error && r.out.ok !== false && !SCROLL_NOT_TRIED.test(r.error)) return r.error
+  if (r.error) return older()
+  wheelTurned()
+  if (r.out.changed === false) {
+    r = await call([...argv, "--lower"])
+    if (r.error) return r.error
+  }
+  return r.out.changed === false ? nothingMoved(text) : null
+}
+/** resident.ts's answer for a helper without the verb. */
+const SCROLL_NOT_TRIED = /does not have that verb/
+
 /**
  * Scroll over `rect`, or over the middle of the front window when none is
  * given, and check the content moved (#3410). The wheel goes to whatever
@@ -152,7 +181,7 @@ export async function scrollChecked(
     r = await turn(box, { x: box.x + box.width / 4, y: box.y + box.height * 0.6, width: box.width / 2, height: box.height * 0.3 })
   }
   if (r.err) return r.err
-  if (!r.moved) return `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
+  if (!r.moved) return nothingMoved(text)
   return null
 }
 

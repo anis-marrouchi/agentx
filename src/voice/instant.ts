@@ -105,8 +105,8 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
  *  window in front, so the page or app named is only heard. */
 const ON = "( on (the )?[\\p{L}\\d.-]+( page| app| window| site| tab)?)?"
 const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
-  { re: whole(`(scroll|page|move)${ON} down( \\d+)?( lines)?${ON}`, "scroll", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
-  { re: whole(`(scroll|page|move)${ON} (up|back( up)?)( \\d+)?( lines)?${ON}`, "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
+  { re: whole(`(scroll|page|move)${ON} down( \\d+)?( lines)?${ON}`, "scroll", `(keep( on)?|continue) scrolling( down)?${ON}`, "continue (de|à) défiler( vers le bas)?", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
+  { re: whole(`(scroll|page|move)${ON} (up|back( up)?)( \\d+)?( lines)?${ON}`, `(keep( on)?|continue) scrolling (up|back( up)?)${ON}`, "continue (de|à) défiler vers le haut", "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
 ]
 
 /** "Make it bigger" while a text panel is up (#3415). "Zoom in" and its

@@ -35,15 +35,17 @@
 // delegationHeadroom over the cap: its parent holds a place while it
 // waits for the helper, so without headroom a full node deadlocks.
 //
-// Start hold (#2360): `agentx daemon upgrade` holds new chat message starts
-// while it waits for the running count to reach 0. Those stay queued, the
-// held time does not count toward maxWaitMinutes, and at the switch they
-// are kept for replay on boot (keepOnClose). Owner and critical chat runs
-// are held too. Every other run (agent-to-agent, schedules, workflow
-// steps, delegated helpers) is not held: close() would answer it
-// "restarting" and drop it, so it starts as it would without a hold. The hold ends when released or at its own
-// deadline, so a dead upgrade job cannot leave the queue shut. A repeat
-// hold never moves that deadline later, and the queue wakes at it.
+// Start hold (#2360, #2436): `agentx daemon upgrade` holds every new start
+// while it waits for the running count to reach 0, so a busy node gets
+// there without --force. Held runs stay queued and the held time does not
+// count toward maxWaitMinutes. Owner and critical runs are held too. Only
+// delegated helpers start: their parent is running and waits on them, so
+// holding them could never end. At the switch chat messages are kept for
+// replay on boot (keepOnClose); a run its caller can park (park) is stored
+// for the next daemon; every other one is answered "closed". The hold ends
+// when released or at its own deadline, so a dead upgrade job cannot leave
+// the queue shut. A repeat hold never moves that deadline later, and the
+// queue wakes at it.
 
 //
 // Idle sessions give their memory back (noqta/noqta#509): while a run waits
@@ -53,6 +55,7 @@
 
 import { processKeyToString, type CloseIdleRequest, type ProcessKey } from "../agents/process-registry"
 import type { ResourceSample, ResourceSampler } from "../native/resources"
+import type { RunFacts } from "./card"
 import { reservedOf, roomReasons, type HeavyReserve, type Reserved } from "./heavy"
 
 export type AdmissionPriority = "owner" | "critical" | "normal" | "background"
@@ -183,6 +186,9 @@ export interface AdmissionRequest {
   reports?: string[]
   /** Short text for the queue view (never the full message). */
   label?: string
+  /** Who asked, what it is about and, once it runs, which run and step
+   *  (#3267). Read each time the queue is shown, so it is current. */
+  facts?: () => RunFacts
   /** The caller's own condition, e.g. "the agent has a free slot". When
    *  false the run keeps waiting, without holding up the runs behind it. */
   canStart?: () => boolean
@@ -192,6 +198,10 @@ export interface AdmissionRequest {
   /** On close, leave this run unanswered (a chat message the router
    *  replays on boot) instead of answering "closed". */
   keepOnClose?: boolean
+  /** On close, store this run so the next daemon starts it (#2436), and
+   *  return true when stored. Called once, synchronously, before the run
+   *  is answered "closed". Not called for keepOnClose runs. */
+  park?: () => boolean
   /** Called once when the run has been held this long. Never awaited and
    *  never retried: a slow or failing caller cannot hold up the queue.
    *  No timer of its own: the re-check every sampleSeconds while work
@@ -207,10 +217,10 @@ export interface AdmissionRequest {
   signal?: AbortSignal
 }
 
-/** The runs a start hold keeps waiting (#2360): chat messages, which are
- *  replayed on boot. Delegated helpers start, their parent waits on them. */
+/** The runs a start hold keeps waiting (#2360, #2436): all but delegated
+ *  helpers, which start because their running parent waits on them. */
 function heldByStartHold(e: Entry): boolean {
-  return !!e.req.keepOnClose && !e.delegated
+  return !e.delegated
 }
 
 /** A start hold (#2360) as GET /daemon/restart and /api/queue show it. */
@@ -248,6 +258,7 @@ interface Entry {
   cls: string | null
   delegated: boolean
   label: string
+  facts?: () => RunFacts
   reserve?: HeavyReserve
   enqueuedAt: number
   /** Since when the node (not its own agent or class) has held it; the
@@ -270,6 +281,7 @@ interface Running {
   priority: AdmissionPriority
   cls: string | null
   label: string
+  facts?: () => RunFacts
   startedAt: number
   waitedMs: number
   reserve?: HeavyReserve
@@ -462,6 +474,7 @@ export class AdmissionQueue {
       // Heavy work takes no class slot, as it takes no session seat (#3026).
       priority: priorityOf(req, s), cls: req.reserve ? null : classOf(req, s),
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
+      facts: req.facts,
       reserve: req.reserve,
     }
     if (this.closed) {
@@ -493,23 +506,30 @@ export class AdmissionQueue {
   /** The daemon is stopping: nothing starts any more. Runs marked
    *  keepOnClose (chat messages) are left unanswered on purpose, so they
    *  keep their unfinished entry in the router's inflight log and are
-   *  replayed on boot; every other waiting run is answered "closed", so a
-   *  scheduled job logs its run and a calling agent gets a reply. */
-  close(): { kept: number; refused: number } {
+   *  replayed on boot. A run whose caller parks it (#2436) is stored for
+   *  the next daemon, oldest first; it and every other waiting run are
+   *  answered "closed", so a scheduled job logs its run and a calling
+   *  agent gets a reply. */
+  close(): { kept: number; refused: number; parked: number } {
     this.closedAt = this.now()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    let kept = 0, refused = 0
-    for (const e of [...this.waiting]) {
+    let kept = 0, refused = 0, parked = 0
+    for (const e of [...this.waiting].sort((a, b) => a.enqueuedAt - b.enqueuedAt || a.seq - b.seq)) {
       if (e.req.keepOnClose) {
         this.drop(e)
         kept++
-      } else {
-        this.refuse(e, "closed")
-        refused++
+        continue
       }
+      let stored = false
+      try { stored = !!e.req.park?.() } catch (err) {
+        this.log(`[admission] ${e.agentId} could not be parked for the next daemon: ${(err as Error)?.message ?? err}`)
+      }
+      if (stored) parked++
+      else refused++
+      this.refuse(e, "closed")
     }
-    return { kept, refused }
+    return { kept, refused, parked }
   }
 
   /** Drops a waiting entry by id (#3483); its caller is answered "cancelled".
@@ -678,8 +698,8 @@ export class AdmissionQueue {
     const hold = this.holding(now) ? this.hold : null
     for (const e of this.ordered()) {
       const waitedMs = now - e.enqueuedAt
-      // Start hold (#2360): a chat message, replayed on boot if the switch
-      // comes first, stays in the queue with its node clock stopped.
+      // Start hold (#2360, #2436): the run stays in the queue with its node
+      // clock stopped; if the switch comes first it is replayed or parked.
       if (hold && heldByStartHold(e)) {
         e.blockedBy = [`start hold: ${hold.by}`]
         this.noticeLongWait(e, waitedMs)
@@ -836,6 +856,17 @@ export class AdmissionQueue {
     this.timer.unref?.()
   }
 
+  /** An entry's facts as read now; a failing read only loses them. */
+  private factsOf(e: { id: string; facts?: () => RunFacts }, drop: Partial<RunFacts> = {}): RunFacts {
+    try {
+      const all = { ...e.facts?.(), ...drop }
+      return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined))
+    } catch (err) {
+      this.log(`[admission] ${e.id}: could not read what it is: ${err instanceof Error ? err.message : String(err)}`)
+      return {}
+    }
+  }
+
   /** What GET /api/queue and `agentx queue` show. */
   snapshot(): AdmissionSnapshot {
     const s = this.settings()
@@ -845,6 +876,9 @@ export class AdmissionQueue {
     const waiting = this.ordered().map((e, i) => ({
       position: i + 1, id: e.id, agentId: e.agentId, channel: e.channel, chatId: e.chatId ?? null,
       priority: e.priority, class: e.cls, label: e.label,
+      // A waiting run has not started, so it has no run or step yet.
+      ...this.factsOf(e, { runId: undefined, step: undefined }),
+      queuedAt: new Date(e.enqueuedAt).toISOString(),
       waitingSeconds: Math.round((now - e.enqueuedAt) / 1000), blockedBy: e.blockedBy,
       ...(e.reserve ? { reserve: e.reserve } : {}),
     }))
@@ -863,7 +897,8 @@ export class AdmissionQueue {
       warmUp: { active: now < warmUntil, until: new Date(warmUntil).toISOString(), startsPerInterval: s.boot.startsPerInterval, intervalSeconds: s.boot.intervalSeconds },
       running: [...this.running.values()].map((x) => ({
         id: x.id, agentId: x.agentId, channel: x.channel, chatId: x.chatId ?? null, priority: x.priority, class: x.cls,
-        label: x.label, startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
+        label: x.label, ...this.factsOf(x),
+        startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
         ...(x.reserve ? { reserve: x.reserve } : {}),
       })),
       reserved: reservedOf(this.running.values()),
@@ -889,8 +924,8 @@ export interface AdmissionSnapshot {
   gate: { open: boolean; reasons: string[] }
   caps: { maxSessions: number | null; ownerExtraSessions: number; delegationHeadroom: number; classes: Record<string, { max: number; running: number }> }
   warmUp: { active: boolean; until: string; startsPerInterval: number; intervalSeconds: number }
-  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve }>
-  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve }>
+  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve } & RunFacts>
+  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve } & RunFacts>
   /** Room booked by heavy work running now (#3026). */
   reserved?: Reserved
   next: AdmissionSnapshot["waiting"][number] | null

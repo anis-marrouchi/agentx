@@ -62,7 +62,7 @@ export const teach = new Command()
   .option("--mode <mode>", "with --live: teach (you do each step), watch (you drive, it coaches) act (it does it, if allowed) or draw (plans a tldraw offline illustration in one model turn and draws it)")
   .option("--app <name>", "with --live: open this app first")
   .option("-c, --config <path>", "with --live: agentx.json to read the agent from")
-  .option("--steps <n>", "with --live: most steps before it stops (default 12)")
+  .option("--steps <n>", "with --live: most steps before it stops (default 12; 40 with --mode act)")
   .option("--model <id>", "with --mode draw: the planning model (default claude-sonnet-5)")
   .option("--out <dir>", "with --mode draw: where the .tldraw file and the picture go (default ~/Documents)")
   .action(async (lessonId: string | undefined, opts) => {

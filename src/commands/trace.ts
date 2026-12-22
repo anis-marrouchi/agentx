@@ -6,6 +6,7 @@ import Database from "better-sqlite3"
 import { getTrace, listTraces, type TraceRecord, type TraceStepRecord } from "@/storage/traces"
 import { lessonImpact, loadTaskSamples } from "@/storage/lesson-impact"
 import { renderLessonImpact } from "./trace-lessons"
+import { registerTraceFlow } from "./trace-flow"
 
 // --- agentx trace ---
 //
@@ -81,6 +82,8 @@ function statusColor(s: string): (text: string) => string {
   if (s === "in-flight") return chalk.yellow
   return chalk.dim
 }
+
+registerTraceFlow(trace, { openReadOnly, parseSince })
 
 // ---------------------------------------------------------------------------
 // agentx trace list

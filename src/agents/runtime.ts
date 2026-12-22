@@ -364,6 +364,9 @@ export interface AgentTask {
     /** The issue or merge request the work is about, when the delegating
      *  agent named it (#1100). */
     home?: string
+    /** What the Queue page should say about this run, when the code that
+     *  starts it knows better than its message does (#3267). Display only. */
+    queueCard?: import("../admission/card").QueueCardHint
     /** The run that started this one (#2145): the caller's running task,
      *  its agent and node. Forwarded across mesh peers with the context, so
      *  the Hub shows the run under its parent. Display only. */
@@ -384,6 +387,10 @@ export interface AgentResponse {
   /** The message was read by the run already going in its chat, which
    *  answers it; no turn of its own ran (mid-turn.ts). */
   midTurnDelivered?: boolean
+  /** The node queue closed for a restart before the run started (#2436):
+   *  nothing ran. `parked`: it was stored and starts on the next daemon. */
+  queueClosed?: boolean
+  parked?: boolean
   content: string
   /** The job's state the run stated when it ended, or "stalled" when it
    *  stated none, even asked once (run-state.ts, #1861). Unset: not an
