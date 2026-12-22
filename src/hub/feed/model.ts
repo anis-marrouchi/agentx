@@ -8,7 +8,7 @@
 //
 // Plain data and pure functions, so the tests check them without a browser.
 import type { WallOwnerCard, WallPost } from "../../daemon/wall-api"
-import { fdCounts, fdGroupPosts, fdInTab, fdState, fdStates } from "../../daemon/ui/pages/wall-feed-model"
+import { fdCounts, fdGroupPosts, fdInTab, fdState, fdStates, type FdPostLike } from "../../daemon/ui/pages/wall-feed-model"
 import { wsFold } from "../../daemon/ui/pages/wall-sidebar"
 import { ltRequestId, type LtTask } from "../../daemon/ui/pages/wall-tree"
 import { buildHash } from "../router"
@@ -48,8 +48,11 @@ export const FEED_TABS: ReadonlyArray<readonly [string, string]> = [
 const OPEN = ["in_progress", "waiting_owner", "waiting_other", "needs_attention"]
 export const isOpen = (p: { state: string }) => OPEN.includes(p.state)
 
+/** What a post's state is read from; the Task page's post has it too (#2557). */
+export type StatePost = FdPostLike & { id: string; lastRun?: { taskId: string } | null }
+
 /** The run of this post going on now, with its node, or null. */
-export function liveRunOf(p: FeedPost, live: FeedLive | null | undefined): { node: string; task: string; agent: string } | null {
+export function liveRunOf(p: Pick<StatePost, "id" | "lastRun">, live: FeedLive | null | undefined): { node: string; task: string; agent: string } | null {
   for (const n of live?.nodes ?? []) {
     for (const a of n.agents ?? []) {
       for (const t of a.runningTasks ?? []) {
@@ -60,8 +63,9 @@ export function liveRunOf(p: FeedPost, live: FeedLive | null | undefined): { nod
   return null
 }
 
-/** A post's state in the one set, knowing what runs now. */
-export function feedState(p: FeedPost, live: FeedLive | null | undefined): string {
+/** A post's state in the one set, knowing what runs now. The feed and the
+ *  Task page both ask here, so one request has one word (#2557). */
+export function feedState(p: StatePost, live: FeedLive | null | undefined): string {
   return fdState(p, !!liveRunOf(p, live))
 }
 
