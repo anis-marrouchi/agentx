@@ -4530,6 +4530,7 @@ export class AgentRegistry {
       messagePreview: runPreview(task),
       fullMessage: task.message || "",
       requestText: task.requestText,
+      ownerWords: task.ownerWords,
       at: new Date(taskStartedAt).toISOString(),
       taskId: traceTaskId,
       ...(task.workflowId ? { workflowId: task.workflowId } : {}),

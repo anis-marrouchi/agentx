@@ -435,6 +435,7 @@ function runMigrations(db: Database.Database): void {
   ensureColumns(db, "task_traces", SENDER_COLUMNS)
   ensureColumns(db, "task_traces", START_COLUMNS)
   ensureColumns(db, "task_traces", WAKE_COLUMNS)
+  ensureColumns(db, "task_traces", OWNER_WORDS_COLUMNS)
   // Queued runs kept across a restart (#2436). By name, not by version
   // number, for the reason above.
   ensureParkedRunsTable(db)
@@ -703,6 +704,10 @@ export const START_COLUMNS: Array<[string, string]> = [["start_tokens", "INTEGER
  *  check (jobs/wake.ts WakeKind, #2012). NULL for any other run, and on
  *  rows from before the column. */
 export const WAKE_COLUMNS: Array<[string, string]> = [["wake_kind", "TEXT"]]
+
+/** What the person typed or said, without the prompt around it (#3727).
+ *  NULL when the surface does not say, and on rows from before the column. */
+export const OWNER_WORDS_COLUMNS: Array<[string, string]> = [["owner_words", "TEXT"]]
 
 /** Add any of `columns` the table lacks. Idempotent. */
 export function ensureColumns(db: Database.Database, table: string, columns: Array<[string, string]>): void {

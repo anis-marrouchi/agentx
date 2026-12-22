@@ -1,3 +1,4 @@
+import type { WorkVersion } from "@/precedents/work-versions"
 import { formatBrief, unclearBrief } from "./brief"
 import { resumeTarget, uniqueRefs, type ResumeInput } from "./target"
 import { refText, type LocalBranch, type WorkReader, type WorkRecord, type WorkRef } from "./types"
@@ -12,6 +13,8 @@ export interface ResumeDeps {
   /** The readers that may know this project, in the order to try them. */
   readersFor: (project: string, input: ResumeInput) => Promise<WorkReader[]>
   branches: () => Promise<LocalBranch[]>
+  /** The recorded versions of these work items (`owner/repo#12`), newest first. */
+  versions?: (works: string[]) => WorkVersion[]
   enabled: () => boolean
   log: (msg: string) => void
   budgetMs?: number
@@ -105,7 +108,18 @@ export class ResumeService {
     } finally {
       box.close()
     }
-    return formatBrief({ project, named, records, branches, unread })
+    for (const r of records) if (r.skipped) unread.push(`${label(r.ref)} (${r.skipped})`)
+    const versions = this.versionsOf([...named, ...records.map((r) => r.ref)].map(label), unread)
+    return formatBrief({ project, named, records, branches, versions, unread })
+  }
+
+  private versionsOf(works: string[], unread: string[]): WorkVersion[] {
+    try {
+      return this.deps.versions?.([...new Set(works.map((w) => w.toLowerCase()))]) ?? []
+    } catch (e) {
+      unread.push(`recorded approvals (${why(e)})`)
+      return []
+    }
   }
 
   /** The first reader that has the issue also reads the others. */

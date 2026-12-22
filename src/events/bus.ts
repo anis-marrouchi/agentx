@@ -153,6 +153,8 @@ export interface AgentXEvents {
     /** What the person typed, when the message wraps it in a prompt of
      *  the caller's own (the dashboard's Ask an agent, #401). */
     requestText?: string
+    /** What the person typed or said, alone (AgentTask.ownerWords, #3727). */
+    ownerWords?: string
     at: string
     taskId?: string
     /** The workflow a workflow step belongs to (its run id is in the
