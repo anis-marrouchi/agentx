@@ -169,7 +169,8 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 2. Read the output. It shows when the machine was checked, its memory, swap, disk and load, whether the gate is open, the limits, what is running, what is waiting in order and why, about when each run starts, and what runs next. The last part has one line per agent: `working on … (+2 waiting)`, `waiting for …, position 3` or `idle`.
 3. For the same data as JSON, run `agentx queue --json`, or open `/api/queue` on the daemon (by default `http://localhost:18800/api/queue`).
 4. To see idle sessions making room, look in the daemon log for `[process-registry] closed idle`. There is one line for each session closed, with the reason.
-5. To see a critical message go past a swap hold, look in the daemon log for `[admission] started <agent> (critical) past the gate (swap: …)`.
+5. To see a critical message go past a swap hold, look in the daemon log for `started <agent> (critical) past the gate (swap: …)`.
+6. To count waits by reason, look in the daemon log for `waiting→`. Each run that waited has one line when it leaves the queue, such as `[admission] writer adm-12 waiting→started after 42s (reasons: slot, home)`. The other endings are `dropped`, `delivered`, `cancelled` and `gone` (its caller went away). The reasons are `slot`, `chat`, `request` and `home` for other runs, `class` for a class limit, `node` for the machine and `hold` for a start hold.
 
 ## See it in the Hub
 
@@ -183,7 +184,7 @@ Each run is one row:
 
 Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.
 
-![Queue showing who asked for each run, its issue, step and start time](/screenshots/queue/light-1180.png)
+![Queue showing why each run waits and about when it starts, the chat messages held, what runs now and one line per agent](/screenshots/queue/light-1180.png)
 
 <details>
 <summary>See the Queue on other screens and in dark mode</summary>

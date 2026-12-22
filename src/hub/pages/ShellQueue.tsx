@@ -172,7 +172,7 @@ function HeldMessages({ q, nameOf, now }: { q: QueueReply; nameOf: (id: string) 
         {held.map((m) => (
           <li key={`${m.agentId}:${m.channel}:${m.chatId}`} className={ROW}>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-[13px]">{heldMessagesWords(m.pending)}</span>
+              <span className="text-[13px]">{heldMessagesWords(m.pending)}</span>
               <span className="truncate text-xs text-muted-foreground">{nameOf(m.agentId)} · {m.channel}</span>
             </span>
             <RowTime at={Date.parse(m.queuedAt)} now={now} />

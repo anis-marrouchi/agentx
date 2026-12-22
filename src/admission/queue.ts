@@ -358,6 +358,9 @@ interface Entry {
   ungated: boolean
   /** longWait.notify was called (at most once per entry). */
   noticed: boolean
+  /** Every kind of thing that held it so far: claim kinds, "class", "node",
+   *  "hold". Goes on its one log line when it leaves the queue. */
+  heldBy: Set<string>
   req: AdmissionRequest
   resolve: (o: AdmissionOutcome) => void
   onAbort?: () => void
@@ -604,12 +607,12 @@ export class AdmissionQueue {
     if (req.signal?.aborted) return Promise.resolve({ ok: false, reason: "caller-gone", waitedMs: 0, blockedBy: [] })
     return new Promise((resolve) => {
       const entry: Entry = {
-        ...base, seq: this.seq, delegated: !!req.delegated, enqueuedAt: this.now(), nodeHeldSince: null, blockedBy: [], waits: [], noticed: false, req, resolve,
+        ...base, seq: this.seq, delegated: !!req.delegated, enqueuedAt: this.now(), nodeHeldSince: null, blockedBy: [], waits: [], noticed: false, heldBy: new Set(), req, resolve,
       }
       if (req.signal) {
         entry.onAbort = () => {
           if (!this.waiting.includes(entry)) return
-          this.log(`[admission] ${entry.agentId} left the queue (caller gone) after ${Math.round((this.now() - entry.enqueuedAt) / 1000)}s`)
+          this.logLeft(entry, "gone", "its caller went away")
           this.refuse(entry, "caller-gone")
         }
         req.signal.addEventListener("abort", entry.onAbort, { once: true })
@@ -664,7 +667,7 @@ export class AdmissionQueue {
   cancel(id: string): boolean {
     const e = this.waiting.find((w) => w.id === id)
     if (!e) return false
-    this.log(`[admission] ${e.agentId} ${e.id} cancelled by an operator after ${Math.round((this.now() - e.enqueuedAt) / 1000)}s`)
+    this.logLeft(e, "cancelled", "by an operator")
     this.refuse(e, "cancelled")
     return true
   }
@@ -790,17 +793,25 @@ export class AdmissionQueue {
    *  to start or it is past dropAt; true when it left the queue. */
   private settled(e: Entry, now: number): boolean {
     if (e.req.delivered?.()) {
-      this.log(`[admission] ${e.agentId} ${e.id} waiting→delivered after ${Math.round((now - e.enqueuedAt) / 1000)}s: a running turn took the message`)
+      this.logLeft(e, "delivered", "a running turn took the message")
       this.refuse(e, "delivered")
       return true
     }
     e.waits = this.waitsOf(e)
+    for (const w of e.waits) e.heldBy.add(w.kind)
     const drops = e.waits.find((w) => !w.goesAhead)
     if (!drops || e.req.dropAt == null || now < e.req.dropAt) return false
     e.blockedBy = e.waits.map((w) => w.text)
-    this.log(`[admission] ${e.agentId} ${e.id} waiting→dropped after ${Math.round((now - e.enqueuedAt) / 1000)}s (${e.blockedBy.join("; ")})`)
+    this.logLeft(e, "dropped", e.blockedBy.join("; "))
     this.refuse(e, "timeout", drops.kind)
     return true
+  }
+
+  /** The one log line for a run that leaves the queue. The kinds after
+   *  "reasons:" are a fixed list, so waits can be counted by reason. */
+  private logLeft(e: Entry, to: "started" | "dropped" | "delivered" | "cancelled" | "gone", detail = ""): void {
+    const waited = Math.round((this.now() - e.enqueuedAt) / 1000)
+    this.log(`[admission] ${e.agentId} ${e.id} waiting→${to} after ${waited}s (reasons: ${[...e.heldBy].join(", ") || "none"})${detail ? `: ${detail}` : ""}`)
   }
 
   /** The part of a pass that needs no resource reading: ends waits that are
@@ -916,6 +927,7 @@ export class AdmissionQueue {
       // Start hold (#2360, #2436): the run stays in the queue with its node
       // clock stopped; if the switch comes first it is replayed or parked.
       if (hold && heldByStartHold(e)) {
+        e.heldBy.add("hold")
         e.blockedBy = [`start hold: ${hold.by}`, ...waits]
         this.noticeLongWait(e, waitedMs)
         this.tellHeld(e, waitedMs)
@@ -924,7 +936,7 @@ export class AdmissionQueue {
       // Only time the node held it counts here: waiting for its own busy
       // agent ends at its dropAt (settled).
       if (s.maxWaitMinutes > 0 && e.nodeHeldSince !== null && now - e.nodeHeldSince >= s.maxWaitMinutes * 60_000) {
-        this.log(`[admission] ${e.agentId} refused after ${Math.round((now - e.nodeHeldSince) / 60_000)}m held by the node — ${e.blockedBy.join("; ") || "no room"}`)
+        this.logLeft(e, "dropped", `held by the node for ${Math.round((now - e.nodeHeldSince) / 60_000)}m, ${e.blockedBy.join("; ") || "no room"}`)
         this.refuse(e, "timeout")
         continue
       }
@@ -971,6 +983,8 @@ export class AdmissionQueue {
       }
       if (own.length || node.length) {
         e.blockedBy = [...node, ...own]
+        if (node.length) e.heldBy.add("node")
+        if (own.length > waits.length) e.heldBy.add("class")
         // While another run holds what it needs it would not start on an
         // empty machine either: that time is not the node's, and it holds
         // no place in front of the runs behind it.
@@ -1074,6 +1088,7 @@ export class AdmissionQueue {
     const got = this.claim(e.req, e.agentId)
     if ("taken" in got) {
       e.waits = [got.taken]
+      e.heldBy.add(got.taken.kind)
       e.blockedBy = [got.taken.text]
       e.nodeHeldSince = null
       return
@@ -1084,8 +1099,11 @@ export class AdmissionQueue {
       return
     }
     const ticket = this.start(e, waitedMs, got.undos)
-    if (passed.length) this.log(`[admission] started ${e.agentId} (${e.priority}) past the gate (${passed.join("; ")})${waitedMs >= 1000 ? ` after ${Math.round(waitedMs / 1000)}s in the queue` : ""}`)
-    else if (waitedMs >= 1000) this.log(`[admission] started ${e.agentId} (${e.priority}) after ${Math.round(waitedMs / 1000)}s in the queue`)
+    // A run that went straight through changed no state: it says something
+    // only when it went past the gate.
+    const past = passed.length ? `started ${e.agentId} (${e.priority}) past the gate (${passed.join("; ")})` : ""
+    if (e.heldBy.size || waitedMs >= 1000) this.logLeft(e, "started", past)
+    else if (past) this.log(`[admission] ${past}`)
     e.resolve({ ok: true, ticket })
   }
 

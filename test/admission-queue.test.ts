@@ -1077,7 +1077,42 @@ describe("claims with undo (#3288)", () => {
     expect(q.waitingCount).toBe(1)
     advance(1_000); await q.pump()
     expect(await p).toMatchObject({ ok: false, reason: "timeout", kind: "slot", waitedMs: 60_000, blockedBy: ["slot: held by other"] })
-    expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(slot: held by other\)/)
+    expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(reasons: slot\): slot: held by other/)
+  })
+
+  it("logs one line per run that leaves the queue, with every kind of thing that held it", async () => {
+    const { q, advance, logs } = setup()
+    const slot = seat("slot"), home = seat("home")
+    slot.by = "other"; home.by = "other"
+    ask(q, "straight")
+    ask(q, "a", { claims: [slot.claimFor("a"), home.claimFor("a")] })
+    await tick(); await tick()
+    for (let i = 0; i < 5; i++) { advance(1_000); await q.pump() }
+    slot.by = null
+    await q.pump()
+    home.by = null
+    await q.pump()
+    await tick()
+    expect(logs.filter((l) => /straight|waiting→/.test(l))).toEqual(["[admission] a adm-2 waiting→started after 5s (reasons: slot, home)"])
+  })
+
+  it("a pass over 200 waiting runs reads memory only and stays under 5 ms", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    for (let i = 0; i < 200; i++) ask(q, `agent-${i % 20}`, { dropAt: 1_000_000 + 60_000 + i, claims: [slot.claimFor("x")] })
+    await tick(); await tick()
+    expect(q.waitingCount).toBe(200)
+    // The best of 20 passes: what a pass costs, not what else the test
+    // machine was doing meanwhile.
+    let best = Infinity
+    for (let i = 0; i < 20; i++) {
+      const t0 = performance.now()
+      await q.pump()
+      best = Math.min(best, performance.now() - t0)
+    }
+    expect(best).toBeLessThan(5)
+    q.close()
   })
 
   it("a run close to its dropAt goes first among its own agent's runs, and moves no other agent", async () => {
