@@ -18,6 +18,8 @@ AgentX writes a card as soon as the merge or close happens. Once a minute after 
 2. It picks up to 6 cards from those areas, newest first. At most 2 of the 6 are founding rules, and rules are only shown for work on their own repository.
 3. It adds up to 5 open issues from the same areas, never the issue being worked on.
 
+When a hand-off names the issue or merge request it is about (its **home**), that decides which project the work belongs to, whatever other projects the message mentions. If the home is a link AgentX cannot read, no cards are given.
+
 Only work on a repository listed in `precedents.repos` is given cards, and only the cards of that repository. A chat with no project, or with a project that is not listed (a client chat, for example), gets none. Scheduled jobs are not given cards either: they are not new work.
 
 ## Turn it on
@@ -70,4 +72,5 @@ The daemon never commits the export. Someone runs `agentx precedents export` in 
 
 - **No cards from pull requests:** check that the repository is in `precedents.repos`, spelled `owner/repo`, and that the GitHub channel has a token for it. The daemon log has lines starting with `[precedents]`.
 - **A card is missing after a restart:** the sweep writes it within a minute of the start. Run `agentx precedents sweep` to write it now.
+- **A hand-off gets cards of the wrong project:** name the issue it is about as its home. With no home, AgentX goes by the one project the message names.
 - **A brief gets cards about the wrong part of the product:** the areas are listed in `src/precedents/areas.ts`. Change their words or paths in a pull request.

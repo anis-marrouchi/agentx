@@ -1450,7 +1450,7 @@ export class AgentRegistry {
   }
 
   /** The precedent cards a fresh run's brief is given (#2619). */
-  private precedentBrief?: (input: { channel: string; chatId: string; text: string }) => string | undefined
+  private precedentBrief?: (input: { channel: string; chatId: string; text: string; home?: unknown }) => string | undefined
 
   setPrecedentBrief(fn: AgentRegistry["precedentBrief"]): void {
     this.precedentBrief = fn
@@ -4909,7 +4909,7 @@ export class AgentRegistry {
     // Decisions already taken in the areas this brief touches, and the open
     // issues there (#2619). Fresh sessions only: a resumed one saw them.
     const precedents = !resumeSessionId
-      ? this.precedentBrief?.({ channel, chatId, text: task.requestText?.trim() || task.message || "" })
+      ? this.precedentBrief?.({ channel, chatId, text: task.requestText?.trim() || task.message || "", home: task.context?.home })
       : undefined
 
     // Lean sessions fetch earlier turns with agentx_recent instead, except
