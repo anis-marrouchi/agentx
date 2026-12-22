@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { AdmissionQueue, contextWithAdmissionPriority, DEFAULT_ADMISSION_SETTINGS, gateReasons, priorityOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "../src/admission/queue"
+import { AdmissionQueue, ClaimTaken, contextWithAdmissionPriority, DEFAULT_ADMISSION_SETTINGS, gateReasons, priorityOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "../src/admission/queue"
 import { parseMeminfo, parseSwapUsage, parseVmStat, ResourceSampler, type ResourceSample } from "../src/native/resources"
 import { formatQueue } from "../src/admission/format"
 import type { CloseIdleRequest, ProcessKey } from "../src/agents/process-registry"
@@ -1014,6 +1014,189 @@ describe("claims with undo (#3288)", () => {
     })
     expect(bad).toMatchObject({ ok: false, reason: "start-failed" })
     expect(slots).toBe(1)
+  })
+
+  /** One seat of `kind`, as the registry's slot and home claims are. */
+  function seat(kind: string) {
+    const s = { by: null as string | null, claimFor: (who: string) => ({
+      kind,
+      check: () => (s.by ? { kind, text: `${kind}: held by ${s.by}`, behind: s.by } : null),
+      claim: () => { s.by = who; return () => { s.by = null } },
+    }) }
+    return s
+  }
+
+  it("a run waits for its claims, says for what, and starts when the ticket gives them back", async () => {
+    const { q } = setup()
+    const slot = seat("slot"), home = seat("home")
+    const a = ask(q, "a", { claims: [slot.claimFor("a"), home.claimFor("a")] })
+    await tick(); await tick()
+    const b = ask(q, "b", { claims: [slot.claimFor("b"), home.claimFor("b")] })
+    await tick(); await tick()
+    expect(b.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].waits).toEqual([
+      { kind: "slot", text: "slot: held by a", behind: "a" }, { kind: "home", text: "home: held by a", behind: "a" },
+    ])
+    a.ticket!.release()
+    expect(slot.by).toBeNull()
+    expect(b.ticket).toBeUndefined() // not inside the release itself
+    await tick(); await tick()
+    expect(b.ticket).toBeTruthy()
+    a.ticket!.release() // a second release gives nothing back twice
+    expect([slot.by, home.by]).toEqual(["b", "b"])
+  })
+
+  it("priority then age decides who gets a claim next", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    const first = ask(q, "a", { claims: [slot.claimFor("first")] })
+    await tick(); await tick()
+    const cron = ask(q, "a", { channel: "cron", claims: [slot.claimFor("cron")] })
+    advance(1000)
+    const chat = ask(q, "a", { claims: [slot.claimFor("chat")] })
+    advance(1000)
+    const owner = ask(q, "a", { owner: true, claims: [slot.claimFor("owner")] })
+    await tick(); await tick()
+    const got: string[] = []
+    for (const box of [first, owner, chat, cron]) {
+      got.push(slot.by!)
+      expect(box.ticket).toBeTruthy()
+      box.ticket!.release()
+      await tick(); await tick()
+    }
+    expect(got).toEqual(["first", "owner", "chat", "cron"])
+  })
+
+  it("drops a run at dropAt while a claim holds it, and names the claim", async () => {
+    const { q, advance, logs } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    const p = q.admit({ agentId: "a", channel: "a2a", dropAt: 1_000_000 + 60_000, claims: [slot.claimFor("a")] })
+    await tick(); await tick()
+    advance(59_000); await q.pump()
+    expect(q.waitingCount).toBe(1)
+    advance(1_000); await q.pump()
+    expect(await p).toMatchObject({ ok: false, reason: "timeout", kind: "slot", waitedMs: 60_000, blockedBy: ["slot: held by other"] })
+    expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(slot: held by other\)/)
+  })
+
+  it("wakes at dropAt with no other wake-up", async () => {
+    const slot = seat("slot")
+    slot.by = "other"
+    const sampler = new ResourceSampler("/", 0, async () => ({ ...roomy, at: Date.now() }))
+    const q = new AdmissionQueue(() => ({ ...DEFAULT_ADMISSION_SETTINGS, sampleSeconds: 60 }), sampler)
+    const out = await q.admit({ agentId: "a", channel: "a2a", dropAt: Date.now() + 30, claims: [slot.claimFor("a")] })
+    expect(out).toMatchObject({ ok: false, reason: "timeout", kind: "slot" })
+  })
+
+  it("a run only the machine holds is not dropped at dropAt", async () => {
+    const { q, advance } = setup({}, { memAvailableMB: 200 })
+    ask(q, "first")
+    await tick(); await tick()
+    const a = ask(q, "a", { dropAt: 1_000_000 + 1000, claims: [seat("slot").claimFor("a")] })
+    await tick(); advance(5000); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].waits).toEqual([])
+  })
+
+  it("time held by another run is not the node's: maxWaitMinutes does not refuse it", async () => {
+    const { q, advance } = setup({ maxWaitMinutes: 1 }, { memAvailableMB: 200 })
+    ask(q, "first")
+    await tick(); await tick()
+    const slot = seat("slot")
+    slot.by = "other"
+    const a = ask(q, "a", { claims: [slot.claimFor("a")] })
+    await tick(); advance(120_000); await q.pump(); advance(120_000); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(q.waitingCount).toBe(1)
+  })
+
+  it("answers delivered when a running turn took the message meanwhile", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    let taken = false
+    const p = q.admit({ agentId: "a", channel: "telegram", delivered: () => taken, claims: [slot.claimFor("a")] })
+    await tick(); await tick()
+    taken = true
+    slot.by = null
+    q.kick()
+    expect(await p).toMatchObject({ ok: false, reason: "delivered" })
+    expect(slot.by).toBeNull()
+  })
+
+  it("a claim taken by someone else after the check goes back to waiting", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    let guest = true
+    const home = { kind: "home", claim: () => {
+      if (guest) throw new ClaimTaken({ kind: "home", text: "home held by a guest", behind: "guest" })
+      return () => {}
+    } }
+    const a = ask(q, "a", { claims: [slot.claimFor("a"), home] })
+    await tick(); await tick()
+    expect(a.ticket).toBeUndefined()
+    expect(slot.by).toBeNull()
+    expect(q.snapshot().waiting[0]).toMatchObject({ blockedBy: ["home held by a guest"] })
+    guest = false
+    await q.pump()
+    expect(a.ticket).toBeTruthy()
+  })
+
+  it("a check that throws holds the run and says so once", async () => {
+    const { q, logs } = setup()
+    const a = ask(q, "a", { claims: [{ kind: "home", check: boom, claim: () => () => {} }] })
+    await tick(); await tick(); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(logs.filter((l) => /home: could not check: boom/.test(l))).toHaveLength(1)
+  })
+
+  for (const [name, over, extra] of [
+    ["admission off", { enabled: false }, {}],
+    ["observe", { mode: "observe" }, {}],
+    ["a run with no local process", {}, { ungated: true }],
+  ] as Array<[string, Partial<AdmissionSettings>, Record<string, unknown>]>) {
+    it(`${name}: past the machine limits, but still waits for its claims`, async () => {
+      const { q } = setup({ maxSessions: 1, minStartGapSeconds: 600, ...over }, { memAvailableMB: 10 })
+      const slot = seat("slot")
+      const other = ask(q, "other", extra)
+      const a = ask(q, "a", { ...extra, claims: [slot.claimFor("a")] })
+      const b = ask(q, "a", { ...extra, claims: [slot.claimFor("b")] })
+      await tick(); await tick()
+      expect(other.ticket).toBeTruthy()
+      expect(a.ticket).toBeTruthy()
+      expect(b.ticket).toBeUndefined()
+      a.ticket!.release()
+      await tick(); await tick()
+      expect(b.ticket).toBeTruthy()
+    })
+  }
+
+  it("a run with no local process takes no seat, and no failing reading holds it or a deadline", async () => {
+    let now = 1000
+    const sampler = new ResourceSampler("/", 0, async () => { throw new Error("no reading") })
+    const q = new AdmissionQueue(() => DEFAULT_ADMISSION_SETTINGS, sampler, () => {}, () => now)
+    const slot = seat("slot")
+    const a = ask(q, "a", { ungated: true, claims: [slot.claimFor("a")] })
+    expect(slot.by).toBe("a") // in the same step
+    await tick()
+    expect(a.ticket).toBeTruthy()
+    expect(q.snapshot().running).toEqual([])
+    const p = q.admit({ agentId: "b", channel: "a2a", dropAt: 2000, claims: [slot.claimFor("b")] })
+    now = 2000
+    await q.pump()
+    expect(await p).toMatchObject({ ok: false, reason: "timeout" })
+  })
+
+  it("a run held by another run holds nothing up behind it", async () => {
+    const { q } = setup({ minStartGapSeconds: 10 })
+    const slot = seat("slot")
+    slot.by = "other"
+    const held = ask(q, "a", { priority: "critical", claims: [slot.claimFor("a")] })
+    const free = ask(q, "b")
+    await tick(); await tick()
+    expect(held.ticket).toBeUndefined()
+    expect(free.ticket).toBeTruthy()
   })
 
   it("a failed start leaves no place taken: the run behind it starts", async () => {

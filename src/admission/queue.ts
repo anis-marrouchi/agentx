@@ -201,6 +201,17 @@ export interface AdmissionRequest {
    *  returns its undo. If one throws, the undos of the ones before it run
    *  in reverse, the run does not start and the answer is "start-failed". */
   claims?: AdmissionClaim[]
+  /** When the run gives up (ms since epoch) while one of its claims or
+   *  canStart still holds it: "timeout" with the kind that held it. Time
+   *  held by the node alone never drops it here (that is maxWaitMinutes). */
+  dropAt?: number | null
+  /** The message was already answered by a running turn, so nothing is
+   *  left to start: answered "delivered". Read on every pass. */
+  delivered?: () => boolean
+  /** The run starts no local process (its tier is not in `tiers`): it
+   *  waits only for its claims, never for the machine, and takes no
+   *  session seat, class seat or place in the start pace. */
+  ungated?: boolean
   /** On close, leave this run unanswered (a chat message the router
    *  replays on boot) instead of answering "closed". */
   keepOnClose?: boolean
@@ -244,22 +255,48 @@ export interface StartHold {
  *  stands in the queue (1 = next; #2334). */
 export interface HeldWait { waitedMs: number; blockedBy: string[]; position?: number; of?: number }
 
+/** Why a run waits for something another run holds (#3288). */
+export interface WaitReason {
+  /** The claim's kind: "slot", "home". */
+  kind: string
+  /** In plain words, as the queue shows it. */
+  text: string
+  /** Who holds it, when known. */
+  behind?: string
+}
+
 /** One thing a run takes at admission (#3288): its agent's slot, its home,
- *  its request lane, its chat. `claim` returns the undo. */
+ *  its request lane, its chat. `claim` returns the undo, which runs once:
+ *  when a later claim throws, or when the ticket is released. */
 export interface AdmissionClaim {
   kind: string
+  /** What holds it now, null when it is free. Runs on every pass, so it
+   *  reads memory only and never awaits. */
+  check?: () => WaitReason | null
   claim: () => () => void
+}
+
+/** Thrown by a claim that found its thing taken after a clear check (a
+ *  home row taken from outside this process): the run keeps waiting. */
+export class ClaimTaken extends Error {
+  constructor(readonly wait: WaitReason) {
+    super(wait.text)
+    this.name = "ClaimTaken"
+  }
 }
 
 export interface AdmissionTicket {
   id: string
-  /** Idempotent. */
+  /** Gives back every claim, last taken first. Idempotent. */
   release(): void
 }
 
+export type AdmissionRefusal = "caller-gone" | "closed" | "timeout" | "cancelled" | "start-failed" | "delivered"
+
 export type AdmissionOutcome =
   | { ok: true; ticket: AdmissionTicket }
-  | { ok: false; reason: "caller-gone" | "closed" | "timeout" | "cancelled" | "start-failed"; waitedMs: number; blockedBy: string[] }
+  /** `kind`: on a timeout at dropAt, the claim that held the run. */
+  | { ok: false; reason: AdmissionRefusal; waitedMs: number; blockedBy: string[]; kind?: string }
 
 interface Entry {
   id: string
@@ -279,6 +316,10 @@ interface Entry {
   nodeHeldSince: number | null
   /** Why it is still waiting, from the last pass. */
   blockedBy: string[]
+  /** The claims that hold it, from the last pass. */
+  waits: WaitReason[]
+  /** The machine limits do not apply to it (AdmissionRequest.ungated). */
+  ungated: boolean
   /** longWait.notify was called (at most once per entry). */
   noticed: boolean
   req: AdmissionRequest
@@ -298,6 +339,8 @@ interface Running {
   startedAt: number
   waitedMs: number
   reserve?: HeavyReserve
+  /** Takes no session seat (AdmissionRequest.ungated). */
+  ungated: boolean
 }
 
 const baseChannel = (c: string) => (c || "").toLowerCase().split("@")[0]
@@ -453,6 +496,7 @@ export class AdmissionQueue {
   private seq = 0
   private pumping = false
   private again = false
+  private kicked = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private closedAt: number | null = null
   private lastReasons: string[] = []
@@ -485,7 +529,8 @@ export class AdmissionQueue {
     const base = {
       id, agentId: req.agentId, channel: req.channel || "api", chatId: req.chatId,
       // Heavy work takes no class slot, as it takes no session seat (#3026).
-      priority: priorityOf(req, s), cls: req.reserve ? null : classOf(req, s),
+      priority: priorityOf(req, s), cls: req.reserve || req.ungated ? null : classOf(req, s),
+      ungated: !!req.ungated,
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
       facts: req.facts,
       reserve: req.reserve,
@@ -495,14 +540,9 @@ export class AdmissionQueue {
       return Promise.resolve({ ok: false, reason: "closed", waitedMs: 0, blockedBy: [] })
     }
     if (req.signal?.aborted) return Promise.resolve({ ok: false, reason: "caller-gone", waitedMs: 0, blockedBy: [] })
-    if (!s.enabled) {
-      const failed = this.claim(req, base.agentId)
-      if (failed) return Promise.resolve({ ok: false, reason: "start-failed", waitedMs: 0, blockedBy: [failed] })
-      return Promise.resolve({ ok: true, ticket: this.start(base, 0) })
-    }
     return new Promise((resolve) => {
       const entry: Entry = {
-        ...base, seq: this.seq, delegated: !!req.delegated, enqueuedAt: this.now(), nodeHeldSince: null, blockedBy: [], noticed: false, req, resolve,
+        ...base, seq: this.seq, delegated: !!req.delegated, enqueuedAt: this.now(), nodeHeldSince: null, blockedBy: [], waits: [], noticed: false, req, resolve,
       }
       if (req.signal) {
         entry.onAbort = () => {
@@ -513,8 +553,19 @@ export class AdmissionQueue {
         req.signal.addEventListener("abort", entry.onAbort, { once: true })
       }
       this.waiting.push(entry)
-      void this.pump()
+      // A run the machine does not hold starts in this same step when its
+      // claims are free: it never waits for a resource reading.
+      if (!this.gated(entry, s)) this.sweep(s)
+      if (this.waiting.length) void this.pump()
     })
+  }
+
+  /** Something a waiting run may be held by was given back: look again, once
+   *  the caller's own step is over. */
+  kick(): void {
+    if (!this.waiting.length || this.kicked) return
+    this.kicked = true
+    queueMicrotask(() => { this.kicked = false; void this.pump() })
   }
 
   /** The daemon is stopping: nothing starts any more. Runs marked
@@ -616,16 +667,16 @@ export class AdmissionQueue {
     if (e.req.signal && e.onAbort) e.req.signal.removeEventListener("abort", e.onAbort)
   }
 
-  private refuse(e: Entry, reason: "caller-gone" | "closed" | "timeout" | "cancelled"): void {
+  private refuse(e: Entry, reason: AdmissionRefusal, kind?: string): void {
     this.drop(e)
-    e.resolve({ ok: false, reason, waitedMs: this.now() - e.enqueuedAt, blockedBy: e.blockedBy })
+    e.resolve({ ok: false, reason, waitedMs: this.now() - e.enqueuedAt, blockedBy: e.blockedBy, ...(kind ? { kind } : {}) })
   }
 
-  private start(e: Omit<Running, "startedAt" | "waitedMs">, waitedMs: number): AdmissionTicket {
+  private start(e: Omit<Running, "startedAt" | "waitedMs">, waitedMs: number, undos: Array<() => void>): AdmissionTicket {
     const at = this.now()
     this.running.set(e.id, { ...e, startedAt: at, waitedMs })
     // Heavy work is not a session start: it does not move the pace.
-    if (!e.reserve) this.starts.push(at)
+    if (!e.reserve && !e.ungated) this.starts.push(at)
     let done = false
     return {
       id: e.id,
@@ -633,8 +684,74 @@ export class AdmissionQueue {
         if (done) return
         done = true
         this.running.delete(e.id)
-        if (this.waiting.length) void this.pump()
+        this.undo(undos, e.agentId)
+        this.kick()
       },
+    }
+  }
+
+  /** Gives claims back, last taken first. One that fails is logged and the
+   *  others still run: a leaked slot must not leak the home too. */
+  private undo(undos: Array<() => void>, agentId: string): void {
+    for (const u of [...undos].reverse()) {
+      try { u() } catch (err) { this.log(`[admission] giving back a claim of ${agentId} failed: ${(err as Error)?.message ?? err}`) }
+    }
+  }
+
+  /** The machine limits apply to this run. */
+  private gated(e: Entry, s: AdmissionSettings): boolean {
+    return s.enabled && !e.ungated
+  }
+
+  /** What other runs hold that this one needs; empty when all is free. A
+   *  check that throws holds the run: starting on an unknown could put two
+   *  runs on one slot. */
+  private waitsOf(e: Entry): WaitReason[] {
+    const out: WaitReason[] = []
+    const look = (kind: string, check: () => WaitReason | null) => {
+      try {
+        const w = check()
+        if (w) out.push(w)
+      } catch (err) {
+        const text = `${kind}: could not check: ${(err as Error)?.message ?? err}`
+        if (!e.waits.some((w) => w.text === text)) this.log(`[admission] ${e.agentId} ${e.id} ${text}`)
+        out.push({ kind, text })
+      }
+    }
+    const { canStart, claims } = e.req
+    if (canStart) look("slot", () => (canStart() ? null : { kind: "slot", text: "agent busy" }))
+    for (const c of claims ?? []) if (c.check) look(c.kind, c.check)
+    return out
+  }
+
+  /** Reads what holds the run and ends its wait when there is nothing left
+   *  to start or it is past dropAt; true when it left the queue. */
+  private settled(e: Entry, now: number): boolean {
+    if (e.req.delivered?.()) {
+      this.log(`[admission] ${e.agentId} ${e.id} waiting→delivered after ${Math.round((now - e.enqueuedAt) / 1000)}s: a running turn took the message`)
+      this.refuse(e, "delivered")
+      return true
+    }
+    e.waits = this.waitsOf(e)
+    if (!e.waits.length || e.req.dropAt == null || now < e.req.dropAt) return false
+    e.blockedBy = e.waits.map((w) => w.text)
+    this.log(`[admission] ${e.agentId} ${e.id} waiting→dropped after ${Math.round((now - e.enqueuedAt) / 1000)}s (${e.blockedBy.join("; ")})`)
+    this.refuse(e, "timeout", e.waits[0].kind)
+    return true
+  }
+
+  /** The part of a pass that needs no resource reading: ends waits that are
+   *  over, and starts the runs the machine does not hold. */
+  private sweep(s: AdmissionSettings): void {
+    const now = this.now()
+    for (const e of this.ordered()) {
+      if (!this.waiting.includes(e) || this.settled(e, now) || this.gated(e, s)) continue
+      const waitedMs = now - e.enqueuedAt
+      if (!e.waits.length) { this.admitEntry(e, waitedMs); continue }
+      e.nodeHeldSince = null
+      e.blockedBy = e.waits.map((w) => w.text)
+      this.noticeLongWait(e, waitedMs)
+      this.tellHeld(e, waitedMs)
     }
   }
 
@@ -656,10 +773,11 @@ export class AdmissionQueue {
     return wait
   }
 
-  /** Runs that take a session seat: heavy work (#3026) does not. */
+  /** Runs that take a session seat: heavy work (#3026) does not, nor does
+   *  a run that starts no local process. */
   private sessionCount(): number {
     let n = 0
-    for (const r of this.running.values()) if (!r.reserve) n++
+    for (const r of this.running.values()) if (!r.reserve && !r.ungated) n++
     return n
   }
 
@@ -677,6 +795,11 @@ export class AdmissionQueue {
       do {
         this.again = false
         if (!this.waiting.length || this.closed) break
+        // Before the reading, so a failing or slow one holds no deadline
+        // and no run the machine does not hold.
+        const s = this.settings()
+        this.sweep(s)
+        if (!this.waiting.some((e) => this.gated(e, s))) continue
         let sample: ResourceSample
         try { sample = await this.sampler.read(this.now()) } catch { break }
         if (this.closed) break
@@ -711,11 +834,13 @@ export class AdmissionQueue {
     let heldByResources = false
     const hold = this.holding(now) ? this.hold : null
     for (const e of this.ordered()) {
+      if (!this.waiting.includes(e) || !this.gated(e, s) || this.settled(e, now)) continue
       const waitedMs = now - e.enqueuedAt
+      const waits = e.waits.map((w) => w.text)
       // Start hold (#2360, #2436): the run stays in the queue with its node
       // clock stopped; if the switch comes first it is replayed or parked.
       if (hold && heldByStartHold(e)) {
-        e.blockedBy = [`start hold: ${hold.by}`]
+        e.blockedBy = [`start hold: ${hold.by}`, ...waits]
         this.noticeLongWait(e, waitedMs)
         this.tellHeld(e, waitedMs)
         continue
@@ -731,7 +856,7 @@ export class AdmissionQueue {
       const own: string[] = []
       const clsCap = e.cls ? s.classes[e.cls]?.max : undefined
       if (clsCap !== undefined && this.classCount(e.cls!) >= clsCap) own.push(`class ${e.cls}: ${this.classCount(e.cls!)}/${clsCap} running`)
-      if (e.req.canStart && !e.req.canStart()) own.push("agent busy")
+      own.push(...waits)
       // Held by the node. Resources and pace hold the runs behind it too,
       // so order is kept; the session cap does not, since a run behind it
       // with more headroom (owner, delegated helper) may still fit.
@@ -760,22 +885,23 @@ export class AdmissionQueue {
       if (pace > 0) holds.push(`start pace: next start in ${Math.ceil(pace / 1000)}s`)
       node.push(...holds)
 
-      // Off (also switched off while runs wait): everything goes, as in
-      // observe, without the log.
-      if (!s.enabled || s.mode === "observe") {
-        // Observe never holds for the node; a busy agent still waits, since
-        // two runs on one slot would be a real double start.
-        if (s.enabled && node.some((n) => n !== "behind earlier work")) this.log(`[admission] observe: would hold ${e.agentId} (${e.priority}) — ${node.join("; ")}`)
-        if (own.includes("agent busy")) { e.blockedBy = own; continue }
+      if (s.mode === "observe") {
+        // Observe never holds for the node; a busy agent or home still
+        // waits, since two runs on one slot would be a real double start.
+        if (node.some((n) => n !== "behind earlier work")) this.log(`[admission] observe: would hold ${e.agentId} (${e.priority}) — ${node.join("; ")}`)
+        if (waits.length) { e.blockedBy = own; continue }
         this.admitEntry(e, waitedMs)
         continue
       }
       if (own.length || node.length) {
         e.blockedBy = [...node, ...own]
-        if (node.length) e.nodeHeldSince ??= now
+        // While another run holds what it needs it would not start on an
+        // empty machine either: that time is not the node's, and it holds
+        // no place in front of the runs behind it.
+        if (node.length && !waits.length) e.nodeHeldSince ??= now
         else e.nodeHeldSince = null
         // Held heavy work does not hold the runs behind it (#3026).
-        if (holds.length && !e.reserve) {
+        if (holds.length && !e.reserve && !waits.length) {
           const soft = holds.every((h) => !holdsPriority(h, "critical", sample))
           holdAll = soft && holdAll !== "all" ? "soft" : "all"
           if (!soft) hardHolds.push(...holds.filter((h) => holdsPriority(h, "critical", sample)))
@@ -842,10 +968,10 @@ export class AdmissionQueue {
     else this.log(`[admission] gate shut (${memory.join("; ")}): closed ${keys.length} idle session(s), ${this.waiting.length} waiting`)
   }
 
-  /** Takes what the run claims, in order (#3288). On a throw, undoes the
-   *  claims already taken, in reverse, and returns why; null when all
-   *  were taken. Nothing here awaits, so no other run can look in between. */
-  private claim(req: AdmissionRequest, agentId: string): string | null {
+  /** Takes what the run claims, in order (#3288), and returns the undos. On
+   *  a throw, undoes the claims already taken and returns why. Nothing here
+   *  awaits, so no other run can look in between. */
+  private claim(req: AdmissionRequest, agentId: string): { undos: Array<() => void> } | { taken: WaitReason } | { failed: string } {
     const steps: AdmissionClaim[] = [
       ...(req.onStart ? [{ kind: "start", claim: () => { req.onStart!(); return () => {} } }] : []),
       ...(req.claims ?? []),
@@ -855,28 +981,33 @@ export class AdmissionQueue {
       try {
         undos.push(c.claim())
       } catch (err) {
+        this.undo(undos, agentId)
+        if (err instanceof ClaimTaken) return { taken: err.wait }
         const why = `${c.kind} claim: ${(err as Error)?.message ?? err}`
         this.log(`[admission] start of ${agentId} failed at ${why}`)
-        for (const undo of undos.reverse()) {
-          try { undo() } catch (e2) { this.log(`[admission] undo after a failed start of ${agentId} failed: ${(e2 as Error)?.message ?? e2}`) }
-        }
-        return why
+        return { failed: why }
       }
     }
-    return null
+    return { undos }
   }
 
   private admitEntry(e: Entry, waitedMs: number, passed: string[] = []): void {
-    this.drop(e)
     // Same step as the check: the agent's slot is taken before anything
     // else can look at it. A claim that throws stops the start (#3288):
     // a run with half its claims would leak a slot or a home.
-    const failed = this.claim(e.req, e.agentId)
-    if (failed) {
-      e.resolve({ ok: false, reason: "start-failed", waitedMs, blockedBy: [failed] })
+    const got = this.claim(e.req, e.agentId)
+    if ("taken" in got) {
+      e.waits = [got.taken]
+      e.blockedBy = [got.taken.text]
+      e.nodeHeldSince = null
       return
     }
-    const ticket = this.start(e, waitedMs)
+    this.drop(e)
+    if ("failed" in got) {
+      e.resolve({ ok: false, reason: "start-failed", waitedMs, blockedBy: [got.failed] })
+      return
+    }
+    const ticket = this.start(e, waitedMs, got.undos)
     if (passed.length) this.log(`[admission] started ${e.agentId} (${e.priority}) past the gate (${passed.join("; ")})${waitedMs >= 1000 ? ` after ${Math.round(waitedMs / 1000)}s in the queue` : ""}`)
     else if (waitedMs >= 1000) this.log(`[admission] started ${e.agentId} (${e.priority}) after ${Math.round(waitedMs / 1000)}s in the queue`)
     e.resolve({ ok: true, ticket })
@@ -892,6 +1023,9 @@ export class AdmissionQueue {
     for (const e of this.waiting) {
       const pace = this.paceWait(e.priority, s, now)
       if (pace > 0) ms = Math.min(ms, pace + 50)
+      // Wake at the deadline of a run another run holds.
+      const dropAt = e.req.dropAt
+      if (dropAt != null && e.waits.length) ms = Math.min(ms, Math.max(0, dropAt - now) + 50)
     }
     // Wake at the start hold's deadline, so held runs start when it ends.
     if (this.hold && this.hold.until > now) ms = Math.min(ms, this.hold.until - now + 50)
@@ -923,6 +1057,7 @@ export class AdmissionQueue {
       ...this.factsOf(e, { runId: undefined, step: undefined }),
       queuedAt: new Date(e.enqueuedAt).toISOString(),
       waitingSeconds: Math.round((now - e.enqueuedAt) / 1000), blockedBy: e.blockedBy,
+      waits: e.waits, dropAt: e.req.dropAt != null ? new Date(e.req.dropAt).toISOString() : null,
       ...(e.reserve ? { reserve: e.reserve } : {}),
     }))
     const classes: AdmissionSnapshot["caps"]["classes"] = {}
@@ -938,7 +1073,7 @@ export class AdmissionQueue {
       gate: { open: reasons.length === 0, reasons },
       caps: { maxSessions: cap, ownerExtraSessions: s.ownerExtraSessions, delegationHeadroom: s.delegationHeadroom, classes },
       warmUp: { active: now < warmUntil, until: new Date(warmUntil).toISOString(), startsPerInterval: s.boot.startsPerInterval, intervalSeconds: s.boot.intervalSeconds },
-      running: [...this.running.values()].map((x) => ({
+      running: [...this.running.values()].filter((x) => !x.ungated).map((x) => ({
         id: x.id, agentId: x.agentId, channel: x.channel, chatId: x.chatId ?? null, priority: x.priority, class: x.cls,
         label: x.label, ...this.factsOf(x),
         startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
@@ -968,7 +1103,7 @@ export interface AdmissionSnapshot {
   caps: { maxSessions: number | null; ownerExtraSessions: number; delegationHeadroom: number; classes: Record<string, { max: number; running: number }> }
   warmUp: { active: boolean; until: string; startsPerInterval: number; intervalSeconds: number }
   running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve } & RunFacts>
-  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve } & RunFacts>
+  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; /** What other runs hold that it needs (#3288). */ waits?: WaitReason[]; /** When it gives up while a wait holds it. */ dropAt?: string | null; reserve?: HeavyReserve } & RunFacts>
   /** Room booked by heavy work running now (#3026). */
   reserved?: Reserved
   next: AdmissionSnapshot["waiting"][number] | null
