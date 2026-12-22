@@ -206,9 +206,11 @@ enum Vision {
     }
 
     /// A `side`×`side` grey grid of `rect`, captured at nominal
-    /// resolution: cheap enough to take several times a second.
-    static func quickGrid(_ rect: CGRect, side: Int = 48) -> [UInt8]? {
-        guard let image = CGWindowListCreateImage(rect, .optionOnScreenOnly, kCGNullWindowID, [.nominalResolution])
+    /// resolution: cheap enough to take several times a second. `window`:
+    /// that window alone, without what lies over it.
+    static func quickGrid(_ rect: CGRect, side: Int = 48, window: UInt32? = nil) -> [UInt8]? {
+        guard let image = CGWindowListCreateImage(rect, window == nil ? .optionOnScreenOnly : .optionIncludingWindow,
+                                                  window ?? kCGNullWindowID, [.nominalResolution])
         else { return nil }
         return grid(image, side: side)
     }

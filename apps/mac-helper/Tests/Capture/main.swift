@@ -226,6 +226,10 @@ do {
           "skips an untitled orb by its frame")
     check(Target.underOrb([orb, menuBar], orbFrame: orbFrame) == nil,
           "nothing under the orb gives nil, not the orb")
+    // #3633: the app a window command acts on when AgentX is in front.
+    check(Target.behind([menuBar, orb, agentx, tooltip, chrome], skip: "AgentX") == "Google Chrome",
+          "the app behind AgentX is the first normal window of another app")
+    check(Target.behind([orb, agentx, tooltip], skip: "AgentX") == nil, "a tooltip is no app behind")
 }
 
 // #3382: Esc twice or the person's hand on the mouse stops the agent.
