@@ -244,15 +244,17 @@ export class LiveTeach {
   /** A short spoken command ("scroll down", "next tab", "arrête") runs at
    *  once with no model, by the same rules as a planned step: keys only
    *  when acting is allowed, scroll and open except while the listener
-   *  drives (#3382). The plan under way goes on; it is re-checked against
-   *  the screen before it acts, as always. False when it is not one. */
+   *  drives (#3382). A key that sends or deletes is left to the planner,
+   *  which asks for a yes first (#3714). The plan under way goes on; it is
+   *  re-checked against the screen before it acts, as always. False when it
+   *  is not one. */
   private instant(text: string): boolean {
     const cmd = instantCommand(text, () => null) // opening another app is the planner's call: the lesson stays in its app
     if (!cmd) return false
     if (cmd.kind === "stop") { this.stop("stopped by the listener"); return true }
     // Clicks and typing in a lesson are planned steps, checked on its screen.
     if (cmd.kind === "app" || cmd.kind === "panel" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click" || cmd.kind === "queue") return false
-    const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) : this.opts.mode !== "watch"
+    const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) && !riskyKey(cmd.keys) : this.opts.mode !== "watch"
     if (!allowed) return false
     this.emit({ type: "door", text })
     // What was typed last may no longer have the cursor.

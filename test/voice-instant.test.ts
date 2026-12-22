@@ -317,6 +317,17 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(on.done).toEqual([])
   })
 
+  it("a spoken send shortcut is not pressed at once; harmless keys are (#3714)", async () => {
+    const on = await host(true, "Mail")
+    const say = (words: string) => on.h.instant("a", instantCommand(words, () => null) as any)
+    expect(await say("press command shift D")).toBeNull()
+    expect(await say("press shift command D")).toBeNull()
+    expect(on.done).toEqual([])
+    expect(await say("press command shift 4")).toMatchObject({ error: null })
+    expect(await say("press left")).toMatchObject({ error: null })
+    expect(on.done).toEqual(["key cmd+shift+4", "key left"])
+  })
+
   it("sizes and closes an up text panel for any agent, zoom words included (#3415)", async () => {
     const { PresenceHost } = await import("../src/daemon/voice-presence")
     const { PanelHost } = await import("../src/computer-use/panel")
