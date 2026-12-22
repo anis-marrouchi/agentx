@@ -73,6 +73,7 @@ It checks the merge and push commands an agent runs in its shell: `glab mr merge
 
 - **a person** who clicks **Merge** on GitLab or GitHub, or who runs the command in their own terminal;
 - a merge made through a connected tool instead of a command;
+- a deploy command that puts files live without a merge or a push, such as `rsync` or a hosting tool;
 - a command whose project or merge request is worked out while it runs, for example in a loop. It is logged as **unchecked**;
 - anything while the daemon is not running;
 - a commit added after an automatic merge was set. The version is checked when the merge is set, not when it happens.
