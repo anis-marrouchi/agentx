@@ -1080,6 +1080,90 @@ describe("claims with undo (#3288)", () => {
     expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(slot: held by other\)/)
   })
 
+  it("a run close to its dropAt goes first among its own agent's runs, and moves no other agent", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot"), other = seat("slot")
+    slot.by = other.by = "busy"
+    const min = 60_000
+    const cron = ask(q, "a", { channel: "cron", chatId: "cron", dropAt: 1_000_000 + 10 * min, claims: [slot.claimFor("cron")] })
+    advance(1000)
+    ask(q, "b", { chatId: "b1", claims: [other.claimFor("b1")] })
+    ask(q, "a", { chatId: "a1", claims: [slot.claimFor("a1")] })
+    ask(q, "b", { chatId: "b2", claims: [other.claimFor("b2")] })
+    await tick(); await tick()
+    const order = () => q.snapshot().waiting.map((w) => w.chatId)
+    expect(order()).toEqual(["b1", "a1", "b2", "cron"])
+    // 20% of a 10 min wait: from 8 min on.
+    advance(7 * min); await q.pump()
+    expect(order()).toEqual(["b1", "a1", "b2", "cron"])
+    advance(min); await q.pump()
+    expect(order()).toEqual(["b1", "cron", "b2", "a1"])
+    slot.by = null
+    await q.pump(); await tick()
+    expect(cron.ticket).toBeTruthy()
+    expect(slot.by).toBe("cron")
+  })
+
+  it("a background run behind a stream of chat runs starts before it is dropped", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    let current = ask(q, "a", { claims: [slot.claimFor("chat")] })
+    await tick(); await tick()
+    const cron = ask(q, "a", { channel: "cron", dropAt: 1_000_000 + 25 * 60_000, claims: [slot.claimFor("cron")] })
+    let next = current
+    for (let min = 0; min < 25 && !cron.ticket; min++) {
+      next = ask(q, "a", { claims: [slot.claimFor("chat")] })
+      advance(60_000)
+      await q.pump()
+      current.ticket?.release()
+      await tick(); await tick()
+      current = next
+      // The oldest chat run got the slot; the one asked now ends next round.
+    }
+    expect(cron.ticket).toBeTruthy()
+  })
+
+  it("orders and lists 200 waiting runs in a few ms", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "busy"
+    for (let i = 0; i < 200; i++) ask(q, `agent-${i % 20}`, { chatId: String(i), dropAt: 1_000_000 + 60_000, claims: [slot.claimFor(String(i))] })
+    await tick(); await tick()
+    advance(55_000); await q.pump()
+    const times = Array.from({ length: 5 }, () => {
+      const t = performance.now()
+      expect(q.snapshot().waiting).toHaveLength(200)
+      return performance.now() - t
+    })
+    expect(Math.min(...times)).toBeLessThan(5)
+  })
+
+  it("replays 10 Dec: two hand-offs for one busy agent are one line each, in order, and none is dropped", async () => {
+    // devops-agent ran 1796883523849-lvdg8m; pm-agent sent dlg-mxh63cg2 at
+    // 06:19:46 and dlg-mxh64sm9 at 06:20:53, both about noqta/noqta#987.
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "1796883523849-lvdg8m"
+    const handOff = (id: string, at: number) => ask(q, "devops-agent", { channel: "a2a", chatId: id, dropAt: at + 25 * 60_000, claims: [slot.claimFor(id)] })
+    const first = handOff("dlg-mxh63cg2", 1_000_000)
+    advance(67_000)
+    const second = handOff("dlg-mxh64sm9", 1_067_000)
+    await tick(); await tick()
+    expect(q.snapshot().waiting.map((w) => [w.position, w.chatId, w.waits[0].behind])).toEqual([
+      [1, "dlg-mxh63cg2", "1796883523849-lvdg8m"], [2, "dlg-mxh64sm9", "1796883523849-lvdg8m"],
+    ])
+    advance(36_000) // 06:21:29
+    slot.by = null
+    await q.pump(); await tick()
+    expect(first.ticket).toBeTruthy()
+    expect(q.snapshot().waiting.map((w) => [w.position, w.chatId, w.waits[0].behind])).toEqual([[1, "dlg-mxh64sm9", "dlg-mxh63cg2"]])
+    advance(739_000) // 06:33:48
+    first.ticket!.release()
+    await tick(); await tick()
+    expect(second.ticket).toBeTruthy()
+    expect(q.waitingCount).toBe(0)
+  })
+
   it("does not drop a run at dropAt for a wait it goes past by itself", async () => {
     const { q, advance } = setup()
     const slot = seat("slot")

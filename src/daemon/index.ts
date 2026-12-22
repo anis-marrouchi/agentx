@@ -141,7 +141,7 @@ import { StoppedTaskStore } from "@/agents/signals/store"
 import { setSignalService } from "@/agents/signals/instance"
 import { handleSignalsHttp, isSignalsPath, peerOfToken, signalSender, WIND_DOWN_CHANNEL } from "@/daemon/signals-api"
 import { traceToolCalls } from "@/storage/traces"
-import { RESUME_DELIVERY_FLAG, callerAgentOf, parseOrigin } from "@/agents/resume/origin"
+import { RESUME_DELIVERY_FLAG, callerAgentOf, originToStart, parseOrigin } from "@/agents/resume/origin"
 import { parkRun, takeParkedRuns, type ParkedRun } from "@/storage/parked-runs"
 import { PARKED_NOTE, parkedAsRun } from "@/admission/park"
 import { resumedAnswerText } from "@/agents/resume/note"
@@ -229,7 +229,8 @@ import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, tellJobNotice, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
-import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_DAYS, NoticeFanout, sweepSkip } from "@/agents/notices"
+import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_DAYS, NoticeFanout, formatNotices, sweepSkip } from "@/agents/notices"
+import { keepDroppedNotices, keepDroppedTurn } from "@/agents/unheard"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
 import { forgeCommitReader, forgeReader } from "@/requests/checkers/issue"
@@ -2670,7 +2671,7 @@ export class AgentXDaemon {
           context: origin.context as any,
           model: origin.model,
           autonomy: origin.autonomy as any,
-          origin,
+          ...originToStart(origin),
           resumeAttempt: attempt,
           resumedFrom: run.taskId,
         })
@@ -2705,7 +2706,7 @@ export class AgentXDaemon {
         message,
         agentId,
         context: origin.context as any,
-        origin,
+        ...originToStart(origin),
         resumeAttempt: attempt,
         resumedFrom,
       }),
@@ -3788,8 +3789,7 @@ export class AgentXDaemon {
           },
           // A passed one-time schedule (#3275): its agent settles it.
           tellPassed: async (agentId, text, key) => {
-            void this.registry.execute({ agentId, message: text, context: { channel: "approvals", chatId: key, sender: "operator" } })
-              .catch((e: any) => this.log(`[approvals] ${key}: turn on ${agentId} failed: ${e?.message ?? e}`))
+            this.tellApproval(agentId, text, key)
           },
           // A short turn on the agent that raised the card, so it can act on
           // the result. Fire and forget: the sweep never waits on a model.
@@ -3801,8 +3801,7 @@ export class AgentXDaemon {
             // A number's reviewer is told a yes too (#1826).
             const review = numberReviewerMessage(card)
             if (review && this.registry.getAgent(review.agentId)) {
-              void this.registry.execute({ agentId: review.agentId, message: review.text, context: { channel: "approvals", chatId: card.id, sender: "operator" } })
-                .catch((e: any) => this.log(`[numbers] ${card.id}: turn on reviewer ${review.agentId} failed: ${e?.message ?? e}`))
+              this.tellApproval(review.agentId, review.text, card.id)
             }
           },
           // A card from an agent on another node goes back there with its
@@ -3972,17 +3971,28 @@ export class AgentXDaemon {
     })
   }
 
-  /** The result turn on the agent that raised a card. Fire and forget:
-   *  neither the sweep nor a peer's request waits on a model. */
+  /** The result turn on the agent that raised a card. */
   private tellAgentCardResult(card: DecisionCard, text: string = verdictMessage(card)): void {
+    // A screen read's yes holds in this turn only (#1892 phase 7), not in
+    // another turn started with the same chat name.
+    this.tellApproval(card.raised_by, text, card.id,
+      card.origin?.kind === "source-consent" ? (taskId) => recordAnswerTurn(card.id, taskId) : undefined)
+  }
+
+  /** A turn that tells an agent about an approval card. Fire and forget:
+   *  neither the sweep nor a peer's request waits on a model. Dropped from
+   *  the queue, the text is kept for the agent's next run (#3288). */
+  private tellApproval(agentId: string, text: string, cardId: string, onStart?: (taskId: string) => void): void {
     void this.registry.execute({
-      agentId: card.raised_by,
+      agentId,
       message: text,
-      context: { channel: "approvals", chatId: card.id, sender: "operator" },
-      // A screen read's yes holds in this turn only (#1892 phase 7), not in
-      // another turn started with the same chat name.
-      ...(card.origin?.kind === "source-consent" ? { onStart: (taskId: string) => recordAnswerTurn(card.id, taskId) } : {}),
-    }).catch((e: any) => this.log(`[approvals] ${card.id}: turn on ${card.raised_by} failed: ${e?.message ?? e}`))
+      context: { channel: "approvals", chatId: cardId, sender: "operator" },
+      ...(onStart ? { onStart } : {}),
+    }).then((res) => {
+      if (keepDroppedTurn(this.registry.notices, { agentId, from: "approvals", text, key: `approval:${cardId}` }, res)) {
+        this.log(`[approvals] ${cardId}: turn on ${agentId} did not start (${res.error}); kept as a notice for its next run`)
+      }
+    }).catch((e: any) => this.log(`[approvals] ${cardId}: turn on ${agentId} failed: ${e?.message ?? e}`))
   }
 
   /** The mesh peer a card's `node` names (src/approvals/forward.ts, #668):
@@ -6228,18 +6238,24 @@ export class AgentXDaemon {
         // that (an attached session, a paused agent) would leave them here
         // and this sweep would start another run every minute (#2121).
         const work = this.registry.notices.hasWork(agentId)
-        const notes = this.registry.notices.take(agentId)
+        const taken = this.registry.notices.takeList(agentId)
         // Every one was out of date (held request work that moved, #2891).
-        if (!notes) { started--; continue }
+        if (!taken.length) { started--; continue }
         // This run is the agent's batched wake: request wakes due in the
         // next window join its notices (#2891).
         this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
           message: work ? HELD_WORK_RUN_MESSAGE : NOTICES_RUN_MESSAGE,
-          notices: notes,
+          notices: formatNotices(taken, Date.now()),
           context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,
+        }).then((res) => {
+          // Nobody reads this run's answer: dropped from the queue, its
+          // notices would be gone (#3288).
+          if (keepDroppedNotices(this.registry.notices, agentId, taken, res)) {
+            this.log(`[notices] ${agentId}: the run did not start (${res.error}); ${taken.length} notice(s) kept`)
+          }
         }).catch((e: any) => this.log(`[notices] ${agentId}: ${e?.message ?? e}`))
       }
     }, 60_000)

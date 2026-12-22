@@ -3645,7 +3645,7 @@ export class AgentRegistry {
               id: `park-${queuedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
               agentId: task.agentId, channel: qChannel, chatId: qChatId,
               enqueuedAt: queuedAt, now: Date.now(), maxWaitMinutes: admissionSettings.maxWaitMinutes,
-              message: task.message, origin: parkOrigin,
+              message: task.message, origin: parkOrigin, dropAt: slotDropAt,
             })
             storedForRestart = !!row && !!this.parkHook?.(row)
             return storedForRestart

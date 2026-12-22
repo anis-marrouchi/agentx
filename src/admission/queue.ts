@@ -330,6 +330,18 @@ interface Entry {
   onAbort?: () => void
 }
 
+/** At most this long before its dropAt, a run goes first in its agent's line. */
+const NEAR_DROP_MS = 5 * 60_000
+/** ... and at most this share of the time it was given to wait. */
+const NEAR_DROP_SHARE = 0.2
+
+/** Is the run's time to wait nearly over, or over? Also when no claim holds
+ *  it right now: if a later run took its slot first, it would be dropped. */
+function nearDrop(e: Entry, now: number): boolean {
+  const dropAt = e.req.dropAt
+  return dropAt != null &&dropAt - now <= Math.min(NEAR_DROP_MS, (dropAt - e.enqueuedAt) * NEAR_DROP_SHARE)
+}
+
 interface Running {
   id: string
   agentId: string
@@ -759,9 +771,22 @@ export class AdmissionQueue {
     }
   }
 
+  /** By priority, then age. Within the places one agent's runs hold, a run
+   *  close to its dropAt goes first: a stream of higher runs would
+   *  otherwise keep it out until it is dropped. Other agents' places do
+   *  not move. */
   private ordered(): Entry[] {
     const rank = (p: AdmissionPriority) => PRIORITY_ORDER.indexOf(p)
-    return [...this.waiting].sort((a, b) => rank(a.priority) - rank(b.priority) || a.enqueuedAt - b.enqueuedAt || a.seq - b.seq)
+    const list = [...this.waiting].sort((a, b) => rank(a.priority) - rank(b.priority) || a.enqueuedAt - b.enqueuedAt || a.seq - b.seq)
+    const now = this.now()
+    const pressed = new Set(list.filter((e) => nearDrop(e, now)))
+    for (const agentId of new Set([...pressed].map((e) => e.agentId))) {
+      const places = list.flatMap((e, i) => (e.agentId === agentId ? [i] : []))
+      const own = places.map((i) => list[i])
+      const next = [...own.filter((e) => pressed.has(e)), ...own.filter((e) => !pressed.has(e))]
+      places.forEach((place, i) => { list[place] = next[i] })
+    }
+    return list
   }
 
   /** Ms until the pace allows one more start of `priority` (0 = now). */
@@ -849,8 +874,8 @@ export class AdmissionQueue {
         this.tellHeld(e, waitedMs)
         continue
       }
-      // Only time the node held it counts: waiting for its own busy agent
-      // is the agent's queue, which never gives up.
+      // Only time the node held it counts here: waiting for its own busy
+      // agent ends at its dropAt (settled).
       if (s.maxWaitMinutes > 0 && e.nodeHeldSince !== null && now - e.nodeHeldSince >= s.maxWaitMinutes * 60_000) {
         this.log(`[admission] ${e.agentId} refused after ${Math.round((now - e.nodeHeldSince) / 60_000)}m held by the node — ${e.blockedBy.join("; ") || "no room"}`)
         this.refuse(e, "timeout")
