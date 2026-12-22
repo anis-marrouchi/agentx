@@ -83,7 +83,7 @@ export function workKeyOf(message: string | undefined, channel: string | undefin
 }
 
 export interface LaneChat { channel: string; chatId: string }
-interface Holder { rootId?: string; startedAt: number; done: Promise<void>; chat?: LaneChat }
+interface Holder { rootId?: string; startedAt: number; chat?: LaneChat }
 interface Ended { at: number; text: string; ok: boolean }
 
 export interface LaneEntry {
@@ -93,14 +93,13 @@ export interface LaneEntry {
   /** The note to put before the run's message, or "" for none. */
   note: string
   waitedMs: number
-  /** The live run read this message mid-turn (#2891): do not run it. The
-   *  lane is not held; release does nothing. */
-  delivered?: boolean
 }
 
 /** Same-work queue (#2891): instead of only waiting for the run on the
  *  request, the waiter may hand its message to that run (mid-turn inbox). */
-export interface LaneEnterOptions {
+export interface RequestWaitOptions {
+  /** The chain of work this run belongs to: it never waits on its own. */
+  rootId?: string
   /** The chat this run will work in, so a later waiter can reach it. */
   chat?: LaneChat
   /** Called once, when this run has to wait, with the holder's chat. */
@@ -113,80 +112,150 @@ export interface LaneEnterOptions {
   withdraw?: () => boolean
 }
 
+/** A run's wait for the request lane, as a claim of the admission queue
+ *  (#3288). */
+export interface RequestWait {
+  /** Another run on the request that this one waits for; null when it may
+   *  start: the lane is free, its own, or the wait limit has passed. */
+  check(): WaitReason | null
+  /** Takes the lane (sets `entry`). Throws ClaimTaken when the run on it
+   *  read the message at the last moment: `delivered` is true then. */
+  claim(): void
+  /** Gives a claim back unused: another claim of the same start failed.
+   *  Does nothing once kept. */
+  undo(): void
+  /** The run started: the lane stays its own until `entry` is released. */
+  keep(): void
+  /** The run on the request read this message: it is not run again. */
+  delivered(): boolean
+  /** Set while the run holds the lane. Its owner releases it. */
+  entry?: LaneEntry
+  /** The run no longer waits. True when its message was read after all. */
+  leave(): boolean
+}
+
 export class WorkLanes {
   private holders = new Map<string, Holder>()
   private ended = new Map<string, Ended>()
+  /** Runs sent but not started yet, by lane: they count as at work. */
+  private pending = new Map<string, number>()
+  /** Called when a lane or a home may be free: the queue looks again. */
+  onFree: (() => void) | null = null
 
-  constructor(private readonly opts: { now?: () => number; sleep?: (ms: number) => Promise<void>; waitMs?: number; log?: (line: string) => void } = {}) {}
+  constructor(private readonly opts: { now?: () => number; waitMs?: number; log?: (line: string) => void } = {}) {}
 
   private now(): number { return this.opts.now?.() ?? Date.now() }
 
-  /** Wait for the lane of `agentId` on `key`, then hold it. */
-  async enter(agentId: string, key: string, rootId?: string, signal?: AbortSignal, opts: LaneEnterOptions = {}): Promise<LaneEntry> {
+  /** The wait of a run of `agentId` for the lane on `key`. It never drops
+   *  the run: past the wait limit it goes ahead beside the one on it. */
+  requestWait(agentId: string, key: string, opts: RequestWaitOptions = {}): RequestWait {
     const lane = `${agentId}\u0000${key}`
     const start = this.now()
     const waitMs = this.opts.waitMs ?? LANE_WAIT_MS
-    let waited = false
+    let heldSince: number | null = null
+    let read = false
     let withdrawn = false
-    const deliveredEntry = (): LaneEntry => {
-      this.opts.log?.(`[${agentId}] ${key}: the run on it read this message mid-turn; not run again`)
-      return { note: "", waitedMs: this.now() - start, delivered: true, release: () => {} }
-    }
-    for (;;) {
-      if (waited && opts.delivered?.()) return deliveredEntry()
+    let left = false
+    let kept = false
+    let wentAhead = false
+    let mine: Holder | null = null
+    this.pending.set(lane, (this.pending.get(lane) ?? 0) + 1)
+    const other = (): Holder | null => {
       const h = this.holders.get(lane)
-      if (!h || (rootId && h.rootId === rootId)) break
-      if (signal?.aborted || this.now() - start > waitMs) {
+      return h && !(opts.rootId && h.rootId === opts.rootId) ? h : null
+    }
+    const markRead = () => {
+      if (!read) this.opts.log?.(`[${agentId}] ${key}: the run on it read this message mid-turn; not run again`)
+      read = true
+    }
+    /** One answer per message, never two (#2891). */
+    const takeBack = (): boolean => {
+      if (heldSince !== null && !withdrawn) {
         withdrawn = true
-        if (waited && opts.withdraw?.()) return deliveredEntry()
-        this.opts.log?.(`[${agentId}] ${key}: going ahead beside a run still on it (waited ${Math.round((this.now() - start) / 1000)}s)`)
-        // The wait ran out: two runs now do the same work (#1997). A wait
-        // the caller cut short (abort) starts no second run of its own.
-        if (!signal?.aborted) {
+        if (opts.withdraw?.()) markRead()
+      }
+      return read
+    }
+    const reason = (h: Holder | null): WaitReason => ({
+      kind: "request", text: "another run is on the same request", goesAhead: true,
+      ...(h?.chat ? { behind: `${h.chat.channel}:${h.chat.chatId}` } : {}),
+    })
+    const wait: RequestWait = {
+      check: () => {
+        if (wait.entry) return null
+        const h = other()
+        if (!h) return null
+        if (heldSince === null) {
+          heldSince = this.now()
+          this.opts.log?.(`[${agentId}] ${key}: another run of this agent is on it; waiting for it to end`)
+          emitSignal({ kind: "same_work_waited", agentId, ref: key, detail: "the same request reached this agent twice while one run was on it" })
+          try { opts.onHeld?.(h.chat) } catch { /* an offer never breaks the lane */ }
+        }
+        return this.now() - heldSince > waitMs ? null : reason(h)
+      },
+      claim: () => {
+        if (wait.entry) return
+        const h = other()
+        if (takeBack()) {
+          this.onFree?.()
+          throw new ClaimTaken(reason(h))
+        }
+        if (h && !wentAhead) {
+          wentAhead = true
+          // The wait ran out: two runs now do the same work (#1997).
+          this.opts.log?.(`[${agentId}] ${key}: going ahead beside a run still on it (waited ${Math.round((this.now() - (heldSince ?? start)) / 1000)}s)`)
           emitSignal({ kind: "duplicate_session", agentId, ref: key, detail: `two runs on one request: the lane wait ran out after ${Math.round(waitMs / 60_000)} min` })
         }
-        break
-      }
-      if (!waited) {
-        this.opts.log?.(`[${agentId}] ${key}: another run of this agent is on it; waiting for it to end`)
-        emitSignal({ kind: "same_work_waited", agentId, ref: key, detail: "the same request reached this agent twice while one run was on it" })
-        try { opts.onHeld?.(h.chat) } catch { /* an offer never breaks the lane */ }
-      }
-      waited = true
-      await Promise.race([h.done, (this.opts.sleep ?? defaultSleep)(1000)])
-    }
-    // Leaving the wait unread: one answer per message, never two (#2891).
-    if (waited && !withdrawn && opts.withdraw?.()) return deliveredEntry()
-    let resolve!: () => void
-    const done = new Promise<void>((r) => { resolve = r })
-    const mine: Holder = { rootId, startedAt: this.now(), done, ...(opts.chat ? { chat: opts.chat } : {}) }
-    const prev = this.holders.get(lane)
-    if (!prev) this.holders.set(lane, mine)
-    const last = this.ended.get(lane)
-    const note = last && this.now() - last.at <= LANE_MEMORY_MS ? sameWorkNote(key, last, this.now()) : ""
-    return {
-      note,
-      waitedMs: this.now() - start,
-      release: ({ text, ok, ran = true }) => {
+        mine = { rootId: opts.rootId, startedAt: this.now(), ...(opts.chat ? { chat: opts.chat } : {}) }
+        if (!this.holders.has(lane)) this.holders.set(lane, mine)
+        const last = this.ended.get(lane)
+        wait.entry = {
+          note: last && this.now() - last.at <= LANE_MEMORY_MS ? sameWorkNote(key, last, this.now()) : "",
+          waitedMs: this.now() - start,
+          release: ({ text, ok, ran = true }) => {
+            if (this.holders.get(lane) === mine) this.holders.delete(lane)
+            if (ran) this.ended.set(lane, { at: this.now(), text, ok })
+            this.prune()
+            this.onFree?.()
+          },
+        }
+      },
+      // Wakes nobody: the lane was taken and given back in one step.
+      undo: () => {
+        if (kept || !wait.entry) return
         if (this.holders.get(lane) === mine) this.holders.delete(lane)
-        if (ran) this.ended.set(lane, { at: this.now(), text, ok })
-        this.prune()
-        resolve()
+        wait.entry = undefined
+      },
+      keep: () => { kept = true },
+      delivered: () => {
+        if (!read && heldSince !== null && !withdrawn && opts.delivered?.()) markRead()
+        return read
+      },
+      leave: () => {
+        if (!left) {
+          left = true
+          const n = (this.pending.get(lane) ?? 1) - 1
+          if (n > 0) this.pending.set(lane, n)
+          else this.pending.delete(lane)
+        }
+        return wait.entry ? false : takeBack()
       },
     }
+    return wait
+  }
+
+  /** Is a run of `agentId` on `key` now, or waiting to start? */
+  held(agentId: string, key: string): boolean {
+    const lane = `${agentId}\u0000${key}`
+    return this.holders.has(lane) || this.pending.has(lane)
   }
 
   /** When a run of `agentId` on `key` was last at work (#2891): now while
-   *  one holds the lane, else when the last one ended (kept LANE_MEMORY_MS),
-   *  else null. A run that was only queued never counts. */
-  /** Does a run of `agentId` hold the lane on `key` now? */
-  held(agentId: string, key: string): boolean {
-    return this.holders.has(`${agentId}\u0000${key}`)
-  }
-
+   *  one is on it or waits to start, else when the last one ended (kept
+   *  LANE_MEMORY_MS), else null. A run that was only queued never counts. */
   lastActivity(agentId: string, key: string): number | null {
     const lane = `${agentId}\u0000${key}`
-    if (this.holders.has(lane)) return this.now()
+    if (this.held(agentId, key)) return this.now()
     const last = this.ended.get(lane)
     return last && this.now() - last.at <= LANE_MEMORY_MS ? last.at : null
   }
@@ -214,8 +283,6 @@ export class WorkLanes {
   private rowTimer: ReturnType<typeof setTimeout> | null = null
   private homeWaiters = new Map<string, number>()
   private homeSeq = 0
-  /** Called when a home may be free: the queue looks again. */
-  onHomeFree: (() => void) | null = null
   private leases: HomeLeaseRows | null = null
   private node = "local"
 
@@ -288,7 +355,7 @@ export class WorkLanes {
   private keepTakenRow(lane: string, row: CoordLease): void {
     this.takenRows.set(lane, { row, readAt: this.now() })
     if (this.rowTimer) return
-    this.rowTimer = setTimeout(() => { this.rowTimer = null; this.onHomeFree?.() }, ROW_REREAD_MS)
+    this.rowTimer = setTimeout(() => { this.rowTimer = null; this.onFree?.() }, ROW_REREAD_MS)
     ;(this.rowTimer as any).unref?.()
   }
 
@@ -397,7 +464,7 @@ export class WorkLanes {
         // The next run reads which session to continue only once this one
         // has finished its own wrap-up.
         this.homeSettling.add(lane)
-        setImmediate(() => { this.homeSettling.delete(lane); this.onHomeFree?.() })
+        setImmediate(() => { this.homeSettling.delete(lane); this.onFree?.() })
       },
     }
   }
@@ -492,8 +559,4 @@ function sameWorkNote(key: string, last: Ended, now: number): string {
     "The new message:",
     "",
   ].join("\n")
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms))
 }

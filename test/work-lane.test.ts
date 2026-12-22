@@ -1,12 +1,14 @@
-import { describe, it, expect, afterEach } from "vitest"
+import { describe, it, expect, afterEach, vi } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import path from "path"
-import { WorkLanes, workKeyOf, takesNotices, SAME_WORK_MARKER } from "../src/agents/work-lane"
+import { WorkLanes, workKeyOf, takesNotices, SAME_WORK_MARKER, type RequestWaitOptions } from "../src/agents/work-lane"
+import { ClaimTaken } from "../src/admission/queue"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { readSignals, setSignalDb } from "../src/improve/signals"
 
 const REQ = "req-01M6TKA0XQ92ADP3408JTM88S6"
+const MIN = 60_000
 
 describe("workKeyOf", () => {
   it("keys an agent's message on the owner's request it names", () => {
@@ -36,120 +38,166 @@ describe("takesNotices", () => {
   })
 })
 
+/** A run that got the lane at once, as the admission queue takes it. */
+function hold(lanes: WorkLanes, agentId: string, opts: RequestWaitOptions = {}) {
+  const w = lanes.requestWait(agentId, REQ, opts)
+  expect(w.check()).toBeNull()
+  w.claim()
+  w.keep()
+  return { end: (text: string, ran = true) => { w.entry!.release({ text, ok: true, ran }); w.leave() } }
+}
+
 describe("WorkLanes.lastActivity (#2891)", () => {
-  it("is now while a run holds the lane, its end after, and null once forgotten or only queued", async () => {
+  it("is now while a run holds the lane or waits for it, its end after, and null once forgotten or only queued", () => {
     let t = 1_000_000
     const lanes = new WorkLanes({ now: () => t })
     expect(lanes.lastActivity("devops", REQ)).toBeNull()
-    const run = await lanes.enter("devops", REQ)
+    const run = hold(lanes, "devops")
     t += 5_000
     expect(lanes.lastActivity("devops", REQ)).toBe(t)
     expect(lanes.lastActivity("coder", REQ)).toBeNull()
-    run.release({ text: "done", ok: true })
+    run.end("done")
     const endedAt = t
-    t += 60_000
+    t += MIN
     expect(lanes.lastActivity("devops", REQ)).toBe(endedAt)
-    t += 45 * 60_000
+    const waiting = lanes.requestWait("devops", REQ)
+    expect(lanes.lastActivity("devops", REQ)).toBe(t)
+    expect(lanes.held("devops", REQ)).toBe(true)
+    waiting.leave()
+    waiting.leave() // counted once
+    expect(lanes.held("devops", REQ)).toBe(false)
+    t += 45 * MIN
     expect(lanes.lastActivity("devops", REQ)).toBeNull()
-    const queued = await lanes.enter("coder", REQ)
-    queued.release({ text: "", ok: false, ran: false })
+    hold(lanes, "coder").end("", false)
     expect(lanes.lastActivity("coder", REQ)).toBeNull()
   })
 })
 
-describe("WorkLanes", () => {
-  it("makes a second run of the same agent on the same request wait, then tells it what the first said", async () => {
+describe("WorkLanes request wait", () => {
+  it("makes a second run of the same agent on the same request wait, then tells it what the first said", () => {
     const lanes = new WorkLanes()
-    const first = await lanes.enter("devops", REQ, "root-a")
-    expect(first.note).toBe("")
-    let secondNote: string | null = null
-    const second = lanes.enter("devops", REQ, "root-b").then((e) => { secondNote = e.note; return e })
-    await new Promise((r) => setTimeout(r, 20))
-    expect(secondNote).toBeNull()
-    first.release({ text: "Box posting-1 built at 10.0.0.5.", ok: true })
-    const e2 = await second
-    expect(secondNote).toContain(SAME_WORK_MARKER)
-    expect(e2.note).toContain("Box posting-1 built at 10.0.0.5.")
-    expect(e2.note).toContain("Do not do again what it already did")
-    e2.release({ text: "ok", ok: true })
+    const freed = vi.fn()
+    lanes.onFree = freed
+    const first = hold(lanes, "devops", { rootId: "root-a", chat: { channel: "a2a", chatId: "dlg-1" } })
+    const second = lanes.requestWait("devops", REQ, { rootId: "root-b" })
+    expect(second.check()).toEqual({ kind: "request", text: "another run is on the same request", goesAhead: true, behind: "a2a:dlg-1" })
+    first.end("Box posting-1 built at 10.0.0.5.")
+    expect(freed).toHaveBeenCalledTimes(1)
+    expect(second.check()).toBeNull()
+    second.claim()
+    expect(second.entry!.note).toContain(SAME_WORK_MARKER)
+    expect(second.entry!.note).toContain("Box posting-1 built at 10.0.0.5.")
+    expect(second.entry!.note).toContain("Do not do again what it already did")
   })
 
-  it("lets other agents, other requests and the same chain of work through at once", async () => {
+  it("lets other agents, other requests and the same chain of work through at once", () => {
     const lanes = new WorkLanes()
-    const held = await lanes.enter("devops", REQ, "root-a")
-    const quick = (p: Promise<unknown>) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), 50))])
-    expect(await quick(lanes.enter("coder", REQ, "root-b"))).toBe(true)
-    expect(await quick(lanes.enter("devops", "req-01M6TKA0XQ92ADP3408JTM88S7", "root-b"))).toBe(true)
-    expect(await quick(lanes.enter("devops", REQ, "root-a"))).toBe(true)
-    held.release({ text: "", ok: true })
+    hold(lanes, "devops", { rootId: "root-a" })
+    expect(lanes.requestWait("coder", REQ, { rootId: "root-b" }).check()).toBeNull()
+    expect(lanes.requestWait("devops", "req-01M6TKA0XQ92ADP3408JTM88S7", { rootId: "root-b" }).check()).toBeNull()
+    expect(lanes.requestWait("devops", REQ, { rootId: "root-a" }).check()).toBeNull()
+    expect(lanes.requestWait("devops", REQ, { rootId: "root-b" }).check()).not.toBeNull()
   })
 
-  it("goes ahead after the wait limit instead of dropping the run", async () => {
+  it("goes ahead after the wait limit, and the lane stays the first holder's", () => {
     let t = 0
-    const lanes = new WorkLanes({ now: () => t, sleep: async () => { t += 60_000 }, waitMs: 120_000 })
-    await lanes.enter("devops", REQ, "a")
-    const e = await lanes.enter("devops", REQ, "b")
-    expect(e.waitedMs).toBeGreaterThan(120_000)
+    const lanes = new WorkLanes({ now: () => t, waitMs: 15 * MIN })
+    hold(lanes, "devops", { rootId: "a" })
+    const second = lanes.requestWait("devops", REQ, { rootId: "b" })
+    expect(second.check()).not.toBeNull()
+    t = 15 * MIN
+    expect(second.check()).not.toBeNull()
+    t += 1000
+    expect(second.check()).toBeNull()
+    second.claim()
+    second.keep()
+    second.entry!.release({ text: "ok", ok: true })
+    second.leave()
+    expect(lanes.requestWait("devops", REQ, { rootId: "c" }).check()).not.toBeNull()
   })
 
-  it("offers a waiter's message to the holder's chat and ends it as delivered once read (#2891)", async () => {
-    const lanes = new WorkLanes({ sleep: () => new Promise((r) => setTimeout(r, 5)) })
-    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "requests", chatId: "plan-1" } })
+  it("offers a waiter's message to the holder's chat once and ends it as delivered once read (#2891)", () => {
+    const lanes = new WorkLanes()
+    const holder = hold(lanes, "devops", { chat: { channel: "requests", chatId: "plan-1" } })
     const heldBy: unknown[] = []
     let read = false
-    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: (c) => heldBy.push(c), delivered: () => read })
-    await new Promise((r) => setTimeout(r, 20))
+    const w = lanes.requestWait("devops", REQ, { onHeld: (c) => heldBy.push(c), delivered: () => read })
+    w.check()
+    w.check()
     expect(heldBy).toEqual([{ channel: "requests", chatId: "plan-1" }])
+    expect(w.delivered()).toBe(false)
     read = true
-    const e = await waiter
-    expect(e.delivered).toBe(true)
+    expect(w.delivered()).toBe(true)
+    expect(w.leave()).toBe(true)
+    expect(w.entry).toBeUndefined()
     // The holder still holds the lane; the delivered waiter took nothing.
-    expect(lanes.lastActivity("devops", REQ)).not.toBeNull()
-    holder.release({ text: "done", ok: true })
+    expect(lanes.held("devops", REQ)).toBe(true)
+    holder.end("done")
   })
 
-  it("runs the waiter as before when the holder ends without reading it (#2891)", async () => {
+  it("takes the offer back before it runs, once, when it was not read (#2891 B1)", () => {
     const lanes = new WorkLanes()
-    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
-    let offers = 0
-    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => { offers++ }, delivered: () => false })
-    await new Promise((r) => setTimeout(r, 20))
-    holder.release({ text: "Built it.", ok: true })
-    const e = await waiter
-    expect(offers).toBe(1)
-    expect(e.delivered).toBeUndefined()
-    expect(e.note).toContain("Built it.")
-    e.release({ text: "ok", ok: true })
+    const holder = hold(lanes, "devops")
+    const withdraw = vi.fn(() => false)
+    const w = lanes.requestWait("devops", REQ, { withdraw })
+    w.check()
+    expect(withdraw).not.toHaveBeenCalled()
+    holder.end("Built it.")
+    expect(w.check()).toBeNull()
+    w.claim()
+    expect(withdraw).toHaveBeenCalledTimes(1)
+    expect(w.entry!.note).toContain("Built it.")
+    expect(w.leave()).toBe(false)
+    expect(withdraw).toHaveBeenCalledTimes(1)
   })
 
-  it("takes the offer back when the wait runs out unread, then runs (#2891 B1)", async () => {
-    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
-    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
-    let withdrawn = 0
-    const e = await lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => {}, delivered: () => false, withdraw: () => { withdrawn++; return false } })
-    expect(withdrawn).toBe(1)
-    expect(e.delivered).toBeUndefined()
-    e.release({ text: "ok", ok: true })
-    holder.release({ text: "done", ok: true })
-  })
-
-  it("ends as delivered when the holder read the offer just as the wait ran out (#2891 B1)", async () => {
-    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
-    const holder = await lanes.enter("devops", REQ, "root-a")
-    const ac = new AbortController()
-    const p = lanes.enter("devops", REQ, "root-b", ac.signal, { onHeld: () => {}, delivered: () => false, withdraw: () => true })
-    ac.abort()
-    const e = await p
-    expect(e.delivered).toBe(true)
-    holder.release({ text: "done", ok: true })
-  })
-
-  it("tells nothing about a run that was only queued", async () => {
+  it("does not start when the holder read the offer at the last moment (#2891 B1)", () => {
     const lanes = new WorkLanes()
-    const a = await lanes.enter("devops", REQ)
-    a.release({ text: "", ok: true, ran: false })
-    const b = await lanes.enter("devops", REQ)
-    expect(b.note).toBe("")
+    const holder = hold(lanes, "devops")
+    const w = lanes.requestWait("devops", REQ, { withdraw: () => true })
+    w.check()
+    holder.end("done")
+    expect(() => w.claim()).toThrow(ClaimTaken)
+    expect(w.entry).toBeUndefined()
+    expect(w.delivered()).toBe(true)
+  })
+
+  it("a run that gives up says whether its message was read after all", () => {
+    const lanes = new WorkLanes()
+    hold(lanes, "devops")
+    const read = lanes.requestWait("devops", REQ, { withdraw: () => true })
+    const unread = lanes.requestWait("devops", REQ, { withdraw: () => false })
+    const never = lanes.requestWait("devops", REQ, { withdraw: () => true }) // never found it held: no offer
+    read.check()
+    unread.check()
+    expect([read.leave(), unread.leave(), never.leave()]).toEqual([true, false, false])
+  })
+
+  it("gives the lane back when the start fails, and not once it is kept", () => {
+    const lanes = new WorkLanes()
+    const freed = vi.fn()
+    lanes.onFree = freed
+    const w = lanes.requestWait("devops", REQ, { rootId: "a" })
+    const other = lanes.requestWait("devops", REQ, { rootId: "b" })
+    w.claim()
+    w.undo()
+    expect(w.entry).toBeUndefined()
+    // Nobody saw it taken: waking the queue here would spin it.
+    expect(freed).not.toHaveBeenCalled()
+    expect(other.check()).toBeNull()
+    w.claim()
+    w.keep()
+    w.undo()
+    expect(w.entry).toBeTruthy()
+    expect(other.check()).not.toBeNull()
+  })
+
+  it("tells nothing about a run that was only queued", () => {
+    const lanes = new WorkLanes()
+    hold(lanes, "devops").end("", false)
+    const b = lanes.requestWait("devops", REQ)
+    b.claim()
+    expect(b.entry!.note).toBe("")
   })
 })
 
@@ -169,28 +217,33 @@ describe("duplicate_session", () => {
     return () => readSignals(db, 0).map((r) => [r.kind, r.agentId, r.ref, r.detail])
   }
 
-  it("is recorded once when the wait runs out beside a holder", async () => {
+  it("is recorded once when the wait runs out beside a holder, a start that fails first included", () => {
     const rows = withDb()
     let t = 0
-    const lanes = new WorkLanes({ now: () => t, sleep: async () => { t += 5 * 60_000 }, waitMs: 15 * 60_000 })
-    await lanes.enter("devops", REQ, "a")
-    await lanes.enter("devops", REQ, "b")
+    const lanes = new WorkLanes({ now: () => t, waitMs: 15 * MIN })
+    hold(lanes, "devops", { rootId: "a" })
+    const w = lanes.requestWait("devops", REQ, { rootId: "b" })
+    w.check()
+    t = 15 * MIN + 1000
+    w.claim()
+    w.undo()
+    w.claim()
     expect(rows()).toContainEqual(["duplicate_session", "devops", REQ, "two runs on one request: the lane wait ran out after 15 min"])
     expect(rows().filter((r) => r[0] === "duplicate_session")).toHaveLength(1)
   })
 
-  it("is not recorded for the same root, an aborted wait, or a holder that ends in time", async () => {
+  it("is not recorded for the same root, a run that gave up, or a holder that ends in time", () => {
     const rows = withDb()
-    const lanes = new WorkLanes({ waitMs: 60_000 })
-    const held = await lanes.enter("devops", REQ, "root-a")
-    await lanes.enter("devops", REQ, "root-a")
-    const ac = new AbortController()
-    ac.abort()
-    await lanes.enter("devops", REQ, "root-b", ac.signal)
-    const waiting = lanes.enter("devops", REQ, "root-c")
-    await new Promise((r) => setTimeout(r, 20))
-    held.release({ text: "", ok: true })
-    await waiting
+    const lanes = new WorkLanes()
+    const held = hold(lanes, "devops", { rootId: "root-a" })
+    hold(lanes, "devops", { rootId: "root-a" })
+    const gone = lanes.requestWait("devops", REQ, { rootId: "root-b" })
+    gone.check()
+    gone.leave()
+    const waiting = lanes.requestWait("devops", REQ, { rootId: "root-c" })
+    waiting.check()
+    held.end("")
+    waiting.claim()
     expect(rows().map((r) => r[0])).not.toContain("duplicate_session")
     expect(rows().map((r) => r[0])).toContain("same_work_waited")
   })

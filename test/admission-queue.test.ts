@@ -1080,6 +1080,29 @@ describe("claims with undo (#3288)", () => {
     expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(slot: held by other\)/)
   })
 
+  it("does not drop a run at dropAt for a wait it goes past by itself", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    let onRequest = true
+    const claims = [
+      { kind: "request", check: () => (onRequest ? { kind: "request", text: "on it", goesAhead: true } : null), claim: () => () => {} },
+      slot.claimFor("a"),
+    ]
+    const both = q.admit({ agentId: "a", channel: "a2a", dropAt: 1_000_000 + 1000, claims })
+    const only = ask(q, "b", { dropAt: 1_000_000 + 1000, claims: [claims[0]] })
+    await tick(); await tick()
+    advance(2000); await q.pump()
+    // Named by the wait that does end it, not by the first one.
+    expect(await both).toMatchObject({ ok: false, reason: "timeout", kind: "slot" })
+    expect(only.ticket).toBeUndefined()
+    expect(q.waitingCount).toBe(1)
+    onRequest = false
+    await q.pump()
+    await tick()
+    expect(only.ticket).toBeTruthy()
+  })
+
   it("wakes at dropAt with no other wake-up", async () => {
     const slot = seat("slot")
     slot.by = "other"

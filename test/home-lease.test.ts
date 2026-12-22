@@ -56,7 +56,7 @@ describe("WorkLanes home lease", () => {
   it("keeps a waiter out until the holder has wrapped up, then tells it what that run said", async () => {
     const lanes = new WorkLanes()
     const freed = vi.fn()
-    lanes.onHomeFree = freed
+    lanes.onFree = freed
     const joined = vi.fn()
     const first = hold(lanes)
     first.setTaskId("task-1")
@@ -578,6 +578,54 @@ describe("same-work queue (#2891)", () => {
     expect(h.midTurnDelivered).toBeFalsy()
     expect(forge.didStart() && homed.didStart()).toBe(true)
   }, 20_000)
+
+  it("#3288: the wait is a line of the queue, holds no slot, and the lane is kept until the run ends", async () => {
+    const { r, tasks } = registry(2)
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const second = start(r, a2a("a2a:reviewer:coder:2"), { message: `also ${REQ}` })
+    await tick(200)
+    const [line] = r.admission.snapshot().waiting
+    expect(line.waits).toEqual([expect.objectContaining({ kind: "request", behind: "a2a:a2a:pm:coder:1", goesAhead: true })])
+    // The waiter spends none of the agent's two slots.
+    const other = start(r, a2a("a2a:qa:coder:3"), { message: "something else" })
+    r.cancelRunningTask(await other.started, "done")
+    await other.run
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    const secondId = await second.started
+    const third = start(r, a2a("a2a:qa:coder:4"), { message: `and ${REQ}` })
+    await tick(300)
+    expect(third.didStart()).toBe(false)
+    r.cancelRunningTask(secondId, "done")
+    await second.run
+    r.cancelRunningTask(await third.started, "done")
+    await third.run
+    expect(tasks).toHaveLength(4)
+    expect((r as any).workLanes.held("coder", REQ)).toBe(false)
+  }, 20_000)
+
+  it("#3288: an attached session is not offered a message while another run is on its request", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const reg = getAttachRegistry()
+    const session = vi.spyOn(reg, "sessionFor").mockReturnValue({ sessionId: "sess-1" } as any)
+    const offer = vi.spyOn(reg, "offer").mockReturnValue(Promise.resolve({ kind: "answered", text: "did it", sessionId: "sess-1" }) as any)
+    try {
+      const next = start(r, a2a("a2a:pm:coder:2"), { message: `also ${REQ}` })
+      await tick(200)
+      expect(offer).not.toHaveBeenCalled()
+      r.cancelRunningTask(holderId, "done")
+      await holder.run
+      expect((await next.run).content).toMatch(/^did it/)
+      expect(offer).toHaveBeenCalledTimes(1)
+      expect((r as any).workLanes.held("coder", REQ)).toBe(false)
+    } finally {
+      session.mockRestore()
+      offer.mockRestore()
+    }
+  }, 15_000)
 })
 
 describe("workflow nodes through the real wrapper", () => {

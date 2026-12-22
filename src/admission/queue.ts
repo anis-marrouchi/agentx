@@ -263,6 +263,9 @@ export interface WaitReason {
   text: string
   /** Who holds it, when known. */
   behind?: string
+  /** The run starts anyway once this wait's own limit passes, so it is not
+   *  dropped at dropAt for this alone. */
+  goesAhead?: boolean
 }
 
 /** One thing a run takes at admission (#3288): its agent's slot, its home,
@@ -733,10 +736,11 @@ export class AdmissionQueue {
       return true
     }
     e.waits = this.waitsOf(e)
-    if (!e.waits.length || e.req.dropAt == null || now < e.req.dropAt) return false
+    const drops = e.waits.find((w) => !w.goesAhead)
+    if (!drops || e.req.dropAt == null || now < e.req.dropAt) return false
     e.blockedBy = e.waits.map((w) => w.text)
     this.log(`[admission] ${e.agentId} ${e.id} waiting→dropped after ${Math.round((now - e.enqueuedAt) / 1000)}s (${e.blockedBy.join("; ")})`)
-    this.refuse(e, "timeout", e.waits[0].kind)
+    this.refuse(e, "timeout", drops.kind)
     return true
   }
 
@@ -1025,7 +1029,7 @@ export class AdmissionQueue {
       if (pace > 0) ms = Math.min(ms, pace + 50)
       // Wake at the deadline of a run another run holds.
       const dropAt = e.req.dropAt
-      if (dropAt != null && e.waits.length) ms = Math.min(ms, Math.max(0, dropAt - now) + 50)
+      if (dropAt != null && e.waits.some((w) => !w.goesAhead)) ms = Math.min(ms, Math.max(0, dropAt - now) + 50)
     }
     // Wake at the start hold's deadline, so held runs start when it ends.
     if (this.hold && this.hold.until > now) ms = Math.min(ms, this.hold.until - now + 50)
