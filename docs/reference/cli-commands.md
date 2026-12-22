@@ -369,7 +369,7 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 
 ## queue
 
-`agentx queue`: Show the node's session queue: resources, running, waiting and next in line. See [Keep a small machine from running out of memory](/jobs/session-queue).
+`agentx queue`: Show the node's session queue: resources, running, waiting (why, and about when each starts), next in line, and one status line per agent. See [Keep a small machine from running out of memory](/jobs/session-queue).
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -3896,7 +3896,7 @@ List the guard rules a retro added (tagged `retro:<taskId>`), how often each fir
 
 ## process (advanced)
 
-`agentx process`: Inspect / rotate persistent claude processes (--persistentProcess agents). **Advanced.**
+`agentx process`: Inspect / rotate warm claude processes (persistentProcess agents, live talks). **Advanced.**
 
 ### `agentx process list`
 

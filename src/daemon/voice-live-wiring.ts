@@ -41,7 +41,7 @@ export type LiveTalk = LiveSession | ClaudeVoiceSession | CaptionSession
 export type CaptionRuns = Pick<CaptionDeps, "lesson" | "warm" | "show">
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
-export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
+export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | "work">
 
 /** A Gemini talk's hand-over as the agent's work run (#3524): its own chat,
  *  every step streamed, stopped with the talk. The whole answer comes back
@@ -375,6 +375,8 @@ export const CLAUDE_VOICE_EFFORT = "low"
 export interface VoiceRunner {
   execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string; usage?: { inputTokens: number; cacheReadTokens: number; cacheCreateTokens: number } }>
   cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
+  /** Starts the chat's process before its first turn; returns the let-go (#3410). */
+  warmChat?(task: any): () => void
 }
 
 /**
@@ -386,6 +388,7 @@ export interface VoiceRunner {
  * the default, an open question thought for 19–22 s before its first word;
  * at low, 2.9 s at most), and a cut-in stops the turn with Claude's own
  * interrupt, so the warm process serves the next turn instead of a new one.
+ * That process starts when the talk opens (`warm`, #3410) and stays for it.
  */
 export function claudeVoiceRuns(o: {
   registry: VoiceRunner
@@ -394,22 +397,29 @@ export function claudeVoiceRuns(o: {
   owner: <T extends Record<string, unknown>>(ctx: T) => T
   isQueued: (error: string | undefined) => boolean
 }): ClaudeVoiceRuns {
+  // What the talk's process is started with: the same for the early start
+  // and for every turn, or the turn could not use it.
+  const start = (agent: string, opts?: { model?: string; rule?: string }) => ({
+    agentId: agent,
+    // A talk model talks and hands real work over (#2902).
+    // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
+    systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
+    // It only talks and hands over (#3410): no built-in tools, only the
+    // screen tool, and a small session, so a turn reads far less.
+    ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
+    context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
+    effort: CLAUDE_VOICE_EFFORT,
+  })
   return {
+    warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
       // Its steps as they land, for a Gemini talk's hand-over (#3476).
       const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
       const r = await o.registry.execute({
-        agentId: agent, message,
-        // A talk model talks and hands real work over (#2902).
-        // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
-        systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
-        // It only talks and hands over (#3410): no built-in tools, only the
-        // screen tool, and a small session, so a turn reads far less.
-        ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
-        context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
+        ...start(agent, opts),
+        message,
         callerSignal: signal,
-        effort: CLAUDE_VOICE_EFFORT,
         keepProcessOnCancel: true,
         // The person is waiting on a live talk: its own lane, no wait for
         // the agent's other runs nor the work it handed over (#2902 step 5:

@@ -145,6 +145,16 @@ export function stepEffect(pressed: boolean | null | undefined, read: boolean, k
   return pressed === false && !QUIET_KEYS.test((keys ?? "").replace(/\s/g, "")) ? "no change" : "unknown"
 }
 
+/** A game's own last words, in English, French and Arabic. */
+const GAME_OVER = /(?<!\p{L})(game over|you (lose|lost|died)|no more moves|out of lives|partie terminée|vous avez perdu|انتهت اللعبة|لقد خسرت)(?!\p{L})/iu
+
+/** The line that says the game is over, or null. Short lines only: an
+ *  article or a page's rules may mention it too (#3612). */
+export function gameOver(s: ScreenView): string | null {
+  const lines = [s.window ?? "", s.dialog ?? "", ...s.candidates.flatMap((c) => [c.shown ?? "", c.label, c.value ?? ""]), ...(s.texts ?? [])]
+  return lines.find((l) => l.length <= 60 && GAME_OVER.test(l)) ?? null
+}
+
 /** What reads differently after a step, for the planner: "now: Score 24;
  *  gone: Score 20". Empty when nothing readable differs. */
 export function screenDiff(before: ScreenView, after: ScreenView, max = 6): string {

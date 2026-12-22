@@ -204,6 +204,29 @@ describe("the daemon side", () => {
     expect(svc.brief({ channel: "github", chatId: `${REPO}:issue:2010`, text: WARM_SESSION_BRIEF })).toContain("swap hold")
   })
 
+  it("goes by the hand-off's home, not by a project its words mention (#3727)", () => {
+    store.add(prCard(swapHold))
+    const svc = new PrecedentService({ store, github: null, closedRequests: null, settings: () => settings(), log: () => {}, now: () => NOW })
+    const text = `Finish ${REPO}#7 first, then take this one.\n${WARM_SESSION_BRIEF}`
+    const brief = (home?: string) => svc.brief({ channel: "a2a", chatId: "a2a:pm:dev:dlg-1", text, home })
+    // Another project's work gets none of this one's cards.
+    expect(brief("client/shop#1")).toBeUndefined()
+    expect(brief("https://git.example.com/client/shop/-/merge_requests/4")).toBeUndefined()
+    // A link that cannot be read is unclear: no cards, no guess from the words.
+    expect(brief("https://git.example.com/client/shop/-/work_items/47")).toBeUndefined()
+    expect(store.attaches(0)).toHaveLength(0)
+  })
+
+  it("gives cards by a home of a listed project, in any case, and by the words with no such home", () => {
+    const repo = "Acme/App"
+    store.add({ ...prCard(swapHold), project: repo })
+    const svc = new PrecedentService({ store, github: null, closedRequests: null, settings: () => settings({ repos: [repo] }), log: () => {}, now: () => NOW })
+    const brief = (text: string, home?: string) => svc.brief({ channel: "a2a", chatId: "a2a:pm:dev:dlg-1", text, home })
+    expect(brief(`Unlike client/shop#1.\n${WARM_SESSION_BRIEF}`, "https://github.com/Acme/App/issues/12")).toContain("swap hold")
+    expect(brief(`About ${repo}#12.\n${WARM_SESSION_BRIEF}`)).toContain("swap hold")
+    expect(brief(`About ${repo}#12.\n${WARM_SESSION_BRIEF}`, "req-1")).toContain("swap hold")
+  })
+
   it("gives no block to a brief with no project or a project not listed (review B1)", () => {
     store.add(prCard(swapHold))
     store.add({ kind: "request", ref: "req-c", link: "request:req-c", decision: "Done: warm session hold for client A", areas: ["sessions"], paths: [], project: null, at: NOW })

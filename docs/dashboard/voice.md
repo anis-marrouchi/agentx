@@ -1451,6 +1451,9 @@ A lesson stays in the app it started in, except when the agent opens a web page 
 In `act` mode, one instruction can take many steps ("fill in this form", "play the game"). The agent looks at the screen, does one step, checks what that step changed, and only then goes on, until the goal is reached or you say "stop":
 
 - A step that changed nothing is not repeated: the rest of that plan is dropped and the agent looks for another way.
+- When it cannot tell whether a step changed anything, it also drops the rest of that plan, looks again and plans from there.
+- When a dialog comes up, it presses nothing more and asks "Shall I go on?". Say "yes" to let it continue. With no answer it stops after 45 seconds. This includes a page's own dialogs, such as a cookie notice.
+- When a game says it is over ("Game over", "You lose"), it says so and stops. Words drawn as a picture inside the game may not be readable, and then it does not notice.
 - After three tries in a row that failed or changed nothing, it says so and stops.
 - When it reaches the step limit first, it says the task is not finished.
 

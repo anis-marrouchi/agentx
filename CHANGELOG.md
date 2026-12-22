@@ -2,6 +2,42 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.482.1](https://github.com/anis-marrouchi/agentx/compare/v0.482.0...v0.482.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **precedents:** a hand-off's home decides whose cards it gets ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3729](https://github.com/anis-marrouchi/agentx/issues/3729)) ([6afc51a](https://github.com/anis-marrouchi/agentx/commit/6afc51a317af1923ed9093c510174d9acbdee5e5))
+
+## [0.482.0](https://github.com/anis-marrouchi/agentx/compare/v0.481.0...v0.482.0) (2026-12-22)
+
+
+### Features
+
+* **admission:** one queue entry for every waiting run ([#3288](https://github.com/anis-marrouchi/agentx/issues/3288)) ([#3298](https://github.com/anis-marrouchi/agentx/issues/3298)) ([c253f3c](https://github.com/anis-marrouchi/agentx/commit/c253f3c474201997947a19bedfc67e12e4ad5b64))
+
+
+### Bug Fixes
+
+* **hub:** name the idle agents group "Off today" ([#3070](https://github.com/anis-marrouchi/agentx/issues/3070)) ([577aff3](https://github.com/anis-marrouchi/agentx/commit/577aff38213eed4650032cac9abfb97428510cdb))
+
+
+### Performance Improvements
+
+* **voice:** start the agent when a live talk opens and keep it for the talk ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3731](https://github.com/anis-marrouchi/agentx/issues/3731)) ([936ff16](https://github.com/anis-marrouchi/agentx/commit/936ff16c00b5c6434c18c54b228d4864752bd5ff))
+
+## [0.481.0](https://github.com/anis-marrouchi/agentx/compare/v0.480.0...v0.481.0) (2026-12-22)
+
+
+### Features
+
+* **voice:** stop an act task at a dialog or game over, one step when unsure ([#3726](https://github.com/anis-marrouchi/agentx/issues/3726)) ([4c171fe](https://github.com/anis-marrouchi/agentx/commit/4c171fe3c6fe9de593bd0a185193afabcd066f64)), closes [#3612](https://github.com/anis-marrouchi/agentx/issues/3612)
+
+
+### Bug Fixes
+
+* **computer:** a mark drawn just before the helper exits counts as shown ([#3723](https://github.com/anis-marrouchi/agentx/issues/3723)) ([#3724](https://github.com/anis-marrouchi/agentx/issues/3724)) ([60597e4](https://github.com/anis-marrouchi/agentx/commit/60597e4b2ff26255531d4df61084939299203814))
+
 ## [0.480.0](https://github.com/anis-marrouchi/agentx/compare/v0.479.0...v0.480.0) (2026-12-22)
 
 

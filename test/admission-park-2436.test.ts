@@ -5,7 +5,7 @@ import { join } from "path"
 import { closeDb, openDb } from "../src/storage/sqlite"
 import { EXPIRED_KEEP_MS, parkRun, takeParkedRuns, type ParkedRun } from "../src/storage/parked-runs"
 import { PARK_FALLBACK_MS, parkableOrigin, parkedAsRun, parkedRow } from "../src/admission/park"
-import { RESUME_DELIVERY_FLAG, type RunOrigin } from "../src/agents/resume/origin"
+import { RESUME_DELIVERY_FLAG, originToStart, parseOrigin, type DirectOrigin, type RunOrigin } from "../src/agents/resume/origin"
 
 // #2436 — a run still in the node queue at a restart is stored and started
 // once by the next daemon, when a resumer can deliver its answer.
@@ -35,6 +35,15 @@ describe("which queued runs are parked", () => {
     const base = { id: "p1", agentId: "b", channel: "a2a", enqueuedAt: 1, now: 1000, message: "hi", origin: a2a() }
     expect(parkedRow({ ...base, maxWaitMinutes: 60 })!.expiresAt).toBe(1000 + 60 * 60_000)
     expect(parkedRow({ ...base, maxWaitMinutes: 0 })!.expiresAt).toBe(1000 + PARK_FALLBACK_MS)
+  })
+
+  it("keeps what is left of its wait, for the first start only (#3288)", () => {
+    const base = { id: "p1", agentId: "b", channel: "a2a", enqueuedAt: 1, now: 1000, message: "hi", origin: a2a(), maxWaitMinutes: 60 }
+    const stored = (dropAt: number | null) => parseOrigin(parkedRow({ ...base, dropAt })!.origin) as DirectOrigin
+    expect(originToStart(stored(61_000))).toEqual({ origin: a2a(), slotWaitMs: 60_000 })
+    // Past its time already: dropped on the next pass, not given a full wait.
+    expect(originToStart(stored(500)).slotWaitMs).toBe(1)
+    expect(originToStart(stored(null))).toEqual({ origin: a2a() })
   })
 
   it("redacts credentials in the message and the context (C3)", () => {

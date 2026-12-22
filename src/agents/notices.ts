@@ -86,11 +86,7 @@ export class AgentNotices {
     const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.act ? { act: true } : {}), ...(opts.first ? { first: true } : {}), ...(opts.quiet ? { quiet: true } : {}) }
     if (same >= 0) list[same] = { ...list[same], from, text: body, ...extra }
     else list.push({ id: randomBytes(6).toString("hex"), from, text: body, at: this.now(), ...extra })
-    // Full: the oldest plain notice goes first; held work only when all is work.
-    while (list.length > MAX_NOTICES) {
-      const plain = list.findIndex((n) => !n.act)
-      list.splice(plain >= 0 ? plain : 0, 1)
-    }
+    trim(list)
     this.byAgent.set(agentId, list)
     this.save()
     return list.length
@@ -124,13 +120,31 @@ export class AgentNotices {
   /** Remove and return the agent's notices, as the text to put before a
    *  run's message, or "" when there are none. Saved before it returns. */
   take(agentId: string): string {
+    const list = this.takeList(agentId)
+    return list.length ? formatNotices(list, this.now()) : ""
+  }
+
+  /** Give back notices whose run never started (#3288), ahead of newer
+   *  ones and with their own times. One replaced under its key since then
+   *  stays as it is; over the limit the oldest go, as in add(). */
+  giveBack(agentId: string, notices: Notice[]): void {
+    const newer = this.byAgent.get(agentId) ?? []
+    const list = [...notices.filter((n) => !newer.some((m) => m.id === n.id || (n.key && m.key === n.key))), ...newer]
+    if (!list.length) return
+    trim(list)
+    this.byAgent.set(agentId, list)
+    this.save()
+  }
+
+  /** take(), as the notices themselves. */
+  takeList(agentId: string): Notice[] {
     const all = this.byAgent.get(agentId)
-    if (!all?.length) return ""
+    if (!all?.length) return []
     this.byAgent.delete(agentId)
     this.save()
     const list = all.filter((n) => !this.isStale(agentId, n))
     if (list.length < all.length) this.log(`[notices] ${agentId}: dropped ${all.length - list.length} notice(s) out of date`)
-    return list.length ? formatNotices(list, this.now()) : ""
+    return list
   }
 
   private isStale(agentId: string, n: Notice): boolean {
@@ -211,6 +225,14 @@ export class AgentNotices {
     } catch (e: any) {
       this.log(`[notices] couldn't save notices to ${file} (${e?.message ?? e})`)
     }
+  }
+}
+
+/** Full: the oldest plain notice goes first; held work only when all is work. */
+function trim(list: Notice[]): void {
+  while (list.length > MAX_NOTICES) {
+    const plain = list.findIndex((n) => !n.act)
+    list.splice(plain >= 0 ? plain : 0, 1)
   }
 }
 

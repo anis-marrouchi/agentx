@@ -1,3 +1,4 @@
+import { normalizeHome } from "@/a2a/home"
 import type { RequestRecord } from "@/requests/store"
 import { projectOf } from "@/requests/project"
 import { attachAndLog } from "./brief"
@@ -32,6 +33,24 @@ const SWEEP_REQUESTS_MAX = 2000
 /** Runs a brief is never given cards on: schedules wake their owner with
  *  a job, they are not new work. */
 const NOT_BRIEFS = new Set(["cron"])
+
+export interface BriefInput {
+  channel: string
+  chatId: string
+  text: string
+  /** The issue or merge request a hand-off is about, when its sender named one. */
+  home?: unknown
+}
+
+/** The project the work belongs to. A named home decides before any word of
+ *  the message: a hand-off about one project often mentions another (#3727).
+ *  A home that is a link we cannot read is unclear: null, never a guess. */
+function projectOfBrief(input: BriefInput): string | null {
+  const home = normalizeHome(input.home)
+  const named = home && /^([^:]+\/[^:]+)[#!]\d+$/.exec(home)
+  if (named) return named[1]
+  return home?.includes("://") ? null : projectOf(input)
+}
 
 export class PrecedentService {
   private sweeping = false
@@ -120,14 +139,16 @@ export class PrecedentService {
   }
 
   /** The block for a fresh run's brief, or undefined. */
-  brief(input: { channel: string; chatId: string; text: string }): string | undefined {
+  brief(input: BriefInput): string | undefined {
     const s = this.deps.settings()
     if (!s.enabled || !s.briefs || NOT_BRIEFS.has(input.channel) || !input.text.trim()) return undefined
     try {
       // Only briefs of a listed repository get cards: a client chat or an
       // unlisted project gets no block (#2789 review B1).
-      const project = projectOf(input)
-      if (!project || !s.repos.includes(project)) return undefined
+      // A home is lower-cased, so the listed spelling is the one used.
+      const named = projectOfBrief(input)?.toLowerCase()
+      const project = s.repos.find((r) => r.toLowerCase() === named)
+      if (!project) return undefined
       const issue = /^([^:]+\/[^:]+):issue:(\d+)$/.exec(input.chatId)
       const self = issue ? `${issue[1]}#${issue[2]}` : null
       return attachAndLog(this.deps.store, { ref: `${input.channel}:${input.chatId}`, text: input.text, project, self }, this.now()) || undefined

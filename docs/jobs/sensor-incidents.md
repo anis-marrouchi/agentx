@@ -15,7 +15,7 @@ Every problem a sensor raises becomes an **incident**. An incident stays on the 
 | `machine.memory_low` | Memory a new program could get without swapping is under the line | `memoryLowMB`, 1024 |
 | `machine.swap_high` | Swap in use (disk space the system uses when memory runs out) is over the line | `swapHighMB`, 8192 |
 | `session.limit` | The Claude plan's 5-hour window is nearly used up | `sessionLimitShare`, 0.9 |
-| `queue.held` | A run has waited in the [session queue](/jobs/session-queue) longer than the line | `queueHeldMinutes`, 15 |
+| `queue.held` | This machine has held a run in the [session queue](/jobs/session-queue) longer than the line. A run that waits for its own busy agent does not count | `queueHeldMinutes`, 15 |
 | `channel.down` | A channel this node runs is down or switched off (one set up only on another node does not count) | none: up or down |
 
 Each event has a matching "back to normal" event: `machine.disk_ok`, `machine.memory_ok`, `machine.swap_ok`, `session.limit_ok`, `queue.held_ok` and `channel.down_ok`. It closes the incident. While a line stays crossed, the event is sent again every hour (`repeatMinutes`), so an owner whose first try did not work is woken again.

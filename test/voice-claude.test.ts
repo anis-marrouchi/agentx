@@ -356,6 +356,24 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
+  it("starts the agent's process when the talk opens and lets it go at the end (#3410)", async () => {
+    const seen: unknown[] = []
+    const { s } = session({ talkModel: "claude-haiku-5-5", warm: (a, o) => { seen.push([a, o]); return () => seen.push("let go") } })
+    await s.start()
+    expect(seen).toEqual([["pm-agent", { model: "claude-haiku-5-5" }]])
+    s.stop()
+    s.stop()
+    expect(seen.slice(1)).toEqual(["let go"])
+  })
+
+  it("puts the time to the first tool call on the timings line, once (#3410)", async () => {
+    const { s, orb, logs } = session({ ask: async (_a, _m, on) => { on.onTool("Drawing"); on.onTool("Drawing more"); on.onText("Done."); return "Done." } })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => l.includes("timings")))
+    expect(logs.find((l) => l.includes("timings"))!.match(/first tool call \d+ ms/g)).toHaveLength(1)
+  })
+
   it("sends each line's words just before its first audio, never a filler's (#2950)", async () => {
     const { s, orb, said } = session({ ask: async (_a, _m, on) => { on.onTool("Checking GitLab"); on.onText("Two issues are open."); return "" } })
     await s.start()

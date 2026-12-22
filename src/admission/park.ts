@@ -51,8 +51,12 @@ export function parkedRow(input: {
   maxWaitMinutes: number
   message: string
   origin: RunOrigin
+  /** When its wait ends (AdmissionRequest.dropAt): the next daemon gives it
+   *  what is left, not a full wait again (#3288). */
+  dropAt?: number | null
 }): ParkedRun | null {
-  const origin = serializeOrigin(redactDeep(input.origin))
+  const left = input.dropAt == null || input.origin.kind === "router" ? {} : { slotWaitMs: Math.max(1, input.dropAt - input.now) }
+  const origin = serializeOrigin(redactDeep({ ...input.origin, ...left }))
   if (!origin) return null
   const limit = input.maxWaitMinutes > 0 ? input.maxWaitMinutes * 60_000 : PARK_FALLBACK_MS
   return {

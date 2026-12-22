@@ -40,6 +40,12 @@ export function priorityOfTask(task: PrioritySource): RunPriority {
   return (root?.kind ?? classifyInitiator(ctx)) === "human" ? "work" : "agent"
 }
 
+/** The class of a saved run; one saved without it gets it from its channel. */
+export function runClassOfRecord(record: { runClass?: unknown; channel?: string }): RunPriority {
+  const known = RUN_PRIORITIES.find((p) => p === record.runClass)
+  return known ?? priorityOfTask({ context: { channel: record.channel } })
+}
+
 // --- Thresholds ---
 
 /** Percent of a window (0-100) past which a class is held. */

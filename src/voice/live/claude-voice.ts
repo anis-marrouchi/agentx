@@ -195,6 +195,9 @@ export interface ClaudeVoiceDeps {
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
    *  is complete (#3410). Resolves with the whole answer. */
   ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string }) => Promise<string>
+  /** Starts the agent's process when the talk opens and keeps it for the
+   *  talk, so no turn waits for a start (#3410). Returns the let-go. */
+  warm?: (agent: string, opts?: { model?: string }) => () => void
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's
@@ -355,6 +358,8 @@ export class ClaudeVoiceSession {
    *  running, its answer delivered (#3076). */
   private kept: Turn | null = null
   private idleTimer: ReturnType<typeof setInterval> | null = null
+  /** Lets the agent's warm process go, at the end of the talk (#3410). */
+  private letGo: (() => void) | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
   /** The line being said now: the next waits for it, so two never overlap. */
@@ -390,6 +395,7 @@ export class ClaudeVoiceSession {
   async start(): Promise<boolean> {
     this.text({ type: "ready" })
     this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice${this.d.opener ? ", answering a call" : ""})`)
+    if (!this.ended) this.letGo = this.d.warm?.(this.d.agent, this.d.talkModel ? { model: this.d.talkModel } : undefined) ?? null
     this.watchIdle()
     if (this.d.opener) void this.speakFirst(this.d.opener)
     return true
@@ -488,6 +494,7 @@ export class ClaudeVoiceSession {
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
     if (this.idleTimer) clearInterval(this.idleTimer)
+    this.letGo?.()
     this.unOtherRuns?.()
     for (const m of this.tells) { m.un?.(); if (!m.offer.taken()) m.offer.withdraw() }
     this.tells = []
@@ -1106,6 +1113,8 @@ export class ClaudeVoiceSession {
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
           if (working && (!doing || doing === doingSent)) return
+          // End of speech to the first action, on the timings line (#3410).
+          if (!working) mark("first tool call")
           working = true
           if (doing) doingSent = doing
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })

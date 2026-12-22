@@ -22,7 +22,7 @@ import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
 import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
-import { END_HINT, actsOnScreen, bubbleText, closesByKeys, dropClickBeforeType, findControl, firstStepEnd, leavesApp, parsePlan, screenDiff, screenSignature, stepEffect, type Plan, type StepEffect } from "./live-teach-plan"
+import { END_HINT, actsOnScreen, bubbleText, closesByKeys, dropClickBeforeType, findControl, firstStepEnd, gameOver, leavesApp, parsePlan, screenDiff, screenSignature, stepEffect, type Plan, type StepEffect } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
@@ -43,6 +43,11 @@ export interface ScreenView {
    *  `shown`, when set, is the fuller text the planner reads. */
   candidates: Array<{ id: number; role: string; label: string; shown?: string; value?: string | null; closes?: boolean }>
   rectOf(id: number): Rect | null
+  /** The dialog or sheet that is open, by name; null or absent when none. */
+  dialog?: string | null
+  /** Every text the read saw: the candidates are capped, so a page full of
+   *  ads can push "Game over" off their list. */
+  texts?: string[]
 }
 
 /** How an action went. `changed`: did the front window change after a
@@ -180,6 +185,9 @@ export class LiveTeach {
   /** The agent's own steps in a row that got nowhere, and the last one. */
   private stuck = 0
   private lastTried = ""
+  /** The dialog and the game-over line at the last look; null before the
+   *  first, so what was there from the start stops nothing (#3612). */
+  private seen: { dialog: string | null; over: string | null } | null = null
   /** Steps in a row the listener left undone. */
   private idleSteps = 0
   /** A step is waiting on the listener, and whether they pressed Skip. */
@@ -322,6 +330,9 @@ export class LiveTeach {
         const t0 = Date.now()
         const screen = await this.onLessonApp()
         if (!screen) continue
+        const halt = await this.haltsAt(screen)
+        if (halt === "stopped") { ended = true; break }
+        if (halt === "again") continue
         if (acted && await this.finished(screen)) { ended = true; break }
         acted = false
         const before = this.step
@@ -371,6 +382,35 @@ export class LiveTeach {
     this.emit({ type: "step", n: this.step, action: "done", target: null, say })
     this.sayLast(say)
     return true
+  }
+
+  /** What came up since the last look that a hands-free task stops at. */
+  private cameUp(screen: ScreenView): { over: string | null; dialog: string | null } | null {
+    if (!this.acts() || !this.seen) return null
+    const over = this.seen.over ? null : gameOver(screen)
+    const dialog = screen.dialog && screen.dialog !== this.seen.dialog ? screen.dialog : null
+    return over || dialog ? { over, dialog } : null
+  }
+
+  /** Before planning (#3612): a game that is over ends the task, and a
+   *  dialog that came up stops it until the listener says yes. "again":
+   *  the wait took a while, so look at the screen afresh. */
+  private async haltsAt(screen: ScreenView): Promise<"go" | "again" | "stopped"> {
+    const up = this.cameUp(screen)
+    this.seen = { dialog: screen.dialog ?? null, over: gameOver(screen) }
+    if (!up) return "go"
+    if (up.over) {
+      this.giveUp("The game is over, so I'll stop here.", "game over")
+      return "stopped"
+    }
+    const name = up.dialog!
+    const go = await this.confirm(this.step, name, {
+      line: `“${name}” came up. Shall I go on?`,
+      note: `“${name}” came up and ${this.listener} did not say yes to going on. Press nothing in it unless ${this.listener} asks for that.`,
+      no: "Okay, I'll stop here.", reason: "a dialog came up",
+    })
+    if (go === "yes") this.history.push(`“${name}” came up and ${this.listener} said to go on.`)
+    return go === "stopped" ? "stopped" : "again"
   }
 
   /** The agent stops short of the goal, and says why. */
@@ -446,7 +486,8 @@ export class LiveTeach {
    * Plan from `screen` and carry the plan out. When acting, one plan may
    * hold several steps (#3382): each runs as soon as it has streamed in,
    * on a fresh read, and the rest is dropped when a step does not act,
-   * fails, opens something, no longer fits the screen or is cut off.
+   * fails, was not seen to change anything, opens something, no longer
+   * fits the screen or is cut off.
    * "next" also when the listener cut in while planning.
    */
   private async carryOut(screen: ScreenView, readMs: number, max: number): Promise<"done" | "next" | "stopped" | Stale> {
@@ -478,8 +519,9 @@ export class LiveTeach {
         if (outcome !== "next") return outcome
         done++
         // `lastAct` is null only when this step acted and it worked. One
-        // that changed nothing did not: the steps after it counted on it.
-        if (!several || this.lastAct !== null || this.lastEffect === "no change" || plan.action === "open" || !this.is("running") || this.doorQueue.length) break
+        // not seen to change anything may not have: the steps after it
+        // counted on it, so look and plan again, one step at a time (#3612).
+        if (!several || this.lastAct !== null || this.lastEffect !== "changed" || plan.action === "open" || !this.is("running") || this.doorQueue.length) break
         t = Date.now()
       }
       return "next"
@@ -543,7 +585,8 @@ export class LiveTeach {
   /**
    * Read the screen again before carrying out a plan made from `before`.
    * Returns the fresh read with the target found on it, or why the plan
-   * no longer fits: another app or window in front, or the target gone.
+   * no longer fits: another app or window in front, a dialog or game over
+   * come up (the next look stops at it), or the target gone.
    * Nothing else counts, so the pointer moving or a tooltip showing up
    * does not throw a plan away; a target that only moved is used where
    * it is now.
@@ -552,6 +595,8 @@ export class LiveTeach {
     const now = await this.look()
     if (now.app !== before.app) return { stale: `${now.app} is in front now, not ${before.app}` }
     if ((now.window ?? "") !== (before.window ?? "")) return { stale: `the window changed from "${before.window ?? ""}" to "${now.window ?? ""}"` }
+    const up = this.cameUp(now)
+    if (up) return { stale: up.over ? "the game is over" : `“${up.dialog}” came up` }
     if (plan.target === null) return { screen: now, target: null }
     const target = findControl(before, plan.target, now)
     if (target !== null) return { screen: now, target }
@@ -632,7 +677,12 @@ export class LiveTeach {
       }
       if (risk) {
         const asked = performance.now()
-        const go = await this.confirm(n, risk, action === "key" ? plan.text! : label)
+        const what = action === "key" ? plan.text! : label
+        const go = await this.confirm(n, what, {
+          line: `“${what}” ${risk === "confirm" ? "may not be undone" : `would ${risk}`}. Yes?`,
+          note: `Step ${n}: you asked before "${what}" and ${this.listener} did not say yes. Do not do it.`,
+          no: "Okay, I won't.", reason: "not confirmed",
+        })
         this.mark.asked = since(asked)
         if (go !== "yes") return go
         // The wait took a while: act only on what is still there.
@@ -656,6 +706,8 @@ export class LiveTeach {
         const diff = await this.settle(posted, screen)
         this.noteEffect(n, action === "open" ? `opened ${plan.text} (the lesson follows the app it opened in)` : `scrolled ${plan.text}`,
           stepEffect(r.changed, posted.changedAt !== null, null), diff)
+        // Words that scrolled or opened into view are not a game ending.
+        if (this.seen && this.settled) this.seen.over = gameOver(this.settled.view)
       }
       this.typedIn = null
       this.idleSteps = 0
@@ -719,9 +771,8 @@ export class LiveTeach {
 
   /** Ask out loud and wait for a yes. No answer, Skip or "stop" is a no;
    *  other words are a no too, and the next plan answers them. */
-  private async confirm(n: number, kind: RiskKind, target: string): Promise<"yes" | "next" | "stopped"> {
-    const what = kind === "confirm" ? "may not be undone" : `would ${kind}`
-    const line = `“${target}” ${what}. Yes?`
+  private async confirm(n: number, target: string, q: { line: string; note: string; no: string; reason: string }): Promise<"yes" | "next" | "stopped"> {
+    const { line } = q
     let answer!: (yes: boolean) => void
     const answered = new Promise<boolean>((r) => { answer = r })
     this.asking = answer
@@ -746,11 +797,11 @@ export class LiveTeach {
       const yes = await answered
       if (this.is("ended")) return "stopped"
       if (yes) return "yes"
-      this.history.push(`Step ${n}: you asked before "${target}" and ${this.listener} did not say yes. Do not do it.`)
+      this.history.push(q.note)
       if (this.doorQueue.length) return "next"
-      this.deps.presence.say("Okay, I won't.")
-      await this.deps.speech.say({ voice: this.opts.speaker.voice, text: "Okay, I won't.", agentId: this.opts.speaker.agentId, kind: "lesson" })
-      this.stop("not confirmed")
+      this.deps.presence.say(q.no)
+      await this.deps.speech.say({ voice: this.opts.speaker.voice, text: q.no, agentId: this.opts.speaker.agentId, kind: "lesson" })
+      this.stop(q.reason)
       return "stopped"
     } finally {
       clearTimeout(timer)
