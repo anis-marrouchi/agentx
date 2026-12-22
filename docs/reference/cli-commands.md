@@ -3896,7 +3896,7 @@ List the guard rules a retro added (tagged `retro:<taskId>`), how often each fir
 
 ## process (advanced)
 
-`agentx process`: Inspect / rotate persistent claude processes (--persistentProcess agents). **Advanced.**
+`agentx process`: Inspect / rotate warm claude processes (persistentProcess agents, live talks). **Advanced.**
 
 ### `agentx process list`
 

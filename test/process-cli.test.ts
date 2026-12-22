@@ -51,7 +51,7 @@ describe("agentx process CLI", () => {
     expect(r.stdout).toMatch(/could not reach daemon/)
   }, SUBPROCESS_TIMEOUT_MS)
 
-  it("list against a daemon with no persistent agents shows the friendly 503 message", async () => {
+  it("list against a daemon with no Claude Code agents shows the friendly 503 message", async () => {
     await withServer(
       (req, res) => {
         if (req.method === "GET" && req.url === "/api/processes") {
@@ -64,9 +64,9 @@ describe("agentx process CLI", () => {
       async (port) => {
         const r = await runCli(["process", "list", "--node", `http://127.0.0.1:${port}`])
         // 503 isn't an error from the CLI's perspective — the daemon is up,
-        // just no persistent agents — so exit 0 with a dim hint.
+        // just no agents on Claude Code — so exit 0 with a dim hint.
         expect(r.status).toBe(0)
-        expect(r.stdout).toMatch(/no agents with persistentProcess/)
+        expect(r.stdout).toMatch(/no agents on Claude Code/)
       },
     )
   }, SUBPROCESS_TIMEOUT_MS)

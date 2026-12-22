@@ -548,6 +548,7 @@ export const agentConfigSchema = z.object({
    *  --ignore-user-config path: review additional MCP servers before enabling.
    *  Codex and OpenCode each use an 8-process cap and 5-minute idle eviction; processPool
    *  settings apply to Claude only. Default false for gradual rollout.
+   *  A live talk with a claude-code agent reuses its process either way (#3410).
    *  See docs/architecture/persistent-codex-process.md and
    *  docs/architecture/persistent-claude-process.md and
    *  docs/architecture/persistent-opencode-process.md for details. */

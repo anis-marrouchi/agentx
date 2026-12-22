@@ -693,8 +693,8 @@ export class AgentXDaemon {
   /** Voice for agents on mesh peers: see src/daemon/voice-mesh-proxy.ts. */
   private voiceMesh!: VoiceMeshProxy
   private voiceHealth?: VoiceHealth
-  /** Persistent-claude process registry. Null when no agent has
-   *  persistentProcess: true (legacy spawn-per-task path). */
+  /** Persistent-claude process registry. Null when no agent runs on
+   *  Claude Code. */
   private sessionMonitor?: SessionMonitor
   private processRegistry: ProcessRegistry | null = null
   /** Unified observability bus. Publishers (workflow engine, mesh,
@@ -1519,12 +1519,12 @@ export class AgentXDaemon {
     this.startBudgets()
 
     // Persistent-process registry (improvement plan #5, persistent flavor).
-    // Only spin up when at least one agent opts in via persistentProcess:
-    // true; otherwise the singleton stays null and executeTask follows the
-    // legacy spawn-per-task path. Caps + idle-eviction defaults from
-    // ProcessRegistryConfig are operator-tunable later if needed.
-    const persistentAgents = Object.values(this.config.agents).filter((a) => (a as any).persistentProcess)
-    if (persistentAgents.length > 0) {
+    // On whenever an agent runs on Claude Code: a live talk uses a warm
+    // process for every such agent (#3410), other runs only for agents with
+    // persistentProcess: true. Without one the singleton stays null and
+    // executeTask follows the spawn-per-task path.
+    const agents = Object.values(this.config.agents)
+    if (agents.some((a) => a.tier === "claude-code")) {
       try {
         const factory = new ClaudeProcessFactory({ log: (m) => this.log(`  ${m}`) })
         // Operator-configurable pool eviction (handoff #8). Defaults match
@@ -1557,7 +1557,7 @@ export class AgentXDaemon {
         procReg.start()
         setProcessRegistry(procReg)
         this.processRegistry = procReg
-        this.log(`  ProcessRegistry: enabled for ${persistentAgents.length} agent(s)`)
+        this.log(`  ProcessRegistry: on for live talks, and always for ${agents.filter((a) => a.persistentProcess).length} agent(s)`)
       } catch (e: any) {
         this.log(`  ProcessRegistry: skipped (${e.message})`)
       }
@@ -9621,8 +9621,8 @@ export class AgentXDaemon {
       }
 
       // Persistent-process registry — operator surface (improvement plan #5,
-      // persistent flavor). Returns 503 when no agent has persistentProcess
-      // enabled (registry singleton not initialized). The old /processes
+      // persistent flavor). Returns 503 when no agent runs on Claude Code
+      // (registry singleton not initialized). The old /processes
       // HTML page is retired; the dashboard redirects it to the Wall.
       //   GET  /api/processes
       //   POST /api/processes/kill   { agentId, channel, chatId, reason? }

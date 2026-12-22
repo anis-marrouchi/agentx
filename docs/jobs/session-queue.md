@@ -91,6 +91,7 @@ These sessions are never closed this way:
 - a session writing a reply, with a background task open, or writing a reply nobody asked for
 - a session quiet for less than 60 seconds (`admission.closeIdle.minQuietSeconds`)
 - a session whose chat has work waiting or running
+- the session of an open live voice talk
 
 Nothing is lost when a session closes. The next message in that chat continues the same conversation, and only starts a little slower.
 

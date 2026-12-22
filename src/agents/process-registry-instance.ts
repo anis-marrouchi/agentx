@@ -3,7 +3,7 @@ import type { ProcessRegistry } from "./process-registry"
 // --- Singleton accessor for the live ProcessRegistry ---
 //
 // Lifetime: the daemon constructs a registry in AgentRegistry's
-// constructor (when at least one agent has `persistentProcess: true`)
+// constructor (when at least one agent runs on Claude Code)
 // and registers it here. `executeTask` reads the singleton when it
 // needs to dispatch via the persistent path. Tests use the
 // set/reset hooks to inject fakes without touching the daemon.
