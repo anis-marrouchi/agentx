@@ -10,7 +10,8 @@
  * here as it would live.
  *
  *   npx tsx bench/voice-hearing.ts --ear parakeet|mlx-whisper-base|mlx-whisper-small|mlx-whisper
- *        [--lang en,fr,ar] [--every N] [--noise] [--out DIR]
+ *        [--lang en,fr,ar] [--every N] [--extra] [--noise] [--out DIR]
+ *   npx tsx bench/voice-early.ts DIR/parakeet.json   what a scroll done early would get wrong
  *
  * Synthetic voices are cleaner than a person: read the times as this Mac's
  * speed, and the accuracy as a best case.
@@ -43,6 +44,9 @@ const EXTRA = [
   { say: "scroll down is what she said", lang: "en" }, { say: "scroll down, no, scroll up", lang: "en" },
   { say: "left half of the screen", lang: "en" }, { say: "click save, no wait, click cancel", lang: "en" },
   { say: "scroll down a page", lang: "en" }, { say: "descends, non, remonte", lang: "fr" },
+  // "Stop" goes before everything, so how soon it is heard is timed on its own (--extra).
+  { say: "stop", lang: "en" }, { say: "stop it", lang: "en" }, { say: "stop now", lang: "en" }, { say: "cancel", lang: "en" },
+  { say: "arrête", lang: "fr" }, { say: "annule", lang: "fr" },
 ]
 
 const read = (path: string): Int16Array => {
@@ -109,11 +113,13 @@ async function whisper(model: string, warm: string): Promise<Ear> {
   if (!python) throw new Error(`${bin} is not a Python script`)
   const ffmpeg = execFileSync("/usr/bin/which", ["ffmpeg"], { encoding: "utf8" }).trim()
   const w = new WhisperWorker(python, mlxRepo(model), ffmpeg)
-  const t = performance.now()
+  // The worker lets its process exit while it waits: hold it open here.
+  const open = setInterval(() => {}, 1000)
+  const t =performance.now()
   await w.start()
   const load = Math.round(performance.now() - t)
   await w.transcribe(warm)
-  return { load, async hear(p) { const t0 = performance.now(); const text = await w.transcribe(p); return { text, ms: performance.now() - t0 } }, stop: () => w.stop() }
+  return { load, async hear(p) { const t0 = performance.now(); const text = await w.transcribe(p); return { text, ms: performance.now() - t0 } }, stop() { clearInterval(open); w.stop() } }
 }
 
 /** The same number, in words or digits, and "double click" or "double-click". */
@@ -121,7 +127,8 @@ const NUMBERS: Record<string, string> = { one: "1", two: "2", three: "3", four: 
 const words = (t: string): string[] => (normalize(t) as string[]).map((w) => NUMBERS[w] ?? w)
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((w, i) => w === b[i])
 
-const cases = [...(JSON.parse(readFileSync(fileURLToPath(new URL("./voice-unseen.json", import.meta.url)), "utf8")) as { say: string; lang: string }[]), ...EXTRA]
+const unseen = JSON.parse(readFileSync(fileURLToPath(new URL("./voice-unseen.json", import.meta.url)), "utf8")) as { say: string; lang: string }[]
+const cases = [...(args.includes("--extra") ? [] : unseen), ...EXTRA]
   .map((c, i) => ({ ...c, i })).filter((c) => langs.includes(c.lang)).filter((_, k) => k % every === 0)
 const dir = join(out, noise ? "noise" : "clean")
 mkdirSync(dir, { recursive: true })
