@@ -18,7 +18,7 @@
  *
  * The same class keeps the home lease (#2084): one run at a time per agent
  * and named home (an issue, a merge request, a pull request). See
- * `enterHome`. Since #2150 PR D the lease is a row in `coord_leases`
+ * `homeWait`. Since #2150 PR D the lease is a row in `coord_leases`
  * (coord/leases.ts) when the daemon has its database: the line here says
  * who goes next, owning the row is holding the home, so a guest acting as
  * the agent and a local run share one writer per home.
@@ -26,6 +26,7 @@
 
 import { emitSignal } from "@/improve/signals"
 import { normalizeHome } from "@/a2a/home"
+import { ClaimTaken, type WaitReason } from "@/admission/queue"
 import type { CoordLease, CoordLeaseStore } from "@/coord/leases"
 
 const REQUEST_ID = /\breq-[0-9A-HJKMNP-TV-Z]{26}\b/
@@ -197,14 +198,24 @@ export class WorkLanes {
 
   // ── Home lease (#2084) ───────────────────────────────────────────────
   // One run at a time per agent and named home. Unlike the request lane
-  // above: waiters are served first in, first out; there is no same-root
-  // skip (a hand-back always waits for the holder); and a waiter whose
-  // caller left or whose wait budget ran out leaves the line and never
-  // runs, so a retry is never a second run of the same work.
+  // above there is no same-root skip: a hand-back always waits for the
+  // holder. The wait itself is a line of the admission queue (#3288): the
+  // home is one of the things a run takes at admission, so who goes next,
+  // the deadline and a caller that left are decided there. After a restart
+  // nobody holds a home here, so parked runs of one home start over.
 
   private homeHolders = new Map<string, HomeHolder>()
-  private homeLines = new Map<string, string[]>()
+  /** Homes just given back, until the run that held them has done its own
+   *  wrap-up (a hand-off frees its session there). */
+  private homeSettling = new Set<string>()
+  /** Rows a run outside this process holds, found when a claim failed. Read
+   *  again at most once a second, so a check stays cheap. */
+  private takenRows = new Map<string, { row: CoordLease; readAt: number }>()
+  private rowTimer: ReturnType<typeof setTimeout> | null = null
+  private homeWaiters = new Map<string, number>()
   private homeSeq = 0
+  /** Called when a home may be free: the queue looks again. */
+  onHomeFree: (() => void) | null = null
   private leases: HomeLeaseRows | null = null
   private node = "local"
 
@@ -256,69 +267,109 @@ export class WorkLanes {
 
   /** How many runs wait for `home` of `agentId`. */
   homeWaiting(agentId: string, home: string): number {
-    return this.homeLines.get(homeLane(agentId, home))?.length ?? 0
+    return this.homeWaiters.get(homeLane(agentId, home)) ?? 0
   }
 
-  /** Wait for the lease on (`agentId`, `home`), then hold it. With no
-   *  `deadline` the waiter waits its turn however long it takes (nobody
-   *  awaits a forge comment's answer). `onWait` is called once, when the
-   *  run has to wait, with the holder it waits for. */
-  async enterHome(agentId: string, home: string, opts: HomeEnterOptions = {}): Promise<HomeEntry | HomeRefusal> {
+  /** The row that keeps `home` from this process, when one was found. */
+  private takenRow(agentId: string, home: string, lane: string): CoordLease | null {
+    const seen = this.takenRows.get(lane)
+    if (!seen) return null
+    const now = this.now()
+    if (now - seen.readAt < ROW_REREAD_MS) return seen.row
+    let row: CoordLease | null = null
+    try { row = this.leases?.holder(home, agentId, now) ?? null } catch { /* the claim reads it again */ }
+    if (row) this.keepTakenRow(lane, row)
+    else this.takenRows.delete(lane)
+    return row
+  }
+
+  /** Nothing tells this process when a row from outside is freed: the
+   *  queue is asked to look again a second later. */
+  private keepTakenRow(lane: string, row: CoordLease): void {
+    this.takenRows.set(lane, { row, readAt: this.now() })
+    if (this.rowTimer) return
+    this.rowTimer = setTimeout(() => { this.rowTimer = null; this.onHomeFree?.() }, ROW_REREAD_MS)
+    ;(this.rowTimer as any).unref?.()
+  }
+
+  /** A run's wait for the lease on (`agentId`, `home`), for the admission
+   *  queue: `check` says who holds it, `claim` takes it in the same step as
+   *  the run's slot. `onWait` is called once, when the run first finds the
+   *  home held. Nothing is held until `claim`. */
+  homeWait(agentId: string, home: string, opts: HomeWaitOptions = {}): HomeWait {
     const lane = homeLane(agentId, home)
     const start = this.now()
-    const id = `lease-${(++this.homeSeq).toString(36)}`
-    const line = this.homeLines.get(lane) ?? []
-    line.push(id)
-    this.homeLines.set(lane, line)
-    const leave = () => {
-      const l = this.homeLines.get(lane)
-      if (!l) return
-      const i = l.indexOf(id)
-      if (i >= 0) l.splice(i, 1)
-      if (!l.length) this.homeLines.delete(lane)
-    }
     const source = opts.source ?? "run"
     let told = false
-    for (;;) {
-      const h = this.homeHolders.get(lane)
-      const first = this.homeLines.get(lane)?.[0] === id
-      // First in line with no run of this process on it: own the row, or
-      // wait for whoever owns it (a guest acting as this agent).
-      const row = !h && first ? this.takeRow(agentId, home, id) : null
-      if (!h && first && !row) break
-      const blocker = h ? { holderId: h.holderId, ...(h.taskId ? { taskId: h.taskId } : {}) }
-        : row ? { holderId: row.leaseId, ...(row.taskId ? { taskId: row.taskId } : {}) }
-        : { holderId: this.homeLines.get(lane)![0] }
-      const name = blocker.taskId ?? blocker.holderId
-      if (opts.signal?.aborted) {
-        leave()
-        this.opts.log?.(`[${agentId}] ${home}: caller gone while waiting for ${name}; not run`)
-        return { refused: "caller_gone", ...blocker, waitedMs: this.now() - start }
-      }
-      if (opts.deadline !== undefined && this.now() >= opts.deadline) {
-        leave()
-        const waited = Math.round((this.now() - start) / 1000)
-        // Whether the run ahead was working or had not started yet (#2337).
-        const state = row ? rowState(row) : !h ? "ahead in line" : h.taskId ? "running" : "not started yet, waiting for a slot"
-        this.opts.log?.(`[${agentId}] ${home}: still held by ${name} (${state}) after ${waited}s; refused (home_busy), not run`)
-        emitSignal({ kind: "home_busy", agentId, ref: home, detail: `${source} refused: ${name} held the home past the wait budget` })
-        return { refused: "home_busy", ...blocker, waitedMs: this.now() - start }
-      }
-      if (!told) {
-        told = true
-        this.opts.log?.(`[${agentId}] joined ${name} on ${home} from ${source} (queued ${this.homeWaiting(agentId, home)})`)
-        emitSignal({ kind: "same_work_joined", agentId, ref: home, detail: `${source} waited for the run on its home` })
-        try { opts.onWait?.(blocker) } catch { /* visibility never breaks the lane */ }
-      }
-      // A row held by a guest has no promise to wait on here: sleep, never
-      // spin (a resolved race would loop on microtasks and starve the daemon).
-      const sleep = this.opts.sleep ?? defaultSleep
-      await (h ? Promise.race([h.done, sleep(1000)]) : row ? sleep(1000) : Promise.race([Promise.resolve(), sleep(50)]))
+    let counted = false
+    const leave = () => {
+      if (!counted) return
+      counted = false
+      const n = this.homeWaiting(agentId, home) - 1
+      if (n > 0) this.homeWaiters.set(lane, n)
+      else this.homeWaiters.delete(lane)
     }
-    leave()
-    let resolve!: () => void
-    const done = new Promise<void>((r) => { resolve = r })
-    const mine: HomeHolder = { holderId: id, startedAt: this.now(), done }
+    const held = (blocker: HomeBlocker): HomeBlocker => {
+      wait.blocker = blocker
+      if (told) return blocker
+      told = counted = true
+      this.homeWaiters.set(lane, this.homeWaiting(agentId, home) + 1)
+      this.opts.log?.(`[${agentId}] joined ${blocker.name} on ${home} from ${source} (queued ${this.homeWaiting(agentId, home)})`)
+      emitSignal({ kind: "same_work_joined", agentId, ref: home, detail: `${source} waited for the run on its home` })
+      try { opts.onWait?.(blocker) } catch { /* visibility never breaks the lane */ }
+      return blocker
+    }
+    const rowBlocker = (row: CoordLease): HomeBlocker => ({
+      holderId: row.leaseId, ...(row.taskId ? { taskId: row.taskId } : {}), name: row.taskId ?? row.leaseId, state: rowState(row),
+    })
+    const wait: HomeWait = {
+      home,
+      check: () => {
+        // A retry or a rerun of the run that holds it never waits on itself.
+        if (wait.entry) return null
+        const h = this.homeHolders.get(lane)
+        if (h) {
+          return held({
+            holderId: h.holderId, ...(h.taskId ? { taskId: h.taskId } : {}), name: h.taskId ?? h.holderId,
+            // Whether the run ahead was working or had not started yet (#2337).
+            state: h.taskId ? "running" : "not started yet",
+          })
+        }
+        // One tick, not a wait: nothing is told about it.
+        if (this.homeSettling.has(lane)) return wait.blocker ?? { holderId: "-", name: "the run before it", state: "ending" }
+        const row = this.takenRow(agentId, home, lane)
+        return row ? held(rowBlocker(row)) : null
+      },
+      claim: () => {
+        if (wait.entry) return
+        const id = `lease-${(++this.homeSeq).toString(36)}`
+        const row = this.takeRow(agentId, home, id)
+        if (row) {
+          this.keepTakenRow(lane, row)
+          throw new ClaimTaken(homeWaitReason(home, held(rowBlocker(row))))
+        }
+        this.takenRows.delete(lane)
+        leave()
+        wait.entry = this.holdHome(agentId, home, id, told ? this.now() - start : 0, told)
+        opts.onHold?.(wait.entry)
+      },
+      leave,
+      refuse: () => {
+        leave()
+        const by = wait.blocker?.name ?? "another run"
+        const waitedMs = this.now() - start
+        this.opts.log?.(`[${agentId}] ${home}: still held by ${by} (${wait.blocker?.state ?? "unknown"}) after ${Math.round(waitedMs / 1000)}s; refused (home_busy), not run`)
+        emitSignal({ kind: "home_busy", agentId, ref: home, detail: `${source} refused: ${by} held the home past the wait budget` })
+        wait.refusal = { by, waitedMs }
+        return wait.refusal
+      },
+    }
+    return wait
+  }
+
+  private holdHome(agentId: string, home: string, id: string, waitedMs: number, told: boolean): HomeEntry {
+    const lane = homeLane(agentId, home)
+    const mine: HomeHolder = { holderId: id, startedAt: this.now() }
     this.homeHolders.set(lane, mine)
     const endedKey = `${lane}\u0000ended`
     const last = this.ended.get(endedKey)
@@ -328,7 +379,7 @@ export class WorkLanes {
     return {
       holderId: id,
       note,
-      waitedMs: told ? this.now() - start : 0,
+      waitedMs,
       setTaskId: (taskId: string) => {
         mine.taskId = taskId
         try { this.leases?.setTask(id, taskId, this.now()) } catch { /* the map has it */ }
@@ -339,10 +390,14 @@ export class WorkLanes {
         try { this.leases?.release(id) } catch (e: any) {
           this.opts.log?.(`[${agentId}] ${home}: lease row ${id} not deleted (${e?.message ?? e}); the next boot clears it`)
         }
-        if (this.homeHolders.get(lane) === mine) this.homeHolders.delete(lane)
         if (ran) this.ended.set(endedKey, { at: this.now(), text, ok })
         this.prune()
-        resolve()
+        if (this.homeHolders.get(lane) !== mine) return
+        this.homeHolders.delete(lane)
+        // The next run reads which session to continue only once this one
+        // has finished its own wrap-up.
+        this.homeSettling.add(lane)
+        setImmediate(() => { this.homeSettling.delete(lane); this.onHomeFree?.() })
       },
     }
   }
@@ -353,7 +408,15 @@ function homeLane(agentId: string, home: string): string {
   return `${agentId}\u0000home:${home}`
 }
 
-interface HomeHolder { holderId: string; taskId?: string; startedAt: number; done: Promise<void> }
+/** How often a home held from outside this process is read again. */
+const ROW_REREAD_MS = 1000
+
+/** Why the queue holds a run on its home, as the Queue page shows it. */
+export function homeWaitReason(home: string, by: HomeBlocker): WaitReason {
+  return { kind: "home", text: `home ${home} busy`, behind: by.name }
+}
+
+interface HomeHolder { holderId: string; taskId?: string; startedAt: number }
 
 /** The rows WorkLanes reads and writes (coord/leases.ts CoordLeaseStore). */
 export type HomeLeaseRows = Pick<CoordLeaseStore, "acquire" | "release" | "setTask" | "holder">
@@ -375,31 +438,45 @@ function rowState(row: CoordLease): string {
     : `a run on node ${row.holderNode}`
 }
 
-export interface HomeEnterOptions {
-  /** Epoch ms after which a waiter still in the line is refused. */
-  deadline?: number
-  /** The caller left: the waiter leaves the line and never runs. */
-  signal?: AbortSignal
+export interface HomeWaitOptions {
   /** Where the run came from, for the log and the signal. */
   source?: string
-  onWait?: (holder: { holderId: string; taskId?: string }) => void
+  onWait?: (holder: HomeBlocker) => void
+  /** The run holds the home from now on. */
+  onHold?: (entry: HomeEntry) => void
+}
+
+/** Who a run waits for on its home. */
+export interface HomeBlocker {
+  holderId: string
+  taskId?: string
+  /** The running task, or the lease when no run started yet. */
+  name: string
+  state: string
+}
+
+export interface HomeWait {
+  readonly home: string
+  /** Who holds the home; null when this run may take it, or has it. */
+  check(): HomeBlocker | null
+  /** Takes the home (sets `entry`). Throws ClaimTaken when a row from
+   *  outside this process holds it. */
+  claim(): void
+  /** Set once the run holds the home. Its owner releases it. */
+  entry?: HomeEntry
+  /** The last one found holding it. */
+  blocker?: HomeBlocker
+  /** The run stops waiting without the home. */
+  leave(): void
+  /** The run's time to wait is over: says so once, and by whom it was held. */
+  refuse(): { by: string; waitedMs: number }
+  refusal?: { by: string; waitedMs: number }
 }
 
 export interface HomeEntry extends LaneEntry {
   holderId: string
   /** The holder's running task, once it runs (the task list and events). */
   setTaskId(taskId: string): void
-}
-
-export interface HomeRefusal {
-  refused: "home_busy" | "caller_gone"
-  holderId: string
-  taskId?: string
-  waitedMs: number
-}
-
-export function isHomeRefusal(x: HomeEntry | HomeRefusal): x is HomeRefusal {
-  return "refused" in x
 }
 
 function sameWorkNote(key: string, last: Ended, now: number): string {
