@@ -32,6 +32,9 @@ import { sleep } from "@/utils/sleep"
 
 const run = promisify(execFile)
 
+/** A lesson's typing is there to be read, so it goes slower than a task's. */
+const LESSON_WPM = "260"
+
 // --- `agentx teach <lesson>` — talk and point, at the same time ---
 //
 // The difference between this and `agentx point` is when the talking
@@ -246,7 +249,7 @@ export const teach = new Command()
       if (step.type) {
         await requireReady(step.before!)
         setState(`Step ${i + 1} of ${lesson.steps.length}`, step.type, "typing")
-        const { error: err } = await act(["type", "--text", step.type])
+        const { error: err } = await act(["type", "--text", step.type, "--wpm", LESSON_WPM])
         if (err) {
           console.log(chalk.red(`      ✗ ${err}`))
           setState("Blocked", err, "waiting")

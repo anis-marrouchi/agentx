@@ -281,6 +281,27 @@ do {
     check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
 }
 
+// Typing: the pace, and whole characters whatever the script or layout.
+do {
+    check(TypePace.wpm(nil) == TypePace.task && TypePace.wpm("fast") == TypePace.task && TypePace.wpm("nan") == TypePace.task,
+          "no number: the task pace")
+    check(TypePace.wpm("260") == 260, "a lesson keeps its own pace")
+    check(TypePace.wpm("0") == 60 && TypePace.wpm("-5") == 60 && TypePace.wpm("99999") == 2400, "kept within limits")
+
+    let text = "Écris à Zoë, ça va ? \u{0645}\u{064E}\u{0631}\u{062D}\u{0628}\u{0627} ß ñ e\u{0301} 👩‍💻 €"
+    check(text.flatMap(TypePace.units) == Array(text.utf16), "every unit is sent, in order")
+    check(TypePace.units("e\u{0301}").count == 2, "an accent stays with its letter")
+    check(TypePace.units("\u{0645}\u{064E}").count == 2, "a vowel sign stays with its letter")
+
+    let line = String(repeating: "type this ", count: 10)
+    func seconds(_ wpm: Double, _ jitter: Double) -> Double {
+        line.reduce(0) { $0 + TypePace.delay(after: $1, wpm: wpm, jitter: jitter) }
+    }
+    check(seconds(TypePace.task, 1.05) < 1.3, "100 characters are asked for in under 1.3 s")
+    check(seconds(TypePace.task, TypePace.jitter.lowerBound) > 0.6, "still key by key, not a paste")
+    check(TypePace.delay(after: " ", wpm: 1200, jitter: 1) > TypePace.delay(after: "a", wpm: 1200, jitter: 1), "longer after a space")
+}
+
 // Private apps (#3458): the stream refuses them, the same rule as the daemon.
 do {
     let list = PrivateApps.parse("Notes,Messages, Mail,1Password,")
