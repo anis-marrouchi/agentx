@@ -47,6 +47,7 @@ The GitHub channel must be set up for these repositories: AgentX uses its token 
 | `precedents.repos` | `[]` | GitHub repositories (`owner/repo`) whose merged pull requests, rules and open issues are kept. |
 | `precedents.seedDays` | `30` | How far back the first sweep reads. |
 | `precedents.briefs` | `true` | Adds the matching cards to new briefs. |
+| `precedents.resume` | `true` | Starts a hand-off or issue work with [where that work stands](/jobs/resume-brief). |
 
 ## Commands
 

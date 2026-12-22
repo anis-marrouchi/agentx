@@ -2007,6 +2007,9 @@ export const precedentsConfigSchema = z.object({
   seedDays: z.number().int().min(1).max(365).default(30),
   /** Give fresh runs the cards of the areas their brief touches. */
   briefs: z.boolean().default(true),
+  /** Start a hand-off or issue work with where that work stands: what was
+   *  shown, merged and left open (src/resume, #3727). */
+  resume: z.boolean().default(true),
 }).default({})
 
 /** The Approvals inbox (src/approvals). Decision cards agents raise, and

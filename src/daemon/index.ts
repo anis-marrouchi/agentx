@@ -443,6 +443,7 @@ import { ChainBudget } from "@/a2a/chain-budget"
 import { RECENT_RUNS_CAP, RecentRuns, withWorkers } from "@/agents/run-workers"
 import { PARENT_RUN_BUILTINS, withParentRun } from "@/actions/builtin/parent-run"
 import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-wiring"
+import { attachResumeBrief } from "@/daemon/resume-wiring"
 import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { appChannel } from "@/daemon/app-channel"
@@ -949,10 +950,19 @@ export class AgentXDaemon {
     })
     // A task another node placed here finds its checkout among this node's
     // own (#2104 C3): its rule folders and its agents' workspaces.
-    this.registry.setCheckoutDirs(() => [
+    const checkoutDirs = () => [
       ...(this.projectRules?.list().map((r) => r.runbook) ?? []),
       ...Object.values(this.config.agents ?? {}).map((a: any) => a?.workspace),
-    ].filter((d): d is string => typeof d === "string" && !!d))
+    ].filter((d): d is string => typeof d === "string" && !!d)
+    this.registry.setCheckoutDirs(checkoutDirs)
+    // Where a hand-off's work stands, read when it starts (#3727).
+    attachResumeBrief({
+      config: () => this.config,
+      githubToken: async (repo) => this.github?.getTokenForRepo(repo),
+      checkoutDirs,
+      registry: this.registry,
+      log: (msg) => this.log(msg),
+    })
 
     this.signals = this.createSignalService()
     setSignalService(this.signals)

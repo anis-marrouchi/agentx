@@ -6,7 +6,7 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { RequestTracker, type RequestSettings } from "../src/requests/tracker"
 import { handleRequestsApi } from "../src/requests/daemon-api"
-import { normalizeProject, projectOf, setKnownProjects } from "../src/requests/project"
+import { normalizeProject, projectOf, projectsNamed, setKnownProjects } from "../src/requests/project"
 import { handleRequestsPanel, REQUESTS_PANEL_PREFIX } from "../src/daemon/requests-panel"
 import { runRequestTool } from "../src/requests/tool"
 
@@ -185,5 +185,16 @@ describe("requests and their project", () => {
       { project: null, count: 1 },
       { project: "ops", count: 1 },
     ])
+  })
+})
+
+describe("every project a text names (#3727)", () => {
+  it("counts one project written in two letter cases once", () => {
+    expect(projectsNamed("Acme/Shop#4 then acme/shop#5")).toHaveLength(1)
+  })
+
+  it("gives both when the text names two, and none when it names none", () => {
+    expect(projectsNamed("acme/shop#4 and example-org/storefront#5").sort()).toEqual(["acme/shop", "example-org/storefront"])
+    expect(projectsNamed("nothing to see")).toEqual([])
   })
 })
