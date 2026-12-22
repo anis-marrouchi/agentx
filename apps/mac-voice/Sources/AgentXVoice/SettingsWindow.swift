@@ -469,7 +469,8 @@ private struct SpeechTab: View {
                     }
                     Picker("On-this-Mac engine", selection: binding(\.localStt)) {
                         Text("Whisper (mlx-whisper)").tag("mlx-whisper")
-                        Text("Parakeet (downloads 483 MB)").tag("parakeet")
+                        Text(ModelStore.parakeet.isSupported ? "Parakeet (downloads 483 MB)"
+                            : "Parakeet (needs macOS \(ModelStore.parakeet.minMacOS) or newer)").tag("parakeet")
                     }
                     DisclosureGroup("Set up Whisper on this Mac") {
                         Text("On an Apple silicon Mac, install Python, FFmpeg and mlx-whisper. The first run downloads the model. Choose On this Mac and Whisper, then try a short question. No API key is needed.")

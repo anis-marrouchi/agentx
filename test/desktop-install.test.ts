@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchdRespawn } from '../src/daemon/restart'
-import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper } from '../src/desktop/install'
+import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper, intelSpeechNote } from '../src/desktop/install'
 
 describe('desktop installation', () => {
   it('supports Apple Silicon and Intel Macs on macOS 12.3 or newer (#3673)', () => {
@@ -20,6 +20,10 @@ describe('desktop installation', () => {
     expect(orbPlatformError('darwin', 'x64', '24.1.0')).toBeTruthy()
     expect(orbPlatformError('darwin', 'arm64', '22.6.0')).toBeTruthy()
     expect(orbPlatformError('darwin', 'arm64', '23.0.0')).toBeNull()
+  })
+  it('does not offer Parakeet to an Intel Mac before macOS 14 (#3696)', () => {
+    for (const release of ['21.6.0', '22.6.0']) expect(intelSpeechNote(release)).toMatch(/needs a cloud key.*Parakeet model needs macOS 14/)
+    expect(intelSpeechNote('23.0.0')).toMatch(/ElevenLabs .* or the on-device Parakeet model/)
   })
   it('selects an existing agent and refuses missing agents', () => {
     expect(selectDesktopAgent({ coder: {} })).toBe('coder')

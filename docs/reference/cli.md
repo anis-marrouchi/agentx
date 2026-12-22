@@ -81,7 +81,7 @@ agentx desktop stop
 agentx desktop start
 ```
 
-`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. It needs macOS 12.3 or newer (Apple Silicon or Intel) and Apple's command-line tools, and builds for this Mac's chip only. On an Intel Mac, speech to text uses ElevenLabs or the on-device Parakeet model. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
+`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. It needs macOS 12.3 or newer (Apple Silicon or Intel) and Apple's command-line tools, and builds for this Mac's chip only. On an Intel Mac, speech to text uses ElevenLabs or, on macOS 14 or newer, the on-device Parakeet model. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
 
 ## Daemon and configuration
 

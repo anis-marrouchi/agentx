@@ -158,7 +158,7 @@ Choose **one** transcription option. You can later configure both for fallback.
 
 ### Option B: local Whisper
 
-This is an optional local transcription setup for Apple Silicon only. On an Intel Mac, use Option A, or let AgentX Voice download its on-device Parakeet model. It needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
+This is an optional local transcription setup for Apple Silicon only. On an Intel Mac, use Option A, or, on macOS 14 or newer, let AgentX Voice download its on-device Parakeet model. Local Whisper needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
 
 1. **Terminal:** install Python and FFmpeg (an audio converter). If you use [Homebrew](https://brew.sh/):
 
@@ -211,6 +211,8 @@ This is an optional local transcription setup for Apple Silicon only. On an Inte
 **Ready when:** the test creates a text transcript. Restart the desktop assistant and test Option–Space. Without ElevenLabs, spoken replies use macOS `say`. Local transcription does not make a remotely hosted agent model work offline.
 
 ### Option C: Parakeet, built into the app
+
+**Needs macOS 14 or newer**, on Apple Silicon or Intel. On macOS 12 or 13 the model does not load, so AgentX Voice does not download it: use Option A, or Option B on Apple Silicon.
 
 AgentX Voice can also transcribe with Parakeet, which needs no account, no key, no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Whisper answers while Parakeet downloads or loads; to go without Whisper, download Parakeet first, as in [Orbit on your Mac](guides/orbit.md#step-4-get-the-speech-model-with-no-account). Parakeet runs only in AgentX Voice: the phone app uses Option A or B. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
 

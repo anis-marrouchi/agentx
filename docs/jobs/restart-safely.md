@@ -46,6 +46,8 @@ Options:
 
 Without `--when-idle`, the restart starts right away. Running tasks still get the usual time to finish.
 
+**On a Mac, over SSH:** a daemon restarted from an SSH session may not be able to read the Claude login in the macOS keychain, and agents then answer that the session is logged out. Restart it again from Terminal on the Mac's own desktop.
+
 ### What it runs
 
 | AgentX runs under | The command |

@@ -69,6 +69,9 @@ enum Speech {
                 catch { Log.warn("\(name) STT failed (\(error.localizedDescription)); trying the next engine") }
             }
         }
+        guard ModelStore.parakeet.isSupported else {
+            throw VoiceError.api("speech to text on an Intel Mac before macOS \(ModelStore.parakeet.minMacOS) needs a cloud key (ElevenLabs, OpenAI or Gemini)")
+        }
         if let text = await LocalSTT.parakeet(wav: wav) { return text }
         throw VoiceError.api("speech to text on an Intel Mac needs a cloud key (ElevenLabs, OpenAI or Gemini) or the Parakeet download; mlx-whisper runs on Apple Silicon only")
         #else
