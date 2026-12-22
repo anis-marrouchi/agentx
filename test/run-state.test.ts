@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeJobState, endStateInAnswer, jobStateFrom, jobStateInText, needsJobState, stalledLine } from "../src/agents/run-state"
+import { describeJobState, endStateInAnswer, jobStateFrom, jobStateInJson, jobStateInText, needsJobState, stalledLine } from "../src/agents/run-state"
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
 import type { AgentResponse, AgentTask } from "../src/agents/runtime"
@@ -230,6 +230,63 @@ describe("registry.execute on an agent channel", () => {
     expect((await inferred.r.execute({ agentId: "secretary", message: "compose", context: checkin })).content).toBe(text)
     const stalled = registry([{ content: text }])
     expect(await stalled.r.execute({ agentId: "secretary", message: "compose", context: checkin })).toMatchObject({ content: text, jobState: { state: "stalled" } })
+  })
+
+  // #3719: these runs were skipped, so their job had no state and stalled.
+  describe("a JSON-only agent", () => {
+    const cron = { channel: "cron", chatId: "nightly" }
+    const responseFormat = { type: "json_object" } as const
+    const run = async (result: Parameters<typeof registry>[0][number], context: AgentTask["context"], inferred: string | null = null) => {
+      const { r, seen, infers } = registry([result], {}, inferred)
+      const told: any[] = []
+      r.setJobStateListener((ids, ev) => told.push({ ids, ...ev }))
+      const res = await r.execute({ agentId: "ops", message: "classify", context, responseFormat })
+      expect(seen).toHaveLength(1)
+      expect(seen[0].message).toBe("classify")
+      return { res, told, infers }
+    }
+
+    it("is done with its JSON answer, on a hand-off and a schedule, and the answer is unchanged", async () => {
+      for (const context of [a2a, cron]) {
+        const content = '{"decision":"keep"}'
+        const { res, told, infers } = await run({ content }, context)
+        expect(res.content).toBe(content)
+        expect(res.jobState).toMatchObject({ state: "done" })
+        expect(told).toEqual([{ ids: ["trace-0", "run-0"], kind: "stated", state: res.jobState }])
+        expect(infers).toEqual([])
+      }
+    })
+
+    it("gives another state in its JSON, or with the tool", async () => {
+      const content = '{"state":"waiting","on":"devops review"}'
+      const own = await run({ content }, a2a)
+      expect(own.res).toMatchObject({ content, jobState: { state: "waiting", on: "devops review" } })
+      const tool = await run((task, reg) => {
+        reg.recordJobState(task.runningTaskId!, { state: "blocked", why: "no access" })
+        return { content: '{"decision":null}' }
+      }, a2a)
+      expect(tool.res).toMatchObject({ content: '{"decision":null}', jobState: { state: "blocked", why: "no access" } })
+    })
+
+    it("an answer that is not JSON is read by the small model, and stays unchanged", async () => {
+      const read = await run({ content: "TEST-A OK" }, a2a, "State: done — replied")
+      expect(read.infers).toHaveLength(1)
+      expect(read.res).toMatchObject({ content: "TEST-A OK", jobState: { state: "done", proof: "replied" } })
+      const none = await run({ content: "Hmm." }, a2a)
+      expect(none.res).toMatchObject({ content: "Hmm.", jobState: { state: "stalled" } })
+      expect(none.told.map((t) => t.kind)).toEqual(["stalled"])
+    })
+
+    it("reads only an answer that is JSON as a whole", () => {
+      expect(jobStateInJson('```json\n{"a":1}\n```')).toMatchObject({ state: "done" })
+      expect(jobStateInJson('{"state":"done"}')).toMatchObject({ state: "done" })
+      expect(jobStateInJson('[{"a":1}]')).toMatchObject({ state: "done" })
+      // Says it is not finished, without the detail: never read as done.
+      expect(jobStateInJson('{"state":"blocked","reason":"no access"}')).toBeNull()
+      expect(jobStateInJson('I could not finish: {"a":1}')).toBeNull()
+      expect(jobStateInJson("5")).toBeNull()
+      expect(jobStateInJson("")).toBeNull()
+    })
   })
 
   it("a small-model call that fails counts as no state", async () => {
