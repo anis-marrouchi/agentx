@@ -3402,8 +3402,9 @@ export const daemonConfigSchema = z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
       /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
       turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
-      /** Claude voice: a short command is written down after this much quiet
-       *  and done at once, before the normal pause (#3615). 0 = off. */
+      /** A short command is written down after this much quiet and done at
+       *  once, before the normal pause (#3615). On Gemini and Qwen Live short
+       *  speech then also goes to the speech-to-text job's provider. 0 = off. */
       quickPauseMs: z.number().int().min(0).max(400).default(0),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,

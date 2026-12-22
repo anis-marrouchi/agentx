@@ -1650,7 +1650,9 @@ French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safar
 
 It gives two times. **Mic to action** runs from the last loud sound the microphone sent to the action done, the same on every engine: this is the one held to the bar. **Word to action** runs from when the words were known: on Agent voice that is the same moment; on Gemini Live and Qwen Live it is when their transcript came, so the difference (`mic quiet to words`) is the engine's own wait for silence. The orb sends the microphone in 64 ms pieces, so your real last word can be up to 64 ms earlier still. The bar is 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
 
-On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window still wait a full second, because the next word could change them. If the microphone sent nothing, the half second stays.
+On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window wait for a full second of quiet, because the next word could change them. If the microphone sent nothing, the half second stays.
+
+These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#voice-providers-for-each-job): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
 
 **When a command ran too early.** If you start speaking again within 1.5 seconds of a command that ran on a short pause, the log writes one line, so you can see whether the pause is too short:
 
@@ -1658,7 +1660,7 @@ On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web p
 [voice-false-start] qwen live-1a2b scroll "scroll down": done 310 ms after the last loud mic audio (short quiet); speech again 420 ms after the action
 ```
 
-On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
+On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`; on Gemini Live and Qwen Live it says `(side ear)` when AgentX's own writing-down was first. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 

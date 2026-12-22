@@ -6,11 +6,13 @@ import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { Echoes } from "../src/voice/live/side-ear"
+import { instantCommand } from "../src/voice/instant"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
-import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
+import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, sideEar, testLive } from "../src/daemon/voice-live-wiring"
 import { claimOnly, liveInstructions, personaOf, withoutClaims, withoutFiller, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { AssistantStore } from "../src/daemon/assistant-store"
@@ -753,6 +755,18 @@ describe("a live talk", () => {
       u.s.stop("close_requested")
     })
 
+    it("a careful command whose words come late counts its second from the microphone's quiet", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      await sleep(950)
+      t.said("click send")
+      await sleep(200) // 1,150 ms of quiet, but the rest of the words may still come
+      expect(t.seen).toEqual([])
+      await sleep(180)
+      expect(t.seen).toEqual([["click send"]])
+      t.s.stop("close_requested")
+    })
+
     it("speech right after an early command logs a false start", async () => {
       const t = await talk()
       t.orb.say(t.loud, true)
@@ -763,6 +777,165 @@ describe("a live talk", () => {
       expect(t.logs.find((l) => l.startsWith("[voice-false-start]"))).toMatch(/^\[voice-false-start\] qwen \S+ scroll "scroll down": done \d+ ms after the last loud mic audio \(short quiet\); speech again \d+ ms after the action$/)
       t.s.stop("close_requested")
     })
+  })
+
+  describe("#3615: the side ear does a clear command before the provider's words", () => {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const talk = async (stt: string[], o: { ear?: boolean; sttMs?: number; ask?: () => Promise<string> } = {}) => {
+      let qwen!: FakeQwen
+      const logs: string[] = [], seen: string[][] = [], asked: string[] = []
+      let heardClips = 0
+      const orb = new FakeOrb()
+      const s = new LiveSession(orb, {
+        qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l),
+        ask: async (_a, m) => { asked.push(m); return o.ask ? o.ask() : "x" },
+        instant: async (w) => { seen.push(w); return "Done: scroll down." },
+        ...(o.ear === false ? {} : { ear: { quickPauseMs: 100, transcribe: async (_w: Buffer, signal: AbortSignal) => {
+          heardClips++
+          const words = stt.shift() ?? ""
+          await sleep(o.sttMs ?? 0)
+          if (signal.aborted) throw new Error("stopped")
+          return words
+        } } }),
+        earTellMs: 80,
+        ws: (url, headers) => (qwen = new FakeQwen(url, headers)),
+      })
+      expect(await s.start()).toBe(true)
+      const pcm = (ms: number, level: number) => {
+        const b = Buffer.alloc(ms * 32)
+        for (let i = 0; i < b.length / 2; i++) b.writeInt16LE(i % 2 ? level : -level, i * 2)
+        return b
+      }
+      // 400 ms of speech, then quiet: the endpointer counts audio, not wall time.
+      const speak = (quietMs = 120) => { orb.say(pcm(400, 8000), true); if (quietMs) orb.say(pcm(quietMs, 0), true) }
+      return { s, orb, logs, seen, asked, speak, clips: () => heardClips, qwen: () => qwen, said: (delta: string) => qwen.emit({ type: "session.input_transcript.delta", delta }) }
+    }
+    const stop = (t: { s: LiveSession }) => t.s.stop("close_requested")
+
+    it("acts before the provider's words, which are then not a second command", async () => {
+      const t = await talk(["Scroll down."])
+      t.speak()
+      await sleep(10)
+      expect(t.seen).toEqual([["Scroll down."]])
+      t.said("Scroll"); t.said(" down.")
+      await sleep(650)
+      expect(t.seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      expect(t.logs.some((l) => l.includes("side ear heard"))).toBe(true)
+      stop(t)
+    })
+
+    it("without it nothing is transcribed and the provider's words are waited for", async () => {
+      const t = await talk(["Scroll down."], { ear: false })
+      t.speak()
+      await sleep(50)
+      expect([t.clips(), t.seen.length]).toEqual([0, 0])
+      stop(t)
+    })
+
+    it("leaves a click, and words that are no command, to the provider's words", async () => {
+      const t = await talk(["Click send.", "What time is it?"])
+      t.speak(); await sleep(10)
+      t.speak(); await sleep(10)
+      expect(t.clips()).toBe(2)
+      expect(t.seen).toEqual([])
+      stop(t)
+    })
+
+    it("drops what it heard when the person goes on", async () => {
+      const t = await talk(["Scroll down.", "Scroll down to the prices."], { sttMs: 40 })
+      t.speak()
+      await sleep(5)
+      t.speak()
+      await sleep(100)
+      expect(t.seen).toEqual([])
+      stop(t)
+    })
+
+    it("does nothing when the provider's words came first", async () => {
+      const t = await talk(["Scroll down."], { sttMs: 60 })
+      t.speak()
+      await sleep(10)
+      t.said("Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(1)
+      expect(t.logs.some((l) => l.includes("side ear heard"))).toBe(false)
+      stop(t)
+    })
+
+    it("the same command said twice is done twice", async () => {
+      const t = await talk(["Scroll down.", "Scroll down."])
+      t.speak(); await sleep(10)
+      t.speak(); await sleep(10)
+      t.said("Scroll down."); t.said(" Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(2)
+      stop(t)
+    })
+
+    it("a hand-over of the same words is answered from it, and the result is not told again", async () => {
+      const t = await talk(["Scroll down."])
+      t.speak(); await sleep(10)
+      t.said("Scroll down.")
+      t.qwen().emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Scroll down" })
+      await sleep(200)
+      expect(t.seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      stop(t)
+    })
+
+    it("a failed transcription leaves the command to the provider", async () => {
+      const t = await talk([])
+      ;(t.s as any).ear.o.transcribe = async () => { throw new Error("no key") }
+      t.speak(); await sleep(10)
+      t.said("Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(1)
+      expect(t.logs.some((l) => l.includes("side ear failed"))).toBe(true)
+      stop(t)
+    })
+  })
+})
+
+describe("sideEar wiring (#3615)", () => {
+  const cfg = (quickPauseMs?: number) => daemonConfigSchema.parse({
+    node: { id: "n", name: "n", defaultAgent: "coder" }, agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp" } },
+    voice: { jobs: { stt: { provider: "elevenlabs" } }, live: { quickPauseMs } },
+  })
+  it("is off by default, on with quickPauseMs, and says why when it cannot hear", () => {
+    const logs: string[] = [], log = (l: string) => { logs.push(l) }
+    expect(sideEar(cfg(), () => KEY, log, "Gemini Live")).toEqual({})
+    expect(sideEar(cfg(150), () => KEY, log, "Gemini Live").ear?.quickPauseMs).toBe(150)
+    expect(logs).toEqual([])
+    expect(sideEar(cfg(150), () => null, log, "Gemini Live")).toEqual({})
+    expect(logs[0]).toContain("quick pause is not used: Gemini Live needs the ElevenLabs key")
+  })
+})
+
+describe("Echoes (#3615)", () => {
+  const down = instantCommand("scroll down")!
+  const make = () => { let t = 1_000; const e = new Echoes(() => t); e.did("Scroll down.", down); return { e, pass: (ms: number) => { t += ms } } }
+
+  it("takes the words whole, in parts or misheard, once", () => {
+    let { e } = make()
+    expect(e.rest(" scroll down", 900)).toBe("")
+    expect(e.rest(" scroll down", 900)).toBe(" scroll down")
+    ;({ e } = make())
+    expect([e.rest("Scroll", 900), e.rest(" down", 900), e.rest(" down", 900)]).toEqual(["", "", " down"])
+    expect(make().e.rest("Stroll town.", 900)).toBe("")
+  })
+
+  it("keeps what was said besides it", () => {
+    expect(make().e.rest("What time is it? Scroll down.", 900)).toBe("What time is it?")
+    expect(make().e.rest("Scroll down. Next tab.", 900)).toBe("Next tab.")
+    expect(make().e.rest("Scroll down to the prices", 900)).toBe("Scroll down to the prices")
+  })
+
+  it("does not take another command, words said since, or late ones", () => {
+    expect(make().e.rest("Next tab.", 900)).toBe("Next tab.")
+    expect(make().e.rest("Thank you.", 1_100)).toBe("Thank you.")
+    const m = make(); m.pass(5_000)
+    expect(m.e.rest("Scroll down.", 900)).toBe("Scroll down.")
   })
 })
 
