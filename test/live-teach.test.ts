@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
-import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd,teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
+import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd, stepEffect, teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
 import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
@@ -715,6 +715,92 @@ describe("LiveTeach: several steps from one plan (#3382)", () => {
     expect(firstStepEnd("TARGET: 1\nACTION: click\nSAY: Clic")).toBe(0)
     expect(firstStepEnd("TARGET: 1\nSAY:\n")).toBe(0)
     expect(firstStepEnd("SAY: Hi.\nTARGET: 2")).toBe(9)
+  })
+})
+
+describe("LiveTeach: one instruction, many steps, each checked before the next (#3612)", () => {
+  const key = (k: string) => `TARGET: none\nACTION: key\nTEXT: ${k}\nSAY: ${k}.\n`
+
+  /** A board whose score goes up on every key but `dead`. */
+  function game(replies: string[], opts: { dead?: string; maxSteps?: number; error?: string } = {}) {
+    const s = setup("act", replies, { actionsAllowed: true })
+    const t = s.t as any
+    let score = 0
+    const seq: string[] = []
+    t.deps.readScreen = async (): Promise<ScreenView> => {
+      if (seq.at(-1) !== "look") seq.push("look")
+      return { app: "Browser", window: "2048", candidates: [{ id: 1, role: "AXStaticText", label: `Score ${score}` }], rectOf: () => null }
+    }
+    t.deps.act = async (a: any) => {
+      seq.push(`${a.keys}${a.check ? " checked" : ""}`)
+      if (opts.error) return { error: opts.error }
+      if (a.keys === opts.dead) return { error: null, changed: false }
+      score += 4
+      return { error: null, changed: true }
+    }
+    t.opts.maxSteps = opts.maxSteps
+    const events: any[] = []
+    s.t.on((e) => events.push(e))
+    const effects = () => events.filter((e) => e.type === "effect").map((e) => e.effect)
+    return { ...s, seq, events, effects, end: () => events.find((e) => e.type === "end")?.reason }
+  }
+
+  it("looks at the screen between every two moves, past twelve steps, and tells the planner what changed", async () => {
+    const s = game(Array(15).fill(key("left")))
+    await s.t.run()
+    expect(s.seq).toEqual(["look", ...Array(15).fill(["left checked", "look"]).flat()])
+    expect(s.effects()).toEqual(Array(15).fill("changed"))
+    expect(s.model.prompts[1]).toContain('you pressed left. The screen changed (now: "Score 4"; gone: "Score 0")')
+    expect(s.end()).toBe("goal reached")
+  })
+
+  it("a move that changed nothing drops the rest of its plan and is planned again", async () => {
+    const s = game([key("up") + key("left"), key("right")], { dead: "up" })
+    await s.t.run()
+    expect(s.seq.filter((x) => x !== "look")).toEqual(["up checked", "right checked"])
+    expect(s.effects()).toEqual(["no change", "changed"])
+    expect(s.model.prompts[1]).toContain("Nothing on screen changed: it did not work")
+  })
+
+  it("stops and says so after three tries that changed nothing, or failed", async () => {
+    for (const o of [{ dead: "up" }, { error: "not trusted" }]) {
+      const s = game(Array(10).fill(key("up")), o)
+      await s.t.run()
+      await (s.t as any).speaking
+      expect(s.seq.filter((x) => x !== "look")).toHaveLength(3)
+      expect(s.said.at(-1)).toContain("my last 3 tries changed nothing")
+      expect(s.end()).toBe("its own steps changed nothing")
+    }
+  })
+
+  it("says the task is not finished when it runs out of steps", async () => {
+    const s = game(Array(10).fill(key("left")), { maxSteps: 4 })
+    await s.t.run()
+    await (s.t as any).speaking
+    expect(s.said.at(-1)).toBe("That's 4 steps and it isn't finished, so I'll stop here.")
+    expect(s.end()).toBe("step limit")
+  })
+
+  it("a done on the last allowed step is done, not the limit", async () => {
+    const s = game([key("left"), DONE], { maxSteps: 2 })
+    await s.t.run()
+    expect(s.end()).toBe("goal reached")
+  })
+
+  it("stop between two moves sends no other", async () => {
+    const s = game(Array(10).fill(key("left")))
+    s.t.on((e) => { if (e.type === "effect" && e.n === 2) s.t.door("stop") })
+    await s.t.run()
+    expect(s.seq.filter((x) => x !== "look")).toHaveLength(2)
+  })
+
+  it("stepEffect: sure only when the window was compared; a copy or a tab shows nothing", () => {
+    expect(stepEffect(true, false, "left")).toBe("changed")
+    expect(stepEffect(false, true, "left")).toBe("changed")
+    expect(stepEffect(false, false, "left")).toBe("no change")
+    expect(stepEffect(null, false, "left")).toBe("unknown")
+    expect(stepEffect(false, false, "cmd+c")).toBe("unknown")
+    expect(stepEffect(false, false, "shift+tab")).toBe("unknown")
   })
 })
 

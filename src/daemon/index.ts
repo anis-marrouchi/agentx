@@ -29,7 +29,7 @@ import { loadDaemonConfig, validateWorkspaces, type DaemonConfig } from "./confi
 import { AgentRegistry, DEFAULT_SLOT_WAIT_MS, setGlobalRegistry } from "@/agents/registry"
 import { normalizeResponseFormat } from "@/agents/structured-output"
 import { describeJobState, jobStateFrom, needsJobState } from "@/agents/run-state"
-import { recordRunState } from "@/jobs/run-state-ledger"
+import { DEFAULT_STATE_WAIT_MS, recordRunState } from "@/jobs/run-state-ledger"
 import { closeOnStatedDone } from "@/requests/stated-done"
 import { setAgentRegistry } from "@/agents/registry-instance"
 import { parseQueued, queuedText } from "@/agents/queued"
@@ -130,6 +130,8 @@ import { fileMedia } from "@/channels/file-media"
 import { buildScreen } from "@/daemon/screen-api"
 import { getUsageReadMode, loadTodayRollup } from "@/storage/usage-query"
 import { findLeftWork } from "@/agents/resume/work-left"
+import { readRunFlow } from "@/traces/flow/build"
+import { configureTraceFlow } from "@/actions/builtin/trace"
 import { getTrace, lastRunStartedAt, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
 import { ResumeCoordinator } from "@/agents/resume/coordinator"
 import { SignalService, stopAllReport } from "@/agents/signals/service"
@@ -139,7 +141,9 @@ import { StoppedTaskStore } from "@/agents/signals/store"
 import { setSignalService } from "@/agents/signals/instance"
 import { handleSignalsHttp, isSignalsPath, peerOfToken, signalSender, WIND_DOWN_CHANNEL } from "@/daemon/signals-api"
 import { traceToolCalls } from "@/storage/traces"
-import { RESUME_DELIVERY_FLAG, callerAgentOf } from "@/agents/resume/origin"
+import { RESUME_DELIVERY_FLAG, callerAgentOf, parseOrigin } from "@/agents/resume/origin"
+import { parkRun, takeParkedRuns, type ParkedRun } from "@/storage/parked-runs"
+import { PARKED_NOTE, parkedAsRun } from "@/admission/park"
 import { resumedAnswerText } from "@/agents/resume/note"
 import { createMeshResumer, forwardedTaskAnswer, meshOriginFromTask } from "@/agents/resume/mesh-resumer"
 import { closeForwardedCard, handleApprovalsApi, POPUP_ONLY_NEEDS_STEP } from "@/approvals/daemon-api"
@@ -179,6 +183,7 @@ import type { BeforeCloseCtx } from "@/requests/before-close"
 import { DueTimeGate, madeSchedule, postedNotes } from "@/requests/due-gate"
 import { fileWaitingStep } from "@/requests/waiting-step"
 import { CATCH_SYSTEM, CatchLog, catchSettingsOf, PromiseCatcher } from "@/requests/catch"
+import { SideCallLog, setSideCallSink, sideCall } from "@/usage/side-calls"
 import { createProvider, type AgentProvider, type ProviderName } from "@/agent/providers"
 import { blockStep, cutByRestart, outdatedStepTurn, planNotice, requeueCrashedStep, requeueInterruptedStep, runPlansSweep } from "@/requests/plan-sweep"
 import { continueOnTurnEnd } from "@/requests/plan-continue"
@@ -219,6 +224,7 @@ import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
+import { NOTICES_RUN_MESSAGE } from "@/jobs/headline"
 import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
@@ -308,6 +314,7 @@ import { MAX_TRANSCRIPT_BYTES, NotSentError, listMoves, moveSession, readLease, 
 import { snapshotWorktree, type WorktreeParcel } from "@/agents/session-worktree"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
+import { planForecastTick, planForecastView, SAMPLE_EVERY_MS } from "@/agents/plan-forecast-sampler"
 import { requestMove } from "@/agents/limit-switch-move"
 import { formatNode } from "@/node-env/format"
 import { handleRoutineFire, ROUTINE_FIRE_PATH } from "@/daemon/routine-fire"
@@ -528,6 +535,8 @@ export class AgentXDaemon {
   private noticeSweep?: ReturnType<typeof setInterval>
   private noticeIdleLogged = new Set<string>()
   private noticeFanout = new NoticeFanout()
+  /** Plan readings stored and forecast; warns before an account runs out (#3137). */
+  private planForecastTimer?: ReturnType<typeof setInterval>
   /** Built-in readers on a timer (#863, src/sensors). */
   private sensors?: SensorRunner
   private callSweep?: ReturnType<typeof setInterval>
@@ -1024,6 +1033,12 @@ export class AgentXDaemon {
       this.db = db
       // Failure signals from code without a handle on the db (#1783).
       setSignalDb(db)
+      // Tokens of each bare side call (classifier, checks, headlines) (#3139).
+      if (db) {
+        const sideCalls = new SideCallLog(db)
+        sideCalls.prune()
+        setSideCallSink((r) => sideCalls.add(r))
+      }
       if (db) {
         // Close the runs the previous daemon left in flight, keeping them
         // as `interrupted` for the resume step once startup finishes
@@ -1043,6 +1058,20 @@ export class AgentXDaemon {
         // The line behind each agent lived in the old daemon's memory, so
         // its mirror on disk says nothing true now (#443).
         try { clearQueuedMessages(db) } catch { /* the table is made on open */ }
+        // Runs the last daemon parked at its queue's close (#2436), taken
+        // before anything can park a new one; started once startup is done.
+        try {
+          const taken = takeParkedRuns(db)
+          this.parkedRuns = taken.start
+          for (const r of taken.expired) this.log(`  Parked run expired, not started: ${r.agentId} ${r.channel}${r.chatId ? `:${r.chatId}` : ""} (${parseOrigin(r.origin)?.kind ?? "?"}), queued ${new Date(r.enqueuedAt).toISOString()}`)
+          if (taken.start.length) this.log(`  Parked: ${taken.start.length} run(s) the last daemon kept from its queue`)
+        } catch (e: any) { this.log(`  Parked runs: couldn't read them (${e?.message ?? e})`) }
+        this.registry.setParkHook((row) => {
+          try { parkRun(db, row); return true } catch (e: any) {
+            this.log(`  Could not park ${row.agentId} ${row.channel} for the next daemon: ${e?.message ?? e}`)
+            return false
+          }
+        })
         attachSqliteSubscribers(db)
         // The home lease lives in coord_leases (#2150 PR D). This node's
         // local rows died with the last process; guest rows stay until
@@ -1282,7 +1311,7 @@ export class AgentXDaemon {
             settings: () => this.config.situations,
             improve: () => this.config.improve,
             // The drafter: no tools, no MCP, no session (as the retro).
-            call: (input, model, system) => reviewWithClaudeCost(input, model, undefined, system),
+            call: (input, model, system) => reviewWithClaudeCost(input, model, undefined, system, "situation-draft"),
             cards: this.learnedCards,
             log: (m) => this.log(m),
           })
@@ -1901,6 +1930,7 @@ export class AgentXDaemon {
     // Idempotent registration; safe across daemon restarts in-process.
     try {
       registerAllBuiltins()
+      configureTraceFlow((id) => this.registry.getAgent(id)?.workspace)
       const n = listBuiltins().length
       this.log(`  Built-in actions: ${n} registered`)
     } catch (e: any) {
@@ -1928,6 +1958,9 @@ export class AgentXDaemon {
     // Tasks a stop-all order stopped before this restart (#1271): each
     // resumes from its plan, and the owner gets one report.
     setTimeout(() => { void this.resumeStopAll() }, 5_000).unref?.()
+    if (this.parkedRuns.length > 0) {
+      setTimeout(() => { void this.startParkedRuns() }, 5_000).unref?.()
+    }
     this.log("")
 
     // Write PID file
@@ -2120,6 +2153,7 @@ export class AgentXDaemon {
 
     // Nothing waiting for a place on the node starts now (#1521). Chat
     // messages still waiting are replayed from the inflight log on boot;
+    // agent-to-agent and mesh runs are parked for the next daemon (#2436);
     // other waiting runs are answered as interrupted.
     this.nodeEnv.stop()
     const heldForUpgrade = this.registry.admission.startHold !== null
@@ -2131,7 +2165,7 @@ export class AgentXDaemon {
         this.log(`  Could not record the queue at close for the upgrade: ${(err as Error).message}`)
       }
     }
-    if (left.kept || left.refused) this.log(`  Admission queue closed — ${left.kept} chat message(s) kept for replay on boot, ${left.refused} other run(s) answered as interrupted`)
+    if (left.kept || left.refused || left.parked) this.log(`  Admission queue closed — ${left.kept} chat message(s) kept for replay on boot, ${left.parked} run(s) parked for the next daemon, ${left.refused} other run(s) answered as interrupted`)
 
     // Drain active agent tasks before exit. Channels are already stopped, so
     // the active count can only shrink. This is what lets `systemctl restart`
@@ -2262,6 +2296,7 @@ export class AgentXDaemon {
 
     if (this.attachSweep) clearInterval(this.attachSweep)
     if (this.noticeSweep) clearInterval(this.noticeSweep)
+    if (this.planForecastTimer) clearInterval(this.planForecastTimer)
     this.sensors?.stop()
     if (this.callSweep) clearInterval(this.callSweep)
     if (this.taskRunPrune) clearInterval(this.taskRunPrune)
@@ -2595,6 +2630,8 @@ export class AgentXDaemon {
   private shutdownRequest: ShutdownRequest | null = null
   /** Runs the previous daemon left in flight (agents/resume). */
   private interruptedRuns: InterruptedRun[] = []
+  /** Runs the previous daemon parked at its queue's close (#2436). */
+  private parkedRuns: ParkedRun[] = []
   private bootTimes: number[] = []
   /** Every start on record with who stopped the one before (boot-record.ts). */
   private bootLog: BootEntry[] = []
@@ -2800,6 +2837,29 @@ export class AgentXDaemon {
     } catch (e: any) {
       this.log(`[signals] stop-all resume failed: ${e?.message ?? e}`)
     }
+  }
+
+  /** Start each run the last daemon parked at its queue's close (#2436),
+   *  oldest first, through the resumer of its origin: an agent-to-agent
+   *  answer goes to the calling agent, a mesh one back through its node.
+   *  Each run is taken from the table once, so nothing runs twice. Never
+   *  throws. */
+  private async startParkedRuns(): Promise<void> {
+    const runs = this.parkedRuns
+    this.parkedRuns = []
+    let started = 0
+    for (const p of runs) {
+      try {
+        const origin = parseOrigin(p.origin)
+        if (!origin) throw new Error("no record of how to start it")
+        await this.resumeCoordinator().resumeOne({ origin, run: parkedAsRun(p), note: PARKED_NOTE })
+        started++
+        this.log(`[parked] ${p.agentId} ${p.channel}${p.chatId ? `:${p.chatId}` : ""}: started (queued ${new Date(p.enqueuedAt).toISOString()})`)
+      } catch (e: any) {
+        this.log(`[parked] ${p.agentId} ${p.channel}: not started — ${e?.message ?? e}`)
+      }
+    }
+    this.log(`  Parked: ${started}/${runs.length} run(s) started`)
   }
 
   /** Resume, report or skip each run the last restart cut off. Never throws. */
@@ -3307,6 +3367,13 @@ export class AgentXDaemon {
       this.registry.setRouting(routing)
       const tableChanged = JSON.stringify(this.config.decisions.routing.jobModels) !== JSON.stringify(routing.jobModels)
       applied.push(tableChanged ? `decisions.routing.jobModels(${routing.jobModels.length})` : "decisions.routing")
+    }
+
+    // Session rate limit: read by the registry per run, so standalone edits to
+    // session.rateLimit apply on save even when `agents` did not change.
+    if (JSON.stringify(this.config.session?.rateLimit) !== JSON.stringify(next.session?.rateLimit)) {
+      this.registry.setSessionRateLimit(next.session.rateLimit)
+      applied.push("session.rateLimit")
     }
 
     if (!meshHandled) restartRequired.push("mesh")
@@ -4347,10 +4414,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-sonnet-5-5"
+        const res = await sideCall("deliverables", model, () => p.generate(
           [{ role: "system", content: DELIVERABLES_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-sonnet-5-5", maxTokens: 400, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 400, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4384,10 +4452,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-sonnet-5-5"
+        const res = await sideCall("owner-check", model, () => p.generate(
           [{ role: "system", content: OWNER_CHECK_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-sonnet-5-5", maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4422,16 +4491,17 @@ export class AgentXDaemon {
       settings,
       generate: async (prompt, signal) => {
         const s = this.config.requests.headlines
-        provider ??= createProvider((s?.provider ?? "claude-code") as ProviderName)
-        const res = await provider.generate(
+        const p = provider ??= createProvider((s?.provider ?? "claude-code") as ProviderName)
+        const model = s?.model ?? "claude-haiku-4-5-20251001"
+        const res = await sideCall("headline", model, () => p.generate(
           [
             { role: "system", content: "You write short card headlines. Respond with a single JSON object on one line. No prose, no code fences." },
             { role: "user", content: prompt },
           ],
           // No thinking (#3017): with the operator's effort setting a
           // one-line headline thought for ~29 s and hit the 30 s timeout.
-          { model: s?.model ?? "claude-haiku-4-5-20251001", maxTokens: 200, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 200, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4455,10 +4525,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-haiku-4-5-20251001"
+        const res = await sideCall("reply-catch", model, () => p.generate(
           [{ role: "system", content: CATCH_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-haiku-4-5-20251001", maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       say: this.log,
@@ -6160,7 +6231,7 @@ export class AgentXDaemon {
         this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
-          message: "Notices that waited for your next run are above.",
+          message: NOTICES_RUN_MESSAGE,
           notices: notes,
           context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,
@@ -6168,6 +6239,25 @@ export class AgentXDaemon {
       }
     }, 60_000)
     this.noticeSweep.unref?.()
+
+    // Plan runway (#3137): store each account's readings, forecast, and tell
+    // an agent and pm-agent once when its account runs out before its reset.
+    const forecastDb = openDb({ quiet: true })
+    if (forecastDb) {
+      const tick = () => {
+        void planForecastTick({
+          db: forecastDb,
+          node: this.config.node?.name,
+          planEnabled: planUsageSettings(this.config).enabled,
+          readAgy: Object.values(this.config.agents ?? {}).some((a) => a.tier === "antigravity-cli"),
+          running: () => this.registry.list().filter((a) => a.active > 0).map((a) => ({ id: a.id, tier: a.engineNow?.tier ?? a.tier ?? "claude-code" })),
+          notify: (agentId, text) => { if (this.registry.getAgent(agentId)) this.registry.notices.add(agentId, "plan-forecast", text) },
+          log: (m) => this.log(m),
+        }).catch((e: any) => this.log(`[plan-forecast] tick failed: ${e?.message ?? e}`))
+      }
+      this.planForecastTimer = setInterval(tick, SAMPLE_EVERY_MS)
+      this.planForecastTimer.unref?.()
+    }
   }
 
   /**
@@ -9460,6 +9550,17 @@ export class AgentXDaemon {
         this.json(res, 200, rec)
         return
       }
+      // One run as a flow (#3138): tokens, time and cost per model call and
+      // tool, from the run row and its Claude Code log. Read only.
+      //   GET /traces/:taskId/flow
+      const traceFlowMatch = req.method === "GET" && path.match(/^\/traces\/([^/]+)\/flow$/)
+      if (traceFlowMatch) {
+        if (!this.db) { this.json(res, 503, { error: "sqlite not opened" }); return }
+        const rec = getTrace(this.db, traceFlowMatch[1])
+        if (!rec) { this.json(res, 404, { error: "not found" }); return }
+        this.json(res, 200, readRunFlow(rec.task, rec.steps, (id) => this.registry.getAgent(id)?.workspace))
+        return
+      }
 
       // Per-agent self-test canary (handoff #6). Runs a minimal prompt
       // through the agent's full execution path — including any declared
@@ -9903,7 +10004,7 @@ export class AgentXDaemon {
             .catch((e: any) => { this.log(`[plan-usage] account readings failed: ${e?.message ?? e}`); return undefined })
           : undefined
         const account = new URL(req.url || "/", "http://local").searchParams.get("account") || undefined
-        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account })
+        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account, ...(isGet && { forecast: planForecastView() }) })
         const lifted = (reply.body as { lifted?: Array<{ window: string }> }).lifted
         if (lifted) this.log(`  Claude plan holds lifted by operator: ${lifted.map((s) => s.window).join(", ") || "none active"}`)
         this.json(res, reply.status, reply.body)
@@ -10544,20 +10645,25 @@ export class AgentXDaemon {
           }
           const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
           if (!turn?.taskId) { this.json(res, 403, { error: "no running turn matches this call: use the agentx_job_state tool from inside your run" }); break }
+          // A wait with no time it can read is looked at again in an hour
+          // (#3258): say so, while the run can still give the time.
+          const noUntil = state.state === "waiting" && !dueAt
+            ? ` No until it can read${state.until ? ` in "${state.until}"` : ""}: the job is looked at again in ${DEFAULT_STATE_WAIT_MS / 60_000} minutes. If it waits longer, call again with until as an ISO time.`
+            : ""
           // Another job a batched wake listed (#2891): written on that job,
           // not on this run's.
           const listedId = typeof body.jobId === "string" ? body.jobId.trim() : ""
           if (listedId) {
             const why = this.jobWake ? this.jobWake.stateListed(listedId, turn.agentId, state, turn.taskId) : "jobs are off on this node"
             if (why) { this.json(res, 400, { error: why }); break }
-            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}. State this run's own job too, without a jobId.` })
+            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}.${noUntil} State this run's own job too, without a jobId.` })
             break
           }
           this.registry.recordJobState(turn.taskId, state)
           if (state.state === "waiting") {
             this.delegations.markWaiting(turn.taskId, { on: state.on, ...(dueAt ? { dueAt } : {}) })
           }
-          this.json(res, 200, { ok: true, state, note: `Recorded: this run ends with the job ${describeJobState(state)}. Whoever asked hears it with your answer.` })
+          this.json(res, 200, { ok: true, state, note: `Recorded: this run ends with the job ${describeJobState(state)}.${noUntil} Whoever asked hears it with your answer.` })
           break
         }
 

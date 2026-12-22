@@ -375,6 +375,8 @@ export class VoiceTalkService {
       } else if (e.type === "timing") {
         if (this.actionLog) appendActionClocks(e.row, this.actionLog, log)
       } else if (e.type === "acted" && e.error) log(`action refused: ${e.error}`)
+      // One per step of the agent's own (#3612); never what the screen says.
+      else if (e.type === "effect") log(`${e.n}. effect: ${e.effect}`)
       else if (e.type === "replanned") log(`replanning: ${e.reason}`)
       else if (e.type === "error") log(`error: ${e.error}`)
       else if (e.type === "end") log(`ended (${e.reason})`)

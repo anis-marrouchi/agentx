@@ -135,6 +135,11 @@ describe("Settings › General", () => {
     expect(html).toContain("1 active")
     expect(html).toMatch(/data-disclosure="general-advanced" data-state="closed"/)
   })
+  it("shows each agent's display name only, with its id in the tooltip (#2557 W5)", () => {
+    const html = renderGeneral()
+    expect(html).toMatch(/<a [^>]*title="@dev-session"[^>]*>Dev Session<\/a>/)
+    expect(html).not.toMatch(/>@(?:<!-- -->)?dev-session</)
+  })
   it("puts the approval badge under the name below 640 px and beside it above (friction note 1)", () => {
     const html = renderGeneral()
     expect(html).toContain("mt-1 flex sm:hidden")

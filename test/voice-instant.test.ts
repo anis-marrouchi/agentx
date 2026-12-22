@@ -76,6 +76,10 @@ describe("instantCommand (#3382)", () => {
     ["press Sign in", { kind: "click", target: "sign in" }],
     ["clique sur Envoyer", { kind: "click", target: "envoyer" }],
     // #3597: page steps, maximize, keys by name, editing.
+    ["Keep scrolling.", { kind: "scroll", text: "down 8" }],
+    ["keep on scrolling down", { kind: "scroll", text: "down 8" }],
+    ["continue scrolling up please", { kind: "scroll", text: "up 8" }],
+    ["continue à défiler", { kind: "scroll", text: "down 8" }],
     ["scroll down slowly", { kind: "scroll", text: "down 3" }],
     ["Scroll up a bit, please.", { kind: "scroll", text: "up 3" }],
     ["scroll down a page", { kind: "scroll", text: "down 25" }],

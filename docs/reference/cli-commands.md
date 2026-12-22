@@ -1425,6 +1425,15 @@ How the pull requests written by the Codex trial ended.
 | `--list` | — | Show each pull request. |
 | `--json` | — | Raw JSON output. |
 
+### `agentx usage side-calls`
+
+Tokens of the daemon's small model calls (classifier, checks, headlines), per day and site.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--days <n>` | `1` | How many days back. |
+| `--json` | — | Print the rows as JSON. |
+
 ## serve
 
 `agentx serve`: Run agentx as an MCP server for AI editors (Claude Code, Cursor, Windsurf, etc.).
@@ -3739,6 +3748,21 @@ Show one trace with its full ordered step log. For a new Claude Code conversatio
 | `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
 | `--json` | — | Emit JSON. |
 
+### `agentx trace flow [taskId]`
+
+Draw one run as a flow: what woke it, what filled the prompt of its first model call, each model call with its tokens, time and cost, the tools each call used, and the reply. It ends with checks that the calls add up to what AgentX recorded for the run. With `--check`, count how many of the newest runs add up exactly. Reads the trace database and the agents' Claude Code logs; changes nothing. Guide: [See where a run spends its tokens](../jobs/run-flow.md).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current folder | Working directory; holds `agentx.json`, which names each agent's workspace. |
+| `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
+| `--json` | — | Emit JSON (with `--check`, the report). |
+| `--sources` | — | Under each box, say where its numbers come from. A cost shown as `~$` is an estimate. |
+| `--check` | — | Check the newest runs instead of drawing one. Exits 1 when any run does not add up. |
+| `--since <since>` | `7d` | With `--check`: from when (`24h`, `7d`, or an ms epoch). |
+| `--limit <n>` | `100` | With `--check`: how many runs, newest first. Each run reads a log, so keep it small on a busy machine. |
+| `--agent <id>` | — | With `--check`: one agent's runs only. |
+
 ### `agentx trace replay <taskId>`
 
 Re-run a recorded task against the current agent config.
@@ -5043,6 +5067,24 @@ Turn typing back on. Takes the same `--ip`, `--user` or `--fp` as `block`.
 | `--channel <name>` | `exec` | Channel name the task runs under, as a channel adapter would set it. Decides the session profile, see [Lean sessions](./config-agents.md#lean-sessions). |
 | `--chat-id <id>` | a fresh one | Chat id for the session, so repeated runs share a history. |
 | `--profile <full\|lean>` | — | Session profile for this run's channel, overriding `session.profileByChannel`. |
+
+## bench (advanced)
+
+### `agentx bench freeze <label>`
+
+Freeze a window's runs as a named baseline that later benchmarks compare against. Runs are grouped by agent, trigger and fresh or resumed. For each group it records the run count and the median and p90 of the call-1 prompt, input-side tokens (input + cache read + cache write), output, turns and time. For each group with enough runs it freezes a fixed list of cases, spread from the smallest run to the largest. A run becomes a case only if its calls add up exactly to its run row (the check of [`agentx trace flow`](#agentx-trace-flow-taskid)); otherwise the nearest run is tried. Reads the trace database and the agents' Claude Code logs and changes neither. Writes `<out>/<label>/baseline.json` and `cases.json` once: a frozen label is never overwritten without `--force`. The cases point at real runs, so the folder stays on the machine. **Advanced.**
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--since <date>` | required | Window start, a UTC date (`2026-12-02`) or ISO time. Included. |
+| `--until <date>` | required | Window end. Not included. |
+| `--per-group <n>` | `5` | Cases per group. |
+| `--min-runs <n>` | `20` | Runs a group needs to get cases. Smaller groups are described but get "not enough cases". |
+| `--cwd <cwd>` | current folder | Working directory; holds `agentx.json`, which names each agent's workspace. |
+| `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
+| `--out <dir>` | `.agentx/bench` | Where baselines are kept, relative to cwd. |
+| `--force` | — | Overwrite a label that is already frozen. |
+| `--summary` | — | Print a summary you can post publicly (markdown): tokens, calls and time per group. It has no spend and no run ids. |
 
 ## chat (advanced)
 

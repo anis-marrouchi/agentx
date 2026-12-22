@@ -290,8 +290,8 @@ export function liveSessionFactory(o: {
       ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
       : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
-    // Gemini sees the front window (#3624), unless voice.live.screen is off.
-    const screenFeed = gemini && cfg.voice.live.screen !== false ? o.screenFeed : undefined
+    // Gemini sees the front window (#3624) only with voice.live.screen on (#3693).
+    const screenFeed = gemini && cfg.voice.live.screen ? o.screenFeed : undefined
     return new LiveSession(socket, {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }

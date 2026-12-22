@@ -15,7 +15,8 @@ You need:
 
 - a Mac with Apple Silicon (M1 or newer) or an Intel chip, and macOS 12.3 or newer. Check **Apple menu → About This Mac**;
 - Node.js 22.19 or newer, up to 26 (see [Install Node.js](../requirements.md#install-node-js-for-the-demo));
-- a connection to an AI model for your agent: a signed-in Claude Code, or a model API key. This is the only account you need. Voice itself needs no account and no key on this page;
+- a connection to an AI model for your agent: a signed-in Claude Code, or a model API key. On macOS 14 or newer this is the only account you need: voice itself needs no account and no key on this page;
+- on macOS 12 or 13, a cloud speech key as well, such as [ElevenLabs](../requirements.md#option-a-elevenlabs). The speech model on this page needs macOS 14 or newer;
 - about 500 MB of free disk space for the speech model, on top of Apple's tools.
 
 Every Terminal step on this page uses `npx agentix-cli`, so you don't need anything else installed. If you installed AgentX globally (`npm install -g agentix-cli@latest`), you can type `agentx` in place of `npx agentix-cli`.
@@ -77,7 +78,9 @@ If the install prints `ffmpeg was not found`, you can ignore it on this page: Pa
 
 ## Step 4: Get the speech model, with no account
 
-AgentX Voice can turn your speech into text on the Mac itself with **Parakeet**, which is built into the app. It needs no account, no key, no Python and no FFmpeg. It understands 25 European languages, including English and French, but **not Arabic**. If you speak Arabic, use [ElevenLabs](../requirements.md#option-a-elevenlabs) (any Mac) or [local Whisper](../requirements.md#option-b-local-whisper) (Apple Silicon only) instead.
+**On macOS 12 or 13, skip this step.** Parakeet does not load there. Set up [ElevenLabs](../requirements.md#option-a-elevenlabs) instead (any Mac), or [local Whisper](../requirements.md#option-b-local-whisper) (Apple Silicon only), then go on to Step 5.
+
+AgentX Voice can turn your speech into text on the Mac itself with **Parakeet**, which is built into the app and needs macOS 14 or newer. It needs no account, no key, no Python and no FFmpeg. It understands 25 European languages, including English and French, but **not Arabic**. If you speak Arabic, use [ElevenLabs](../requirements.md#option-a-elevenlabs) (any Mac) or [local Whisper](../requirements.md#option-b-local-whisper) (Apple Silicon only) instead.
 
 1. **Terminal:** download Parakeet now (483 MB), so your first question does not wait for it:
 
@@ -157,7 +160,7 @@ That is Orbit's first example. From now on, hold **Option–Space** from any app
    ~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local status
    ```
 
-   It shows `parakeet: installed`.
+   It shows `parakeet: installed`. On macOS 12 or 13 it shows `parakeet: not available`, and your speech goes through the key you set up instead.
 3. **Terminal:** run:
 
    ```sh

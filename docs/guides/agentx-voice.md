@@ -24,7 +24,7 @@ You need:
 - AgentX installed, with the daemon running and at least one agent (see [Install AgentX](../install.md) and [Create your first agent](../first-agent.md));
 - a microphone (the one built into your Mac is fine).
 
-Speech to text (turning your voice into words) runs through ElevenLabs if you have a key, or on your Mac otherwise. On an Intel Mac, "on your Mac" means the Parakeet model, which AgentX Voice downloads the first time; local Whisper needs Apple Silicon. See [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies) to set one up. Answers use the free Mac voices unless you choose ElevenLabs.
+Speech to text (turning your voice into words) runs through ElevenLabs if you have a key, or on your Mac otherwise. On an Intel Mac, "on your Mac" means the Parakeet model, which AgentX Voice downloads the first time and which needs macOS 14 or newer; local Whisper needs Apple Silicon. So an Intel Mac on macOS 12 or 13 needs a cloud speech key. See [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies) to set one up. Answers use the free Mac voices unless you choose ElevenLabs.
 
 ## Install and first run
 
@@ -235,8 +235,8 @@ For local transcription on Apple silicon, follow the [Whisper installation and a
 | Setting | What it does |
 |---|---|
 | **Speech to text** | **Automatic** (ElevenLabs when a key is set, this Mac otherwise), **ElevenLabs**, or **On this Mac**, which keeps your voice on the Mac |
-| **On-this-Mac engine** | **Whisper (mlx-whisper)**, the default, knows every language including Arabic. **Parakeet (downloads 483 MB)** is much faster but has no Arabic. It downloads the first time you pick it, and Whisper answers until it is ready. See [Speech to text on this Mac](../dashboard/voice.md#speech-to-text-on-this-mac) |
-| **End of a hands-free turn** | How the app hears that you have finished when you are not holding a key. **Voice detection (Silero)**, the default, tells your voice apart from background noise. **Volume** stops when the room goes quiet |
+| **On-this-Mac engine** | **Whisper (mlx-whisper)**, the default, knows every language including Arabic. **Parakeet (downloads 483 MB)** is much faster but has no Arabic and needs macOS 14 or newer. It downloads the first time you pick it, and Whisper answers until it is ready. See [Speech to text on this Mac](../dashboard/voice.md#speech-to-text-on-this-mac) |
+| **End of a hands-free turn** | How the app hears that you have finished when you are not holding a key. **Voice detection (Silero)**, the default, tells your voice apart from background noise. **Volume** stops when the room goes quiet. An Intel Mac before macOS 26 always uses **Volume** |
 | **Default voice provider** | The provider for agents set to **Default** |
 
 ## Talking to agents
@@ -556,6 +556,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 - **`agentx desktop status` says two or more copies are installed:** only the copy it names starts at login. Move the others to the Bin, so Spotlight and the permission settings show one AgentX Voice.
 - **`agentx desktop install` says "AgentX Voice needs macOS 12.3 or newer":** this Mac runs an older macOS. Update macOS in **System Preferences › Software Update**, or talk to your agents from the AgentX phone app.
 - **`agentx desktop install` says "Building AgentX Voice failed":** the lines above it show the compiler error. **Terminal:** run `xcode-select --install` to update Apple's command-line tools, then run the install again.
+- **Intel Mac: "speech to text on an Intel Mac before macOS 14 needs a cloud key":** add an ElevenLabs key (see [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies)). Parakeet does not load on macOS 12 or 13.
 - **Intel Mac: "speech to text on an Intel Mac needs a cloud key":** add an ElevenLabs key (see [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies)), or wait for the Parakeet model to finish downloading, then ask again.
 - **No AgentX icon in the menu bar:** **Terminal:** run `agentx desktop status`. If it says it isn't running, run `agentx desktop start`. If it isn't installed, follow [Install and first run](#install-and-first-run).
 - **The app opens again right after you quit it:** it was installed before Quit kept it closed, and its login item still restarts it after every exit. `agentx desktop status` and `agentx doctor` warn about this. **Terminal:** run `agentx desktop install` again once. To close it for now, run `agentx desktop stop`.

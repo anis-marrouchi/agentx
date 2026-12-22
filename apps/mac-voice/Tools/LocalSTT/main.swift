@@ -1,6 +1,6 @@
 // agentx-voice-local: the on-device models of AgentX Voice, from a terminal.
 //
-//   agentx-voice-local status                 what is installed, and where
+//   agentx-voice-local status                 what is installed and loads, and where
 //   agentx-voice-local fetch vad|parakeet|all download and verify
 //   agentx-voice-local transcribe <wav>...    Parakeet; one JSON line per file
 //   agentx-voice-local turn <wav>             where a hands-free turn would end,
@@ -37,6 +37,21 @@ func wavSamples(_ path: String) -> [Float] {
     return Parakeet.samples(wav: d)
 }
 
+/// "installed" only when the model really loads here: files that check out
+/// can still be in a format this Mac's Core ML refuses (#3696).
+func state(_ m: LocalModel) -> String {
+    guard m.isSupported else {
+        return "not available, \(ModelStore.StoreError.needsMacOS(m.name, m.minMacOS).localizedDescription)"
+    }
+    guard m.isInstalled else { return "not installed" }
+    do {
+        if m.name == ModelStore.vad.name { _ = try SileroVAD.loadModel() } else { _ = try Parakeet.loaded() }
+        return "installed"
+    } catch {
+        return "downloaded but does not load, \(error.localizedDescription)"
+    }
+}
+
 // One line at a time even into a pipe, so progress shows as it happens.
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -45,7 +60,7 @@ switch args.first {
 case "status":
     for m in ModelStore.all {
         let mb = Double(m.totalBytes) / 1_000_000
-        print("\(m.name): \(m.isInstalled ? "installed" : "not installed") (\(String(format: "%.1f", mb)) MB) \(m.directory.path)")
+        print("\(m.name): \(state(m)) (\(String(format: "%.1f", mb)) MB) \(m.directory.path)")
     }
 
 case "fetch":

@@ -205,11 +205,14 @@ installed only after every file checked out.
   microphone. `TurnEnd.swift` turns the scores into "speaking" and
   "ended" (1.2 s of non-speech after at least 0.25 s of speech, with
   hysteresis), so a noisy room neither ends a turn nor holds it open.
-  Without the model, the same struct runs the old volume threshold.
+  Without the model, the same struct runs the old volume threshold. On an
+  Intel Mac the model needs macOS 26: before that its first prediction
+  fails, and on macOS 12 it crashes the app (#3699), so it is never loaded.
 - **Parakeet TDT 0.6B v3** (`Parakeet.swift`, 483 MB, CC-BY-4.0):
   preprocessor, encoder, decoder and joint models from FluidInference's
   Core ML export, decoded greedily in Swift. 25 European languages; no
-  Arabic. `LocalSTT.swift` never makes a turn wait for the download or the
+  Arabic. The model needs macOS 14 (`minMacOS` in `ModelStore.swift`); an
+  older Mac never downloads it. `LocalSTT.swift` never makes a turn wait for the download or the
   first load (about 30 s, cached by Core ML); mlx-whisper answers meanwhile.
 
 `agentx-voice-local` (built next to the app from the same sources) fetches

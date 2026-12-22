@@ -6,7 +6,7 @@ import { homedir, release, tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
-import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
+import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, helperBuildArgs, installedHelper, intelSpeechNote, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
 import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
 import { copyAppBundle } from '@/desktop/app-build'
 import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
@@ -95,7 +95,7 @@ desktop.command('install').description('build, install, and start voice and comp
     // A login item gets launchd's bare PATH, where local Whisper cannot find ffmpeg.
     const ffmpeg = findOnPath('ffmpeg', process.env.PATH || '', isNativeExecutable)
     // Local Whisper (MLX) runs on Apple Silicon only; an Intel Mac transcribes in the cloud (#3673).
-    if (process.arch !== 'arm64') console.warn('Intel Mac: speech to text uses ElevenLabs (key in ~/.agentx/elevenlabs-key.txt) or the on-device Parakeet model. Local Whisper needs Apple Silicon.')
+    if (process.arch !== 'arm64') console.warn(intelSpeechNote(release()))
     else if (!ffmpeg && !process.env.AGENTX_VOICE_PATH) console.warn('ffmpeg was not found. Local Whisper transcription needs it: install ffmpeg (for example brew install ffmpeg), then rerun this install.')
     // Compile in a temporary directory: npm installations may be read-only.
     const stage = mkdtempSync(join(tmpdir(), 'agentx-desktop-'))

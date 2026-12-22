@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, type AppDeps, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
-import { macInstalledApps, macWindowVerb, resolveApp, resolveProfile } from "../src/computer-use/apps"
+import { macAppBehind, macInstalledApps,macWindowVerb, resolveApp, resolveProfile } from "../src/computer-use/apps"
 import type { Presence } from "../src/voice/presence"
 
 const INSTALLED = ["Adobe Photoshop 2025", "ChatGPT", "DaVinci Resolve", "Freeform", "Google Chrome", "Google Chrome Canary", "Photo Booth", "Safari", "1Password"]
@@ -176,6 +176,14 @@ describe("POST /computer action app (#3413)", () => {
     expect((await setup({ apps: null }).call({ app: "Freeform" })).status).toBe(501)
     expect((await setup().call({ app: "Freeform", do: "explode" })).status).toBe(400)
   })
+})
+
+it("macAppBehind asks the warm helper; no app behind is null (#3633)", async () => {
+  const sent: string[][] = []
+  const says = (behind: string) => async (argv: string[]) => { sent.push(argv); return { error: null, out: { ok: true, app: "AgentX", behind } } }
+  expect(await macAppBehind("AgentX", says("Google Chrome"))).toBe("Google Chrome")
+  expect(await macAppBehind("AgentX", says(""))).toBeNull()
+  expect(sent[0]).toEqual(["front", "--skip", "AgentX"])
 })
 
 describe("macWindowVerb through the warm helper (#3597)", () => {

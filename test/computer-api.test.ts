@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, MAX_DOWN_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, scrollFront, settleScreen } from "../src/computer-use/act"
+import { NO_SERVE_VERB } from "../src/computer-use/resident"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { onWheelTurned } from "../src/computer-use/wheel"
 import { wheelTimings } from "../src/voice/live/session"
@@ -321,6 +322,39 @@ describe("scrollDelta", () => {
     expect(scrollDelta("up a bit")).toMatchObject({ dy: 80, lines: 2 })
     expect(scrollDelta("to the top")).toMatchObject({ dy: 40000, lines: 1000 })
     expect(scrollDelta("bottom")).toMatchObject({ dy: -40000, lines: 1000 })
+  })
+})
+
+describe("scrollFront (#3633)", () => {
+  const run = async (replies: { error: string | null; out: Record<string, unknown> }[], text = "down 5") => {
+    const sent: string[][] = []
+    let older = 0
+    const err = await scrollFront(text, async (argv) => { sent.push(argv); return replies.shift()! }, async () => { older++; return null })
+    return { err, sent, older }
+  }
+  const moved = (changed: boolean | null) => ({ error: null, out: { ok: true, scrolled: true, changed } })
+
+  it("is one helper call when the page moves, or when that cannot be told", async () => {
+    for (const changed of [true, null]) {
+      const r = await run([moved(changed)])
+      expect(r).toEqual({ err: null, older: 0, sent: [["glide", "--dx", "0", "--dy", "-200", "--settle", "1.2"]] })
+    }
+  })
+
+  it("tries once lower down, then says nothing moved", async () => {
+    const second = await run([moved(false), moved(true)])
+    expect(second.err).toBeNull()
+    expect(second.sent[1]).toContain("--lower")
+    const never = await run([moved(false), moved(false)])
+    expect(never.err).toMatch(/nothing moved there/)
+    expect(never.sent).toHaveLength(2)
+  })
+
+  it("takes the older way only when the wheel did not turn", async () => {
+    expect((await run([{ error: NO_SERVE_VERB, out: {} }])).older).toBe(1)
+    expect((await run([{ error: "no window in front to scroll", out: { ok: false } }])).older).toBe(1)
+    const stopped = await run([{ error: "the helper stopped (exit 3) during glide", out: {} }])
+    expect(stopped).toMatchObject({ older: 0, err: expect.stringContaining("helper stopped") })
   })
 })
 

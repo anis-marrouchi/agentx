@@ -125,7 +125,7 @@ function AgentItem({ agent: a, org, busy, onHold }: { agent: StateAgent; org?: O
       id={"agent-" + a.id}
       muted={!waiting && !isOn}
       lead={<span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-[11px] font-semibold text-muted-foreground">{initials(name)}</span>}
-      name={<a href={open} className="font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{name}<span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">@{a.id}</span></a>}
+      name={<a href={open} title={name !== a.id ? "@" + a.id : undefined} className="font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{name}</a>}
       meta={<>
         {node?.title && <><span>{node.title}</span><span aria-hidden="true">·</span></>}
         <EngineLogo tier={a.tier} /><span>{engineName(a.tier)}</span>

@@ -10,6 +10,7 @@ import { buildAgentContext } from "../src/agents/context"
 import { OpenAIProvider } from "../src/agent/providers/openai"
 import { handleOpenAICompat, type OpenAICompatDeps } from "../src/daemon/openai-compat"
 import { daemonConfigSchema } from "../src/daemon/config"
+import { AgentRegistry } from "../src/agents/registry"
 
 class FakeRes extends EventEmitter {
   status = 0
@@ -210,5 +211,30 @@ describe("daemonConfigSchema rateLimit and responseFormat", () => {
     expect(cfg.session.rateLimit).toEqual({ maxPerMinute: 30, maxPerHour: 300 })
     expect(cfg.agents.bench.responseFormat).toBe("json_object")
     expect(cfg.agents.bench.rateLimit).toEqual({ maxPerMinute: 60, maxPerHour: 600 })
+  })
+
+  it("prefers live config over boot-time state.def in resolveTaskResponseFormat after setConfig", () => {
+    const bootCfg = daemonConfigSchema.parse({
+      node: { id: "test", name: "Test" },
+      agents: {
+        bench: { name: "Bench", workspace: "/tmp/bench", tier: "orchestrator" },
+      },
+    })
+    const nextCfg = daemonConfigSchema.parse({
+      node: { id: "test", name: "Test" },
+      agents: {
+        bench: { name: "Bench", workspace: "/tmp/bench", tier: "orchestrator", responseFormat: "json_object" },
+      },
+    })
+    const registry = Object.assign(Object.create(AgentRegistry.prototype), {
+      config: bootCfg,
+      agents: new Map([["bench", { id: "bench", def: { ...bootCfg.agents.bench }, activeTasks: 0 }]]),
+      pendingTiers: new Map(),
+      log: () => {},
+    }) as any
+
+    expect(registry.resolveTaskResponseFormat({ agentId: "bench", message: "hi" })).toBeUndefined()
+    registry.setConfig(nextCfg)
+    expect(registry.resolveTaskResponseFormat({ agentId: "bench", message: "hi" })).toEqual({ type: "json_object" })
   })
 })

@@ -14,7 +14,8 @@ import {
 import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
-import { scrollChecked } from "@/computer-use/act"
+import { scrollChecked, scrollFront } from "@/computer-use/act"
+import { residentCall } from "@/computer-use/resident"
 import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
 import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
@@ -115,6 +116,9 @@ export async function helperFrontmostApp(): Promise<string | null> {
 export function forgetFrontmostApp(): void { frontCache = null }
 
 async function askFrontmostApp(): Promise<string | null> {
+  // The warm helper (#3633); an older one starts a process for `focused`.
+  const front = await residentCall(["front"])
+  if (!front.error && front.out.app) return String(front.out.app)
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
     const app = (JSON.parse(stdout).app as string) || null
@@ -253,12 +257,13 @@ export class PresenceHost {
       this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
+    const scrollOlder = (text: string) => scrollChecked(text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) })
     const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
       // The app in front's own window, never the orb (#3488).
       : cmd.kind === "window" ? { error: await (this.deps.windowVerb ?? macWindowVerb)(front, cmd.verb) }
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
       // Over the front window, checked that it moved (#3410).
-      : cmd.kind === "scroll" ? { error: await scrollChecked(cmd.text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) }) }
+      : cmd.kind === "scroll" ? { error: await (this.deps.screen?.act ? scrollOlder(cmd.text) : scrollFront(cmd.text, residentCall, () => scrollOlder(cmd.text))) }
       : await act({ action: "open", target: cmd.target })
     const ms = Date.now() - t0
     this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)

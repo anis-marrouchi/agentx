@@ -356,7 +356,8 @@ describe("a Gemini live talk", () => {
       feeds.push(f)
       return { start: () => { f.started = true }, stop: () => { f.stopped = true } }
     }
-    const make = liveSessionFactory({ config: () => onGemini, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed })
+    const shared = cfg({ jobs: { live: { provider: "gemini" } }, live: { screen: true } })
+    const make = liveSessionFactory({ config: () => shared, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed })
     const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
     expect(await s.start()).toBe(true)
     expect(made.sent[0].system_instruction).toContain(GEMINI_SCREEN_RULE)
@@ -371,17 +372,22 @@ describe("a Gemini live talk", () => {
     expect(made.of("input.video.append")).toHaveLength(1)
   })
 
-  it("#3624: voice.live.screen off means no feed and no screen line", async () => {
+  it("#3693: with no setting the screen is not sent, and screen commands still run", async () => {
     let made!: FakeGemini
     let feeds = 0
-    const off = cfg({ jobs: { live: { provider: "gemini" } }, live: { screen: false } })
-    expect(off.voice.live.screen).toBe(false)
-    expect(onGemini.voice.live.screen).toBe(true)
-    const make = liveSessionFactory({ config: () => off, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed: () => { feeds++; return { start() {}, stop() {} } } })
+    expect(onGemini.voice.live.screen).toBe(false)
+    const ran: string[][] = []
+    const instant = async (_agent: string, words: string[]) => { ran.push(words); return { what: "minimize the window", error: null } }
+    const make = liveSessionFactory({ config: () => onGemini, instant, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed: () => { feeds++; return { start() {}, stop() {} } } })
     const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
     expect(await s.start()).toBe(true)
     expect(made.sent[0].system_instruction).not.toContain(GEMINI_SCREEN_RULE)
     expect(feeds).toBe(0)
+    made.emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize the window" } })
+    await wait(10)
+    expect(ran).toEqual([["minimize the window"]])
+    expect(made.of("function_result").find((e) => e.call_id === "s1")?.result).toBe("Done: minimize the window.")
+    expect(made.of("input.video.append")).toEqual([])
     s.stop("close_requested")
   })
 
