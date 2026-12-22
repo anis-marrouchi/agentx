@@ -302,6 +302,68 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(on.done).toEqual(["click send", "type Hello", "click delete"])
   })
 
+  // The real handleComputer, with only the screen and the hands faked.
+  const checked = async (during: { read?: () => void; field?: () => void; press?: () => void } = {}) => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const { handleComputer } = await import("../src/daemon/computer-api")
+    const pressed: string[] = [], logs: string[] = [], bodies: Record<string, unknown>[] = [], errors: string[] = []
+    const button = (id: number, label: string) => ({ id, role: "AXButton", label, rect: { x: 100, y: 100 * id, width: 80, height: 24 } })
+    const deps = {
+      isRunningTurn: () => true, allowActions: () => true, floorHeldByOther: () => null, pointer: () => NO_POINTER,
+      read: async ({ ocr }: { ocr: boolean }) => {
+        during.read?.()
+        return { app: "Safari", window: "Form", ocr, items: ["Next page", "Submit", "Send", "Delete account", "Pay now"].map((l, i) => button(i + 1, l)) }
+      },
+      scroll: async () => null, open: async (t: string) => ({ opened: t, error: null }),
+      press: async (s: { action: string; label?: string }) => { pressed.push(`${s.action} ${s.label}`); during.press?.(); return { error: during.press ? "the helper was ended" : null } },
+      text: { field: async () => { during.field?.(); return null }, typeHere: async (t: string) => { pressed.push(`type ${t}`); return { error: null } },
+        zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null },
+      log: () => {},
+    }
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, (m) => logs.push(m), {
+      frontmostApp: async () => "Safari",
+      computer: async (_id, body) => {
+        bodies.push(body)
+        const r = await handleComputer(deps as any, "POST", body)
+        errors.push(String((r.body as { error?: string }).error ?? ""))
+        return r
+      },
+    })
+    const say = (words: string) => h.instant("a", instantCommand(words, () => null) as any)
+    return { say, pressed, logs, bodies, errors }
+  }
+
+  it("#3756: spoken words reach the real computer checks: a plain click and typing are done", async () => {
+    const t = await checked()
+    expect(await t.say("click Next page")).toMatchObject({ error: null })
+    expect(await t.say("type hello")).toMatchObject({ error: null })
+    expect(t.pressed).toEqual(["click Next page", "type hello"])
+  })
+
+  it.each(["click Submit", "click Send", "click Delete account", "click Pay now"])("#3756: \"%s\" is not pressed at once: it needs a yes, so the agent's turn asks", async (words) => {
+    const t = await checked()
+    expect(await t.say(words)).toBeNull()
+    expect(t.pressed).toEqual([])
+    expect(t.errors[0]).toMatch(/commits something: ask the person/)
+    // The voice never vouches for a yes itself.
+    expect(t.bodies.every((b) => !("confirmed" in b))).toBe(true)
+  })
+
+  it("#3756: a stop while the screen is being read presses and types nothing, and is not handed on", async () => {
+    const { heldInput } = await import("../src/daemon/held-input")
+    const stop = () => { void heldInput.release("stop said") }
+    const click = await checked({ read: stop })
+    expect(await click.say("click Next page")).toMatchObject({ error: "stopped" })
+    expect(click.pressed).toEqual([])
+    const type = await checked({ field: stop })
+    expect(await type.say("type hello")).toMatchObject({ error: "stopped" })
+    expect(type.pressed).toEqual([])
+    // Stopped mid-press: whatever the helper says, the agent does not press again.
+    const mid = await checked({ press: stop })
+    expect(await mid.say("click Next page")).toMatchObject({ error: "stopped" })
+    expect(mid.pressed).toEqual(["click Next page"])
+  })
+
   it("a click that changed nothing is said, never handed to the agent to press again (#3612)", async () => {
     const on = await host(true)
     expect(await on.h.instant("a", { kind: "click", target: "play again", what: "click play again" }))

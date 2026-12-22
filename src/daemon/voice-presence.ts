@@ -6,6 +6,7 @@
 import { execFile } from "child_process"
 import { promisify } from "util"
 import type { DaemonConfig } from "@/daemon/config"
+import { heldInput } from "@/daemon/held-input"
 import { askSeat, getSeatMode } from "@/decisions/seat"
 import {
   PRESENCE_MODE_SEAT, asksToBeShown, presenceModeQuestions, presenceModeState, toPresence,
@@ -217,8 +218,14 @@ export class PresenceHost {
     if (cmd.kind === "type" || cmd.kind === "click") {
       if (!this.deps.computer) return null
       const body = cmd.kind === "type" ? { agentId, action: "type", text: cmd.text } : { agentId, action: "click", target: cmd.target }
+      const stops = heldInput.stops
       const r = await this.deps.computer(agentId, body)
       const ms = Date.now() - t0
+      // The person stopped it: never handed on, or the agent would do it.
+      if (r.status !== 200 && heldInput.stops !== stops) {
+        this.log(`[presence] ${agentId} instant ${cmd.what} stopped after ${ms} ms`)
+        return { error: "stopped", ms }
+      }
       // Pressed, and nothing changed (#3612): said, never handed on to be
       // pressed a second time.
       if ((r.body as { effect?: unknown } | null)?.effect === "no change") {

@@ -919,6 +919,7 @@ async function computer(
     }
     drop()
     const before = await deps.text!.field?.() ?? null
+    if (stopped()) return refuse(STOPPED)
     const t1 = now()
     const r = await deps.text!.typeHere(text)
     changed()
@@ -1286,6 +1287,7 @@ async function computer(
   if ((action === "click" || found.role === "AXButton") && riskyClick(found.label, found.role) && !confirmed) {
     return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)
   }
+  if (stopped()) return refuse(STOPPED)
   // Show where first, so the person sees what is about to be pressed.
   deps.pointer(agentId).moveTo(rect, { highlight: true })
   narrate()

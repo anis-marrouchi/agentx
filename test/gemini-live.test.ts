@@ -875,6 +875,17 @@ describe("a Gemini live talk", () => {
       expect(GEMINI_TOOL_RULES).toMatch(/click a control by its name/)
       expect(GEMINI_TOOL_RULES).toMatch(/type exact words/)
     })
+
+    it("#3756: screen claims a simple click and typing, and hand_over leaves those to it", async () => {
+      const t = await talk(async () => null)
+      const tools = t.made().sent.find((e) => e.event_type === "interaction.create").tools as { name: string; description: string }[]
+      const of = (name: string) => tools.find((x) => x.name === name)!.description
+      expect(of("screen")).toMatch(/click a button, link or field by its name/)
+      expect(of("screen")).toMatch(/type exact words where the cursor is/)
+      expect(of("screen")).toMatch(/For anything else on the screen, use hand_over/)
+      expect(of("hand_over")).toMatch(/except one quick screen command \(such as 'click Submit' or 'type hello'\), which goes to screen/)
+      t.s.stop("close_requested")
+    })
   })
 
   describe("#3476 live-25cfd3e1: \"stop\" cancels the running work at once", () => {
