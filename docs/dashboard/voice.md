@@ -1632,7 +1632,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 
 | Say | What happens | Needs `allowActions` |
 |---|---|---|
-| "back", "forward", "next tab", "previous tab", "new tab", "reload", "zoom in", "zoom out", "go to top", "go to bottom" | Presses the matching shortcut in the app in front | Yes |
+| "back", "forward", "next tab", "previous tab", "first tab", "new tab", "reload", "zoom in", "zoom out", "reset the zoom", "go to top", "go to bottom" | Presses the matching shortcut in the app in front. "First tab" presses Command–1 and "reset the zoom" presses Command–0, as browsers use them; another app may use those keys for something else | Yes |
 | "press left", "move right", "up arrow", "swipe down" | Presses that arrow key in the app in front, for example to play a game. "move up" and "move down" scroll instead | Yes |
 | "press command shift 4", "hit control c", "press escape", "press page down" | Presses the keys you name, in the app in front. A combination needs a modifier (command, shift, option, control). A combination with Enter or Delete, and a shortcut that leaves or closes the app, go to the agent instead. So does Mail's Send shortcut (command shift D): the agent asks for your yes first | Yes |
 | "select all", "copy", "cut", "paste", "undo", "redo" | Presses the matching shortcut in the app in front. "Select all, copy" (two different shortcuts) goes to the agent | Yes |

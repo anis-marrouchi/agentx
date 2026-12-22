@@ -86,6 +86,9 @@ export const LIVE_INSTRUCTIONS =
   "When a task's result arrives, tell it plainly; a result can come in parts, tell each new part without repeating. Never invent figures or status."
 
 const OPEN_MS = 10_000
+/** A message Qwen refused goes again after this long, this many times (#3597). */
+const RESEND_MS = 700
+const RESENDS = 3
 
 /**
  * The voice model inside a Live session. session.update must name it
@@ -109,6 +112,8 @@ export class QwenLive {
   /** Why it ended, once known: the server's session.closed reason, ours, or an error. */
   private closedReason: string | null = null
   private done = false
+  /** Messages sent, by event id: a refusal names the one it is about. */
+  private texts = new Map<string, { content: string; resends: number }>()
 
   constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
 
@@ -153,7 +158,8 @@ export class QwenLive {
           return
         }
         if (ev.type === "error") {
-          const err = errorOf(ev, (s) => this.mask(s))
+          if (settled && this.resend(ev)) return
+          const err = errorOf(ev, (s) => this.mask(s), settled)
           if (!settled) { fail(err); this.close(); return }
           this.on.error?.(err.message)
           // A client error keeps the connection open; a server error ends it.
@@ -186,8 +192,23 @@ export class QwenLive {
    *  task Qwen never handed over goes this way: commentary without a
    *  delegation id is taken and never said, and a made-up id is refused
    *  with CONFLICT (live endpoint 12-03); this one is said. */
-  sendText(content: string): void {
-    this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
+  sendText(content: string): void { this.text(content, RESENDS) }
+
+  private text(content: string, resends: number): void {
+    const id = this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
+    this.texts.set(id, { content, resends })
+  }
+
+  /** Qwen refuses a message (invalid_value) that comes while it makes up its
+   *  own reply, after the person's words and before its first one, and takes
+   *  the same message a moment later (live endpoint 12-22, #3597). */
+  private resend(ev: any): boolean {
+    const t = ev.error?.code === "invalid_value" ? this.texts.get(ev.error.event_id) : undefined
+    if (!t?.resends) return false
+    this.texts.delete(ev.error.event_id)
+    setTimeout(() => { if (this.isOpen) this.text(t.content, t.resends - 1) }, RESEND_MS).unref?.()
+    this.on.note?.("refused a message while it made up its reply: sent again")
+    return true
   }
 
   close(): void {
@@ -227,8 +248,10 @@ export class QwenLive {
     this.on.closed?.(this.closedReason ?? fallback)
   }
 
-  private send(ev: Record<string, unknown>): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ ...ev, event_id: eventId() }))
+  private send(ev: Record<string, unknown>): string {
+    const event_id = eventId()
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ ...ev, event_id }))
+    return event_id
   }
 
   /** Takes the key out of any text before it is shown or logged. */
@@ -257,11 +280,11 @@ function parse(data: unknown): any {
 
 /** The Live reference documents the error shape but not a rate-limit code,
  *  so a limit is recognised by its code or message words. */
-function errorOf(ev: any, mask: (s: string) => string): QwenLiveError {
+function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
   const code = String(ev.error?.code ?? "")
   const msg = mask(String(ev.error?.message ?? "unknown error"))
   if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
   if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
-  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused the settings: ${msg}`, "config")
+  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config")
   return new QwenLiveError(`Qwen Live failed: ${msg}`, "server")
 }
