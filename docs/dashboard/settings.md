@@ -196,6 +196,9 @@ The key goes to this machine's `.env` as `QWEN_LIVE_API_KEY`, and `agentx.json` 
 With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 1. Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
+   - **Start talking at the ready sound.** The orb listens from your press, while the talk is still connecting ("Listening. Still connecting…"). What you say is kept in the orb and is sent, from your first word, as soon as the talk is open. Nothing from before the press is recorded.
+   - **Changed your mind?** Press again, or press Escape on the orb, while it connects: the talk does not open and what you said is dropped.
+   - **The talk does not open.** If you held the orb, what you said goes on turn by turn. After a quick tap nothing is kept, and the orb says why.
 2. Ask a real question or for something to be done. The voice hands it to the agent at once, says a short line such as "Let me check", and tells you the agent's answer from its first sentence on, while the agent finishes. If you are talking when an answer comes in, the voice waits until you stop.
    - **A late answer is named first** (Qwen Live and Gemini Live, [#3346](https://github.com/anis-marrouchi/agentx/issues/3346)). If you have moved on to something else by the time the answer comes in, the voice first gives a short name for what it answers, such as "About the deploy:", and then tells it. The log shows `answer is late (exchange … asked it, now …)`.
    - **An urgent answer goes first.** The agent can mark an answer urgent by starting it with `URGENT: <why>`, but only when waiting would cause harm or a yes is needed before a deadline. That answer waits for you to stop talking, but not for the voice to finish what it is saying, and it goes ahead of anything else waiting to be said. The log shows `answer is urgent (…): it goes first, after the person`.

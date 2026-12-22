@@ -61,7 +61,7 @@ function page(opts = {}) {
   if (opts.liveStart) {
     bridge.liveStart = () => (calls.push(["liveStart"]), opts.liveStart())
     for (const k of ["liveAudio", "liveStop"]) bridge[k] = (...a) => calls.push([k, ...a])
-    for (const k of ["onLiveAudio", "onLiveSaid", "onLiveFlush", "onLiveEnd"]) bridge[k] = (cb) => (on[k] = cb)
+    for (const k of ["onLiveAudio", "onLiveSaid", "onLiveFlush", "onLiveEnd", "onLiveCall"]) bridge[k] = (cb) => (on[k] = cb)
   }
   // The ring tone (#2523, orb-ring.js): on or off, in order.
   const rings = []
@@ -940,9 +940,12 @@ test("#2796: let go while live failed to open: the reason is shown, nothing is r
   answer({ ok: false, note: "Qwen Live refused the key. I'll carry on turn by turn." })
   await settle()
   assert.equal(p.calls.filter((c) => c[0] === "begin").length, 0)
-  assert.equal(p.mic.requests.length, 0)
   assert.equal(p.state(), "idle")
   assert.match(p.text(), /refused the key/)
+  p.mic.requests[0].grant() // the microphone opens too late
+  await settle()
+  assert.equal(p.mic.stopped, 1)
+  assert.equal(p.recorders.length, 0)
 })
 
 test("#2796 follow-up: with Qwen Live on, one quick tap opens a live talk (no hold)", async () => {
@@ -968,9 +971,146 @@ test("#2796 follow-up: with the classic engine a tap still records nothing", asy
   p.els.orb.listeners.pointerdown(at(10, 10))
   p.els.orb.listeners.pointerup(at(10, 10))
   await settle()
+  p.mic.requests[0].grant()
+  await settle()
   assert.equal(named(p, "begin").length, 0)
-  assert.equal(p.mic.requests.length, 0)
+  assert.equal(p.mic.stopped, 1, "the microphone is closed again")
+  assert.equal(p.recorders.length, 0)
   assert.equal(p.state(), "idle")
+})
+
+// --- Listening from the press ---
+
+/** A talk that opens when the test says so. */
+function slow() {
+  const answers = []
+  const p = page({ liveStart: () => new Promise((r) => answers.push(r)) })
+  return { p, open: (r = { ok: true }) => answers.shift()(r) }
+}
+const say = (p, v, i = 0) => p.audio.procs[i].onaudioprocess({ inputBuffer: { getChannelData: () => Float32Array.from([v]) } })
+const heard = (p) => named(p, "liveAudio").map((c) => new Int16Array(c[1])[0])
+
+test("words said while the talk opens reach it first, in order, and not before it is open", async () => {
+  const { p, open } = slow()
+  assert.equal(p.mic.requests.length, 0, "no microphone before the press")
+  p.on.onTalk("start")
+  assert.equal(p.mic.requests.length, 1, "the microphone opens at the press")
+  p.mic.requests[0].grant()
+  await settle()
+  assert.equal(p.cues.at(-1), "ready")
+  assert.match(p.text(), /Listening/)
+  say(p, -0.25)
+  say(p, -0.5)
+  p.on.onTalk("stop")
+  assert.deepEqual(heard(p), [], "nothing leaves the page while the talk opens")
+  open()
+  await settle()
+  say(p, -1)
+  assert.deepEqual(heard(p), [-8192, -16384, -32768])
+  assert.equal(p.mic.requests.length, 1)
+  assert.equal(p.cues.filter((c) => c === "ready").length, 1)
+  assert.equal(p.mic.stopped, 0)
+})
+
+test("a second press or Escape while the talk opens cancels it and drops what was heard", async () => {
+  const ways = {
+    key: (p) => p.on.onTalk("start"),
+    press: (p) => p.els.orb.listeners.pointerdown(at(10, 10)),
+    escape: (p) => p.els.orb.listeners.keydown({ key: "Escape", preventDefault() {} }),
+  }
+  for (const [name, cancel] of Object.entries(ways)) {
+    const { p, open } = slow()
+    p.on.onTalk("start")
+    p.mic.requests[0].grant()
+    await settle()
+    say(p, -0.5)
+    p.on.onTalk("stop")
+    cancel(p)
+    assert.equal(named(p, "liveStop").length, 1, name)
+    assert.equal(p.mic.stopped, 1, name)
+    assert.equal(p.state(), "idle", name)
+    open() // the answer crosses the cancel
+    await settle()
+    assert.deepEqual(heard(p), [], name)
+    assert.equal(named(p, "begin").length, 0, name)
+    // The next press is a new talk with none of the old words.
+    p.on.onTalk("start")
+    p.mic.requests[1].grant()
+    await settle()
+    open()
+    await settle()
+    say(p, -1, 1)
+    assert.deepEqual(heard(p), [-32768], name)
+  }
+})
+
+test("cancelled before the microphone opened: it is closed as soon as it does", async () => {
+  const { p } = slow()
+  p.on.onTalk("start")
+  p.on.onTalk("start")
+  p.mic.requests[0].grant()
+  await settle()
+  assert.equal(p.mic.stopped, 1)
+  assert.equal(p.audio.procs.length, 0)
+  assert.ok(!p.cues.includes("ready"))
+})
+
+test("a blocked microphone stops the opening talk and says so", async () => {
+  for (const held of [true, false]) {
+    const { p, open } = slow()
+    p.on.onTalk("start")
+    if (!held) p.on.onTalk("stop")
+    p.mic.requests[0].deny("NotAllowedError")
+    await settle()
+    assert.equal(named(p, "liveStop").length, 1)
+    open({ ok: false, note: "" }) // what the app answers to that stop
+    await settle()
+    assert.equal(p.state(), "idle")
+    assert.match(p.els.title.textContent, /microphone is blocked/)
+    assert.equal(p.mic.requests.length, 1, "not asked twice")
+  }
+})
+
+test("the talk does not open while still held: the take keeps the words since the press", async () => {
+  const { p, open } = slow()
+  p.on.onTalk("start")
+  p.mic.requests[0].grant()
+  await settle()
+  p.recorders[0].ondataavailable({ data: new Blob(["first words "]) })
+  open({ ok: false, note: "" })
+  await settle()
+  assert.equal(p.recorders.length, 1, "the same recording goes on")
+  assert.equal(p.mic.requests.length, 1)
+  p.recorders[0].ondataavailable({ data: new Blob(["and the rest"]) })
+  p.on.onTalk("stop")
+  await settle()
+  assert.equal(Buffer.from(named(p, "final")[0][1]).toString(), "first words and the rest")
+  assert.equal(p.mic.stopped, 1)
+  assert.deepEqual(heard(p), [])
+})
+
+test("let go, then the talk fails to open: the words said go on turn by turn", async () => {
+  const { p, open } = slow()
+  p.on.onTalk("start")
+  p.mic.requests[0].grant()
+  await settle()
+  p.recorders[0].ondataavailable({ data: new Blob(["open the report"]) })
+  p.on.onTalk("stop")
+  open({ ok: false, note: "The live link did not open." })
+  await settle()
+  assert.equal(Buffer.from(named(p, "final")[0][1]).toString(), "open the report")
+  assert.equal(p.state(), "thinking")
+  assert.equal(p.mic.stopped, 1)
+})
+
+test("an agent's call opens the microphone only once its talk is open", async () => {
+  const { p, open } = slow()
+  p.on.onLiveCall()
+  await settle()
+  assert.equal(p.mic.requests.length, 0)
+  open()
+  await settle()
+  assert.equal(p.mic.requests.length, 1)
 })
 
 test("#2796 follow-up: a drag never opens a live talk", async () => {
