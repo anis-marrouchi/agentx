@@ -2,7 +2,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { resolve } from "path"
 import { recordAnswered } from "./answered"
 import { answerLines, buildChoices, draftFor, isNoChoice, resolveAnswer, type CardChoices } from "./choices"
-import { cronGoalLines, isRetroOrigin, numberLines, sourceConsentLines, originLines, RETRO_NONE, retroApproved, retroCheckLines, retroLines, type CardOrigin } from "./origin"
+import { cronGoalLines, isRetroOrigin, numberLines, sourceConsentLines, originLines, publishStopLines, RETRO_NONE, retroApproved, retroCheckLines, retroLines, type CardOrigin } from "./origin"
 import { cardRuleBreak, FOLLOWUP_KINDS, followupBudgetRefusal, plainCardBreak, type FollowupKind } from "./screen-gate"
 import { countPlainRefusal } from "./plain-count"
 import { parseVersion, type VersionRef } from "@/precedents/version-ref"
@@ -627,6 +627,7 @@ export function verdictMessage(card: DecisionCard): string {
   if (card.origin?.kind === "reminder") lines.push(...originLines(card.origin, card.status === "decided" && card.verdict === "yes"))
   if (card.origin?.kind === "number") lines.push(...numberLines(card.origin, card))
   if (card.origin?.kind === "source-consent") lines.push(...sourceConsentLines(card.origin, card))
+  if (card.origin?.kind === "publish-stop") lines.push(...publishStopLines(card.origin, card))
   if (retro || check) {
     // Compare ignoring whitespace so a dashboard that only reflows the draft
     // does not resend the whole draft as the operator's note.

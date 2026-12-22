@@ -17,7 +17,7 @@ const BRANCHES_MAX = 4
 const WHOSE = "(?:[\\w-]+['’]s|[Hh]is|[Hh]er|[Tt]heir)"
 /** Says that something was put in front of the owner. "Then shown to X" is a
  *  plan, and "shown to work" is no showing. */
-const SHOWN = new RegExp([
+export const SHOWN = new RegExp([
   `\\b[Oo]n ${WHOSE} screen\\b`,
   "(?<!\\b(?:then|be|not|never|once|when|until|before|after|if) )\\b(?:[Ss]hown|[Ss]howed|[Pp]resented) to (?:[A-Z]|him\\b|her\\b|them\\b|the owner\\b)",
   `\\b[Ww]aiting for ${WHOSE} (?:words?|answer|yes|approval|decision)\\b`,
@@ -37,8 +37,8 @@ export interface BriefRecords {
   unread: readonly string[]
 }
 
-const day = (at: number) => new Date(at).toISOString().slice(0, 10)
-const plain = (text: string) => text
+export const day = (at: number) => new Date(at).toISOString().slice(0, 10)
+const plain =(text: string) => text
   .replace(/<!--[\s\S]*?-->/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`>|#]+/g, " ").replace(/\s+/g, " ").trim()
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
@@ -53,17 +53,17 @@ const stated = (text: string) => text.split("\n")
 const ownWords = (words: string) => words.replace(/"[^"]{1,160}"|“[^”]{1,160}”|(?<!\w)'[^']{1,160}'(?!\w)/g, (q) => " ".repeat(q.length))
 
 /** The words of a comment from the sentence `at` matches in, quoted. */
-function quote(text: string, at: RegExp): string {
+export function quote(text: string, at: RegExp): string {
   const words = plain(stated(text))
   const hit = at.exec(ownWords(words))?.index ?? 0
   const start = hit < QUOTE_MAX / 2 ? 0 : Math.max(words.lastIndexOf(". ", hit) + 1, hit - QUOTE_MAX / 2)
   return `"${clip(words.slice(start).trim(), QUOTE_MAX).replace(/"/g, "'")}"`
 }
 
-interface Shown { record: WorkRecord; comment: ResumeComment }
+export interface Shown { record: WorkRecord; comment: ResumeComment }
 
 /** The newest showing on each issue: issues the message names first. */
-function lastShown(b: BriefRecords): Shown[] {
+export function lastShown(b: Pick<BriefRecords, "named" | "records">): Shown[] {
   const isNamed = (r: WorkRecord) => b.named.some((n) => n.number === r.ref.number && n.change === r.ref.change)
   return b.records.flatMap((record) => {
     const comment = newest(record.comments.filter((c) => SHOWN.test(ownWords(plain(stated(c.text))))))
@@ -85,7 +85,7 @@ function namesDay(text: string, at: number): boolean {
 /** The newest later comment that decides on what was shown: on the same
  *  issue, or on another one when it names the day it was shown. A comment of
  *  that same day carries the date anyway, so there it proves nothing. */
-function answerTo(shown: Shown, records: readonly WorkRecord[]): ResumeComment | undefined {
+export function answerTo(shown: Shown, records: readonly WorkRecord[]): ResumeComment | undefined {
   return newest(records.flatMap((r) => r.comments.filter((c) =>
     c.at > shown.comment.at && DECIDED.test(firstWords(c.text)) && (r === shown.record || (day(c.at) !== day(shown.comment.at) && namesDay(firstWords(c.text), shown.comment.at))))))
 }

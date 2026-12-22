@@ -24,6 +24,7 @@ An agent does most of its work on its own. Only the actions below stop and wait 
 | Add a **lesson to the shared wiki** | Nothing is written until you approve it. |
 | **Reply in a watched WhatsApp chat** | The draft waits; nothing is sent until you approve it. A rule can allow short acknowledgements without asking. See [Watch a WhatsApp chat](watch-whatsapp.md). |
 | Pick up a **request of yours that was not finished** | It is only handed back to the agent when you say yes. See [Keep track of what you asked for](open-requests.md). |
+| **Publish a version you have not approved**, on a project you listed | The merge or push is refused until you say yes to that version. Off until you list a project. See [Stop an unapproved version from going live](publish-stop.md). |
 
 Everything else, the agent does **without asking**: replying in chat, posting comments, changing issues, editing files in its folder, running commands, and calling the tools and services you connected to it. A rule in an agent's instructions, such as "send nothing", is something the agent is told, not a lock.
 

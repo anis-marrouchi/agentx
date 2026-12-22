@@ -12,6 +12,9 @@ export function recordCardVersion(store: WorkVersionStore, card: DecisionCard): 
   // Also from a mesh peer, so it is checked again here.
   const named = card.version ? parseVersion(card.version) : null
   if (!named?.ok) return
+  // A stopped publish asks by itself (src/publish-stop): only its answer
+  // counts, else the stop would become one more version that waits.
+  if (card.origin?.kind === "publish-stop" && card.status !== "decided") return
   store.shown({ ...named.value, maker: card.raised_by, at: Date.parse(card.created_at), card: card.id })
   if (card.status !== "decided" || !card.verdict || !card.decided_at) return
   store.answer({

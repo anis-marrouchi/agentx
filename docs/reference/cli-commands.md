@@ -3698,12 +3698,17 @@ Show the block a brief would be given, without starting a run (ref: `owner/repo#
 
 ### `agentx precedents counts`
 
-The weekly counts (approximate).
+The weekly counts (approximate), with how many [publishes were stopped](../jobs/publish-stop.md).
 
 | Flag | Default | What it does |
 |---|---|---|
 | `--since <date>` | 7 days ago | From this date (YYYY-MM-DD). |
+| `--until <date>` | now | Up to this date, not included (YYYY-MM-DD). |
 | `--json` | — | As JSON. |
+
+### `agentx precedents compare <approved> <other>`
+
+List what differs between two versions of a page: headings, words, images, animations, prices, links. Each is a file or a web address.
 
 ### `agentx precedents export`
 
