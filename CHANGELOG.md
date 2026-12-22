@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.480.0](https://github.com/anis-marrouchi/agentx/compare/v0.479.0...v0.480.0) (2026-12-22)
+
+
+### Features
+
+* **computer:** hold several keys with the mouse, steer, and stop at once ([#3718](https://github.com/anis-marrouchi/agentx/issues/3718)) ([#3722](https://github.com/anis-marrouchi/agentx/issues/3722)) ([aa62617](https://github.com/anis-marrouchi/agentx/commit/aa6261760f40fb4fbdfd5d45348088e2ba3ff12f))
+
+
+### Bug Fixes
+
+* **jobs:** record a job state for JSON-only agents ([#3719](https://github.com/anis-marrouchi/agentx/issues/3719)) ([#3720](https://github.com/anis-marrouchi/agentx/issues/3720)) ([3edd499](https://github.com/anis-marrouchi/agentx/commit/3edd49941b6e04d01e373ef5cf7d948379c09214))
+
 ## [0.479.0](https://github.com/anis-marrouchi/agentx/compare/v0.478.0...v0.479.0) (2026-12-22)
 
 
