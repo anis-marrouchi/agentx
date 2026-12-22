@@ -832,7 +832,8 @@ export class AdmissionQueue {
   /** By priority, then age. Within the places one agent's runs hold, a run
    *  close to its dropAt goes first: a stream of higher runs would
    *  otherwise keep it out until it is dropped. Other agents' places do
-   *  not move. */
+   *  not move. Interim (#3288): the lanes issue replaces this rule with
+   *  proper aging. */
   private ordered(): Entry[] {
     const rank = (p: AdmissionPriority) => PRIORITY_ORDER.indexOf(p)
     const list = [...this.waiting].sort((a, b) => rank(a.priority) - rank(b.priority) || a.enqueuedAt - b.enqueuedAt || a.seq - b.seq)
