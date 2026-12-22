@@ -17,12 +17,12 @@ The live branch is the project's default branch, usually `main`.
 | You said yes to another version | Refused. You get one card, with the links to both versions. |
 | You said no to this version | Refused, with your words. The agent has to change it. |
 | Nothing was ever shown to you | It goes live. One line is written in the log. |
-| The merge request, or the pushed commits, name no issue | Refused, with no card. The agent has to write the issue in the description or the commit message. |
-| The records cannot be read | It goes live, and is logged as **unchecked**. |
+| The merge request, or the pushed commits, name no issue | Refused, with no card. The agent has to write the issue in the description, or add a commit whose message names it. |
+| The records cannot be read | It goes live, and is logged as **unchecked**. A merge request you were already asked about stays refused. |
 
 "On record" means the issues that the merge request names, and the issues linked to them. See [Record which version you approved](/jobs/work-versions).
 
-Once a card waits for you, the merge stays refused until you answer it. The agent cannot clear it by editing the merge request, for example by naming another issue.
+Once you were asked about a merge request on a card, only your yes lets it pass. A no, or a card that ran out with no answer, keeps it refused, and a new version is asked on a new card. The agent cannot clear this by editing the merge request, for example by naming another issue.
 
 A version gets one card, however often the agent tries. A new commit is a new version, so it is asked again.
 
@@ -76,7 +76,9 @@ Some projects go live with a command that sends files, such as `rsync` or a host
 
 3. **In a terminal:** restart the daemon with `agentx daemon restart`.
 
-A command matches when it runs the same tool and has all the other words you wrote, in any order. So `vercel --prod` also covers `npx vercel --yes --prod`, and does not cover `vercel` alone. Keep each entry short.
+A command matches when it runs the same tool and has all the other words you wrote, in any order. So `vercel --prod` also covers `npx vercel --yes --prod`, and does not cover `vercel` alone.
+
+Keep each entry short: only the tool and its words. Leave out what stands in front, such as `cd site &&`, `sudo` or `NODE_ENV=production`, and use no quotes. The entry `npm run deploy` also covers `cd site && NODE_ENV=production npm run deploy`. An entry that could never match is refused when AgentX reads the settings, and the message says what to write.
 
 The table above applies to these commands. The version is the commit (the saved state in git) that the folder is on, with the content of the files it changed. When that commit came from a merge request, your yes on the merge request counts.
 
@@ -110,6 +112,8 @@ It checks the merge and push commands an agent runs in its shell: `glab mr merge
 - a merge made through a connected tool instead of a command;
 - built files that no longer match the commit. Git usually leaves the build folder out, so AgentX cannot see that it is old or was edited by hand;
 - a deploy command that is not in your list, or that is inside a script you did not list;
+- a listed command after `sudo` with options, such as `sudo -u www rsync`;
+- a push, or a deploy that no merge request made, when you said no and the agent then makes a new commit that names another issue. Only a merge request is remembered;
 - an earlier change that goes live in the same deploy. AgentX checks the change that the folder's last commit came from;
 - a merge request that named the wrong issue from the start. AgentX reads the issue that is named, and nothing there was shown to you;
 - a command whose project or merge request is worked out while it runs, for example in a loop. It is logged as **unchecked**;
@@ -128,8 +132,9 @@ To close these gaps, protect the live branch on GitLab or GitHub too.
 ## If something is wrong
 
 - **A merge was not stopped:** look in the daemon log for `publish stop`. The line gives the reason. With no line, the project is not in the list, or the merge request does not go to the live branch.
-- **"No issue is named":** AgentX cannot tell which work the merge request or the push belongs to. Write the issue in the description of the merge request, or in the commit message of a push, for example `Closes #7`. A number in the branch name is not enough.
+- **"No issue is named":** AgentX cannot tell which work the merge request or the push belongs to. Write the issue in the description of the merge request, for example `Closes #7`. For a push or a deploy, add a commit whose message names the issue. A commit that is already pushed does not need to be rewritten. A number in the branch name is not enough.
 - **A deploy was not stopped:** look for `publish stop` in the daemon log. With no line, the command does not match your list, or the folder belongs to another project. With **unchecked**, the line says what could not be worked out.
+- **"Would never match a command":** an entry in `deploy` has more than the tool and its words. Shorten it, for example to `npm run deploy`.
 - **"Changes that are not committed" and the agent changed nothing:** a file made by a tool is in the folder. Commit it, or add it to `.gitignore`.
 - **"Not read" with 401 or 403:** the agent's token may not read that project or that issue.
 - **You said yes in a chat and it is still refused:** your yes was not saved on this version. Answer the card, or ask the agent to record your words.

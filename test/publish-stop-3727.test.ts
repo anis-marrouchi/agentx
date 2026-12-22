@@ -3,7 +3,7 @@ import type Database from "better-sqlite3"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { DEFAULT_CARD_SETTINGS, decideCard, listCards, readCard } from "../src/approvals/cards"
+import { DEFAULT_CARD_SETTINGS, decideCard, expireCards, listCards, readCard } from "../src/approvals/cards"
 import { createPublishStop } from "../src/daemon/publish-stop-wiring"
 import { AgentXDaemon } from "../src/daemon/index"
 import { recordGateEvent, gateEventsSince } from "../src/gates/events"
@@ -202,6 +202,7 @@ describe("versions on record", () => {
     const push = change({ ref: `${SITE}@main`, work: undefined, text: "New page", branch: "main", url: "" })
     const said = await stop({ locate: async () => ({ change: push, forge: forge() }) }).check("git push", dir, "coder")
     expect(said).toContain("no issue is named in the commit message")
+    expect(said).toContain("Way out: add a commit whose message names the issue")
   })
 
   it("taking the issue out, or naming another one, does not clear a stop that waits for the owner", async () => {
@@ -217,6 +218,37 @@ describe("versions on record", () => {
     mr = change({ text: "", branch: "work" })
     decideCard(dir, card.id, "yes", { now: NOW + 1000 })
     expect(await merge()).toBeNull()
+  })
+
+  // #3750: only a yes ends a stop, not a no or a card that ran out.
+  it.each([
+    ["a no, then a new commit", "no", NEXT],
+    ["a yes, then a new commit", "yes", NEXT],
+    ["a card that ran out, same commit", "expired", HEAD],
+  ])("naming another issue does not clear the stop after %s", async (_, end, head) => {
+    await merge()
+    const first = pending()[0]
+    if (end === "expired") expireCards(dir, Date.parse(first.expires) + 1000)
+    else decideCard(dir, first.id, end as "yes" | "no", { now: NOW + 1000 })
+    expect(pending()).toEqual([])
+    issues[`${PAGES}9`] = issue(9, "Something else")
+    mr = change({ text: `For ${PAGES}#9`, head })
+    const said = (await merge())!
+    expect(said).toContain("the owner has not said yes to this version")
+    expect(await merge()).toContain(pending()[0].id)
+    expect(pending()).toMatchObject([{ version: { hash: head } }])
+    expect(said).toContain(`approval card ${pending()[0].id}`)
+    decideCard(dir, pending()[0].id, "yes", { now: NOW + 2000 })
+    expect(await merge()).toBeNull()
+  })
+
+  it("a no stands when the files cannot be compared", async () => {
+    await merge()
+    decideCard(dir, pending()[0].id, "no", { note: "keep the draft", now: NOW + 1000 })
+    approve({ ...DRAFT, work: `${PAGES}#7` })
+    const unreadable = forge({ fileHashes: async () => { throw new Error("too many") } })
+    expect(await merge(stop({}, unreadable))).toContain("keep the draft")
+    expect(pending()).toEqual([])
   })
 
   it("the stop's own waiting card is not a version shown to the owner", async () => {

@@ -60,6 +60,15 @@ export function readPublishes(command: string, cwd: string, deploys: readonly st
   return out
 }
 
+const ON_SERVER = "a deploy that runs on the server"
+
+/** A listed command that does not even match itself, such as
+ *  `cd site && npm run deploy`: it would never stop anything. */
+export function neverMatches(rule: string): boolean {
+  const { commands, unchecked } = readPublishes(rule, "/", [rule])
+  return !commands.some((c) => c.kind === "deploy") && !unchecked.includes(ON_SERVER)
+}
+
 /** Kept across a line and the shells it starts. */
 interface Line { deploys: readonly string[]; ran?: string }
 
@@ -107,7 +116,7 @@ function read(command: string, cwd: string, out: PublishReading, depth: number, 
         if (nested) read(words[at + 1].text, dir, out, depth + 1, line)
         else {
           deploy = readDeploy(words, dir, line)
-          if (deploy && tool === "ssh") out.unchecked.push("a deploy that runs on the server")
+          if (deploy && tool === "ssh") out.unchecked.push(ON_SERVER)
           else if (deploy && !dirKnown) out.unchecked.push("the folder of the deploy is not written out")
           else if (deploy) out.commands.push(deploy)
           const found = readTool(tool, words.slice(1), dir)

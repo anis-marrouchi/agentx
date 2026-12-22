@@ -138,25 +138,29 @@ export class PublishStop {
         unread.push(`its files (${errorText(e)})`)
       }
     }
+    const asked = this.askedCards(change, published)
     const works = named.length ? named : change.work ? [{ id: change.work }] : []
     let decision = decidePublish({
       versions: versions(), published, named: named.map((w) => w.ref), records,
     })
     // A refusal stands on what was read; a pass does not, nor does a refusal
-    // that may only come from files that were not compared.
-    if (unread.length && (decision.pass || !filesRead)) decision = { pass: true, checked: false, why: `not read: ${unread.join(", ")}` }
+    // that may only come from files that were not compared, unless this change
+    // was stopped before.
+    if (unread.length && (decision.pass || (!filesRead && !asked.length))) decision = { pass: true, checked: false, why: `not read: ${unread.join(", ")}` }
     // The agent that publishes can edit the text that names the issue, so a
-    // pass needs an issue in it, and no open question on this change (#3750).
+    // pass needs an issue in it. Once stopped, only a yes to this version
+    // passes: a no, or a card that ran out, does not clear the stop (#3750).
     if (decision.pass && !decision.approved) {
-      if (this.waitingCard(change, published)) decision = { pass: false, why: "the owner was asked about it on a card and has not answered", others: [], exit: { kind: "card" } }
+      if (asked.length) decision = { pass: false, why: asked.some((c) => c.status === "pending") ? "the owner was asked about it on a card and has not answered" : "it was stopped before, and the owner has not said yes to this version", others: [], exit: { kind: "card" } }
       else if (!namesIssue(change)) decision = { pass: false, why: `no issue is named in ${textOf(change)}, so what the owner said about it cannot be looked up`, others: [], exit: { kind: "name-issue" } }
     }
     return { decision, published, works, records }
   }
 
-  /** The stop's own card for this version, or for this merge request. */
-  private waitingCard(change: PublishChange, published: ReadonlySet<string>): DecisionCard | undefined {
-    return listCards(this.deps.root, "pending").find((c) => c.origin?.kind === "publish-stop"
+  /** The stop's own cards for this version, or for this merge request,
+   *  whatever became of them. */
+  private askedCards(change: PublishChange, published: ReadonlySet<string>): DecisionCard[] {
+    return listCards(this.deps.root).filter((c) => c.origin?.kind === "publish-stop"
       && ((c.version && published.has(c.version.hash)) || (change.work && c.origin.publish === change.ref)))
   }
 
@@ -270,7 +274,10 @@ function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { e
     lines.push(`Their words: "${d.exit.words}" (${d.exit.where}).`,
       "Way out: change the version as the owner says; the new one is asked on its own card. If the owner has since said yes to this same version, record their words with agentx_version and run the same command again.")
   } else if (d.exit.kind === "name-issue") {
-    lines.push(`Way out: write the issue this work belongs to in ${textOf(change)}, for example "For group/project#7", then run the same command again.`)
+    // A pushed commit keeps its message: a new one can name the issue.
+    lines.push(change.work
+      ? `Way out: write the issue this work belongs to in ${textOf(change)}, for example "For group/project#7", then run the same command again.`
+      : `Way out: add a commit whose message names the issue this work belongs to, for example "For group/project#7", then run the same command again. With no file to change, use "git commit --allow-empty".`)
   } else if (card && "id" in card) {
     lines.push(`Way out: the owner is asked once, on approval card ${card.id}. When the answer is yes, run the same command again: it passes, with nothing else to do.`)
   } else {

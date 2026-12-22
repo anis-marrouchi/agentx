@@ -662,7 +662,7 @@ Precedent cards: one line per merged pull request, closed request and founding r
 | `precedents.seedDays` | whole number (1 to 365) | `30` | How far back the first sweep reads. |
 | `precedents.briefs` | boolean | `true` | Adds the matching cards to the brief of each new run (not to scheduled jobs). |
 | `precedents.resume` | boolean | `true` | Starts a hand-off or issue work with where that work stands: what was shown, merged and left open. See [Start work from where it really stands](/jobs/resume-brief). |
-| `precedents.publishStop` | list of `group/project`, or of `{ "project", "deploy" }` | `[]` | GitLab or GitHub projects where an agent's merge or push to the live branch waits for the owner's yes to that version. The commands in `deploy`, such as `"vercel --prod"`, wait too. Empty: off. See [Stop an unapproved version from going live](/jobs/publish-stop). |
+| `precedents.publishStop` | list of `group/project`, or of `{ "project", "deploy" }` | `[]` | GitLab or GitHub projects where an agent's merge or push to the live branch waits for the owner's yes to that version. The commands in `deploy`, such as `"vercel --prod"`, wait too: write only the tool and its words, as an entry that could never match is refused. Empty: off. See [Stop an unapproved version from going live](/jobs/publish-stop). |
 
 ## `numbers`
 

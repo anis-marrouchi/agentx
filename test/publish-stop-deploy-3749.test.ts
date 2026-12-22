@@ -139,7 +139,9 @@ describe("a listed deploy command", () => {
     expect(asked.some((u) => u.includes("/commits/"))).toBe(false)
     commit("three", "Newer page")
     pushed()
-    expect(await check()).toContain("no issue is named in the commit message")
+    expect(await check()).toContain("Way out: add a commit whose message names the issue")
+    git("commit", "-qm", "For #9", "--allow-empty")
+    expect(await check()).toBeNull()
   })
 
   it("compares the content of the files it changed, and only those", async () => {
@@ -242,4 +244,14 @@ describe("the setting", () => {
       expect(read(wrong).success).toBe(false)
     }
   })
+
+  it.each(["NODE_ENV=production npm run deploy", "cd site && npm run deploy", "sudo rsync", 'rsync -e "ssh -p 22"', "npm run deploy > log", "bash -c deploy", "vercel --prod --dry-run", 'vercel "'])(
+    "refuses a deploy command that would never match, and says what to write: %s", (command) => {
+      const issues = read([{ project: SITE, deploy: ["rsync", command] }]).error!.issues
+      expect(issues).toMatchObject([{ path: ["publishStop", 0, "deploy", 1], message: expect.stringContaining("Write only the tool and its words") }])
+      expect(issues[0].message).toContain(command)
+    })
+
+  it.each([...RULES, "npm run deploy", "npx vercel --prod", "vercel --token $TOKEN", "bash deploy.sh", "git push"])("takes %s", (command) =>
+    expect(read([{ project: SITE, deploy: [command] }]).success).toBe(true))
 })

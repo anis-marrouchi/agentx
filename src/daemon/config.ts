@@ -27,6 +27,7 @@ import { isPhoneLink } from "@/notify/phone-link"
 import { situationsConfigSchema } from "@/situations/config"
 import { sensorProblems, sensorsConfigSchema } from "@/sensors/config"
 import { allowedHostJobsSchema } from "@/crons/host-jobs"
+import { neverMatches } from "@/publish-stop/command"
 
 /**
  * Load .env file into process.env (simple, no dependency).
@@ -1997,6 +1998,9 @@ export const mergeReadyConfigSchema = z.object({
   reviewers: z.array(z.string().min(1)).default([]),
 }).default({})
 const publishProject = z.string().regex(/^[\w.-]+(?:\/[\w.-]+)+$/, "write a project as group/project")
+const deployCommand = z.string().trim().min(1).refine((d) => !neverMatches(d), (d) => ({
+  message: `"${d}" would never match a command. Write only the tool and its words, such as "npm run deploy": no "cd", "sudo" or NAME=value in front, no "&&", no quotes, no "--dry-run"`,
+}))
 /** Precedent cards (#2619, src/precedents). Inert until `repos` names a
  *  repository: request cards are written either way while enabled. */
 export const precedentsConfigSchema = z.object({
@@ -2017,7 +2021,7 @@ export const precedentsConfigSchema = z.object({
    *  `vercel --prod`) wait too (#3749). Empty: off. */
   publishStop: z.array(z.union([
     publishProject,
-    z.object({ project: publishProject, deploy: z.array(z.string().trim().min(1)).default([]) }).strict(),
+    z.object({ project: publishProject, deploy: z.array(deployCommand).default([]) }).strict(),
   ])).default([]),
 }).default({})
 
