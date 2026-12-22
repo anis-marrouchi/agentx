@@ -2,6 +2,23 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.482.0](https://github.com/anis-marrouchi/agentx/compare/v0.481.0...v0.482.0) (2026-12-22)
+
+
+### Features
+
+* **admission:** one queue entry for every waiting run ([#3288](https://github.com/anis-marrouchi/agentx/issues/3288)) ([#3298](https://github.com/anis-marrouchi/agentx/issues/3298)) ([c253f3c](https://github.com/anis-marrouchi/agentx/commit/c253f3c474201997947a19bedfc67e12e4ad5b64))
+
+
+### Bug Fixes
+
+* **hub:** name the idle agents group "Off today" ([#3070](https://github.com/anis-marrouchi/agentx/issues/3070)) ([577aff3](https://github.com/anis-marrouchi/agentx/commit/577aff38213eed4650032cac9abfb97428510cdb))
+
+
+### Performance Improvements
+
+* **voice:** start the agent when a live talk opens and keep it for the talk ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3731](https://github.com/anis-marrouchi/agentx/issues/3731)) ([936ff16](https://github.com/anis-marrouchi/agentx/commit/936ff16c00b5c6434c18c54b228d4864752bd5ff))
+
 ## [0.481.0](https://github.com/anis-marrouchi/agentx/compare/v0.480.0...v0.481.0) (2026-12-22)
 
 
