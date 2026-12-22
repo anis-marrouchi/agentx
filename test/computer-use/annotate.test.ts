@@ -255,12 +255,13 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
   const overlays: AnnotateOverlay[] = []
   afterEach(() => { overlays.splice(0).forEach((o) => o.close()); dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })) })
 
-  function helper(script: string | null) {
+  // A new script can take over 100 ms to start: only a test of the limit sets a short one.
+  function helper(script: string | null, limit = 3000) {
     const dir = mkdtempSync(join(tmpdir(), "annotate-"))
     dirs.push(dir)
     const path = join(dir, "agentx-mac-helper")
     if (script !== null) { writeFileSync(path, `#!/bin/sh\n${script}\n`); chmodSync(path, 0o755) }
-    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: 300, warm: 300 })
+    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: limit, warm: limit })
     overlays.push(o)
     return o
   }
@@ -276,7 +277,7 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
   })
 
   it("a helper that never answers: refused at the time limit", async () => {
-    const r = await helper("cat >/dev/null").draw([box])
+    const r = await helper("cat >/dev/null", 300).draw([box])
     expect(r).toEqual({ error: expect.stringMatching(/did not show mark m1 within 300 ms/), ids: [] })
   })
 
@@ -284,6 +285,12 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
     const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); case "$l" in *bad*) echo "{\\"event\\":\\"refused\\",\\"id\\":\\"$id\\"}";; *) echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done`)
     expect(await o.draw([box, { ...box, id: "sun" }])).toEqual({ ids: ["m1", "sun"] })
     expect(await o.draw([box, { ...box, id: "bad" }])).toEqual({ error: expect.stringMatching(/refused mark bad/), ids: ["m2"] })
+  })
+
+  it("a helper that exits before its answer is read: the mark is shown (#3723)", async () => {
+    // The background shell keeps stdout open, so the answer always comes after the exit.
+    const o = helper(`read l; (sleep 0.05; echo '{"event":"shown","id":"m1"}') & exit 0`)
+    expect(await o.draw([box])).toEqual({ ids: ["m1"] })
   })
 
   it("one call paints filled areas first and text last; ids keep the caller's order (#3537)", async () => {
