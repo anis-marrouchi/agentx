@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.481.0](https://github.com/anis-marrouchi/agentx/compare/v0.480.0...v0.481.0) (2026-12-22)
+
+
+### Features
+
+* **voice:** stop an act task at a dialog or game over, one step when unsure ([#3726](https://github.com/anis-marrouchi/agentx/issues/3726)) ([4c171fe](https://github.com/anis-marrouchi/agentx/commit/4c171fe3c6fe9de593bd0a185193afabcd066f64)), closes [#3612](https://github.com/anis-marrouchi/agentx/issues/3612)
+
+
+### Bug Fixes
+
+* **computer:** a mark drawn just before the helper exits counts as shown ([#3723](https://github.com/anis-marrouchi/agentx/issues/3723)) ([#3724](https://github.com/anis-marrouchi/agentx/issues/3724)) ([60597e4](https://github.com/anis-marrouchi/agentx/commit/60597e4b2ff26255531d4df61084939299203814))
+
 ## [0.480.0](https://github.com/anis-marrouchi/agentx/compare/v0.479.0...v0.480.0) (2026-12-22)
 
 
