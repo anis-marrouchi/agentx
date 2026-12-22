@@ -5,7 +5,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
-import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { FAILED_PREFIX, GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { Echoes } from "../src/voice/live/side-ear"
 import { instantCommand } from "../src/voice/instant"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
@@ -70,7 +70,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -81,6 +81,8 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     unsaidMs: opts.unsaidMs,
+    ...(opts.claimEarlyMs ? { claimEarlyMs: opts.claimEarlyMs } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
     ...(opts.held ? { held: opts.held } : {}),
@@ -552,6 +554,157 @@ describe("a live talk", () => {
         expect(messages(t), ev.type).toEqual([])
         t.s.stop("test")
       }
+    })
+  })
+
+  // The old Mac re-test of 12-22: the order of events in each of its three talks.
+  describe("#3740: one request, one run, and no false \"done\"", () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const LOUD = Buffer.alloc(640, Buffer.from([0x00, 0x40]))
+    const DOME = "Nice. Now put a big dome on top."
+    const messages = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.item.create").map((e) => e.item.content[0].text)
+    /** A talk whose first request is done and told; the clock can jump. */
+    const talk = async (o: { mic: boolean; answer?: (m: string) => string }) => {
+      let skew = 0
+      const asked: string[] = []
+      const t = session({ now: () => Date.now() + skew, unsaidMs: 60_000, claimGuardMs: 60, claimEarlyMs: 30, ask: async (_a, m) => { asked.push(m); return o.answer?.(m) ?? "The base is drawn on the canvas." } })
+      await t.s.start()
+      const x = {
+        t, asked,
+        pass: (ms: number) => { skew += ms },
+        /** Everything sent and run; then a moment more, for a second run. */
+        settle: async (runs: number) => {
+          for (let i = 0; i < 80 && asked.length < runs; i++) await wait(50)
+          await wait(900); skew += 5_000; await wait(100)
+        },
+        speaks: () => { skew += 1_500; if (o.mic) t.orb.say(LOUD, true); skew += 400 },
+        heard: (w: string) => t.qwen.emit({ type: "session.input_transcript.delta", delta: w }),
+        said: (w: string) => t.qwen.emit({ type: "session.output_transcript.delta", delta: w }),
+        hands: (id: string, summary: string) => t.qwen.emit({ type: "session.delegation.created", delegation_id: id, summary }),
+      }
+      x.speaks(); x.heard("Draw a white base in the middle."); x.hands("d1", "Draw a white base")
+      await x.settle(1)
+      return x
+    }
+
+    it.each([true, false])("run 1: Qwen hands over before the words are heard: it runs once (microphone heard: %s)", async (mic) => {
+      const x = await talk({ mic })
+      x.said("The base is drawn on the canvas.")
+      x.speaks()
+      x.hands("d2", "Put a big dome on top"); x.said("Adding the big dome on top now.")
+      x.pass(700); x.heard(DOME)
+      await x.settle(2)
+      expect(x.asked).toEqual(["Draw a white base", "Put a big dome on top"])
+      // The next request, only claimed, still goes to the agent.
+      x.speaks(); x.heard("Now add two small windows."); x.said("Adding the windows now.")
+      await x.settle(3)
+      expect(x.asked.slice(2)).toEqual(["Now add two small windows."])
+      x.t.s.stop("test")
+    })
+
+    it.each([true, false])("run 2: a claim said before the words are heard counts for them (microphone heard: %s)", async (mic) => {
+      const x = await talk({ mic })
+      x.said("The base is drawn. Shall I color it, or the dome first?")
+      x.speaks()
+      x.said("Adding the big dome on top now."); x.pass(700); x.heard(DOME)
+      await x.settle(2)
+      expect(x.asked).toEqual(["Draw a white base", DOME])
+      // Qwen's own hand-over of the same words, later, does not run again.
+      x.hands("d2", "Put a big dome on top")
+      await x.settle(2)
+      expect(x.asked).toHaveLength(2)
+      x.t.s.stop("test")
+    })
+
+    it("a real answer said before the words are heard is no claim: nothing is handed over", async () => {
+      const x = await talk({ mic: true })
+      x.said("The base is drawn.")
+      x.speaks()
+      x.said("I'm well, thanks for asking."); x.pass(700); x.heard("How are you today?")
+      await wait(200)
+      expect(x.asked).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("a new request Qwen hands over before its words are heard runs, though the session took the one before", async () => {
+      const x = await talk({ mic: true })
+      x.said("The base is drawn on the canvas.")
+      x.speaks(); x.heard(DOME); x.said("Adding the big dome on top now.")
+      await x.settle(2)
+      expect(x.asked).toHaveLength(2)
+      x.speaks(); x.hands("d3", "Add two small windows"); x.pass(700); x.heard("Now add two small windows.")
+      await x.settle(3)
+      expect(x.asked).toEqual(["Draw a white base", DOME, "Add two small windows"])
+      x.t.s.stop("test")
+    })
+
+    it("run 3: what AgentX sent never comes back as the person's words", async () => {
+      const x = await talk({ mic: true })
+      x.t.s.relay("[Pointer] The pointer moved to the canvas."); await x.settle(1)
+      const own = x.t.qwen.sent.map((e) => e.content ?? e.item?.content[0].text).filter(Boolean)
+      expect(own).toHaveLength(2)
+      x.t.qwen.emit({
+        type: "session.delegation.created", delegation_id: "d2", summary: "Put a big dome on top",
+        context: { messages: [
+          { role: "user", content: "Draw a white base in the middle." },
+          { role: "user", content: own[0].replace(" ", "\n") },
+          { role: "user", content: `${own[1]} ${DOME}` },
+        ] },
+      })
+      await x.settle(2)
+      expect(x.asked[1]).toBe(`Put a big dome on top\n\nThe user said: Draw a white base in the middle. ${DOME}`)
+      x.t.s.stop("test")
+    })
+
+    const REFUSED = "API Error: Opus 5.5's safeguards flagged this message. Try another wording. "
+    it("run 3: a refused run's error text is not sent as its result, a plain failure is", async () => {
+      const t = session({ askStream: async (_a, _m, on) => { on.onText(REFUSED); throw new Error(REFUSED) } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(20)
+      const sent = t.qwen.sent.filter((e) => e.type === "session.commentary.append")
+      expect(sent).toHaveLength(1)
+      expect(sent[0]).toMatchObject({ delegation_id: "d1" })
+      expect(sent[0].content).toMatch(/run failed .*Tell the user it did not work/)
+      expect(JSON.stringify(t.qwen.sent)).not.toMatch(/API Error|safeguards/)
+      t.s.stop("test")
+    })
+
+    it("error text returned as an answer is a failure too; an answer that only quotes one is told", async () => {
+      for (const [answer, failed] of [[REFUSED, true], ["The log says API Error: 429, a rate limit.", false]] as const) {
+        const t = session({ askStream: async (_a, _m, on) => { on.onText(answer); return answer } })
+        await t.s.start()
+        t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Check" })
+        await wait(20)
+        expect(/run failed/.test(t.qwen.sent.at(-1).content), answer).toBe(failed)
+        if (!failed) expect(t.qwen.sent.at(-1).content).toBe(answer)
+        t.s.stop("test")
+      }
+    })
+
+    it("a failure after a first part goes as a message, which Qwen answers", async () => {
+      let fail!: () => void
+      const t = session({ askStream: async (_a, _m, on) => { on.onText("I found the canvas. "); await new Promise<void>((r) => (fail = r)); throw new Error("agent busy") } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(20)
+      t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+      fail()
+      await wait(100)
+      expect(messages(t).join()).toMatch(/run failed \(agent busy\)/)
+      t.s.stop("test")
+    })
+
+    it.each([["I've added a big white dome.", 1], ["Sorry, that did not work.", 0], ["Désolé, ça n'a pas marché.", 0]])("the voice says \"%s\" on a failure: told again %i time(s)", async (line, times) => {
+      const t = session({ claimGuardMs: 40, ask: async () => { throw new Error("agent busy") } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(10)
+      t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+      t.qwen.emit({ type: "session.output_transcript.delta", delta: line })
+      await wait(250)
+      expect(messages(t).filter((m) => m.startsWith(FAILED_PREFIX))).toHaveLength(times)
+      t.s.stop("test")
     })
   })
 
