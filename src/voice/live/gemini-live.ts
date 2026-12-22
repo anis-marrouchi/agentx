@@ -78,6 +78,10 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
+/** While the person has the floor or work runs, the call stays open this long
+ *  instead: closed early, Gemini did not call again and the answers waited
+ *  (live-95e667c7, #3476). Calls open up to 87 s were still taken. */
+const NEWS_OPEN_MAX_MS = 60_000
 /** News that is not a step (an answer, a relayed call) with no task_news call
  *  to take it: Gemini gets this long to call by itself, then hears the cue
  *  (#3476). In live-ab8430e8 it did not call for 80 s. */
@@ -89,10 +93,15 @@ const CUE_WAIT_MAX_MS = 5_000
 /** "Call task news now", said twice 0.3 s apart: said once after a long
  *  silence, Gemini let it pass on real talks (2026-12-22). */
 const CUE = Buffer.concat([NEWS_CUE, Buffer.alloc(9_600), NEWS_CUE])
-/** The cue goes out again after this, at most CUES_MAX times for the same
- *  news. Gemini called about 5 s after a cue; a 3 s gap only used them up. */
+/** The cue goes out again after this. Gemini called about 5 s after a cue;
+ *  a 3 s gap only used them up. */
 export const CUE_AGAIN_MS = 8_000
-const CUES_MAX = 3
+/** After CUES_FAST cues with no new answer it goes out this rarely, but it
+ *  never stops: in live-95e667c7 it did, and 20 answers were never told. */
+const CUES_FAST = 3
+export const CUE_SLOW_MS = 30_000
+/** Opens the answers that go along on another call's answer (#3476). */
+export const ALSO_NEWS = "Also not told to the user yet, from earlier work: "
 /** The cue's own transcript comes back as the person's words, 1–4 s after it
  *  was sent; words like it are the cue's for this long. */
 const CUE_HEARD_MS = 8_000
@@ -277,7 +286,7 @@ export class GeminiLive {
     if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content, sent }); return false }
     this.calls.delete(callId)
     this.keep(`Result of the work: ${content}`)
-    this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
+    this.reply(callId, "hand_over", content)
     sent?.()
     return true
   }
@@ -331,8 +340,8 @@ export class GeminiLive {
     counts.dropped = this.news.length - kept.length
     counts.steps -= counts.dropped
     this.news = kept
-    for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content, r.sent)
     if (this.newsCall && this.news.length) this.answerNews(this.newsCall.id)
+    for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content, r.sent)
     return counts
   }
 
@@ -454,7 +463,7 @@ export class GeminiLive {
     if (name === "tell_run") {
       const a = typeof args === "string" ? parse(args) ?? { message: args } : (args ?? {}) as Record<string, unknown>
       const message = String((a as any).message ?? "").trim()
-      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      const answer = (r: string) => this.reply(id, name, r)
       if (!message) { answer("Say what to tell the run."); return }
       if (!this.on.toRun) { answer("The running work cannot take messages in this talk."); return }
       this.on.toRun(message).then(answer, () => answer("Could not reach the running work."))
@@ -463,7 +472,7 @@ export class GeminiLive {
     if (name === "screen") {
       const a = typeof args === "string" ? parse(args) ?? { command: args } : (args ?? {}) as Record<string, unknown>
       const command = String((a as any).command ?? "").trim()
-      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      const answer = (r: string) => this.reply(id, name, r)
       if (!command) { answer("Say the screen command."); return }
       if (!this.on.screen) { answer(NOT_A_SCREEN_ACTION); return }
       this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
@@ -472,11 +481,7 @@ export class GeminiLive {
     if (name === "task_news") {
       if (this.news.length && !this.held) { this.answerNews(id); return }
       if (this.newsCall) this.answerNews(this.newsCall.id)
-      // Answered within NEWS_WAIT_MS even while the person speaks: a call
-      // held open until the hold ends could pass Gemini's 15–20 s limit.
-      const timer = setTimeout(() => this.answerNews(id), NEWS_WAIT_MS)
-      timer.unref?.()
-      this.newsCall = { id, timer, at: this.now() }
+      this.newsCall = { id, timer: this.newsTimer(id), at: this.now() }
       return
     }
     const a = typeof args === "string" ? parse(args) ?? { task: args } : (args ?? {}) as Record<string, unknown>
@@ -486,21 +491,50 @@ export class GeminiLive {
     this.on.delegation?.(d)
   }
 
+  /** Answers a task_news call that got no news: after NEWS_WAIT_MS, or while
+   *  the person speaks or work runs, after NEWS_OPEN_MAX_MS (#3476). */
+  private newsTimer(id: string): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      const call = this.newsCall
+      if (call?.id !== id) return
+      if ((this.held || this.working()) && this.now() - call.at + NEWS_WAIT_MS <= NEWS_OPEN_MAX_MS) { call.timer = this.newsTimer(id); return }
+      this.answerNews(id)
+    }, NEWS_WAIT_MS)
+    timer.unref?.()
+    return timer
+  }
+
+  private working(): boolean { return this.calls.size > 0 || !!this.on.working?.() }
+
+  /** Answers a call. Answers still waiting as news go along: an open call is
+   *  the sure way to Gemini, which may not ask for them (#3476). */
+  private reply(id: string, name: string, result: string): void {
+    const along = !this.held && this.news.some((n) => !n.step) ? this.news.splice(0) : []
+    if (along.length) {
+      this.cueLeft = Buffer.alloc(0)
+      this.on.note?.(`${along.length} waiting update(s) went along on the ${name} answer`)
+    }
+    // An update that already has this result in it: said once, not twice.
+    const own = along.some((n) => n.text.includes(result)) ? "" : `${result}\n${ALSO_NEWS}`
+    this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: along.length ? own + newsText(along) : result })
+    for (const n of along) n.sent?.()
+  }
+
   /** An answer waits as news and Gemini does not ask for it: at the voice's
    *  next pause the cue is mixed into its input, and it calls task_news
    *  (#3476). Steps never cue: they are told only when it asks. */
   private cueCheck(): void {
     const first = this.news.find((n) => !n.step)
-    if (!first || this.held || this.newsCall || this.cueLeft.length || this.cues >= CUES_MAX) return
+    if (!first || this.held || this.newsCall || this.cueLeft.length) return
     const at = this.now()
     const waited = at - (first.at ?? at)
-    if (waited < CUE_GRACE_MS || (this.cueAt && at - this.cueAt < CUE_AGAIN_MS)) return
+    if (waited < CUE_GRACE_MS || (this.cueAt && at - this.cueAt < (this.cues < CUES_FAST ? CUE_AGAIN_MS : CUE_SLOW_MS))) return
     if (at - this.wordAt < CUE_PAUSE_MS && waited < CUE_WAIT_MAX_MS) return
     this.cues++
     this.cueAt = at
     this.cueLeft = CUE
     this.cueWords = ""
-    this.on.note?.(`an answer waited ${waited}ms with no task_news call: cue ${this.cues} of ${CUES_MAX} sent`)
+    this.on.note?.(`an answer waited ${waited}ms with no task_news call: cue ${this.cues} sent`)
   }
 
   /** One word like the cue's with no more of it after ("Call"): the person
@@ -531,8 +565,8 @@ export class GeminiLive {
   }
 
   private addNews(content: string, sent?: () => void, task?: string): void {
-    // The first answer waiting: its cues count from here (#3476).
-    if (!this.news.some((n) => !n.step)) this.cues = 0
+    // Each new answer gets its own quick cues (#3476).
+    this.cues = 0
     this.news.push({ text: content, at: this.now(), sent, task })
     this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
@@ -546,11 +580,12 @@ export class GeminiLive {
       const waited = this.now() - Math.min(...this.news.map((n) => n.at ?? this.now()))
       this.on.note?.(`task_news answered with ${this.news.length} update(s), the oldest ${waited}ms old${askedAt ? `, the call waited ${this.now() - askedAt}ms` : ""}`)
     }
+    if (this.held) this.on.note?.(`task_news answered with no news: the person has the floor, ${this.news.length} update(s) kept`)
     // The person has the floor: the news stays for the next call (#3510).
     const told = this.held ? [] : this.news.splice(0)
     const result = this.held
       ? HELD_NEWS
-      : told.length ? newsText(told) : this.calls.size || this.on.working?.() ? STILL_RUNNING_NEWS : "Nothing new yet."
+      : told.length ? newsText(told) : this.working() ? STILL_RUNNING_NEWS : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
     // It asked: what is left of the cue is not needed.
     if (told.length) this.cueLeft = Buffer.alloc(0)

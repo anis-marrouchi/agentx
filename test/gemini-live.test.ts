@@ -195,7 +195,7 @@ describe("Gemini Live client", () => {
     g.close()
   })
 
-  it("#3510: while the person speaks, task_news is still answered within 12 s and the news is kept", async () => {
+  it("#3510, #3476: a task_news call made while the person speaks stays open and gets the news on release", async () => {
     vi.useFakeTimers()
     try {
       let made!: FakeGemini
@@ -208,13 +208,16 @@ describe("Gemini Live client", () => {
       // A second call while held: the first gets the "talking" answer, not the news.
       made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
       expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", result: HELD_NEWS })
-      // Its 12 s are up while still held: answered, not left open until release.
-      vi.advanceTimersByTime(12_000)
-      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: HELD_NEWS })
-      // After release the kept news goes to the next call.
+      // 12 s in, still held: closed now, Gemini would not call again (live-95e667c7).
+      vi.advanceTimersByTime(20_000)
+      expect(made.of("function_result").some((e) => e.call_id === "n2")).toBe(false)
       g.hold(false)
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: expect.stringContaining("Step 1: opened the page.") })
+      // A hold that never ends does not keep a call open forever.
+      g.hold(true)
       made.emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
-      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n3", result: expect.stringContaining("Step 1: opened the page.") })
+      vi.advanceTimersByTime(60_000)
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n3", result: HELD_NEWS })
       g.close()
     } finally {
       vi.useRealTimers()
@@ -253,7 +256,9 @@ describe("Gemini Live client", () => {
         made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "what version is deployed" } })
         // It calls task_news; with nothing yet the answer says to stay quiet and ask again.
         made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
-        vi.advanceTimersByTime(12_000)
+        vi.advanceTimersByTime(59_000)
+        expect(made().of("function_result")).toHaveLength(0)
+        vi.advanceTimersByTime(1_000)
         expect(made().of("function_result").at(-1)).toMatchObject({ call_id: "n1", result: STILL_RUNNING_NEWS })
         made().emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
         // The person speaks as the result lands (the log: held, then released 0.6 s later).
@@ -842,7 +847,8 @@ describe("a Gemini live talk", () => {
       expect(seen).toHaveLength(1)
       t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize this window" } })
       await wait(10)
-      expect(t.result("s1")?.result).toBe("Done: minimize the window.")
+      // The waiting update is that same result: told once.
+      expect(t.result("s1")?.result.split("Done: minimize the window.")).toHaveLength(2)
       expect(seen).toHaveLength(1)
       t.s.stop("close_requested")
     })
@@ -883,14 +889,13 @@ describe("a Gemini live talk", () => {
       await wait(650)
       expect(t.aborted).toEqual(["Scroll slowly through the feed"])
       expect(t.asked).toHaveLength(1)
-      expect(t.result("c1")?.result).toBe(STOPPED_RESULT)
-      expect(t.result("c2")?.result).toBe(STOPPED_RESULT)
+      expect(t.result("c1")?.result).toContain(STOPPED_RESULT)
+      expect(t.result("c2")?.result).toContain(STOPPED_RESULT)
       expect(t.orb.events).toContainEqual({ type: "flush" })
       expect(t.logs.join("\n")).toMatch(/stop heard: task guard-\d+ by the short path stopped 2 task\(s\) \(c1, c2\) \d+ms after the last words/)
       expect(t.logs.join("\n")).toMatch(/task c1 stopped by the person after \d+ms/)
-      t.made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
-      await wait(10)
-      expect(t.result("n1")?.result).toContain(STOPPED_SAID)
+      // "Stopped" goes along on an open call, once: no task_news needed.
+      expect(`${t.result("c1")?.result}${t.result("c2")?.result}`.split(STOPPED_SAID)).toHaveLength(2)
       t.s.stop("close_requested")
     })
 

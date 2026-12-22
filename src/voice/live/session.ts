@@ -160,6 +160,12 @@ const HOLD_MAX_MS = 8_000
 /** Gemini (#3510): after the person's words, how long the agent's steps
  *  and results wait for the voice to start its answer. */
 const REPLY_WAIT_MS = 8_000
+/** The voice's answer is over once it said no word this long. Its audio goes
+ *  on without gaps, so waiting for silence held every answer 10–26 s
+ *  (live-95e667c7, #3476). */
+const REPLY_PAUSE_MS = 1_500
+/** Its answer's first word can come this long after its audio. */
+const REPLY_WORD_MS = 3_000
 /** Longest they then wait while the voice is telling that answer. */
 const REPLY_HOLD_MS = 15_000
 /** Longest a hold lasts in all; room noise must not hold the news forever. */
@@ -1067,10 +1073,10 @@ export class LiveSession {
     const ends = [
       this.personAt + HEARING_MS,
       this.replyAt ? 0 : this.personAt + REPLY_WAIT_MS,
-      this.replyAt ? Math.min(this.lastAudioAt + TALKING_MS, this.replyAt + REPLY_HOLD_MS) : 0,
+      this.replyAt ? Math.min(this.lastAudioAt + TALKING_MS, this.line.at > this.personAt ? this.line.at + REPLY_PAUSE_MS : this.replyAt + REPLY_WORD_MS, this.replyAt + REPLY_HOLD_MS) : 0,
     ].filter((end) => end > at)
     if (this.ended || at >= cap || !ends.length) { this.releaseHold(); return }
-    // Audio that goes on moves its end later: the check then sleeps again.
+    // Audio and words that go on move its end later: the check then sleeps again.
     this.holdTimer = setTimeout(() => this.holdCheck(), Math.min(cap, Math.max(...ends)) - at)
     this.holdTimer.unref?.()
   }
