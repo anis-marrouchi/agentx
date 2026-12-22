@@ -870,7 +870,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 |---|---|---|
 | **Speech to text** | **Automatic**: ElevenLabs when a key is set, the engine on this Mac otherwise. **ElevenLabs**: the same, and the app log says so when no key is set. **On this Mac**: your voice never leaves the Mac | `voice.stt` |
 | **On-this-Mac engine** | **Whisper**: mlx-whisper, every language. **Parakeet**: faster, no Arabic, needs macOS 14 or newer, downloads 483 MB the first time. See [Speech to text on this Mac](#speech-to-text-on-this-mac) | `voice.localStt` |
-| **End of a hands-free turn** | **Voice detection**: the turn ends when you stop talking. **Volume**: the older check, which ends it when the room goes quiet. See [When a hands-free turn ends](#when-a-hands-free-turn-ends) | `voice.endOfTurn` |
+| **End of a hands-free turn** | **Voice detection**: the turn ends when you stop talking. **Volume**: the older check, which ends it when the room goes quiet. An Intel Mac before macOS 26 always uses **Volume**. See [When a hands-free turn ends](#when-a-hands-free-turn-ends) | `voice.endOfTurn` |
 | **Default voice provider** | The voice provider for agents set to **Default** | `voice.provider` |
 
 **Command–Option–V** is smart paste: it reshapes the clipboard for wherever you are typing. It runs the `agentx paste` command, so that command must work. The helper also powers [pointing, screen checks, and guided lessons](../tutorials/record-vscode.md).
@@ -904,6 +904,8 @@ After an answer, the microphone opens again by itself for a follow-up, and click
 By default the app listens with *voice detection*: a small model (Silero VAD, 0.9 MB) that tells a voice apart from a fan, a keyboard, or a busy café. Background noise then neither ends your turn early nor keeps the microphone open after you have finished. The older way, **Volume**, treats any sound louder than a fixed level as talking, so in a loud room it can keep listening long after you have finished.
 
 The model is downloaded the first time the microphone opens, into `~/.agentx/models/silero-vad-coreml` (about 1 MB, checked against a fixed checksum). Until it has arrived, and whenever it can't be loaded, the app uses the volume check instead.
+
+**On an Intel Mac, voice detection needs macOS 26 or newer.** On an older macOS the model fails, and on macOS 12 it closed the app. There the app doesn't download or load it: it uses **Volume**, and the **Speech** tab shows that. Macs with Apple Silicon keep voice detection.
 
 To change it:
 
@@ -943,7 +945,7 @@ To download the models ahead of time instead:
    ~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local fetch all
    ```
    It prints its progress and `parakeet: installed in …` when done.
-2. **Terminal:** run the same program with `status`. It loads each model to check it, so the first run can take about 30 seconds. Both models show `installed`. On macOS 12 or 13, `parakeet` shows `not available` and `fetch` does not download it.
+2. **Terminal:** run the same program with `status`. It loads each model to check it, so the first run can take about 30 seconds. Both models show `installed`. On macOS 12 or 13, `parakeet` shows `not available` and `fetch` does not download it. On an Intel Mac before macOS 26, the same is true of `vad`.
 
 In `agentx.json` the engine is `voice.localStt`: `"mlx-whisper"` (default) or `"parakeet"`.
 
@@ -1817,7 +1819,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 22. **Mac:** choose one agent from the **Agent** menu at the top of the window. Only that agent's questions are listed.
 23. **Mac:** select a question and choose **Replay**. The answer is spoken again, after anything already speaking.
 24. **Terminal:** run `curl -s 'http://127.0.0.1:18800/voice/history?limit=3'`. It prints your last three questions, each with an `answerPreview` and not the whole answer.
-25. **Terminal:** to check the on-device models, run `~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local status`. `vad: installed` appears once the microphone has been used; `parakeet: installed` once Parakeet has been chosen and downloaded, and loads on this Mac. On macOS 12 or 13 it shows `parakeet: not available`.
+25. **Terminal:** to check the on-device models, run `~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local status`. `vad: installed` appears once the microphone has been used; `parakeet: installed` once Parakeet has been chosen and downloaded, and loads on this Mac. On macOS 12 or 13 it shows `parakeet: not available`, and on an Intel Mac before macOS 26 `vad: not available`.
 26. **Mac:** click the pill so the microphone opens without a key, say a sentence with a short pause in the middle, then stop. The question is sent about a second after your last word, not during the pause.
 27. **Mac:** ask "Give me three links about macOS design.", then pick its answer in the open-requests list. The pill grows into the answer, with no second window. Once it has been spoken and you move the pointer away, it shrinks back after the time set in **Keep the answer open**.
 28. **Mac:** while that answer is open, move the pointer over it and click **Listen again**. It is spoken again from the start, and the button shows a stop square. Click it again: the voice stops.
@@ -1862,7 +1864,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **No recording:** check the microphone permission in System Settings › Privacy & Security › Microphone, and hold the shortcut while speaking.
 - **A permission is switched on in System Settings but the app still asks, after an update:** the switch belongs to an older build. **Terminal:** run `tccutil reset ScreenCapture tn.acme.agentx.voice` (or `Microphone` instead of `ScreenCapture`), switch the permission on again, then quit AgentX Voice from its menu and open it again. For the helper that `agentx desktop install` sets up, run `tccutil reset Accessibility tn.acme.agentx.helper` and `tccutil reset ScreenCapture tn.acme.agentx.helper`, then switch both on again. To stop this after every update, see [Keep permissions after an update](#keep-permissions-after-an-update).
 - **"Sorry, I didn't hear that":** transcription failed and nothing was sent. Check your ElevenLabs key, or the local Whisper program and model.
-- **A hands-free turn is sent in the middle of a sentence, or never ends:** **Terminal:** run `agentx-voice-local status` (see [Check it worked](#check-it-worked)). If `vad` is `not installed`, the app is still using the volume check: run `agentx-voice-local fetch vad`. The app log (`~/Library/Logs/agentx-voice.log`) says `Silero VAD would not load` when the model is there but broken; delete `~/.agentx/models/silero-vad-coreml` and fetch it again. To go back to the old behaviour, set **End of a hands-free turn** to **Volume**.
+- **A hands-free turn is sent in the middle of a sentence, or never ends:** **Terminal:** run `agentx-voice-local status` (see [Check it worked](#check-it-worked)). If `vad` is `not installed`, the app is still using the volume check: run `agentx-voice-local fetch vad`. If it is `not available`, this Mac can only use the volume check: hold the talk key in a loud room. The app log (`~/Library/Logs/agentx-voice.log`) says `Silero VAD would not load` when the model is there but broken; delete `~/.agentx/models/silero-vad-coreml` and fetch it again. To go back to the old behaviour, set **End of a hands-free turn** to **Volume**.
+- **The orb closes and comes back when you click it, on an Intel Mac:** voice detection crashed on macOS 12 in version 0.477.0. Update AgentX and run `agentx desktop install` again. Until then, set **End of a hands-free turn** to **Volume**.
 - **Parakeet is chosen but Whisper still answers:** the app log says why. `Parakeet needs macOS 14 or newer` means this Mac cannot load it. `Parakeet is not downloaded yet` means the 483 MB download is still running or failed (`could not be downloaded: …`); run `agentx-voice-local fetch parakeet` in Terminal to see the error. `still loading` means the first load on this Mac is under way; ask again in a minute.
 - **Parakeet answers an Arabic question in Latin letters, or with nonsense:** Parakeet has no Arabic. Set **On-this-Mac engine** back to **Whisper**, or use ElevenLabs.
 - **A model download fails with `did not match its checksum`:** the file arrived damaged or changed upstream, and was deleted. Run the fetch again; if it keeps failing, the app needs an update.

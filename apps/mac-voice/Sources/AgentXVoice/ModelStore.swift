@@ -21,13 +21,14 @@ struct LocalModel: Sendable {
     let name: String
     let repo: String
     let revision: String
-    /// The oldest macOS that can load it: "availability" in the model's metadata.json.
+    /// The oldest macOS that can run it: "availability" in the model's
+    /// metadata.json, unless it was seen failing above that.
     let minMacOS: Int
     let files: [File]
 
     func runs(onMacOS major: Int) -> Bool { major >= minMacOS }
-    /// This Mac's Core ML can load it. An older one downloads it fine, then
-    /// refuses the format (#3696).
+    /// This Mac's Core ML can run it. An older one downloads it fine, then
+    /// refuses the format (#3696) or crashes on the first prediction (#3699).
     var isSupported: Bool { runs(onMacOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion) }
 
     var totalBytes: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -61,13 +62,22 @@ enum ModelStore {
         return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".agentx/models")
     }()
 
+    /// The VAD's metadata says macOS 12, but on Intel it loads and then fails
+    /// on the first prediction: macOS 12.6 kills the app with a signal no
+    /// `catch` sees, macOS 15.8 throws. macOS 26 is the first seen working (#3699).
+    #if arch(x86_64)
+    private static let vadMinMacOS = 26
+    #else
+    private static let vadMinMacOS = 12
+    #endif
+
     /// Silero VAD v6, converted to Core ML by FluidInference (MIT). 0.9 MB.
     /// One call scores 32 ms of 16 kHz audio (512 samples plus 64 of context).
     static let vad = LocalModel(
         name: "vad",
         repo: "FluidInference/silero-vad-coreml",
         revision: "b419383c55c110e2c9271fa6ee0ea83d03c70d96",
-        minMacOS: 12,
+        minMacOS: vadMinMacOS,
         files: [
             .init(path: "silero-vad-unified-v6.0.0.mlmodelc/analytics/coremldata.bin", size: 243, sha256: "2141be60ea0adf7acb1232fbcfaffb2be308ae02e6672d3762aedf36611ea9fd"),
             .init(path: "silero-vad-unified-v6.0.0.mlmodelc/coremldata.bin", size: 593, sha256: "f460dcdf796b19c04bc38ab6e69601831f634e5e74d499487f0c8fe17ca12f0f"),
@@ -116,6 +126,8 @@ enum ModelStore {
         case needsMacOS(String, Int)
         var errorDescription: String? {
             switch self {
+            case .needsMacOS(vad.name, let major):
+                return "voice detection needs macOS \(major) or newer on this Mac; hands-free turns end by volume instead"
             case .needsMacOS(let name, let major):
                 #if arch(arm64)
                 let instead = "a cloud speech key (ElevenLabs, OpenAI or Gemini) or local Whisper"
