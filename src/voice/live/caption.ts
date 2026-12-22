@@ -24,6 +24,7 @@
 import { randomUUID } from "crypto"
 import { Endpointer, wavOf, type EndpointerOptions } from "./endpointer"
 import { isLiveNoise } from "../noise"
+import { waitsForFullPause } from "./caption-pause"
 import { isStop } from "../talk"
 import type { HeldVoice } from "@/daemon/held-input"
 import type { Utterance } from "../speaker"
@@ -59,6 +60,8 @@ export interface CaptionDeps {
   show: (text: string) => unknown
   log: (line: string) => void
   endpointer?: EndpointerOptions
+  /** The owner set the pause (voice.live.turnPauseMs): act only after it. */
+  fullPause?: boolean
   now?: () => number
   /** Keys and mouse held on this screen (#3718): "stop" and the end let go. */
   held?: HeldVoice
@@ -73,7 +76,8 @@ export function captionText(heard: string, line: string): string {
   return [h, line.trim()].filter(Boolean).join("\n").slice(0, CAPTION_MAX)
 }
 
-/** The timing line of one turn. Times run from the end of speech. */
+/** The timing line of one turn. Times run from the last sound of the
+ *  speech, so the wait for quiet is in them. */
 export function captionTiming(talk: string, route: "instant" | "act" | "answer", words: string, t: { heard: number; first?: number | null; done?: number | null }, how: string): string {
   const ms = (v: number | null | undefined) => (v === null || v === undefined ? "none" : `${Math.round(v)} ms`)
   return `[voice-caption] ${talk} ${route} "${words.slice(0, 60)}": heard ${ms(t.heard)}, first action ${ms(t.first)}, done ${ms(t.done)} (${how})`
@@ -86,6 +90,8 @@ export class CaptionSession {
   private lesson: CaptionLesson | null = null
   private heard = ""
   private hearing = new Set<AbortController>()
+  /** The words so far, being written down since the pause. */
+  private early: { words: Promise<string | null>; ac: AbortController } | null = null
   private now: () => number
 
   constructor(private orb: OrbSocket, private d: CaptionDeps) {
@@ -125,33 +131,67 @@ export class CaptionSession {
     if (this.ended) return
     for (const e of this.ep.push(pcm)) {
       if (e.type === "start") this.d.warm?.(this.d.agent)
-      else if (e.type === "end") void this.turn(e.audio, this.now())
+      else if (e.type === "pause") {
+        this.dropEarly()
+        if (!e.quick) this.onPause(e.audio)
+      } else {
+        // No speech since the pause: its words are the turn's.
+        const early = e.early ? this.early : null
+        if (!early) this.dropEarly()
+        this.early = null
+        const again = () => this.write(e.audio, new AbortController())
+        // A pause that could not be written down is tried once more here.
+        void this.turn(early ? early.words.then((w) => w ?? again()) : again(), this.now() - this.ep.endMs)
+      }
     }
   }
 
-  private async turn(audio: Buffer, endAt: number): Promise<void> {
+  private dropEarly(): void {
+    this.early?.ac.abort()
+    this.early = null
+  }
+
+  private onPause(audio: Buffer): void {
     const ac = new AbortController()
+    const early = { words: this.write(audio, ac), ac }
+    this.early = early
+    void early.words.then((words) => {
+      // Speech went on, or the turn ended and has these words.
+      if (this.ended || this.early !== early || !this.ep.stillPaused) return
+      if (!words || isLiveNoise(words) || (this.d.fullPause && !isStop(words)) || waitsForFullPause(words)) return
+      const saidAt = this.now() - this.ep.quietMs
+      if (!this.ep.endNow()) return
+      this.early = null
+      void this.turn(early.words, saidAt)
+    })
+  }
+
+  /** The words of the audio; null when it failed or was dropped. Never rejects. */
+  private async write(audio: Buffer, ac: AbortController): Promise<string | null> {
     this.hearing.add(ac)
-    let words = ""
     try {
-      words = (await this.d.transcribe(wavOf(audio), ac.signal)).trim()
+      return (await this.d.transcribe(wavOf(audio), ac.signal)).trim()
     } catch (e: any) {
       if (!ac.signal.aborted) this.d.log(`[voice-caption] ${this.id} not written down: ${e?.message ?? e}`)
-      return
+      return null
     } finally {
       this.hearing.delete(ac)
     }
+  }
+
+  /** `saidAt`: the last sound of the speech. */
+  private async turn(said: Promise<string | null>, saidAt: number): Promise<void> {
+    const words = await said
     if (this.ended || !words || isLiveNoise(words)) return
-    await this.handle(words, endAt, this.now() - endAt)
+    await this.handle(words, saidAt, this.now() - saidAt)
   }
 
   /** One final transcript: to the running loop, else an instant command, else a new loop. */
-  async handle(words: string, endAt: number, heardMs: number): Promise<void> {
+  async handle(words: string, saidAt: number, heardMs: number): Promise<void> {
     this.heard = words
     const holding = !!this.d.held?.active
-    const speechEnd = endAt - this.ep.endMs
-    if (isStop(words)) void this.d.held?.release("stop said", speechEnd)
-    else this.d.held?.heard(this.d.agent, speechEnd)
+    if (isStop(words)) void this.d.held?.release("stop said", saidAt)
+    else this.d.held?.heard(this.d.agent, saidAt)
     this.show("…")
     // A loop under way takes the words: a yes to its question, "stop", or more to do.
     if (this.lesson && this.lesson.state !== "ended") {
@@ -163,15 +203,15 @@ export class CaptionSession {
     if (isStop(words)) { this.show(holding ? "Stopped." : "Nothing is running."); return }
     const r = await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: words, error: String(e?.message ?? e) })) ?? null
     if (r) {
-      const ms = this.now() - endAt
+      const ms = this.now() - saidAt
       this.show(r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}`)
       this.d.log(captionTiming(this.id, "instant", words, { heard: heardMs, first: ms, done: ms }, r.error ? `failed: ${r.error.slice(0, 80)}` : "done"))
       return
     }
-    this.act(words, endAt, heardMs)
+    this.act(words, saidAt, heardMs)
   }
 
-  private act(goal: string, endAt: number, heardMs: number): void {
+  private act(goal: string, saidAt: number, heardMs: number): void {
     const speech: CaptionSpeech = {
       // Shown, never spoken; "played" at once, so a question is armed for the next words.
       say: async (u) => { if (!this.ended) this.show(u.text); return !this.ended },
@@ -181,11 +221,11 @@ export class CaptionSession {
     this.lesson = lesson
     let first: number | null = null
     lesson.on((e) => {
-      if (e.type === "acted" && first === null && !e.error) first = this.now() - endAt
+      if (e.type === "acted" && first === null && !e.error) first = this.now() - saidAt
       else if (e.type === "end") {
         if (this.lesson === lesson) this.lesson = null
         this.text({ type: "working", tasks: 0 })
-        this.d.log(captionTiming(this.id, "act", goal, { heard: heardMs, first, done: this.now() - endAt }, e.reason))
+        this.d.log(captionTiming(this.id, "act", goal, { heard: heardMs, first, done: this.now() - saidAt }, e.reason))
       }
     })
     this.text({ type: "working", tasks: 1 })
