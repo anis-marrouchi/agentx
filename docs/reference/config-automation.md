@@ -661,6 +661,7 @@ Precedent cards: one line per merged pull request, closed request and founding r
 | `precedents.repos` | list of strings (`owner/repo`) | `[]` | GitHub repositories whose merged pull requests, `CLAUDE.md` rules and open issues are kept. |
 | `precedents.seedDays` | whole number (1 to 365) | `30` | How far back the first sweep reads. |
 | `precedents.briefs` | boolean | `true` | Adds the matching cards to the brief of each new run (not to scheduled jobs). |
+| `precedents.resume` | boolean | `true` | Starts a hand-off or issue work with where that work stands: what was shown, merged and left open. See [Start work from where it really stands](/jobs/resume-brief). |
 
 ## `numbers`
 
