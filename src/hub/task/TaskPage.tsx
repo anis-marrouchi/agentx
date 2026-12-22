@@ -26,6 +26,8 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { HUB_NAME } from "../../daemon/ui/hub-name"
 import { apiGet, apiPost } from "../api"
 import { readBoot } from "../boot"
+import { feedState } from "../feed/model"
+import { StateLabel } from "../feed/parts"
 import { useLiveSnapshot } from "../live-react"
 import type { HubPageProps } from "../registry"
 import {
@@ -52,14 +54,6 @@ import {
 const TaskRuns = lazy(() => import("./TaskRuns"))
 const RunSide = lazy(() => import("./RunSide"))
 const RunFlow = lazy(() => import("./RunFlow"))
-
-const STATE_ICON: Record<string, { icon: string; tone: string }> = {
-  in_progress: { icon: "loader-circle", tone: "text-primary" },
-  waiting_owner: { icon: "clock", tone: "text-warn-ink" },
-  waiting_other: { icon: "clock", tone: "text-muted-foreground" },
-  needs_attention: { icon: "circle-alert", tone: "text-err-ink" },
-  done: { icon: "circle-check", tone: "text-ok-ink" },
-}
 
 function leave() {
   if (history.length > 1) { history.back(); return }
@@ -132,7 +126,6 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   const { post: p, plan, events } = read
   const names = useMemo(() => Object.fromEntries(allAgents(live).map((a) => [a.id, a.name || a.id])), [live])
   const nameOf = (id: string) => names[id] || id
-  const st = STATE_ICON[p.state] ?? { icon: "ban", tone: "text-muted-foreground" }
   const why = waitReason(p)
   const flags = taskFlags(p)
   const runs = useMemo(() => requestRuns(events), [events])
@@ -172,10 +165,10 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
             )}
           </div>
           <p data-slot="task-status" role="status" className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-            <Icon name={st.icon} className={cn("size-3.5", st.tone, p.state === "in_progress" && "animate-spin [animation-duration:2s] motion-reduce:animate-none")} />
-            {line.map((w, i) => (
-              <span key={w} className={cn(i === 0 && cn("font-medium", st.tone), /late$/.test(w) && "text-err-ink")} data-state={i === 0 ? p.state : undefined}>
-                {i > 0 && <span aria-hidden="true" className="mr-1.5">·</span>}{w}
+            <StateLabel state={feedState(p, live)} className="text-xs font-medium" />
+            {line.map((x, i) => (
+              <span key={i} className={cn("min-w-0 [overflow-wrap:anywhere]", x.late && "text-err-ink")}>
+                <span aria-hidden="true" className="mr-1.5">·</span>{x.text}
               </span>
             ))}
             <span aria-hidden="true" className="ml-0.5">·</span>
