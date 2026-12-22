@@ -2,6 +2,35 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.483.0](https://github.com/anis-marrouchi/agentx/compare/v0.482.2...v0.483.0) (2026-12-22)
+
+
+### Features
+
+* **agents:** a hand-off starts from where the work really stands ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3739](https://github.com/anis-marrouchi/agentx/issues/3739)) ([3d57836](https://github.com/anis-marrouchi/agentx/commit/3d57836d08aefcb7b54ed6939ce3a90e34496213))
+* **computer:** board read before and after an act, wait for a slow page, ask when unclear ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3742](https://github.com/anis-marrouchi/agentx/issues/3742)) ([c4e7706](https://github.com/anis-marrouchi/agentx/commit/c4e7706845b359881c8bc0b7f00bf0df57e289c6))
+* **computer:** read typed text back, name the dialog in the way, retry a refused click on the words ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3735](https://github.com/anis-marrouchi/agentx/issues/3735)) ([9378ca6](https://github.com/anis-marrouchi/agentx/commit/9378ca6cda2890bebff4008b29f74af3fe5191ef))
+* **hub:** first page is the default agent's Hub chat, mic lit (Orbit piece 5) ([#3734](https://github.com/anis-marrouchi/agentx/issues/3734)) ([b0fa43c](https://github.com/anis-marrouchi/agentx/commit/b0fa43ca027b597bc64784c3be5f104271d2f4fb))
+* **precedents:** record which version the owner saw and what they answered ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3745](https://github.com/anis-marrouchi/agentx/issues/3745)) ([7e255b6](https://github.com/anis-marrouchi/agentx/commit/7e255b6f211fb56b54fa64871c01382ac539b175))
+* **publish-stop:** an unapproved version cannot go live on listed projects ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727), PR 3 of 3) ([#3748](https://github.com/anis-marrouchi/agentx/issues/3748)) ([2745161](https://github.com/anis-marrouchi/agentx/commit/2745161fe45725b7ceea21838172b1d256001f57))
+* **voice:** voice.live.workEffort sets how hard the agent thinks in a live talk ([#3753](https://github.com/anis-marrouchi/agentx/issues/3753)) ([8f5cac6](https://github.com/anis-marrouchi/agentx/commit/8f5cac62b0031e883fcc73b54f92862993c2a8d6))
+
+
+### Bug Fixes
+
+* **desktop:** keep the orb and voice card off the Hub window ([#3743](https://github.com/anis-marrouchi/agentx/issues/3743)) ([79d9ef6](https://github.com/anis-marrouchi/agentx/commit/79d9ef687af9267818c0253ec948f8c747eb1aea))
+* **mac-helper:** press shortcuts by the keyboard layout in use ([#3752](https://github.com/anis-marrouchi/agentx/issues/3752)) ([#3754](https://github.com/anis-marrouchi/agentx/issues/3754)) ([d9a2b38](https://github.com/anis-marrouchi/agentx/commit/d9a2b381b2895d795baa4439d0af3aa0d28e8400))
+* **voice:** a finished answer reaches Gemini Live without a task_news call ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3746](https://github.com/anis-marrouchi/agentx/issues/3746)) ([4baeded](https://github.com/anis-marrouchi/agentx/commit/4baededdf1703b1bfc4c8ce1909d6cc0ecd09d7e))
+* **voice:** hand over a spoken request the voice only claims to do, resend an unsaid answer ([#3740](https://github.com/anis-marrouchi/agentx/issues/3740)) ([#3741](https://github.com/anis-marrouchi/agentx/issues/3741)) ([48afb5f](https://github.com/anis-marrouchi/agentx/commit/48afb5f0346bf59794490e1c279aeb79525a9c07))
+* **voice:** one request gives one run, and a failed run is told as failed ([#3740](https://github.com/anis-marrouchi/agentx/issues/3740)) ([#3747](https://github.com/anis-marrouchi/agentx/issues/3747)) ([d2bb429](https://github.com/anis-marrouchi/agentx/commit/d2bb429d05faeeca2eb3118508f3f1547819b2d3))
+
+
+### Performance Improvements
+
+* **mac-helper:** type 100 characters in about 1.3 s, not 11.6 s ([#3759](https://github.com/anis-marrouchi/agentx/issues/3759)) ([46bd5bd](https://github.com/anis-marrouchi/agentx/commit/46bd5bd86eb569da1419cde2733033f66dc8c3ca)), closes [#3410](https://github.com/anis-marrouchi/agentx/issues/3410)
+* **orb:** listen from the press while the live talk opens ([#3757](https://github.com/anis-marrouchi/agentx/issues/3757)) ([4861b06](https://github.com/anis-marrouchi/agentx/commit/4861b06626bbf8886120440bb5edb37aff772c00)), closes [#3597](https://github.com/anis-marrouchi/agentx/issues/3597)
+* **voice:** caption mode acts on a short pause, not after 2 s ([#3758](https://github.com/anis-marrouchi/agentx/issues/3758)) ([fac6e4f](https://github.com/anis-marrouchi/agentx/commit/fac6e4f476b7bd550baeeeb69df30674665b3c74))
+
 ## [0.482.2](https://github.com/anis-marrouchi/agentx/compare/v0.482.1...v0.482.2) (2026-12-22)
 
 
