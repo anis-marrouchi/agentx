@@ -369,7 +369,7 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 
 ## queue
 
-`agentx queue`: Show the node's session queue: resources, running, waiting and next in line. See [Keep a small machine from running out of memory](/jobs/session-queue).
+`agentx queue`: Show the node's session queue: resources, running, waiting (why, and about when each starts), next in line, and one status line per agent. See [Keep a small machine from running out of memory](/jobs/session-queue).
 
 | Flag | Default | What it does |
 |---|---|---|

@@ -5,6 +5,8 @@
 // with its agent, how long it has waited and what holds it, then what runs
 // now. Pure, so the page (pages/ShellQueue.tsx) and its tests share it.
 import type { AdmissionSnapshot } from "../admission/queue"
+import type { AgentStatus } from "../admission/status"
+import { startWords } from "../admission/format"
 import { chatHref, runHref } from "./shell/latest"
 import { taskHash } from "./task/old-links"
 
@@ -29,10 +31,30 @@ export function heldWords(reason: string): string {
     case "start hold": return `New work waits for an update (held by ${rest})`
   }
   if (/agent busy/i.test(reason)) return "Its agent is already working"
+  if (reason === "another run is on the same request") return "Another run works on the same request"
+  const home = /^home (.+) busy$/.exec(reason)
+  if (home) return `Another run works on ${home[1]}`
   return reason ? reason[0].toUpperCase() + reason.slice(1) : "Waiting its turn"
 }
 
-/** How long a run has waited: "under a minute", "12 min", "1 h 5 min", "2 d 3 h". */
+/** Why a run waits, about when it starts and when it gives up. */
+export function waitingWords(w: QueueWaiting, now: number): string {
+  const why = w.blockedBy.length ? w.blockedBy.map(heldWords).join("; ") : "Waiting its turn"
+  const start = startWords(w, now)
+  return start ? `${why} · ${start}` : why
+}
+
+/** The agents that work or wait first; the idle ones apart. */
+export function agentLines(q: QueueReply): { active: AgentStatus[]; idle: AgentStatus[] } {
+  const all = q.agents ?? []
+  const active = all.filter((a) => a.state !== "idle" || a.waiting > 0)
+  return { active, idle: all.filter((a) => !active.includes(a)) }
+}
+
+/** Chat messages held in one chat: "2 messages wait for the turn running in this chat". */
+export const heldMessagesWords = (n: number) => `${n === 1 ? "1 message waits" : `${n} messages wait`} for the turn running in this chat`
+
+/** How long a run has waited:"under a minute", "12 min", "1 h 5 min", "2 d 3 h". */
 export function waitedWords(seconds: number): string {
   const m = Math.floor(Math.max(0, seconds) / 60)
   if (m < 1) return "under a minute"

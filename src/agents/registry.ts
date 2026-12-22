@@ -93,7 +93,7 @@ import { autoSwitchClaudeAccount } from "./account-auto-switch"
 import { effectiveEngine, guardedInMovedChat, isGuardedTask, providerOfTier } from "./engine-move"
 import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget, type QuotaGateAbort } from "./claude-code-quota"
 import { activeCliAccountName } from "./cli-accounts"
-import { priorityOfTask, setPlanPriority } from "./plan-priority"
+import { priorityOfTask, runClassOfRecord, setPlanPriority, type RunPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
 import { holdMessage, holdsRoot } from "./holds"
 import { budgetProjectResolver } from "./budget-projects"
@@ -170,9 +170,10 @@ const STEP_BUDGET_MS: Record<string, number> = {
   "route-edge": 5_000,
 }
 import { appAttachHint } from "@/utils/artifact-sentinel"
-import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionClaim, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
+import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionClaim, type AdmissionSettings, type AdmissionSnapshot, type AdmissionTicket } from "@/admission/queue"
 import { waitRefusalText } from "@/admission/wait-notice"
 import { runCard } from "@/admission/card"
+import { readPastRuns } from "@/admission/estimate"
 import { ResourceSampler } from "@/native/resources"
 import { prepareOutbox } from "@/utils/app-outbox"
 import { parentRunOf } from "./run-workers"
@@ -350,6 +351,9 @@ export interface TaskRecord {
   startedAt: string
   endedAt: string
   durationMs: number
+  /** What kind of run it was (priorityOfTask, #3288). Absent on records
+   *  saved before it: runClassOfRecord reads it from the channel. */
+  runClass?: RunPriority
   ok: boolean
   error?: string
   /** Set when a deadline ended the run: `timeout`, with the step it was in;
@@ -1232,7 +1236,8 @@ export class AgentRegistry {
       Date.now,
       (req) => getProcessRegistry()?.closeIdle(req) ?? [],
     )
-    this.workLanes.onFree =() => this.admission.kick()
+    this.workLanes.onFree = () => this.admission.kick()
+    this.admission.times.history = (agentId) => readPastRuns(resolve(process.cwd(), TASK_HISTORY_DIR, this.safe(agentId)), runClassOfRecord)
 
     // Apply the claude-code fleet dispatch budget. See DaemonConfig.session
     // for the tuning knobs. Pools all claude-code agents under one counter
@@ -2773,6 +2778,26 @@ export class AgentRegistry {
     return response
   }
 
+  /** What GET /api/queue and `agentx queue` show: the admission queue, the
+   *  chat messages held behind a running turn, and a line per agent. */
+  queueSnapshot(): AdmissionSnapshot {
+    return this.admission.snapshot({ agentIds: Object.keys(this.config.agents ?? {}), messages: this.messageQueue.held() })
+  }
+
+  /** Lists a run the agent's rate limit holds; returns what removes it. */
+  private showRateWait(task: AgentTask, w: { channel: string; chatId: string; runClass: RunPriority; reason: string; until: number; dropAt: number }): () => void {
+    const person = personOfTurn(this.config.people, task.context as any)
+    const card = runCard(task, runPreview(task), this.config.people?.find((p) => p.id === person?.id)?.name)
+    return this.admission.showPending({
+      agentId: task.agentId, channel: w.channel, chatId: w.chatId, runClass: w.runClass, dropAt: w.dropAt,
+      label: card.headline, facts: () => card.facts,
+      wait: () => {
+        const left = Math.round((w.until - Date.now()) / 1000)
+        return { kind: "rate-limit", text: `${w.reason}, ${left > 0 ? `room in ~${left}s` : "next in turn"}` }
+      },
+    })
+  }
+
   /** The home as a claim of the admission queue. The undo does nothing: the
    *  claim is the last one taken, and executeOnHome gives the home back. */
   private homeClaim(wait: HomeWait): AdmissionClaim {
@@ -3565,13 +3590,20 @@ export class AgentRegistry {
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
+    const runClass = priorityOfTask(task)
+    const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
+    const rateDropAt = Date.now() + rateWaitMs
+    let hideRateWait = () => {}
     const rateResult = await this.rateLimiter.acquire(task.agentId, {
-      maxWaitMs: task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000,
+      maxWaitMs: rateWaitMs,
       limits: rateLimits,
       onWait: (reason, waitMs) => {
         this.log(`[${task.agentId}] ${reason} — queued, resumes in ~${Math.max(1, Math.round(waitMs / 1000))}s`)
+        // Not in line yet, but nobody should have to guess why it does not
+        // start (#3288): the queue view lists it.
+        hideRateWait = this.showRateWait(task, { channel: qChannel, chatId: qChatId, runClass, reason, until: Date.now() + waitMs, dropAt: rateDropAt })
       },
-    })
+    }).finally(() => hideRateWait())
     if (!rateResult.ok) {
       this.log(`[${task.agentId}] ${rateResult.reason}`)
       return { content: "", error: rateResult.reason }
@@ -3621,6 +3653,7 @@ export class AgentRegistry {
       const outcome = await this.admission.admit({
         agentId: task.agentId,
         label: card.headline,
+        runClass,
         facts: () => ({ ...card.facts, runId: task.runningTaskId, step: this.planStepOf(state, task) }),
         channel: qChannel,
         chatId: qChatId,
@@ -4118,6 +4151,7 @@ export class AgentRegistry {
           startedAt: runningTask.startedAt.toISOString(),
           endedAt: endedAt.toISOString(),
           durationMs: endedAt.getTime() - runningTask.startedAt.getTime(),
+          runClass,
           ok: !finalResponse?.error,
           error: finalResponse?.error,
           ...(this.stoppedRuns.has(runningTask.id) || finalResponse?.errorKind === "stopped"
@@ -6431,6 +6465,7 @@ export class AgentRegistry {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     const file = resolve(dir, `${this.safe(record.id)}.json`)
     writeFileSync(file, JSON.stringify(record, null, 2), "utf-8")
+    this.admission.times.record(record.agentId, { id: record.id, runClass: runClassOfRecord(record), ms: record.durationMs })
     this.sessionIndex?.note(record)
   }
 

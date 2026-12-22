@@ -475,7 +475,7 @@ import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daem
 import { ResourceSampler } from "@/native/resources"
 import { IncidentLedger } from "@/incidents/ledger"
 import { SensorLoop } from "@/incidents/loop"
-import { DEFAULT_LINES, incidentWakeAdmission, isIncidentName } from "@/incidents/sensors"
+import { DEFAULT_LINES, incidentWakeAdmission, isIncidentName, queueReading } from "@/incidents/sensors"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -5005,9 +5005,7 @@ export class AgentXDaemon {
         const five = plan?.windows.find((w) => w.window === "five_hour")
         let queue: { waiting: number; oldestSeconds: number; label?: string; blockedBy?: string[] } | null = null
         try {
-          const snap = this.registry.admission.snapshot()
-          const oldest = [...snap.waiting].sort((a, b) => b.waitingSeconds - a.waitingSeconds)[0]
-          queue = { waiting: snap.waiting.length, oldestSeconds: oldest?.waitingSeconds ?? 0, ...(oldest ? { label: `${oldest.agentId}: ${oldest.label}`, blockedBy: oldest.blockedBy } : {}) }
+          queue = queueReading(this.registry.admission.snapshot().waiting)
         } catch { /* no admission queue: line left as it was */ }
         let channels: Record<string, { up: boolean; reason?: string }> | null = null
         try { channels = this.router.channelsHealth() } catch { /* unreadable: line left as it was */ }
@@ -9851,7 +9849,7 @@ export class AgentXDaemon {
       // order and next in line. Read-only; `agentx queue` prints it.
       if (req.method === "GET" && path === "/api/queue") {
         await this.registry.admission.refresh()
-        this.json(res, 200, this.registry.admission.snapshot())
+        this.json(res, 200, this.registry.queueSnapshot())
         return
       }
 

@@ -153,6 +153,32 @@ describe("the pane's states", () => {
   })
 })
 
+describe("what one queue adds to the page (#3288)", () => {
+  const iso = (m: number) => new Date(now + m * 60_000).toISOString()
+  it("says who holds a run, about when it starts and when it gives up", () => {
+    expect(heldWords("home shop#12 busy")).toBe("Another run works on shop#12")
+    expect(heldWords("another run is on the same request")).toBe("Another run works on the same request")
+    const out = html(createElement(QueueBody, { q: reply({ waiting: [waiting("a", { blockedBy: ["agent busy"], estimate: iso(5), dropAt: iso(20) }), waiting("b", { estimate: null })] }), now }))
+    expect(out).toMatch(/Its agent is already working · starts ~\d\d:\d\d; dropped if not started by \d\d:\d\d/)
+    expect(out).toContain("no estimate yet")
+  })
+  it("lists held messages and a line per agent, idle ones folded", () => {
+    const out = html(createElement(QueueBody, { q: reply({
+      messages: [{ agentId: "seo", channel: "telegram", chatId: "7", pending: 2, queuedAt: iso(-3), waitingSeconds: 180, blockedBy: [], dropAt: null }],
+      agents: [{ agentId: "seo", state: "working", waiting: 2, line: "working on the report (+2 waiting)" }, { agentId: "ops", state: "idle", waiting: 0, line: "idle" }],
+    }), now }))
+    expect(out).toContain("2 messages wait for the turn running in this chat")
+    expect(out).toContain("working on the report (+2 waiting)")
+    expect(out.indexOf('data-queue-agent="ops"')).toBeGreaterThan(out.indexOf("1 idle"))
+  })
+  it("an older computer that sends neither shows neither", () => {
+    const out = html(createElement(QueueBody, { q: reply({ waiting: [waiting("a")] }), now }))
+    expect(out).not.toContain('data-queue="messages"')
+    expect(out).not.toContain('data-queue="agents"')
+    expect(out).not.toContain("estimate")
+  })
+})
+
 const incident = (id: string, o: Partial<QueueIncident> = {}): QueueIncident => ({
   id, name: "machine.disk_low", summary: "Disk 4 GB free, under the 10 GB limit", openedAt: "2026-12-09T14:00:00.000Z",
   status: "with-owner", owners: ["devops-agent"], why: "", ...o,

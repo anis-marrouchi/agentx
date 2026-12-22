@@ -4,7 +4,7 @@ Every agent reply starts a *session*: a program that runs the agent's model and 
 
 AgentX checks first. Before any session starts (a chat message, a scheduled job, a message from another agent), it waits in one **queue** until the machine has room. The work waits and starts on its own once there is room. Work that waits longer than an hour (`admission.maxWaitMinutes`) is refused with a plain message saying why.
 
-Only agents that start a program on this machine wait in the queue (the `claude-code`, `codex-cli`, `opencode` and `antigravity-cli` tiers, set in `admission.tiers`).
+Only agents that start a program on this machine are held by the checks below (the `claude-code`, `codex-cli`, `opencode` and `antigravity-cli` tiers, set in `admission.tiers`). A run of any agent also waits in this queue while another run holds something it needs. See [Why a run waits](#why-a-run-waits).
 
 A session starts only when all of these hold:
 
@@ -25,6 +25,24 @@ Two things can start while these checks say no, on purpose:
 - Owner work, and critical work such as an alert, is not held by the swap or load checks. Critical work is held by the disk check only when less than 500 MB is free. See [Alerts that must not wait](#alerts-that-must-not-wait).
 
 When a running agent hands part of its work to a helper agent, the helper may go two sessions over the limit (`admission.delegationHeadroom`). The first agent keeps its place while it waits for the helper, so without this room a full machine would wait on itself.
+
+## Why a run waits
+
+Every run that waits is in this one queue, with its place and its reason:
+
+| Reason | What it waits for |
+|---|---|
+| `memory`, `swap`, `disk`, `load`, `session cap` | Room on the machine (the table above) |
+| `agent busy` | Its agent already runs as many sessions as it may, or answers in the same chat |
+| `another run is on the same request` | The other run on that request. After its limit, this run starts anyway |
+| `home … busy` | The run that works on the same issue, pull request or folder |
+| the agent's rate limit | Room under the agent's limit on runs per minute, hour or day |
+
+A chat message that comes while its chat is being answered does not become a run of its own. It is listed under **Chat messages held**, and is answered when the running turn ends.
+
+**When it starts.** The queue shows a time with `~`, such as `starts ~14:05`. It is a guess from how long the agent's last runs of the same kind took, and it changes as runs finish. With fewer than five such runs, or while the machine itself holds the run, it shows `no estimate yet`.
+
+**When it gives up.** A run that waits for its busy agent has a limit, shown as `dropped if not started by 14:30`. A run close to its limit goes first in its agent's line. When a run is dropped, whoever asked for it is told.
 
 ## Who goes first
 
@@ -148,14 +166,14 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 ## Check it worked
 
 1. Run this in a terminal: `agentx queue`
-2. Read the output. It shows when the machine was checked, its memory, swap, disk and load, whether the gate is open, the limits, what is running, what is waiting in order and why, and what runs next.
+2. Read the output. It shows when the machine was checked, its memory, swap, disk and load, whether the gate is open, the limits, what is running, what is waiting in order and why, about when each run starts, and what runs next. The last part has one line per agent: `working on … (+2 waiting)`, `waiting for …, position 3` or `idle`.
 3. For the same data as JSON, run `agentx queue --json`, or open `/api/queue` on the daemon (by default `http://localhost:18800/api/queue`).
 4. To see idle sessions making room, look in the daemon log for `[process-registry] closed idle`. There is one line for each session closed, with the reason.
 5. To see a critical message go past a swap hold, look in the daemon log for `[admission] started <agent> (critical) past the gate (swap: …)`.
 
 ## See it in the Hub
 
-Select **Queue** in the Hub's side menu. The page shows what holds new work, then what is **Waiting** and what is **Running**, and reads again every 15 seconds.
+Select **Queue** in the Hub's side menu. The page shows what holds new work, then what is **Waiting**, the chat **Messages held**, what is **Running now** and one line per agent under **Agents**, and reads again every 15 seconds. A waiting run also shows why it waits, about when it starts and when it gives up.
 
 Each run is one row:
 

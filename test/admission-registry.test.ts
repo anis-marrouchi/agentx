@@ -85,6 +85,52 @@ describe("node admission queue in the registry", () => {
     }
   })
 
+  it("lists a run behind its busy agent with a guess, and one held by the rate limit (#3288)", async () => {
+    const r = registry({ maxSessions: 4 })
+    const first = start(r, "a")
+    const firstId = await first.started
+    const second = start(r, "a", "api")
+    await settle()
+    const row = () => r.queueSnapshot().waiting[0]
+    expect(row()).toMatchObject({ agentId: "a", position: 1, blockedBy: ["agent busy"], estimate: null })
+    expect(row().dropAt).toBeTruthy()
+    const runClass = row().runClass!
+    for (let i = 0; i < 5; i++) r.admission.times.record("a", { id: `p${i}`, runClass, ms: 600_000 })
+    // Past runs took 10 min and this one just started.
+    const guess = Date.parse(row().estimate!) - Date.now()
+    expect(guess).toBeGreaterThan(9 * 60_000)
+    expect(guess).toBeLessThanOrEqual(600_000)
+    expect(r.queueSnapshot().agents).toEqual([
+      expect.objectContaining({ agentId: "a", state: "working", waiting: 1 }),
+      expect.objectContaining({ agentId: "b", state: "idle", line: "idle" }),
+    ])
+
+    // The rate limiter holds the next run before it is in line.
+    let letGo!: () => void
+    const limiter = (r as any).rateLimiter
+    vi.spyOn(limiter, "acquire").mockImplementationOnce(async (_id: any, o: any) => {
+      o.onWait("rate limit: 2/min", 30_000)
+      await new Promise<void>((done) => { letGo = done })
+      return { allowed: false, reason: "rate limit: 2/min" }
+    })
+    const limited = start(r, "b")
+    await vi.waitFor(() => expect(r.queueSnapshot().waiting).toHaveLength(2))
+    const held = r.queueSnapshot().waiting.find((w) => w.agentId === "b")!
+    expect(held).toMatchObject({ position: 2, estimate: null, waits: [expect.objectContaining({ kind: "rate-limit" })] })
+    expect(held.blockedBy[0]).toMatch(/^rate limit: 2\/min, room in ~\d+s$/)
+    expect(held.dropAt).toBeTruthy()
+    expect(r.queueSnapshot().agents!.find((a) => a.agentId === "b")!.line).toBe("waiting for its rate limit, position 2")
+    letGo()
+    expect((await limited.run).error).toBeTruthy()
+    expect(r.queueSnapshot().waiting.map((w) => w.agentId)).toEqual(["a"])
+
+    r.cancelRunningTask(firstId, "done")
+    await first.run
+    r.cancelRunningTask(await second.started, "done")
+    await second.run
+    expect(r.queueSnapshot().waiting).toEqual([])
+  })
+
   it("holds a run over the node cap and starts it when the running one ends", async () => {
     const r = registry()
     const first = start(r, "a")

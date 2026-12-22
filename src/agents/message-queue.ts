@@ -242,6 +242,20 @@ export class MessageQueue {
     this.queues.delete(k)
   }
 
+  /** The chats with messages waiting for their turn to end, for the queue
+   *  view (#3288). */
+  held(): Array<{ agentId: string; channel: string; chatId: string; pending: number; since: number }> {
+    return [...this.queues].flatMap(([key, q]) => {
+      const first = q.pending[0]
+      if (!first) return []
+      const { channel, chatId } = first
+      return [{
+        agentId: key.slice(0, -`:${channel}:${chatId}`.length), channel, chatId, pending: q.pending.length,
+        since: Math.min(...q.pending.map((m) => m.queuedAt ?? m.timestamp)),
+      }]
+    })
+  }
+
   /**
    * Get queue stats for monitoring.
    */

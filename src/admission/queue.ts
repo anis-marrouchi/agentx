@@ -55,7 +55,10 @@
 
 import { processKeyToString, type CloseIdleRequest, type ProcessKey } from "../agents/process-registry"
 import type { ResourceSample, ResourceSampler } from "../native/resources"
+import type { RunPriority } from "../agents/plan-priority"
 import type { RunFacts } from "./card"
+import { estimateStarts, RunTimes } from "./estimate"
+import { agentStatuses, type AgentStatus } from "./status"
 import { reservedOf, roomReasons, type HeavyReserve, type Reserved } from "./heavy"
 
 export type AdmissionPriority = "owner" | "critical" | "normal" | "background"
@@ -186,6 +189,9 @@ export interface AdmissionRequest {
   reports?: string[]
   /** Short text for the queue view (never the full message). */
   label?: string
+  /** What kind of run it is (priorityOfTask): the past runs of its agent
+   *  with the same class say how long it may take (estimate.ts). */
+  runClass?: RunPriority
   /** Who asked, what it is about and, once it runs, which run and step
    *  (#3267). Read each time the queue is shown, so it is current. */
   facts?: () => RunFacts
@@ -268,6 +274,32 @@ export interface WaitReason {
   goesAhead?: boolean
 }
 
+/** A run that waits before it is in line (the agent's rate limit): shown in
+ *  the queue, but it holds no place and claims nothing. */
+export interface PendingRun {
+  agentId: string
+  channel: string
+  chatId?: string
+  label?: string
+  facts?: () => RunFacts
+  runClass?: RunPriority
+  /** What holds it, read each time the queue is shown. */
+  wait: () => WaitReason
+  /** When it gives up. */
+  dropAt?: number | null
+}
+
+/** Chat messages held behind the turn running in their chat; that turn's
+ *  end answers them together. Never dropped by a clock. */
+export interface HeldMessages {
+  agentId: string
+  channel: string
+  chatId: string
+  pending: number
+  /** When the oldest one came. */
+  since: number
+}
+
 /** One thing a run takes at admission (#3288): its agent's slot, its home,
  *  its request lane, its chat. `claim` returns the undo, which runs once:
  *  when a later claim throws, or when the ticket is released. */
@@ -311,6 +343,7 @@ interface Entry {
   cls: string | null
   delegated: boolean
   label: string
+  runClass?: RunPriority
   facts?: () => RunFacts
   reserve?: HeavyReserve
   enqueuedAt: number
@@ -339,7 +372,7 @@ const NEAR_DROP_SHARE = 0.2
  *  it right now: if a later run took its slot first, it would be dropped. */
 function nearDrop(e: Entry, now: number): boolean {
   const dropAt = e.req.dropAt
-  return dropAt != null &&dropAt - now <= Math.min(NEAR_DROP_MS, (dropAt - e.enqueuedAt) * NEAR_DROP_SHARE)
+  return dropAt != null && dropAt - now <= Math.min(NEAR_DROP_MS, (dropAt - e.enqueuedAt) * NEAR_DROP_SHARE)
 }
 
 interface Running {
@@ -350,6 +383,7 @@ interface Running {
   priority: AdmissionPriority
   cls: string | null
   label: string
+  runClass?: RunPriority
   facts?: () => RunFacts
   startedAt: number
   waitedMs: number
@@ -507,6 +541,9 @@ export function contextWithAdmissionPriority(body: Record<string, unknown>): Rec
 export class AdmissionQueue {
   private waiting: Entry[] = []
   private running = new Map<string, Running>()
+  private pending = new Map<string, PendingRun & { since: number }>()
+  /** How long past runs took, for the estimates in the snapshot. */
+  readonly times: RunTimes
   private starts: number[] = []
   private seq = 0
   private pumping = false
@@ -530,6 +567,15 @@ export class AdmissionQueue {
     private readonly closeIdle: (req: CloseIdleRequest) => ProcessKey[] = () => [],
   ) {
     this.bootAt = now()
+    this.times = new RunTimes(log)
+  }
+
+  /** Shows a run that waits before it gets in line. Returns what takes the
+   *  row away. */
+  showPending(run: PendingRun): () => void {
+    const id = `adm-${++this.seq}`
+    this.pending.set(id, { ...run, since: this.now() })
+    return () => { this.pending.delete(id) }
   }
 
   get closed(): boolean {
@@ -547,6 +593,7 @@ export class AdmissionQueue {
       priority: priorityOf(req, s), cls: req.reserve || req.ungated ? null : classOf(req, s),
       ungated: !!req.ungated,
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
+      runClass: req.runClass,
       facts: req.facts,
       reserve: req.reserve,
     }
@@ -1073,21 +1120,59 @@ export class AdmissionQueue {
     }
   }
 
-  /** What GET /api/queue and `agentx queue` show. */
-  snapshot(): AdmissionSnapshot {
+  /** When each waiting run may start, from how long past runs took. */
+  private estimates(ordered: Entry[], now: number): Map<string, number> {
+    for (const agentId of new Set(ordered.map((e) => e.agentId))) void this.times.want(agentId)
+    const running = [...this.running.values()].filter((x) => !x.reserve)
+      .map((x) => ({ agentId: x.agentId, channel: x.channel, chatId: x.chatId, runId: this.factsOf(x).runId, runClass: x.runClass, startedAt: x.startedAt }))
+    return estimateStarts(ordered, running, this.times, now)
+  }
+
+  /** The runs that wait before they get in line, after the ones in it. */
+  private pendingRows(from: number, now: number): AdmissionSnapshot["waiting"] {
+    const s = this.settings()
+    return [...this.pending].map(([id, p], i) => {
+      const wait = p.wait()
+      return {
+        position: from + i + 1, id, agentId: p.agentId, channel: p.channel, chatId: p.chatId ?? null,
+        priority: priorityOf(p, s), class: null, label: (p.label || "").replace(/\s+/g, " ").slice(0, 80),
+        ...this.factsOf({ id, facts: p.facts }, { runId: undefined, step: undefined }),
+        queuedAt: new Date(p.since).toISOString(), waitingSeconds: Math.round((now - p.since) / 1000),
+        blockedBy: [wait.text], waits: [wait],
+        dropAt: p.dropAt != null ? new Date(p.dropAt).toISOString() : null, estimate: null,
+        ...(p.runClass ? { runClass: p.runClass } : {}),
+      }
+    })
+  }
+
+  /** What GET /api/queue and `agentx queue` show. `agentIds`: agents to give
+   *  a status line even when they have no run here. `messages`: chat messages
+   *  held behind a running turn. */
+  snapshot(also: { agentIds?: readonly string[]; messages?: readonly HeldMessages[] } = {}): AdmissionSnapshot {
     const s = this.settings()
     const now = this.now()
     const r = this.sampler.latest()
     const cap = r ? effectiveMaxSessions(s, r.memTotalMB) : s.maxSessions || null
-    const waiting = this.ordered().map((e, i) => ({
+    const ordered = this.ordered()
+    const starts = this.estimates(ordered, now)
+    const inLine: AdmissionSnapshot["waiting"] = ordered.map((e, i) => ({
       position: i + 1, id: e.id, agentId: e.agentId, channel: e.channel, chatId: e.chatId ?? null,
       priority: e.priority, class: e.cls, label: e.label,
       // A waiting run has not started, so it has no run or step yet.
       ...this.factsOf(e, { runId: undefined, step: undefined }),
       queuedAt: new Date(e.enqueuedAt).toISOString(),
       waitingSeconds: Math.round((now - e.enqueuedAt) / 1000), blockedBy: e.blockedBy,
+      ...(e.nodeHeldSince !== null ? { heldSeconds: Math.round((now - e.nodeHeldSince) / 1000) } : {}),
       waits: e.waits, dropAt: e.req.dropAt != null ? new Date(e.req.dropAt).toISOString() : null,
+      estimate: starts.has(e.id) ? new Date(starts.get(e.id)!).toISOString() : null,
+      ...(e.runClass ? { runClass: e.runClass } : {}),
       ...(e.reserve ? { reserve: e.reserve } : {}),
+    }))
+    const waiting = [...inLine, ...this.pendingRows(inLine.length, now)]
+    const messages = (also.messages ?? []).map((m) => ({
+      agentId: m.agentId, channel: m.channel, chatId: m.chatId, pending: m.pending,
+      queuedAt: new Date(m.since).toISOString(), waitingSeconds: Math.max(0, Math.round((now - m.since) / 1000)),
+      blockedBy: ["the turn running in this chat"], dropAt: null,
     }))
     const classes: AdmissionSnapshot["caps"]["classes"] = {}
     for (const [name, c] of Object.entries(s.classes)) classes[name] = { max: c.max, running: this.classCount(name) }
@@ -1110,7 +1195,9 @@ export class AdmissionQueue {
       })),
       reserved: reservedOf(this.running.values()),
       waiting,
-      next: waiting[0] ?? null,
+      messages,
+      agents: agentStatuses(also.agentIds ?? [], [...this.running.values()], waiting, messages),
+      next: inLine[0] ?? null,
       hold: this.startHold,
     }
   }
@@ -1132,7 +1219,11 @@ export interface AdmissionSnapshot {
   caps: { maxSessions: number | null; ownerExtraSessions: number; delegationHeadroom: number; classes: Record<string, { max: number; running: number }> }
   warmUp: { active: boolean; until: string; startsPerInterval: number; intervalSeconds: number }
   running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve } & RunFacts>
-  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; /** What other runs hold that it needs (#3288). */ waits?: WaitReason[]; /** When it gives up while a wait holds it. */ dropAt?: string | null; reserve?: HeavyReserve } & RunFacts>
+  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; /** How long the machine itself has held it. */ heldSeconds?: number; /** What other runs hold that it needs (#3288). */ waits?: WaitReason[]; /** When it gives up while a wait holds it. */ dropAt?: string | null; /** About when it starts, a guess; null when there is too little to go by. */ estimate?: string | null; runClass?: RunPriority; reserve?: HeavyReserve } & RunFacts>
+  /** Chat messages held behind the turn running in their chat (#3288). */
+  messages?: Array<{ agentId: string; channel: string; chatId: string; pending: number; queuedAt: string; waitingSeconds: number; blockedBy: string[]; dropAt: null }>
+  /** One status line per agent (#3288). */
+  agents?: AgentStatus[]
   /** Room booked by heavy work running now (#3026). */
   reserved?: Reserved
   next: AdmissionSnapshot["waiting"][number] | null
