@@ -64,9 +64,9 @@ export function dashboardBaseUrl(cfg: { dashboard?: { bind?: string; port?: numb
   return localUrl(`${host}:${cfg.dashboard?.port || 4202}`)
 }
 
-/** The agent page with its chat open (agent.ts opens it on #chat). */
+/** The agent's chat in the Hub, mic lit. The old /admin/agents/<id>#chat page still works. */
 export function chatUrl(cfg: { dashboard?: { bind?: string; port?: number } }, agentId: string): string {
-  return `${dashboardBaseUrl(cfg)}/admin/agents/${encodeURIComponent(agentId)}#chat`
+  return `${dashboardBaseUrl(cfg)}/hub#page=chat&agent=${encodeURIComponent(agentId)}`
 }
 
 /** Where `agentx start` opens the browser (#2143): the guided setup page

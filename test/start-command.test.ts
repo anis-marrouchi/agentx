@@ -40,7 +40,7 @@ describe("agentx start: first config (#1163)", () => {
     expect(cfg.dashboard.port).toBe(4212)
     expect(cfg.dashboard.daemonUrl).toBe("http://localhost:18810")
     expect(pickAgent(cfg)).toBe(FIRST_AGENT_ID)
-    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/admin/agents/assistant#chat")
+    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/hub#page=chat&agent=assistant")
     expect(existsSync(join(dir, "agents", FIRST_AGENT_ID, "CLAUDE.md"))).toBe(true)
   })
 

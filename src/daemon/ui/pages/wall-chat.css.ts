@@ -227,6 +227,7 @@ export const WALL_CHAT_CSS = FOLLOW_CSS + `
 .hc__tool { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--ax-border); background: none; color: var(--ax-muted); cursor: pointer; }
 .hc__tool svg { width: 17px; height: 17px; }
 .hc__tool--mic { margin-left: auto; }
+.hc__tool--mic.is-ready:not(.is-on) { color: var(--ax-accent, #2563eb); box-shadow: 0 0 0 2px var(--ax-accent, #2563eb); border-radius: 50%; }
 .hc__tool--mic[hidden] ~ .hc__send { margin-left: auto; }
 .hc__tool--check[aria-pressed="true"] { background: var(--ax-blue-t); color: var(--ax-blue-d); border-color: transparent; }
 .hc__tool:hover { background: var(--ax-surface); }

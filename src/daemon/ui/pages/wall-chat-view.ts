@@ -97,6 +97,8 @@ export function chatLogHtml(msgs: ChatMessage[], o: {
   runs?: Record<string, ChatRun>; fold?: ChatFold; open?: Record<string, boolean>; now?: number
   /** Fold each earlier turn (an ask and its answers) to one line; the newest stays open (#2101). */
   foldTurns?: boolean; openTurns?: Record<string, boolean>
+  /** How many agents the node has: the empty chat says it, beside the mic (Orbit first page). */
+  agents?: number
 }): string {
   const esc = (s: unknown) => String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string))
   const who = esc(o.agent || "The agent")
@@ -115,7 +117,9 @@ export function chatLogHtml(msgs: ChatMessage[], o: {
     return r && o.fold && r.steps && r.steps.length ? o.fold.html({ key: String(m.taskId), steps: r.steps, ms: r.ms, open: !!(o.open && o.open[String(m.taskId)]) }) : ""
   }
   if (!msgs.length && !o.notSent) {
-    return '<div class="hc__empty"><b>Ask ' + who + '</b>Type, attach a file or record a voice message. Each agent keeps its own conversation: pick another and come back, it is still here.</div>'
+    const n = o.agents || 0
+    const count = n ? "You have " + n + (n === 1 ? " agent" : " agents") + ". " : ""
+    return '<div class="hc__empty"><b>Tap the mic and talk to ' + who + '</b>' + count + who + ' can act on this computer, or reach you on Telegram and WhatsApp. You can also type or attach a file. Each agent keeps its own conversation: pick another and come back, it is still here.</div>'
   }
   const out = msgs.map((m, i) => {
     if (m.role === "user") {
