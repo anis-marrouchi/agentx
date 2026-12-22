@@ -81,7 +81,8 @@ describe("hubUiReplyPrompt", () => {
 
   it("wires hubUiReplyPrompt next to richReplyPrompt and marks spoken Hub/orb turns as voice", () => {
     const registrySrc = readFileSync(resolve(process.cwd(), "src/agents/registry.ts"), "utf-8")
-    expect(registrySrc).toContain('hubUiReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel, chatId)')
+    expect(registrySrc).toContain('const surface = task.context?.via === "voice" ? "voice" : channel')
+    expect(registrySrc).toContain("hubUiReplyPrompt(def.richMessages, surface, chatId)")
     const daemonSrc = readFileSync(resolve(process.cwd(), "src/daemon/index.ts"), "utf-8")
     expect(daemonSrc).toContain('operatorContext({ channel: "dashboard", chatId: "assistant", sender: "operator", ...(body?.spoken === true ? { via: "voice" as const } : {}) })')
   })
