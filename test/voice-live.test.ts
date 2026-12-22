@@ -5,7 +5,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
-import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { Echoes } from "../src/voice/live/side-ear"
 import { instantCommand } from "../src/voice/instant"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
@@ -70,7 +70,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -80,6 +80,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     ask: opts.ask ?? (async () => "Three issues are open."),
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
+    unsaidMs: opts.unsaidMs,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
     ...(opts.held ? { held: opts.held } : {}),
@@ -505,7 +506,53 @@ describe("a live talk", () => {
     expect(logs.some((l) => /task d1 voiced/.test(l))).toBe(false)
     now += 1_000
     s.stop("test")
-    expect(logs.some((l) => /task d1 never voiced: sent 1500ms before the end/.test(l))).toBe(true)
+    expect(logs.some((l) => /task d1 never voiced: sent 1500ms before the end \(the voice spoke after it, in other words\)/.test(l))).toBe(true)
+  })
+
+  describe("#3740: a part Qwen stays silent on, and the next request (live-6d67478f)", () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const messages = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.item.create").map((e) => e.item.content[0].text)
+    const talk = async (unsaidMs: number, claim = "") => {
+      const asked: string[] = []
+      const t = session({ unsaidMs, ask: async (_a, m) => { asked.push(m); return "The base is drawn on the canvas." } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the base" })
+      if (claim) t.qwen.emit({ type: "session.output_transcript.delta", delta: claim })
+      await wait(20)
+      return { t, asked }
+    }
+
+    it.each(["", "On it."])("hands the second request over while the first answer is still unsaid (voice said \"%s\")", async (claim) => {
+      const { t, asked } = await talk(5_000, claim)
+      t.qwen.emit({ type: "session.input_transcript.delta", delta: "Nice. Now put a big dome on top." })
+      t.qwen.emit({ type: "session.output_transcript.delta", delta: "I'm adding the dome on top now." })
+      await wait(100)
+      expect(asked).toEqual(["Draw the base", "Nice. Now put a big dome on top."])
+      t.s.stop("test")
+      const log = t.logs.join("\n")
+      // With nothing said in between, the log counts both requests as one turn.
+      expect(log).toContain(`said "I'm adding the dome on top now.", ${claim ? 1 : 2} handed over`)
+      expect(log).toMatch(/task d1 never voiced: .*\(the person spoke before the voice said it\)/)
+    })
+
+    it("sends the part once more as a message, and says so in the log", async () => {
+      const { t } = await talk(50)
+      await wait(200)
+      expect(messages(t)).toEqual([UNSAID_PREFIX + "The base is drawn on the canvas."])
+      expect(t.logs.join("\n")).toMatch(/task d1: the voice said nothing \d+ms after its part was sent: 1 part\(s\) sent again/)
+      t.s.stop("test")
+      expect(t.logs.join("\n")).toMatch(/task d1 never voiced: .*\(sent twice\)/)
+    })
+
+    it("does not repeat it once the voice makes a sound, or the person speaks", async () => {
+      for (const ev of [{ type: "session.output_audio.delta", delta: "AAAA" }, { type: "session.input_transcript.delta", delta: "thanks" }]) {
+        const { t } = await talk(100)
+        t.qwen.emit(ev)
+        await wait(200)
+        expect(messages(t), ev.type).toEqual([])
+        t.s.stop("test")
+      }
+    })
   })
 
   it("a long answer is cut for the voice", async () => {

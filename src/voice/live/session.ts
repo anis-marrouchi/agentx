@@ -109,6 +109,8 @@ export interface LiveSessionDeps {
   /** After the voice's first claim with no hand-over, before we hand the
    *  words over however long it talks on (CLAIM_EARLY_MS). */
   claimEarlyMs?: number
+  /** Qwen's silence after a part before it is sent again; tests set their own. */
+  unsaidMs?: number
   /** Gemini: after its voice starts answering, before we hand the person's
    *  words over in parallel (EARLY_MS, #3666). */
   earlyHandOverMs?: number
@@ -168,6 +170,10 @@ const PCM_BYTES_PER_MS = 48
 /** A part sent and not yet voiced holds the next one this long at most:
  *  a part sent before the voice starts would cut its own sentence. */
 const VOICE_START_MS = 2_000
+/** Qwen: a part sent and no sound of the voice since for this long was not
+ *  taken up (#3740, live-6d67478f: 10 s of silence); it goes once more as a
+ *  message. The voice started 1.3–3.3 s after a part in those talks. */
+const UNSAID_MS = 5_000
 /** Longest a part waits for the voice to finish what it says. */
 const VOICE_HOLD_MAX_MS = 60_000
 /** A part held for the floor shorter than this is not logged. */
@@ -240,6 +246,8 @@ const GUARD_TASK = "guard-"
 const EAR_TELL_MS = 2_500
 /** Opens a guard task's result, so Qwen tells it as the answer it promised. */
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
+/** Opens a part sent again because the voice stayed silent after it (#3740). */
+export const UNSAID_PREFIX = "(A result you have but have not told me; tell me now what you have not said yet, without repeating the rest.) "
 /** The voice hands over words the guard already handed over (#3568): the
  *  answer to its call, instead of a second run. */
 export const ALREADY_RUNNING = "This was already handed over and is running now; its result comes as soon as it is ready. Do not hand it over again."
@@ -449,7 +457,9 @@ export class LiveSession {
   private heldDone: Array<(sent: boolean) => void> = []
   /** Parts sent and not yet voiced, for the latency log: voiced only when the
    *  voice's words carry the part's words, not when it next makes a sound (#3620). */
-  private unvoiced: Array<{ task: string; sentAt: number; words: Set<string>; said: string; started?: boolean }> = []
+  private unvoiced: Array<{ task: string; sentAt: number; words: Set<string>; content: string; said: string; started?: boolean; why?: string }> = []
+  /** Qwen: checks that the voice took up the last part sent (#3740). */
+  private unsaidTimer: ReturnType<typeof setTimeout> | null = null
   private readonly now: () => number
   /** Stops hearing the owner's other runs (#3565). */
   private unOtherRuns: (() => void) | null = null
@@ -507,7 +517,12 @@ export class LiveSession {
         // The voice already answered something real: these words are new.
         // An unchecked answer waits for its question, as a claim does. Read
         // before `told` resets: a told result is checked (live-75e994f9).
-        if (this.reply && !claimed(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        // So are words after a hand-over whose result went to the voice, said
+        // or not: that hand-over does not cover them (#3740).
+        const over = !standIn && this.delegated && this.told
+        if (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply())) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        // What the voice had not begun to say gives way to the new words (#3740).
+        if (!standIn) for (const u of this.unvoiced) if (!u.started) u.why ??= "the person spoke before the voice said it"
         if (!standIn) { this.told = false; this.guarded = null; this.clearClaim(); this.personOn = false }
         this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
@@ -1397,12 +1412,36 @@ export class LiveSession {
         // answer of a call made after the hold began is not held.
         if (!this.holdFrom || answered) this.told = true
         this.partSentAt = this.now()
-        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt, words: keyWords(content), said: "" })
+        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt, words: keyWords(content), content, said: "" })
         if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
+        if (!("ownsFloor" in this.q)) this.armUnsaid(p.task, this.partSentAt)
       }
     } finally {
       this.draining = false
     }
+  }
+
+  private armUnsaid(task: string, sentAt: number): void {
+    if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
+    this.unsaidTimer = setTimeout(() => this.unsaid(task, sentAt), this.d.unsaidMs ?? UNSAID_MS)
+    this.unsaidTimer.unref?.()
+  }
+
+  /** The voice made no sound since the last part went: Qwen took it and
+   *  said nothing (#3740). What the task has unsaid goes once more, as a
+   *  message, which Qwen answers. Not once the person said something new. */
+  private unsaid(task: string, sentAt: number): void {
+    this.unsaidTimer = null
+    if (this.ended || this.lastAudioAt >= sentAt || this.lastHeardAt >= sentAt) return
+    // The person is speaking and their words are not here yet: look again after.
+    const quiet = this.micQuiet()
+    if (quiet !== null && quiet < HEARING_MS) { this.armUnsaid(task, sentAt); return }
+    const left = this.unvoiced.filter((u) => u.task === task)
+    if (!left.length) return
+    for (const u of left) u.why = "sent twice"
+    this.d.log(`[voice-live] ${this.id} task ${task}: the voice said nothing ${this.now() - sentAt}ms after its part was sent: ${left.length} part(s) sent again`)
+    this.partSentAt = this.now()
+    this.q.sendText(UNSAID_PREFIX + left.map((u) => u.content).join(" "))
   }
 
   /** Who holds the floor now: the person, the voice, or nobody (""). */
@@ -1506,6 +1545,7 @@ export class LiveSession {
     this.clearEarly()
     this.dropQuick()
     this.ear?.stop()
+    if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
     this.taskGone()
@@ -1546,7 +1586,7 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
     // A result the voice never said is a fault to see in the log (#3620).
-    for (const u of this.unvoiced.splice(0)) this.d.log(`[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end`)
+    for (const u of this.unvoiced.splice(0)) this.d.log(`[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end (${u.why ?? (this.lastAudioAt >= u.sentAt ? "the voice spoke after it, in other words" : "the voice said nothing after it")})`)
     this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
   }
