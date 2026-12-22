@@ -69,6 +69,29 @@ describe("recordRunState", () => {
     expect(jobs.stalledUntold()).toEqual([])
   })
 
+  it("closes the job of a JSON-only agent's hand-off and schedule (#3719)", async () => {
+    const { AgentRegistry } = await import("../src/agents/registry")
+    const { daemonConfigSchema } = await import("../src/daemon/config")
+    jobs.open({ id: "job-2", door: "cron", requester: "nightly", assignee: "coder", channel: "cron", chatId: "nightly", text: "check", runId: "trace-2", now: T0 })
+    const config = daemonConfigSchema.parse({
+      node: { id: "t", name: "t" },
+      agents: { coder: { name: "Coder", tier: "claude-code", workspace: tmp, systemPrompt: "Respond with a single JSON object on one line — no prose, no code fences." } },
+    })
+    const r = new AgentRegistry(config, () => {})
+    r.setJobStateInfer(async () => null)
+    r.setJobStateListener((ids, ev) => { recordRunState(jobs, ids, ev, T0) })
+    for (const [n, channel] of [[1, "a2a"], [2, "cron"]] as const) {
+      ;(r as any).executeInternal = async (task: any) => {
+        task.taskId = `trace-${n}`
+        return { content: '{"decision":"keep"}' }
+      }
+      const res = await r.execute({ agentId: "coder", message: "build", context: { channel, chatId: "pm" } })
+      expect(res.content).toBe('{"decision":"keep"}')
+      expect(jobs.get(`job-${n}`)).toMatchObject({ state: "done", proof: expect.stringContaining("JSON answer") })
+    }
+    expect(jobs.stalledUntold()).toEqual([])
+  })
+
   it("leaves a run with no job alone", () => {
     expect(recordRunState(jobs, ["other"], { kind: "stalled", reason: "x" }, T0)).toBeNull()
     expect(jobs.get("job-1")?.state).toBe("working")
