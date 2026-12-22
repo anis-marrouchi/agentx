@@ -16,6 +16,8 @@ import { readdirSync, unlinkSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import type { Rect } from "@/voice/presence"
+import { parseModifiers } from "./keys"
+import { NO_SERVE_VERB, residentCall } from "./resident"
 
 export const TILES = ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"] as const
 export type Tile = (typeof TILES)[number]
@@ -245,18 +247,47 @@ export async function macPath(points: Array<{ x: number; y: number }>, modifiers
 /** A key (with modifiers) down and left there, or up (#3457): held across
  *  other actions, like space held while the mouse drags. */
 export async function macKeyStep(step: "down" | "up", keys: string): Promise<{ error: string | null }> {
+  const r = await held(["--do", step, "--keys", keys])
+  if (r !== NO_SERVE_VERB) return { error: r }
+  // A helper from before #3718 takes one key, with modifiers, at a time.
   const { helperVerb } = await import("./act")
-  const parts = keys.split("+")
-  const name = parts.pop() ?? ""
-  return { error: await helperVerb(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : []), "--step", step, "--quiet"]) }
+  const all = keys.split("+")
+  const mods = all.filter((k) => parseModifiers(k)?.length), plain = all.filter((k) => !mods.includes(k))
+  if (!plain.length) plain.push(mods.pop()!)
+  const errors: string[] = []
+  for (const name of plain) {
+    const e = await helperVerb(["key", "--name", name, ...(mods.length ? ["--mod", mods.join("+")] : []), "--step", step, "--quiet"])
+    if (e) errors.push(e)
+  }
+  return { error: errors.length ? errors.join("; ") : null }
+}
+
+/** One `held` verb of the warm helper (#3718); its error, else null. */
+async function held(argv: string[]): Promise<string | null> {
+  return (await residentCall(["held", ...argv])).error
+}
+
+/** Keep the pointer moving at dx, dy points a second until the next one;
+ *  0, 0 stops it (#3718). */
+export async function macSteer(dx: number, dy: number): Promise<{ error: string | null }> {
+  const error = await held(["--do", "steer", "--dx", String(dx), "--dy", String(dy)])
+  return { error: error === NO_SERVE_VERB ? "The Mac helper is too old to steer the pointer. Update AgentX's helper and try again." : error }
+}
+
+/** Let go of everything held, ahead of whatever the helper is doing. The
+ *  names are what the daemon believes is down (#3718). */
+export async function macReleaseHeld(keys: string[], button: string | null): Promise<{ error: string | null }> {
+  return { error: await held(["--do", "stop", ...(keys.length ? ["--keys", keys.join("+")] : []), ...(button ? ["--button", button] : [])]) }
 }
 
 /** One step of a press in parts (#3457): down, move or up at a point,
  *  the cursor taken there with a move event the app sees. */
 export async function macMouse(step: "down" | "move" | "up", at: { x: number; y: number }, button: string, modifiers: string[] = []): Promise<{ error: string | null }> {
+  const where = ["--x", String(at.x), "--y", String(at.y)], mods = modifiers.length ? ["--mod", modifiers.join("+")] : []
+  const r = await held(["--do", step, ...where, ...(step === "move" ? [] : ["--button", button]), ...mods])
+  if (r !== NO_SERVE_VERB) return { error: r }
   const { helperVerb } = await import("./act")
-  return { error: await helperVerb(["mouse", "--do", step, "--x", String(at.x), "--y", String(at.y), "--button", button,
-    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+  return { error: await helperVerb(["mouse", "--do", step, ...where, "--button", button, ...mods]) }
 }
 
 /** A PNG of `region` (screen points), or of the focused window when null,

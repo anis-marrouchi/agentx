@@ -1033,13 +1033,13 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
       await s.call({ action: "click", x: 10, y: 10, button: "middle", modifiers: "cmd" })
       await s.call({ action: "click", x: 10, y: 10, button: "back" })
       await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, button: "right", confirmed: true })
-      expect((await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, button: "side", confirmed: true })).status).toBe(400)
       expect(s.pressed).toEqual(["click shift", "click cmd+shift middle", "click shift back"])
       expect(drags).toEqual(["right shift"])
       // Up with no point lets the key go; then clicks are plain again.
       expect(describeComputer((await s.call({ action: "up" })).body, 200)).toMatch(/^Let go of shift/)
       await s.call({ action: "click", x: 10, y: 10, button: "forward" })
       expect(s.pressed.at(-1)).toBe("click forward")
+      expect((await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, button: "side", confirmed: true })).status).toBe(400)
       // A key left down is let go by itself; Enter down still needs the yes.
       await s.call({ action: "down", keys: "space" })
       await vi.advanceTimersByTimeAsync(MAX_DOWN_MS)

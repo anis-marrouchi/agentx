@@ -943,7 +943,9 @@ const TOOLS = [
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
       "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way, button right or middle to drag with that button (orbit, pan). drag with points [[x,y],…] (2 to 200): mouse down at the first, moved through each, up at the last, to draw a stroke on a canvas. For click, move, click tools: click at x, y, hover at the next x, y, click again. " +
       "down, move, up: the mouse in parts at x, y (button left, right, middle, back or forward; modifiers): down presses, move goes there (a drag while down), up lets go; a button left down is let go by itself after 15 s. " +
-      "down with keys (shift, space, cmd+shift) and no point: that key stays down across your next clicks and drags, its modifiers joined to them; up (keys, or no point) lets it go; let go by itself after 15 s. " +
+      "down with keys (shift, space, w+d) and no point: those keys stay down together across your next steps, beside a mouse button too, modifiers joined to clicks and drags; down again adds keys, up with keys lets those go, up with nothing named lets go of everything. " +
+      "steer: the mouse keeps moving until the next steer: text left, up and right 300 (points a second), faster, slower, straight, or dx, dy. For a game, hold and steer, look, steer again. " +
+      "stop: every key and button up and all movement over, at once; call it as soon as the person says stop. What is held is also let go when a step fails, another app comes to the front, the voice talk ends, or after 15 s with no new held command. " +
       "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. screenshot with grid {cols, rows} answers a grid of colours instead, fast, for a board with no readable text. " +
       "draw: shapes [{kind: line|arrow|path|rect|ellipse|underline|highlight|text|focus, points [[x,y],…] or rect, text, color, width, fill, id, label, labelAt, group}] on a see-through layer over the screen, in screen points from a look; " +
       "focus is the animated square of point, as a mark: several can show at once, each with its own style. label puts a card with an arrow beside a rect, ellipse, highlight or focus mark. " +
@@ -966,7 +968,7 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "page", "watch", "unwatch", "frames"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "watch", "unwatch", "frames"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right", "middle", "back", "forward"], description: "click, hold, drag, down, move, up: which mouse button. Default left; back and forward are the side buttons." },
@@ -977,7 +979,7 @@ const TOOLS = [
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line. show: the words or emoji on the panel." },
         say: { type: "string", description: "click, scroll, open, draw: a short line, like \"Opening Files changed\". It shows in the bubble and is said aloud as the action starts, in a live voice talk. Skip saying it again afterwards." },
-        keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab. down / up: the key to keep down, then let go." },
+        keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab. down / up: the keys to keep down, then let go; several joined with +, like w+d." },
         sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
         forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early only when the window stays the same for about a second (or one pass of the sequence, if longer); a few keys that change nothing do not stop it." },
@@ -992,6 +994,8 @@ const TOOLS = [
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },
         x: { type: "number", description: "click, hover, point, scroll, drag, down, move or up: a screen point to act at, with y, instead of rect." },
         y: { type: "number", description: "With x: the screen point." },
+        dx: { type: "number", description: "steer: points a second to the right, negative for left; 0 with dy 0 stops the movement." },
+        dy: { type: "number", description: "steer: points a second down, negative for up." },
         points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "drag: a mouse path [[x,y],…], 2 to 200 screen points: down at the first, through each, up at the last." },
         to: { type: "string", description: "drag, page carry: the words on where it goes." },
         toRect: { type: "object", description: "drag, page carry: {x, y, width, height} where it goes, in screen points." },

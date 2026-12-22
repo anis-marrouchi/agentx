@@ -339,5 +339,76 @@ do {
     check(HandPose.read([:]).move == .unsure, "no hand is unsure")
 }
 
+// Held keys, buttons and steering (#3718). Events go to a list: nothing is
+// pressed and no pointer moves.
+final class Hands {
+    var t: TimeInterval = 100
+    var front: pid_t = 7
+    var log: [String] = []
+    var moved = (x: 0.0, y: 0.0)
+    lazy var held = Held(
+        post: { [unowned self] i, down, mods, _ in log.append("\(down ? "down" : "up") \(i.name)\(mods.isEmpty ? "" : " [\(mods.joined(separator: "+"))]")\(i.pid.map { " @\($0)" } ?? "")") },
+        move: { [unowned self] _, dx, dy, button, _ in moved.x += dx; moved.y += dy; if let button { log.append("drag \(button)") } },
+        front: { [unowned self] in front }, now: { [unowned self] in t })
+    var said: [String] = []
+    func run(_ seconds: TimeInterval) { for _ in 0..<Int((seconds / 0.008).rounded()) { t += 0.008; if let why = held.tick() { said.append(why) } } }
+    func take() -> [String] { defer { log = [] }; return log }
+}
+
+do {
+    let h = Hands()
+    check(h.held.down([.key("w", pid: 7), .key("Option", pid: 7)], asOf: h.held.stops), "two keys go down")
+    check(h.held.down([.button("right")], asOf: h.held.stops), "a mouse button beside them")
+    check(h.take() == ["down w @7", "down alt [alt] @7", "down right [alt]"], "all three are down at once: \(h.log)")
+    check(h.held.down([.key("w", pid: 7)], asOf: h.held.stops) && h.take() == [], "a key already down is not pressed again")
+    h.held.up([.key("w")])
+    check(h.take() == ["up w [alt] @7"] && h.held.names == ["alt", "right"], "one key comes up, in its own app; the rest stay")
+    check(h.held.releaseAll() == ["alt", "right"] && h.take() == ["up right [alt]", "up alt @7"], "stop lets go of all, last down first")
+    check(!h.held.active && h.held.releaseAll() == [] && h.take() == [], "a second stop does nothing")
+}
+
+do {
+    let h = Hands()
+    check(h.held.steer(dx: 300, dy: 0, asOf: h.held.stops), "steer right")
+    h.run(1)
+    check(abs(h.moved.x - 300) <= 3 && h.moved.y == 0, "300 points a second for one second: \(h.moved)")
+    h.moved = (0, 0)
+    check(h.held.steer(dx: -50, dy: 100, asOf: h.held.stops), "changed while it moves")
+    h.run(1)
+    check(abs(h.moved.x + 50) <= 3 && abs(h.moved.y - 100) <= 3, "the new speed and direction: \(h.moved)")
+    h.held.releaseAll(); h.moved = (0, 0); h.run(1)
+    check(h.moved == (0, 0), "nothing moves after a stop")
+    _ = h.held.steer(dx: 90_000, dy: 0, asOf: h.held.stops); h.run(1)
+    check(h.moved.x <= Held.maxSpeed + 40, "speed has a limit: \(h.moved)")
+}
+
+do {
+    // A command read before the stop and run after it presses nothing.
+    let h = Hands()
+    let before = h.held.stops
+    h.held.releaseAll()
+    check(!h.held.down([.key("w")], asOf: before) && !h.held.steer(dx: 9, dy: 9, asOf: before)
+          && !h.held.step(to: .zero, from: .zero, asOf: before) && h.take() == [], "a late command is refused")
+    // The process is leaving.
+    _ = h.held.down([.key("w")], asOf: h.held.stops); h.held.close()
+    check(h.take() == ["down w", "up w"], "leaving lets go")
+    check(!h.held.down([.key("w")], asOf: h.held.stops) && h.take() == [], "nothing goes down while leaving")
+}
+
+do {
+    let h = Hands()
+    _ = h.held.down([.key("w"), .button("left")], asOf: h.held.stops); _ = h.take()
+    h.run(14); check(h.held.active, "still held within the limit")
+    _ = h.held.steer(dx: 0, dy: 0, asOf: h.held.stops)
+    h.run(14); check(h.held.active, "a new command starts the limit again")
+    h.run(1.1); check(h.take() == ["up left", "up w"], "let go at the limit by itself")
+    _ = h.held.down([.key("w")], asOf: h.held.stops); _ = h.take()
+    h.front = 8; h.run(0.1)
+    check(h.take() == ["up w"], "another app in front: let go")
+    check(h.said == ["the time limit", "another app came to the front"], "each is told to the daemon, once: \(h.said)")
+    check(h.held.releaseAll(also: [.key("d"), .button("left")]) == ["d", "left"] && h.take() == ["up left", "up d"],
+          "what an earlier helper left down comes up too")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

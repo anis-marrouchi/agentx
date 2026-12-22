@@ -34,6 +34,9 @@ function fake(mode: "serve" | "old" | "die" | "keys") {
           process.stdout.write(JSON.stringify({ ok: false, error: 'serve answers key, click, point and window; run "' + argv[0] + '" on its own', id }) + "\\n")
           continue
         }
+        if (argv.includes("--test-hang")) continue
+        if (argv.includes("test-die")) process.exit(3)
+        if (argv.includes("test-released")) process.stdout.write('{"event":"released","why":"another app came to the front"}\\n')
         const reply = argv[0] === "click" && argv.includes("--refuse") ? { ok: false, error: "nothing to click there" } : { ok: true, verb: argv[0], changed: true }
         process.stdout.write(JSON.stringify({ ...reply, id }) + "\\n")
       }
@@ -85,8 +88,32 @@ describe("resident helper (#3626)", () => {
       const { h, oneShots } = fake(mode)
       expect((await h.call(["glide", "--dy", "-320"])).error).toBe(NO_SERVE_VERB)
       expect((await h.call(["front"])).error).toBe(NO_SERVE_VERB)
+      expect((await h.call(["held", "--do", "down", "--keys", "w"])).error).toBe(NO_SERVE_VERB)
       expect(oneShots).toEqual([])
     }
+  })
+
+  it("tells when the helper let go by itself, and when it died (#3718)", async () => {
+    const { h } = fake("serve")
+    const why: string[] = []
+    h.onLetGo = (w) => why.push(w)
+    expect(await h.call(["held", "--do", "down", "--keys", "w+d"])).toMatchObject({ error: null, out: { verb: "held" } })
+    await h.call(["held", "--do", "test-released"])
+    expect(why).toEqual(["another app came to the front"])
+    expect((await h.call(["held", "--do", "test-die"])).error).toMatch(/the helper stopped/)
+    expect(why.at(-1)).toBe("the helper is gone")
+  })
+
+  it("a helper that does not answer a stop is ended, so nothing stays down (#3718)", async () => {
+    const { h, spawned } = fake("serve")
+    const why: string[] = []
+    h.onLetGo = (w) => why.push(w)
+    await h.call(["held", "--do", "down", "--keys", "w"])
+    expect((await h.call(["held", "--do", "stop", "--test-hang"])).error).toMatch(/did not answer/)
+    expect(why).toEqual(["the helper is gone"])
+    // The next call starts a new helper.
+    expect((await h.call(["key", "--name", "a"])).error).toBeNull()
+    expect(spawned).toHaveLength(2)
   })
 
   it("asks a new serve process again: the helper may be newer (#3633)", async () => {

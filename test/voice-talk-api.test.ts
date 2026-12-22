@@ -56,6 +56,16 @@ describe("VoiceTalkService", () => {
     expect((svc.handle("GET", "/talk", {}).body as any).active).toBe(false)
   })
 
+  it("a spoken stop and both stop buttons let go of what is held, a talk running or not (#3718)", () => {
+    const how: string[] = []
+    const svc = new VoiceTalkService(() => agents, new VoiceIntroTracker(), () => {}, { speech: new SpeechOut(async () => null), model: () => new Model("x"), stopSpeakers: () => {}, onStop: (h) => how.push(h) })
+    svc.handle("POST", "/voice/stop", {})
+    svc.handle("POST", "/talk/stop", {})
+    svc.handle("POST", "/talk", { agents: ["secretary-agent", "marketing-agent"], topic: "the demo" })
+    svc.handle("POST", "/talk/door", { text: "stop" })
+    expect(how).toEqual(["the voice stop", "the voice stop", "stop said"])
+  })
+
   it("says the pointer's line only in a live talk with nothing else to say (#3397)", () => {
     const { svc } = service()
     expect(svc.sayPointed("secretary-agent", "Here")).toBe(false)

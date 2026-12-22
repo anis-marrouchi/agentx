@@ -112,6 +112,21 @@ describe("caption mode (#3668)", () => {
     expect(s.open).toBe(false)
   })
 
+  it("stop and the end of the talk let go of held keys, timed from the end of speech (#3718)", async () => {
+    const let_go: unknown[][] = []
+    const heard: unknown[][] = []
+    const held = { active: true, heard: (...a: unknown[]) => { heard.push(a) }, release: async (...a: unknown[]) => { let_go.push(a); return { released: ["w"], error: null } } }
+    const { s, shown } = session({ held: held as CaptionDeps["held"] })
+    await s.handle("stop", 1_000, 300)
+    expect(let_go).toHaveLength(1)
+    expect(let_go[0][0]).toBe("stop said")
+    expect(let_go[0][1]).toBeLessThan(1_000)
+    expect(shown.at(-1)).toContain("Stopped.")
+    expect(heard).toEqual([])
+    s.stop("close_requested")
+    expect(let_go.at(-1)).toEqual(["the talk ended"])
+  })
+
   it("a screen command runs at once, with no loop, and its result is on the panel", async () => {
     const lessons: string[] = []
     const { s, shown, logs } = session({

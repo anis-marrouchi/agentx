@@ -2,7 +2,8 @@
 // agentx_computer tool and `agentx point` share (#2955). The helper's own
 // verbs do the work; this file decides what may be asked of them.
 
-import { execFile } from "child_process"
+import { AsyncLocalStorage } from "async_hooks"
+import { execFile, type ChildProcess } from "child_process"
 import { existsSync, realpathSync, rmSync, statSync } from "fs"
 import { homedir } from "os"
 import { extname, resolve } from "path"
@@ -24,9 +25,33 @@ export async function helperVerb(argv: string[], helper = HELPER): Promise<strin
 /** What the helper said back: its error, else its whole reply. */
 export interface HelperReply { error: string | null; out: Record<string, unknown> }
 
+/** Verbs that keep a key or button down for seconds in a process of their
+ *  own: a stop ends that process (#3718). */
+const LONG = new Set(["hold", "keys", "drag"])
+const longRuns = new Map<ChildProcess, Promise<unknown>>()
+
+/** The daemon's timed run a helper call belongs to: once stopped, its hold
+ *  or drag does not start, even when a glide or a check came first. */
+export const runScope = new AsyncLocalStorage<{ stopped?: boolean }>()
+export const STOPPED = "stopped: everything held was let go"
+
+/** End every timed hold, key burst and drag now. Resolves once they are
+ *  gone, so what they had down can be let go with nothing pressed after. */
+export async function stopHelperRuns(): Promise<void> {
+  const over = [...longRuns].map(([child, done]) => { child.kill("SIGKILL"); return done })
+  await Promise.all(over)
+}
+
 export async function helperCall(argv: string[], helper = HELPER): Promise<HelperReply> {
+  const long = LONG.has(argv[0] ?? "")
+  if (long && runScope.getStore()?.stopped) return { error: STOPPED, out: {} }
   try {
-    const { stdout } = await run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
+    const started = run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
+    if (long) {
+      const { child } = started
+      longRuns.set(child, started.catch(() => {}).then(() => longRuns.delete(child)))
+    }
+    const { stdout } = await started
     const parsed = JSON.parse(stdout || "{}")
     return { error: parsed.ok === false ? String(parsed.error ?? "refused") : null, out: parsed }
   } catch (e: any) {

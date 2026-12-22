@@ -75,6 +75,8 @@ export interface PresenceHostDeps {
   computer?: (agentId: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
+  /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
+  onStop?: (how: string) => void
 }
 
 export interface PresenceTurn extends PresenceDecision {
@@ -351,6 +353,14 @@ export class PresenceHost {
     return slot.presence
   }
 
+  /** Watch for Esc twice while this agent holds keys or a button (#3718);
+   *  after it, the lesson's own guard is back, or none. */
+  holding(agentId: string, on: boolean): void {
+    const lesson = this.lessons.get(agentId)?.guard
+    const presence = on ? this.pointer(agentId) : this.slots.get(agentId)?.presence
+    presence?.guard?.({ esc: on || !!lesson?.esc, mouse: !!lesson?.mouse })
+  }
+
   /** Fade the agent's overlay out; the helper process exits. */
   hide(agentId: string): void {
     const slot = this.slots.get(agentId)
@@ -390,6 +400,7 @@ export class PresenceHost {
     this.slots.set(agentId, slot)
     // One stop listener per overlay, passed to the lesson holding it now (#3382).
     presence.onStop?.((by) => {
+      this.deps.onStop?.(by === "esc" ? "Esc twice" : "the mouse")
       const fn = this.lessons.get(agentId)?.onStop
       if (!fn) return
       this.log(`[presence] ${agentId} stopped by ${by === "esc" ? "Esc twice" : "the mouse"}`)

@@ -62,6 +62,8 @@ export interface VoiceTalkDeps {
   actionLog?: string
   /** Silence every speaker on the host, not only this daemon's. */
   stopSpeakers?: () => void
+  /** The listener stopped things: by voice, a stop button or Esc twice (#3718). */
+  onStop?: (how: string) => void
   /** Told of every change to the speaking queue. */
   onQueue?: (view: QueueView) => void
   /** Told of every change to the floor. */
@@ -99,6 +101,7 @@ export class VoiceTalkService {
   private remote: NonNullable<VoiceTalkDeps["remote"]>
   private settings: () => VoiceSettings
   private stopSpeakers: () => void
+  private onStop: (how: string) => void
 
   private actionLog?: string
 
@@ -118,6 +121,7 @@ export class VoiceTalkService {
     this.model = deps.model ?? ((system) => createLineModel({ system }))
     this.remote = deps.remote ?? (() => undefined)
     this.stopSpeakers = deps.stopSpeakers ?? (() => stopAllSpeakers())
+    this.onStop = deps.onStop ?? (() => {})
     const settings: () => VoiceSettings = deps.voiceSettings ?? (() => ({}))
     this.settings = settings
     this.floor = new Floor({
@@ -176,6 +180,7 @@ export class VoiceTalkService {
       case "POST /voice/hush":
         return this.hush()
       case "POST /voice/stop": {
+        this.onStop("the voice stop")
         // A talk hushed by the door waits for the words; a stop ends it too.
         const talk = this.live
         const reply = this.hush()
@@ -194,6 +199,7 @@ export class VoiceTalkService {
         return this.door(text)
       }
       case "POST /talk/stop":
+        this.onStop("the voice stop")
         talk?.stop("stopped")
         return { status: 200, body: { active: false } }
       case "GET /narration":
@@ -275,6 +281,7 @@ export class VoiceTalkService {
     this.heldQueue = false
     this.narrator.release()
     const stop = isStop(text)
+    if (stop) this.onStop("stop said")
     if (stop) this.speech.stop()
     else this.speech.resume()
     const quote = `"${text.slice(0, 80)}"`

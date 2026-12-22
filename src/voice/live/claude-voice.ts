@@ -52,6 +52,7 @@ import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
+import type { HeldVoice } from "@/daemon/held-input"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
@@ -251,6 +252,8 @@ export interface ClaudeVoiceDeps {
   instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
+  /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
+  held?: HeldVoice
 }
 
 /** Words written down on a pause, before the turn ends (#3590: and a
@@ -482,6 +485,8 @@ export class ClaudeVoiceSession {
   stop(reason: string): void {
     if (this.ended) return
     this.ended = true
+    // First: nobody is left to say stop (#3718).
+    void this.d.held?.release("the talk ended")
     if (this.idleTimer) clearInterval(this.idleTimer)
     this.unOtherRuns?.()
     for (const m of this.tells) { m.un?.(); if (!m.offer.taken()) m.offer.withdraw() }
@@ -702,6 +707,7 @@ export class ClaudeVoiceSession {
    *  talk leave it to the turn, as before. */
   private instantOnPause(early: Early, words: string): void {
     const said = words.trim()
+    this.letGoOn(said, early.wordsAt)
     if (!this.d.instant || this.ended || early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
     const cmd = instantCommand(said)
     // "Stop" (#3597): the work stops on the pause; the turn says so.
@@ -740,6 +746,13 @@ export class ClaudeVoiceSession {
     this.early = null
     this.d.log(`[voice-live] ${this.id} screen command at the pause: turn ended after ${quiet} ms of silence, not ${this.ep.endMs}`)
     void this.run(end.audio, end.level, early, quiet)
+  }
+
+  /** "Stop" with keys or the mouse held (#3718): all of it up, whatever else
+   *  the turn does. Any other words: held commands are timed from their end. */
+  private letGoOn(words: string, speechEnd: number): void {
+    if (instantCommand(words)?.kind === "stop") void this.d.held?.release("stop said", speechEnd)
+    else this.d.held?.heard(this.d.agent, speechEnd)
   }
 
   /** "Stop" (#3597): every handed-over job of this talk is cancelled at
@@ -836,6 +849,7 @@ export class ClaudeVoiceSession {
     this.droppedRun = 0
     // Words from the owner: the near gate learns how loud they speak.
     if (!failed) {
+      if (early?.fired?.words !== heard.trim()) this.letGoOn(heard, t.speechEnd ?? endAt)
       this.ep.learnOwner(level)
       this.talk.add(TALK_OWNER, "You", heard, endAt)
     }

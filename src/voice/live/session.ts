@@ -37,6 +37,7 @@ import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig
 import { claimOnly, claimsAction } from "./context"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
+import type { HeldVoice } from "@/daemon/held-input"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { wavOf } from "./endpointer"
 import { Echoes, SideEar, type SideEarOptions } from "./side-ear"
@@ -87,6 +88,8 @@ export interface LiveSessionDeps {
   instant?: (words: string[]) => Promise<string | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
+  /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
+  held?: HeldVoice
   /** Our own speech-to-text for short speech, so a clear screen command is
    *  done before the provider's words for it come (#3615). Needs `instant`. */
   ear?: SideEarOptions
@@ -510,6 +513,9 @@ export class LiveSession {
         // Words first (#3590): a whole screen command is done as soon as the
         // person is quiet, on Qwen too (it has no screen tool in client mode).
         if (!standIn && d.instant) this.armQuick(words)
+        // Held keys (#3718) do not wait for the pause, a task or the voice.
+        if ([words, this.quick].some(isStop)) this.letGo()
+        else d.held?.heard(d.agent, this.speechEndAt())
         // A question about the run (#3570): what is held goes now, so the
         // voice answers it with the latest step, not the one before.
         if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")
@@ -547,7 +553,9 @@ export class LiveSession {
         // The voice took the words: the short path must not do them again.
         this.dropQuick()
         // "Stop" handed over: the running work is cancelled now, never queued behind it.
-        if ([words, t.summary].some(isStop) && this.liveTasks()) {
+        const stop = [words, t.summary].some(isStop)
+        if (stop) this.letGo()
+        if (stop && this.liveTasks()) {
           this.toQwen(t.id, this.stopWork(t.id, "the hand-over", words), true)
           return
         }
@@ -837,7 +845,7 @@ export class LiveSession {
   private earTakes(words: string, startedAt: number): boolean {
     const cmd = instantCommand(words)
     if (this.ended || !cmd || careful(cmd) || this.providerAt >= startedAt) return false
-    return cmd.kind !== "stop" || this.liveTasks() > 0
+    return cmd.kind !== "stop" || this.liveTasks() > 0 || !!this.d.held?.active
   }
 
   /** Does the command the side ear heard, as if the provider's words had
@@ -1009,6 +1017,7 @@ export class LiveSession {
    *  (the quick path, the guard) are answered from that task, never run twice. */
   private async screenTool(command: string): Promise<string> {
     // "Stop" is never answered from the task it stops.
+    if (isStop(command)) this.letGo()
     if (isStop(command) && this.liveTasks()) {
       const id = `screen-${++this.guardNo}`
       this.handed++
@@ -1078,6 +1087,7 @@ export class LiveSession {
    *  the voice's audio is cut. A hand_over call still gets its answer.
    *  Returns what the person hears. */
   private stopWork(id: string, by: string, words: string): string {
+    this.letGo()
     const ids = [...this.tasks.keys()].filter((t) => !this.stopped.has(t))
     for (const t of ids) { this.stopped.add(t); this.tasks.get(t)!.abort() }
     const gone = new Set(ids)
@@ -1098,6 +1108,16 @@ export class LiveSession {
     this.guarded = { id, answer: STOPPED_SAID }
     this.d.log(`[voice-live] ${this.id} stop heard: task ${id} by ${by} stopped ${ids.length} task(s) (${ids.join(", ")}) ${this.now() - this.lastHeardAt}ms after the last words, dropped ${parts} part(s) and ${steps} step(s): ${clipLog(words)}`)
     return STOPPED_SAID
+  }
+
+  /** When the person's last words ended, by the microphone when it heard them. */
+  private speechEndAt(): number {
+    return this.mic.lastBefore(this.lastHeardAt) ?? this.lastHeardAt
+  }
+
+  /** "Stop" with keys or the mouse held (#3718): all of it up, now. */
+  private letGo(): void {
+    void this.d.held?.release("stop said", this.speechEndAt())
   }
 
   /** "No, scroll up" (#3612): the newest words win. Tasks not started yet
@@ -1479,6 +1499,8 @@ export class LiveSession {
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    // First: nobody is left to say stop (#3718).
+    void this.d.held?.release("the talk ended")
     this.clearGuard()
     this.clearClaim()
     this.clearEarly()
