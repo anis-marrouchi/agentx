@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchdRespawn } from '../src/daemon/restart'
-import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper, intelSpeechNote } from '../src/desktop/install'
+import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper, intelSpeechNote, macChip } from '../src/desktop/install'
 
 describe('desktop installation', () => {
   it('supports Apple Silicon and Intel Macs on macOS 12.3 or newer (#3673)', () => {
@@ -16,10 +16,19 @@ describe('desktop installation', () => {
     expect(desktopPlatformError('darwin', 'arm64', '22.6.0')).toBeNull()
     expect(desktopPlatformError('darwin', 'arm64', '24.1.0')).toBeNull()
   })
-  it('keeps the Electron orb switch on Apple Silicon and macOS 14', () => {
-    expect(orbPlatformError('darwin', 'x64', '24.1.0')).toBeTruthy()
+  it('allows the orb switch from macOS 14 on Apple Silicon and 12.3 on Intel (#3673)', () => {
+    expect(orbPlatformError('linux', 'x64', '24.1.0')).toBeTruthy()
+    expect(orbPlatformError('darwin', 'x64', '21.3.0')).toMatch(/12\.3 or newer on an Intel Mac/)
+    expect(orbPlatformError('darwin', 'x64', '21.6.0')).toBeNull()
+    expect(orbPlatformError('darwin', 'x64', '24.1.0')).toBeNull()
     expect(orbPlatformError('darwin', 'arm64', '22.6.0')).toBeTruthy()
     expect(orbPlatformError('darwin', 'arm64', '23.0.0')).toBeNull()
+  })
+  it('knows an Apple chip behind an Intel Node (Rosetta)', () => {
+    expect(macChip('arm64', '')).toBe('arm64')
+    expect(macChip('x64', 'Apple M2 Pro')).toBe('arm64')
+    expect(macChip('x64', 'VirtualApple @ 2.50GHz')).toBe('arm64')
+    expect(macChip('x64', 'Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz')).toBe('x64')
   })
   it('does not offer Parakeet to an Intel Mac before macOS 14 (#3696)', () => {
     for (const release of ['21.6.0', '22.6.0']) expect(intelSpeechNote(release)).toMatch(/needs a cloud key.*Parakeet model needs macOS 14/)

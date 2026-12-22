@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isVoiceLoginItemFile } from '../src/desktop/install'
-import { ORB_APP, ORB_BUILD_ARGS, ORB_BUNDLE_ID, builtOrbApp, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '../src/desktop/orb-switch'
+import { ORB_APP, ORB_BUNDLE_ID, builtOrbApp, orbBuildArgs, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '../src/desktop/orb-switch'
 
 const desktopPkg = JSON.parse(readFileSync(resolve(fileURLToPath(new URL('.', import.meta.url)), '../apps/desktop/package.json'), 'utf8'))
 
@@ -13,9 +13,15 @@ describe('agentx desktop orb (#2265)', () => {
     expect(orbSettingsFile('/Users/a')).toBe(`/Users/a/Library/Application Support/${desktopPkg.productName}/settings.json`)
   })
   it('builds an unpacked arm64 app and finds it where electron-builder leaves it', () => {
-    expect(ORB_BUILD_ARGS).toEqual(['electron-builder', '--mac', 'dir', '--arm64', '--publish', 'never'])
+    expect(orbBuildArgs('arm64', '23.0.0')).toEqual(['electron-builder', '--mac', 'dir', '--arm64', '--publish', 'never'])
     expect(desktopPkg.build.directories.output).toBe('release')
-    expect(builtOrbApp('/tmp/s')).toBe(join('/tmp/s', 'release', 'mac-arm64', ORB_APP))
+    expect(builtOrbApp('/tmp/s', 'arm64')).toBe(join('/tmp/s', 'release', 'mac-arm64', ORB_APP))
+  })
+  it('builds for Intel, with an Electron that still runs on macOS 12 there (#3673)', () => {
+    const intel = ['electron-builder', '--mac', 'dir', '--x64', '--publish', 'never']
+    expect(orbBuildArgs('x64', '22.0.0')).toEqual(intel)
+    expect(orbBuildArgs('x64', '21.6.0')).toEqual([...intel, '-c.electronVersion=43.10.1'])
+    expect(builtOrbApp('/tmp/s', 'x64')).toBe(join('/tmp/s', 'release', 'mac', ORB_APP))
   })
   it('turns on login start and the orb, no window, and keeps the other choices', () => {
     expect(orbSettings({ orbAgent: 'cx', globalKey: true, openAtLogin: false, orbVisible: false, showOnLaunch: true }))
