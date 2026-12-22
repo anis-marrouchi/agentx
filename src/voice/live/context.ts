@@ -66,10 +66,16 @@ export function claimOnly(answer: string): boolean {
  *  up the repo", "still loading", "almost there" (#3524). */
 const CLAIMS_ACTION = /\b(?:(?:i'?m|i am|we'?re|let me|i'?ll)\s+(?:now\s+|just\s+|right\s+)?(?:open(?:ing)?|check(?:ing)?|pull(?:ing)? up|look(?:ing)?(?: at| into| up)?|load(?:ing)?|run(?:ning)?|search(?:ing)?|fetch(?:ing)?|send(?:ing)?|creat(?:e|ing)|start(?:ing)?|working on|pass(?:ing)?|hand(?:ing)?|minimi[sz](?:e|ing)|clos(?:e|ing)|scroll(?:ing)?|click(?:ing)?|press(?:ing)?|switch(?:ing)?)|(?:still|now)\s+(?:loading|checking|opening|working|running|searching)|almost (?:there|done)|on it)\b/i
 
+/** The same with any verb ("I'm adding the dome on top now", #3740: a list
+ *  of verbs missed "adding", so the request was lost), but not the words of
+ *  plain talk: "I'm doing well", "I'll be here", "let me know". */
+const DOING_ANY = /\b(?:(?:i['’]?m|i am|we['’]?re|we are)\s+(?:(?:now|just|right|already)\s+)?(?!(?:be|do|go|feel|hop|think|wonder|hear|listen|talk|speak|say|tell|ask|wait|stay|look|see|enjoy|miss|gett|try|guess|assum|kidd|jok|us|hav|know|lov|lik|morn|even)ing\b|(?:no|some|any|every)?thing\b)[a-z]+(?:-[a-z]+)?ing|(?:i['’]?ll|i will|we['’]?ll|let me)\s+(?:now\s+|just\s+)?(?:add|draw|put|make|build|place|paint|move|change|set|write|type|find|get|do|update|remove|delete|zoom|show|take|turn|go ahead))\b/i
+
 /** True when the voice said it is doing something: with nothing handed
  *  over and no work running, a claim the log flags (#3524). */
 export function claimsAction(said: string): boolean {
-  return CLAIMS_ACTION.test(said.replace(/\s+/g, " "))
+  const words = said.replace(/\s+/g, " ")
+  return CLAIMS_ACTION.test(words) || DOING_ANY.test(words)
 }
 
 /** One sentence, with its end mark and the spaces after it. */

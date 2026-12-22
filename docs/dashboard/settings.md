@@ -237,7 +237,8 @@ A task the voice hands to the agent runs as the agent's own turn in its voice ch
 - `[voice-live] … task … answered in …ms; handed over …ms after the last words, …, first text …ms, first part sent …ms`: how long the voice took to hand the task over, and when the agent's first words and the first part reached the voice.
 - `[voice-live] … task … voiced …ms after its part was sent`: the time from that part to the voice saying it. It is written only when the voice's own words carry the part's key words, such as a version number, not when the voice only says "still checking" ([#3620](https://github.com/anis-marrouchi/agentx/issues/3620)).
 - `[voice-live] … task …: the voice started …ms after its part was sent`: the voice made a sound after the part came; it does not yet show the part was said.
-- `[voice-live] … task … never voiced: sent …ms before the end`: the talk ended and the voice never said that part.
+- `[voice-live] … task …: the voice said nothing …ms after its part was sent: … part(s) sent again`: Qwen Live got the part and stayed silent, so AgentX sent it once more.
+- `[voice-live] … task … never voiced: sent …ms before the end (…)`: the talk ended and the voice never said that part. The reason is in brackets: you spoke first, it was sent twice, the voice said nothing, or the voice spoke in other words.
 
 With **Agent voice** picked, the orb talks hands-free with the agent itself:
 

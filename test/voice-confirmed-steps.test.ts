@@ -162,6 +162,11 @@ describe("the voice says only confirmed steps (#3524)", () => {
     expect(claimsAction("Hi, good to hear you.")).toBe(false)
   })
 
+  it("#3740: claimsAction finds any verb of doing, not plain talk", () => {
+    for (const x of ["I'm adding the dome on top now.", "I’m now drawing the base.", "I'll put a dome on top.", "Let me add that."]) expect(claimsAction(x), x).toBe(true)
+    for (const x of ["I'm doing well, thanks.", "I'm listening.", "I'll be here.", "Let me know.", "I'm hoping it helps.", "I'm not sure."]) expect(claimsAction(x), x).toBe(false)
+  })
+
   it("a turn that claims work with nothing handed over is flagged; one with a hand-over is not", async () => {
     const logs: string[] = []
     let made!: FakeGemini
