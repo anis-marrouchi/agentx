@@ -89,6 +89,8 @@ const OPEN_MS = 10_000
 /** A message Qwen refused goes again after this long, this many times (#3597). */
 const RESEND_MS = 700
 const RESENDS = 3
+/** How many of our own messages are told apart from the person's words. */
+const OWN_KEPT = 200
 
 /**
  * The voice model inside a Live session. session.update must name it
@@ -114,6 +116,9 @@ export class QwenLive {
   private done = false
   /** Messages sent, by event id: a refusal names the one it is about. */
   private texts = new Map<string, { content: string; resends: number }>()
+
+  /** What we sent for the voice to tell: Qwen lists it as the person's words (#3740). */
+  private own: string[] = []
 
   constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
 
@@ -178,6 +183,7 @@ export class QwenLive {
 
   /** A task's result, for the voice to tell. */
   sendResult(delegationId: string, content: string): void {
+    this.keepOwn(content)
     this.send({ type: "session.commentary.append", delegation_id: delegationId, content })
   }
 
@@ -185,6 +191,7 @@ export class QwenLive {
    *  task, and refuses a second append on the same id (CONFLICT, live
    *  endpoint 12-01), but takes and tells one without an id. */
   sendCommentary(content: string): void {
+    this.keepOwn(content)
     this.send({ type: "session.commentary.append", content })
   }
 
@@ -192,7 +199,12 @@ export class QwenLive {
    *  task Qwen never handed over goes this way: commentary without a
    *  delegation id is taken and never said, and a made-up id is refused
    *  with CONFLICT (live endpoint 12-03); this one is said. */
-  sendText(content: string): void { this.text(content, RESENDS) }
+  sendText(content: string): void { this.keepOwn(content); this.text(content, RESENDS) }
+
+  private keepOwn(content: string): void {
+    this.own.push(content)
+    if (this.own.length > OWN_KEPT) this.own.shift()
+  }
 
   private text(content: string, resends: number): void {
     const id = this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
@@ -231,7 +243,7 @@ export class QwenLive {
         if (typeof ev.delta === "string") this.on.voiceSpeech?.(ev.delta)
         break
       case "session.delegation.created":
-        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context) })
+        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context, this.own) })
         break
       case "session.usage.updated":
         if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
@@ -262,16 +274,35 @@ export class QwenLive {
 
 /** A delegation's context as text. Live sends an object ({summary,
  *  messages:[{role, content}]}, live endpoint 12-03), which String() made
- *  "[object Object]"; its summary and the person's own words are kept. */
-export function contextText(ctx: unknown): string {
+ *  "[object Object]"; its summary and the person's own words are kept.
+ *  `own` is what AgentX sent: Qwen lists it under the person's role too, and
+ *  it must not reach the agent as their words (#3740). */
+export function contextText(ctx: unknown, own: readonly string[] = []): string {
   if (typeof ctx === "string") return ctx
   if (!ctx || typeof ctx !== "object") return ""
   const c = ctx as { summary?: unknown; messages?: Array<{ role?: unknown; content?: unknown }> }
   const words = (Array.isArray(c.messages) ? c.messages : [])
     .filter((m) => m?.role === "user" && typeof m.content === "string" && m.content.trim())
-    .map((m) => String(m.content).trim())
+    .map((m) => withoutOwn(String(m.content), own))
+    .filter(Boolean)
   return [typeof c.summary === "string" ? c.summary.trim() : "", words.length ? `The user said: ${words.join(" ")}` : ""]
     .filter(Boolean).join("\n")
+}
+
+/** Our text shorter than this is taken out only as a whole message: the
+ *  person can say "Done." too. */
+const OWN_MIN_CHARS = 20
+
+/** A message of the person without the text AgentX sent; line breaks may differ. */
+function withoutOwn(message: string, own: readonly string[]): string {
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim()
+  let left = flat(message)
+  // The longest first: one text can hold another.
+  for (const o of own.map(flat).sort((a, b) => b.length - a.length)) {
+    if (left === o) return ""
+    if (o.length >= OWN_MIN_CHARS) left = flat(left.split(o).join(" "))
+  }
+  return left
 }
 
 function parse(data: unknown): any {
