@@ -230,6 +230,11 @@ const voiceJobSchema = z.object({
  *  { "en": "Samantha", "fr": "Thomas", "ar": "Majed" }. */
 const systemVoiceSchema = z.union([z.string(), z.record(z.string(), z.string())])
 
+/** Notes that the owner wrote voice.live.turnPauseMs: after the parse a
+ *  value they chose and the default look the same. */
+const markTurnPauseSet = (live: unknown): unknown =>
+  live && typeof live === "object" && (live as { turnPauseMs?: unknown }).turnPauseMs !== undefined ? { ...live, turnPauseSet: true } : live
+
 /** A keyboard shortcut for AgentX Voice, e.g. "opt+space" or
  *  "ctrl+opt+1". See src/voice/hotkey.ts. */
 const hotkeySchema = z.string().superRefine((s, ctx) => {
@@ -3406,10 +3411,13 @@ export const daemonConfigSchema = z.object({
      *  speaks. "qwen" is Qwen Live, full duplex: it listens while it
      *  speaks and hands work to the agent in the background; `provider`
      *  still speaks everything said outside the orb (narration, calls). */
-    live: z.object({
+    live: z.preprocess(markTurnPauseSet, z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
       /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
       turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
+      /** Not a setting: true when agentx.json itself has turnPauseMs, so
+       *  caption mode waits for it instead of acting sooner (#3668). */
+      turnPauseSet: z.boolean().optional(),
       /** A short command is written down after this much quiet and done at
        *  once, before the normal pause (#3615). On Gemini and Qwen Live short
        *  speech then also goes to the speech-to-text job's provider. 0 = off. */
@@ -3431,7 +3439,7 @@ export const daemonConfigSchema = z.object({
         region: z.enum(QWEN_LIVE_REGIONS).default("ap-southeast-1"),
         model: z.string().min(1).max(80).default(QWEN_LIVE_DEFAULT_MODEL),
       }).default({}),
-    }).default({}),
+    })).default({}),
     /** Which provider, model and voice each voice job uses (#2859; see
      *  src/voice/providers/jobs.ts). A job left out keeps the settings
      *  above, so a node that never set these runs as before. */

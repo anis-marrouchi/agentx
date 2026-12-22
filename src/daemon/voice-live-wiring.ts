@@ -623,6 +623,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
     endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
+    ...(cfg.voice.live.turnPauseSet ? { fullPause: true } : {}),
     // One at a time, in the order said (#3612), as the other engines.
     ...(o.instant ? { instant: queuedCaptionInstant(o.instant, agent, o.log) } : {}),
   })

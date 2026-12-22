@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { CaptionSession, captionText, captionTiming, CAPTION_MAX, type CaptionDeps, type CaptionSpeech } from "../src/voice/live/caption"
+import { waitsForFullPause } from "../src/voice/live/caption-pause"
 import { LiveTeach, type ScreenView, type TeachDeps } from "../src/voice/live-teach"
 import { Channel, type LineModel } from "../src/voice/talk-model"
 import type { Presence } from "../src/voice/presence"
@@ -120,7 +121,7 @@ describe("caption mode (#3668)", () => {
     await s.handle("stop", 1_000, 300)
     expect(let_go).toHaveLength(1)
     expect(let_go[0][0]).toBe("stop said")
-    expect(let_go[0][1]).toBeLessThan(1_000)
+    expect(let_go[0][1]).toBe(1_000)
     expect(shown.at(-1)).toContain("Stopped.")
     expect(heard).toEqual([])
     s.stop("close_requested")
@@ -200,6 +201,125 @@ describe("caption mode (#3668)", () => {
   })
 })
 
+describe("caption mode acts on a short pause (#3668)", () => {
+  /** An orb whose speech is written down as `said`, one entry per transcription. */
+  function talk(said: Array<string | Error>, over: Partial<CaptionDeps> = {}) {
+    const goals: string[] = []
+    let asked = 0
+    const r = session({
+      transcribe: async () => { const w = said[Math.min(asked++, said.length - 1)]; if (w instanceof Error) throw w; return w },
+      lesson: (a, g, sp) => { goals.push(g); return realLesson(r.acted, "Open")(a, g, sp) },
+      ...over,
+    })
+    const quiet = async (ms: number) => { r.orb.mic(pcm(ms, 0.001)); await sleep(15) }
+    return { ...r, goals, quiet, speak: (ms = 600) => r.orb.mic(pcm(ms, 0.2)), asked: () => asked }
+  }
+
+  it("a whole request is acted on after 400 ms of quiet, once", async () => {
+    const t = talk(["open the settings"])
+    t.speak()
+    await t.quiet(380)
+    expect(t.goals).toEqual([])
+    await t.quiet(20)
+    expect(t.goals).toEqual(["open the settings"])
+    await t.quiet(2_500)
+    expect(t.goals).toEqual(["open the settings"])
+    expect(t.asked()).toBe(1)
+  })
+
+  it("longer speech waits 600 ms", async () => {
+    const t = talk(["open the settings and look for the sound page"])
+    t.speak(2_000)
+    await t.quiet(580)
+    expect(t.goals).toEqual([])
+    await t.quiet(20)
+    expect(t.goals).toHaveLength(1)
+  })
+
+  it("a pause the owner set is kept; only stop is sooner", async () => {
+    const t = talk(["open the settings"], { fullPause: true })
+    t.speak()
+    await t.quiet(1_900)
+    expect(t.goals).toEqual([])
+    await t.quiet(100)
+    expect(t.goals).toEqual(["open the settings"])
+    const s = talk(["stop"], { fullPause: true })
+    s.speak()
+    await s.quiet(400)
+    expect(s.shown.at(-1)).toContain("Nothing is running.")
+  })
+
+  it("half a sentence is not acted on: the rest joins it", async () => {
+    const t = talk(["open the", "open the settings"])
+    t.speak()
+    await t.quiet(700)
+    expect(t.goals).toEqual([])
+    t.speak()
+    await t.quiet(700)
+    expect(t.goals).toEqual(["open the settings"])
+  })
+
+  it("speech that goes on while the words are written down is not cut", async () => {
+    let done: (w: string) => void = () => {}
+    let n = 0
+    const t = talk([], { transcribe: () => (n++ ? Promise.resolve("open the settings page") : new Promise<string>((r) => { done = r })) })
+    t.speak()
+    await t.quiet(400)
+    t.speak(200)
+    done("open the settings")
+    await sleep(15)
+    expect(t.goals).toEqual([])
+    await t.quiet(600)
+    expect(t.goals).toEqual(["open the settings page"])
+  })
+
+  it("send waits the full pause, then still asks; so does the yes", async () => {
+    const pressed: string[] = []
+    const t = talk(["send the draft", "yes"], { lesson: realLesson(pressed) })
+    t.speak()
+    await t.quiet(1_900)
+    expect(t.shown).toEqual([])
+    await t.quiet(100)
+    await until(() => t.shown.some((l) => l.includes("Yes?")))
+    await sleep(20)
+    expect(pressed).toEqual([])
+    t.speak()
+    await t.quiet(1_900)
+    expect(pressed).toEqual([])
+    await t.quiet(100)
+    await until(() => pressed.length > 0)
+    expect(pressed).toEqual(["click"])
+  })
+
+  it("a pause that could not be written down is tried again at the end", async () => {
+    const t = talk([new Error("busy"), "open the settings"])
+    t.speak()
+    await t.quiet(400)
+    expect(t.goals).toEqual([])
+    await t.quiet(1_600)
+    expect(t.goals).toEqual(["open the settings"])
+  })
+
+  it("nothing is done after the talk ended", async () => {
+    let done: (w: string) => void = () => {}
+    const t = talk([], { transcribe: () => new Promise<string>((r) => { done = r }) })
+    t.speak()
+    await t.quiet(400)
+    t.s.stop("close_requested")
+    done("open the settings")
+    await sleep(15)
+    expect(t.goals).toEqual([])
+  })
+
+  it("which words wait", () => {
+    for (const w of ["open the settings", "scroll down", "stop", "zoom in", "ouvre les réglages", "افتح الإعدادات"]) expect([w, waitsForFullPause(w)]).toEqual([w, null])
+    for (const w of ["open the", "ouvre la", "افتح في", "write to Sam and", "open mail,", "look in"]) expect([w, waitsForFullPause(w)]).toEqual([w, "open"])
+    for (const w of ["send the draft", "delete this file", "pay the bill", "post it", "envoie le message", "احذف الملف", "yes", "go ahead", "press enter"]) expect([w, waitsForFullPause(w)]).toEqual([w, "risky"])
+    for (const w of ["type hello world", "write thanks for your help", "écris bonjour Sami"]) expect([w, waitsForFullPause(w)]).toEqual([w, "typing"])
+    expect(waitsForFullPause("Open.")).toBe("one word")
+  })
+})
+
 describe("caption mode wiring (#3668)", () => {
   const cfg = (live: any, jobs?: any) => daemonConfigSchema.parse({
     node: { id: "n", name: "n", defaultAgent: "coder-agent" },
@@ -212,6 +332,15 @@ describe("caption mode wiring (#3668)", () => {
   it("engine caption opens a caption session, even when voice.jobs.live names a talking engine", () => {
     const f = liveSessionFactory({ config: () => cfg({ engine: "caption" }, { live: { provider: "claude" } }), askUrl: "http://x/ask", usage: usage(), log: () => {}, caption, keyOf: () => "xi" })
     expect(f(new FakeOrb(), { url: "/voice/live?agent=coder-agent" })).toBeInstanceOf(CaptionSession)
+  })
+
+  it("knows a pause the owner wrote from the default, also when they are the same", () => {
+    expect(cfg({ engine: "caption" }).voice.live).toMatchObject({ turnPauseMs: 2000 })
+    expect(cfg({ engine: "caption" }).voice.live.turnPauseSet).toBeUndefined()
+    expect(cfg({ engine: "caption", turnPauseMs: 2000 }).voice.live.turnPauseSet).toBe(true)
+    const open = (live: any) => liveSessionFactory({ config: () => cfg(live), askUrl: "http://x/ask", usage: usage(), log: () => {}, caption, keyOf: () => "xi" })(new FakeOrb(), { url: "/voice/live" }) as any
+    expect(open({ engine: "caption" }).d.fullPause).toBeUndefined()
+    expect(open({ engine: "caption", turnPauseMs: 900 }).d.fullPause).toBe(true)
   })
 
   it("is refused with a reason without its ears' key or without the daemon's loop", async () => {
