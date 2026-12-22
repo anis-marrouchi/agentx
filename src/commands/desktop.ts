@@ -6,7 +6,7 @@ import { homedir, release, tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
-import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, helperBuildArgs, installedHelper, intelSpeechNote, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
+import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, helperBuildArgs, installedHelper, intelSpeechNote, isNativeExecutable, isVoiceLoginItemFile, macChip, packageRoot, selectDesktopAgent } from '@/desktop/install'
 import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
 import { copyAppBundle } from '@/desktop/app-build'
 import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
@@ -14,7 +14,7 @@ import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, res
 /** A plain line and exit code 1 on a Mac (or computer) that cannot run
  *  it: a thrown error would print a stack trace (#3673). */
 function checkPlatform(check = desktopPlatformError) {
-  const error = check(process.platform, process.arch, release())
+  const error = check(process.platform, macChip(), release())
   if (!error) return
   console.error(error)
   process.exit(1)

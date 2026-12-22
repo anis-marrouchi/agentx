@@ -1,7 +1,7 @@
 import { accessSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { homedir } from 'node:os'
+import { cpus, homedir } from 'node:os'
 import { installedMacHelper, resolveDesktopHelper } from '@/computer-use/helper'
 
 export const DESKTOP_LABEL = 'tn.acme.agentx.voice'
@@ -19,11 +19,17 @@ export function desktopPlatformError(platform: string, _arch: string, release: s
     return 'AgentX Voice needs macOS 12.3 or newer. Update macOS, or talk to your agents from the AgentX phone app.'
   return null
 }
-/** `agentx desktop orb` builds the Electron app for Apple Silicon and macOS 14 only. */
-export function orbPlatformError(platform: string, arch: string, release: string): string | null {
-  if (platform !== 'darwin' || arch !== 'arm64' || Number(release.split('.')[0]) < 23)
-    return 'The desktop app with the orb needs Apple Silicon and macOS 14 or newer. Use agentx desktop install instead.'
-  return null
+/** This Mac's own chip. Node for Intel says x64 on Apple Silicon too
+ *  (Rosetta), but the processor name still says Apple there. */
+export function macChip(arch: string = process.arch, cpu = cpus()[0]?.model ?? ''): 'arm64' | 'x64' {
+  return arch === 'arm64' || cpu.includes('Apple') ? 'arm64' : 'x64'
+}
+/** Why `agentx desktop orb` cannot run here, in one line, or null: macOS 14
+ *  on Apple Silicon, macOS 12.3 (Darwin 21.4) on Intel (#3673). */
+export function orbPlatformError(platform: string, chip: string, release: string): string | null {
+  const [major, minor] = release.split('.').map(Number)
+  if (platform === 'darwin' && (chip === 'arm64' ? major >= 23 : major > 21 || (major === 21 && minor >= 4))) return null
+  return 'The desktop app with the orb needs macOS 14 or newer on Apple Silicon, or macOS 12.3 or newer on an Intel Mac.'
 }
 /** What speech to text needs on an Intel Mac. Parakeet loads on macOS 14 (Darwin 23) or newer (#3696). */
 export function intelSpeechNote(release: string): string {

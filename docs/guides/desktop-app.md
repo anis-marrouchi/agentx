@@ -27,7 +27,14 @@ The app does not run your agents. The AgentX **daemon** runs them: it is the bac
 | Windows | Windows 10 or 11, 64-bit (x64). |
 | Ubuntu | 64-bit (x64). |
 
-[Switch a Mac from AgentX Voice to the orb](#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) needs more: Apple silicon and macOS 14 (Sonoma) or newer.
+[Switch a Mac from AgentX Voice to the orb](#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) builds the app on your Mac, for its own chip, so its limits differ:
+
+| Your Mac | `agentx desktop orb` needs |
+|---|---|
+| Apple silicon | macOS 14 (Sonoma) or newer |
+| Intel | macOS 12.3 (Monterey) or newer |
+
+On macOS 12 the command builds the app with Electron 43 (Electron is the toolkit the app is made with), because newer Electron versions need macOS 13. The orb looks and works the same. The `.dmg` does not open on macOS 12: use the command there.
 
 ## Install
 
@@ -254,7 +261,8 @@ To read it on a Mac:
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
 - **macOS says the app is damaged, cannot be opened, or could not be checked for malware**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
 - **`agentx desktop orb` says "apps/desktop is missing from this installation"**: your AgentX release is older than this fix. Run `agentx daemon upgrade`, then try again.
-- **`agentx desktop orb` says "The desktop app with the orb needs Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, run `agentx desktop install` for AgentX Voice instead, or install the `.dmg` (see [Install](#install)).
+- **`agentx desktop orb` says "The desktop app with the orb needs macOS 14 or newer on Apple Silicon, or macOS 12.3 or newer on an Intel Mac."**: this Mac's macOS is too old for the switch. Update macOS, or run `agentx desktop install` for AgentX Voice, which needs macOS 12.3 or newer. On Apple silicon with macOS 13 you can also install the `.dmg` (see [Install](#install)).
+- **After an upgrade on an Intel Mac, AgentX does not open**: an older AgentX rebuilt the app for Apple silicon only. Run `agentx desktop orb` once after the upgrade: it builds the app for your chip.
 - **Start is off and says "kept by launchd …" or "kept by systemd …"**: the service runs the daemon and starts it again by itself. Wait a minute, or check it with `agentx daemon status` in a terminal.
 - **Start is off and says "set AGENTX_CONFIG"**: set `AGENTX_CONFIG` to your `agentx.json` before you start the app, or start the daemon in a terminal.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
