@@ -414,10 +414,13 @@
   const LIVE_IN_RATE = 16000
   const LIVE_OUT_RATE = 24000
   const LIVE_FRAME = 1024 // 64 ms of microphone per message
-  let live = null // { stream, ctx, proc, out, next, playing }
+  let live = null // { mic, out, next, playing }
   let liveOpening = false // the app is opening the talk
   let liveHeld = false // still held while it opened: a failure goes on turn by turn
   let liveMuted = false // the person muted the microphone: the talk hears silence
+  let early = null // the microphone of a press whose talk still opens (listen())
+  let openId = 0 // bumped by every opening and every cancel: an older answer is void
+  const EARLY_FRAMES = 940 // about 60 s of microphone kept while a talk opens
 
   // The live talk's hint line and buttons (#2838 follow-up, Anis 12-01: the
   // caption says what is going on and how to cut in, end or mute). The page
@@ -451,25 +454,148 @@
     fit()
   }
 
+  /** A recording of the stream, from now. */
+  function record(stream) {
+    const mr = new MediaRecorder(stream)
+    const chunks = []
+    mr.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data)
+    mr.start(500)
+    return { mr, chunks, t0: Date.now() }
+  }
+
+  /** Opens the microphone for a live talk. What it hears is kept here, in
+   *  order, until the talk is open (`send` is set); nothing leaves the page
+   *  before that. `held`: also recorded, so a talk that does not open goes on
+   *  turn by turn with the words already said. */
+  function listen(held) {
+    const m = { ready: null, stream: null, ctx: null, proc: null, take: null, frames: [], send: null, off: false, error: null }
+    m.ready = (async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+      if (m.off) {
+        // Not wanted any more while the microphone opened.
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      m.stream = stream
+      if (held) m.take = record(stream)
+      m.ctx = new AudioContext({ sampleRate: LIVE_IN_RATE })
+      m.proc = m.ctx.createScriptProcessor(LIVE_FRAME, 1, 1)
+      m.proc.onaudioprocess = (e) => {
+        const f = e.inputBuffer.getChannelData(0)
+        const pcm = new Int16Array(f.length)
+        // Muted: the talk goes on and hears silence (no echo, no room noise, no cut-in).
+        if (!(m.send && liveMuted)) {
+          let sum = 0
+          for (let i = 0; i < f.length; i++) {
+            const v = Math.max(-1, Math.min(1, f[i]))
+            pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff
+            sum += v * v
+          }
+          level(Math.min(1, Math.sqrt(sum / f.length) * 4))
+        }
+        if (m.send) m.send(pcm.buffer)
+        else if (m.frames.length < EARLY_FRAMES) m.frames.push(pcm.buffer)
+      }
+      m.ctx.createMediaStreamSource(stream).connect(m.proc)
+      // A script processor only runs while connected; it writes silence.
+      m.proc.connect(m.ctx.destination)
+      cues?.play("ready")
+      if (early === m && liveOpening) {
+        if (shown.state === "listening") liveSay("Listening. Still connecting…")
+        else render({ state: "listening", text: "Listening. Still connecting…" })
+      }
+    })()
+    m.ready.catch((err) => {
+      m.error = err
+      // No microphone: do not open a talk that cannot hear.
+      if (early === m && liveOpening) bridge.liveStop()
+    })
+    return m
+  }
+
+  /** Stops feeding a talk from this microphone; the stream itself goes on. */
+  function unfeed(m) {
+    m.frames = []
+    m.send = null
+    if (m.proc) {
+      m.proc.onaudioprocess = null
+      m.proc.disconnect()
+    }
+    m.ctx?.close().catch(() => {})
+    level(0)
+  }
+
+  /** Ends a recording nobody wants. */
+  function dropRecording(m) {
+    if (!m.take) return
+    m.take.mr.ondataavailable = null
+    if (m.take.mr.state !== "inactive") m.take.mr.stop()
+    m.take = null
+  }
+
+  /** Closes the microphone and forgets everything it heard. */
+  function closeMic(m) {
+    if (!m || m.off) return
+    m.off = true
+    dropRecording(m)
+    unfeed(m)
+    m.stream?.getTracks().forEach((t) => t.stop())
+  }
+
+  /** The person pressed again (or Escape) while their talk still opened:
+   *  nothing heard is kept or sent. False when there is nothing to cancel. */
+  function cancelOpening() {
+    if (!liveOpening || !early) return false
+    openId++
+    liveOpening = false
+    closeMic(early)
+    early = null
+    bridge.liveStop()
+    render({ state: "idle" })
+    return true
+  }
+
+  function micFailed(e) {
+    const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
+    render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
+    cues?.play("error")
+    setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
+  }
+
   /** True when a live talk started (or is starting); false: record turn by turn.
-   *  `held`: the press is still down; a tap (not held) never records turn by turn. */
-  async function tryLive(held = true) {
+   *  `held`: the press is still down; a tap (not held) never records turn by turn.
+   *  `call`: an agent's call, not a press: the microphone waits for the talk. */
+  async function tryLive(held = true, call = false) {
     if (!bridge || !bridge.liveStart) return false
+    const id = ++openId
     liveOpening = true
     liveHeld = held
     stopPlaying(false)
+    // The person talks from the press on; the talk opens meanwhile.
+    const m = call ? null : listen(held)
+    early = m
     let r
     try {
       r = await bridge.liveStart()
     } catch {
       r = { ok: false, note: "" }
     }
+    if (id !== openId) return true // cancelled: its microphone is closed already
     liveOpening = false
     if (r && r.ok) {
-      await openLive()
+      early = null
+      await openLive(m || listen(false))
       return true
     }
-    if (liveHeld) return false
+    // Still held, or let go with words already recorded: startTalk goes on
+    // turn by turn with this microphone.
+    if (liveHeld || m?.take) return false
+    early = null
+    closeMic(m)
+    if (m?.error) {
+      micFailed(m.error)
+      return true
+    }
     // Let go while it opened: nothing to record. Say why, if there is a why.
     if (r && r.note) {
       render({ state: "idle", title: "Qwen Live", text: r.note, tone: "error" })
@@ -486,52 +612,28 @@
     fit()
   }
 
-  async function openLive() {
+  /** The talk is open: it hears `m` from its first sound on. */
+  async function openLive(m) {
     // said: the line whose audio comes next; shows: its timers, until played.
-    const mine = { stream: null, ctx: null, proc: null, out: null, next: 0, playing: new Set(), said: "", shows: new Set() }
+    const mine = { mic: m, out: null, next: 0, playing: new Set(), said: "", shows: new Set() }
     live = mine
     liveMuted = false
     liveChrome()
     fit()
-    let stream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+      await m.ready
     } catch (e) {
       if (live === mine) closeLive(true)
-      const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
-      render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
-      cues?.play("error")
-      setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
+      micFailed(e)
       return
     }
-    if (live !== mine) {
-      // The talk ended while the microphone opened.
-      stream.getTracks().forEach((t) => t.stop())
-      return
-    }
-    mine.stream = stream
-    mine.ctx = new AudioContext({ sampleRate: LIVE_IN_RATE })
+    // The talk ended while the microphone opened (closeLive closed it).
+    if (live !== mine) return
+    dropRecording(m)
     mine.out = new AudioContext({ sampleRate: LIVE_OUT_RATE })
-    mine.proc = mine.ctx.createScriptProcessor(LIVE_FRAME, 1, 1)
-    mine.proc.onaudioprocess = (e) => {
-      if (live !== mine) return
-      const f = e.inputBuffer.getChannelData(0)
-      const pcm = new Int16Array(f.length)
-      // Muted: the talk goes on and hears silence (no echo, no room noise, no cut-in).
-      if (liveMuted) return bridge.liveAudio(pcm.buffer)
-      let sum = 0
-      for (let i = 0; i < f.length; i++) {
-        const v = Math.max(-1, Math.min(1, f[i]))
-        pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff
-        sum += v * v
-      }
-      level(Math.min(1, Math.sqrt(sum / f.length) * 4))
-      bridge.liveAudio(pcm.buffer)
-    }
-    mine.ctx.createMediaStreamSource(stream).connect(mine.proc)
-    // A script processor only runs while connected; it writes silence.
-    mine.proc.connect(mine.ctx.destination)
-    cues?.play("ready")
+    for (const pcm of m.frames) bridge.liveAudio(pcm)
+    m.frames = []
+    m.send = (pcm) => bridge.liveAudio(pcm)
   }
 
   /** Ends the live talk here. `tell`: the person ended it, the app is told. */
@@ -539,13 +641,8 @@
     const l = live
     live = null
     if (!l) return
-    if (l.proc) {
-      l.proc.onaudioprocess = null
-      l.proc.disconnect()
-    }
-    if (l.stream) l.stream.getTracks().forEach((t) => t.stop())
+    closeMic(l.mic)
     flushLive(l)
-    l.ctx?.close().catch(() => {})
     l.out?.close().catch(() => {})
     level(0)
     liveMuted = false
@@ -612,7 +709,7 @@
   // An agent's call was answered: its talk opens live, the agent speaks first.
   // Not held: a talk that does not open never records turn by turn here.
   bridge?.onLiveCall?.(() => {
-    if (!live && !liveOpening && !rec && !wanted) tryLive(false)
+    if (!live && !liveOpening && !rec && !wanted) tryLive(false, true)
   })
 
   /** @param {boolean} [handsFree] on a call, after the agent spoke: no key held, ends on quiet */
@@ -620,7 +717,11 @@
     if (live || liveOpening) return
     if (rec || wanted) return
     if (!handsFree && bridge && bridge.liveStart && (await tryLive())) return
-    if (rec || wanted || live) return
+    // The microphone of a press whose live talk did not open: it goes on here.
+    const m = early
+    early = null
+    if (rec || wanted || live) return closeMic(m)
+    const letGo = !!m && !liveHeld
     wanted = true
     if (opening) {
       // Pressed again while the microphone still opens: that take goes on.
@@ -631,19 +732,22 @@
     bridge?.begin()
     render({ state: "listening", text: "" })
     let stream
+    let heard = null
     opening = true
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      if (m) {
+        await m.ready
+        stream = m.stream
+        heard = m.take
+        unfeed(m)
+      } else stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
     } catch (e) {
       opening = false
       wanted = false
       // The app was told this take began: end it there too, or the orb
       // stays busy and agent calls go missed (#2726).
       bridge?.cancel(true)
-      const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
-      render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
-      cues?.play("error")
-      setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
+      micFailed(e)
       return
     }
     opening = false
@@ -651,16 +755,17 @@
       // B1: let go before the microphone opened (on macOS the first time,
       // while the permission prompt is up): nothing was recorded. Close the
       // stream, end the turn begun above, and rest.
-      stream.getTracks().forEach((t) => t.stop())
+      if (m) closeMic(m)
+      else stream.getTracks().forEach((t) => t.stop())
       bridge?.cancel()
       render({ state: "idle" })
       return
     }
-    const mr = new MediaRecorder(stream)
-    rec = { mr, stream, chunks: [], t0: Date.now(), lastPass: Date.now(), busy: 0, meter: null, timer: 0, words: "", handsFree: handsFree === true, heard: 0 }
-    mr.ondataavailable = (e) => e.data && e.data.size && rec && rec.chunks.push(e.data)
-    mr.start(500)
-    cues?.play("ready")
+    const { mr, chunks, t0 } = heard || record(stream)
+    rec = { mr, stream, chunks, t0, lastPass: Date.now(), busy: 0, meter: null, timer: 0, words: "", handsFree: handsFree === true, heard: 0 }
+    if (!m) cues?.play("ready") // else it played when the microphone opened
+    // Let go while the live talk still opened: what was said is the take.
+    if (letGo) return stopTalk()
     rec.meter = meterOf(stream, (v) => {
       level(v)
       if (rec && rec.handsFree && quietEnd(v)) return
@@ -891,6 +996,7 @@
       closeLive(true)
       return
     }
+    if (cancelOpening()) return
     orb.setPointerCapture(e.pointerId)
     const before = stage.dataset.state
     press = { x: e.screenX, y: e.screenY, dragging: false, before, holding: false }
@@ -955,6 +1061,7 @@
       closeLive(true)
       return
     }
+    if ((e.key === " " || e.key === "Enter" || e.key === "Escape") && !e.repeat && cancelOpening()) return e.preventDefault()
     if ((e.key === "m" || e.key === "M") && live && !e.repeat) {
       e.preventDefault()
       toggleMute()
@@ -979,6 +1086,7 @@
   bridge?.onTalk((edge) => {
     if (stage.dataset.state === "callback") return edge === "start" && bridge.call?.("answer")
     if (live && edge === "start") return closeLive(true)
+    if (edge === "start" && cancelOpening()) return
     return edge === "start" ? startTalk() : stopTalk()
   })
 

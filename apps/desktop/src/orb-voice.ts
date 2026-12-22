@@ -243,10 +243,10 @@ export function note(title: string, text = "", tone: OrbNote["tone"] = "notice")
 }
 
 async function agentNow(): Promise<{ id: string; name: string } | null> {
-  const r = await call("/api/agents")
+  const [r, fallback] = await Promise.all([call("/api/agents"), nodeDefault()])
   if (!r.ok) throw await errorOf(r)
   const d = (await r.json()) as AgentLike[] | { agents?: AgentLike[] }
-  return pickAgent(Array.isArray(d) ? d : d.agents || [], o.agent(), await nodeDefault())
+  return pickAgent(Array.isArray(d) ? d : d.agents || [], o.agent(), fallback)
 }
 
 /** The daemon's node.defaultAgent, "" when it names none or does not answer. */

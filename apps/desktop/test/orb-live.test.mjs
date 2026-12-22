@@ -203,3 +203,46 @@ test("no owner token (no dashboard.token on the daemon): the talk opens with no 
   ws().text({ type: "ready" })
   assert.deepEqual(await started, { ok: true })
 })
+
+test("a press reads its settings, token and agent side by side", async () => {
+  const asked = []
+  let wantedNow
+  const r = flow.liveNeeds({
+    wanted: () => (asked.push("wanted"), new Promise((ok) => (wantedNow = ok))),
+    token: async () => (asked.push("token"), "t"),
+    agent: async () => (asked.push("agent"), { id: "a" }),
+    stopped: () => false,
+    opening: () => asked.push("opening"),
+  })
+  assert.deepEqual(asked.sort(), ["agent", "token", "wanted"], "none waits for another")
+  wantedNow({ on: true, note: "" })
+  assert.deepEqual(await r, { token: "t", agent: { id: "a" } })
+  assert.ok(asked.includes("opening"))
+})
+
+test("a press stopped while it still reads opens nothing", async () => {
+  let stopped = false
+  let agentNow
+  const r = flow.liveNeeds({
+    wanted: async () => ({ on: true, note: "" }),
+    token: async () => "t",
+    agent: () => new Promise((ok) => (agentNow = ok)),
+    stopped: () => stopped,
+    opening: () => {},
+  })
+  await new Promise((ok) => setImmediate(ok))
+  stopped = true
+  agentNow(null)
+  assert.deepEqual(await r, { ok: false, note: "" })
+})
+
+test("live off: its note comes back at once, whatever the other reads do", async () => {
+  const r = await flow.liveNeeds({
+    wanted: async () => ({ on: false, note: "busy" }),
+    token: () => Promise.reject(new Error("no token")),
+    agent: () => new Promise(() => {}),
+    stopped: () => false,
+    opening: () => assert.fail("nothing opens"),
+  })
+  assert.deepEqual(r, { ok: false, note: "busy" })
+})
