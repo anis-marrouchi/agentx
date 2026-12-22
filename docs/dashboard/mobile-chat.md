@@ -247,6 +247,7 @@ To set up voice input:
 | `voice.allowUnmeasured` | `false` (default) refuses phone recordings when the computer has no `ffmpeg`. `true` takes them anyway, with only the 2 MB limit (see below) |
 | `ELEVENLABS_API_KEY` | ElevenLabs key; read before `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt` |
 | `AGENTX_STT_MODEL` | ElevenLabs speech-to-text model, `scribe_v1` by default |
+| `AGENTX_GEMINI_STT_MODEL` | Gemini speech-to-text model, `gemini-3.5-flash-lite` by default; used when `voice.stt` is `gemini` |
 | `AGENTX_MLX_WHISPER` | Where `mlx_whisper` is, when it is not in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or the service's `PATH` |
 | `AGENTX_MLX_MODEL` | Model for `mlx_whisper`, `mlx-community/whisper-large-v3-turbo` by default |
 | `AGENTX_WHISPER`, `AGENTX_WHISPER_MODEL` | Where the `whisper` command is, and its model (`base` by default), for computers without `mlx_whisper` |
