@@ -90,6 +90,7 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
+import { diffBoard, parseBoard } from "@/computer-use/board"
 import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, STOPPED, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
@@ -108,7 +109,7 @@ import { pageArgs, type PageDeps } from "@/computer-use/page-dom"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, editLanded, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "wait"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -240,6 +241,9 @@ export interface ComputerState {
 export const OPEN_LOAD_MS = 10_000
 /** How long the marks overlay takes to show itself to capture. */
 export const SHARE_MS = 60
+/** `wait`: how long it waits unless told, and the most it may (#3612). */
+export const WAIT_SECONDS = 10
+export const MAX_WAIT_SECONDS = 30
 /** Between reads of a page that is still loading. */
 export const LOAD_POLL_MS = 750
 
@@ -386,7 +390,7 @@ export async function handleComputer(
   const letGo = async (why: string) =>
     heldInput.active && heldInput.agent === String(body.agentId ?? "") ? (await heldInput.release(why)).released : []
   try {
-    const r = await computer(deps, method, body, proof)
+    const r = await withBoard(deps, method, body, proof)
     const out = r.body as { error?: string; effect?: string }
     if (r.status < 400 || out.effect === "no change") return r
     const released = await letGo(`${String(body.action)} failed`)
@@ -395,6 +399,46 @@ export async function handleComputer(
     await letGo(`${String(body.action)} failed`)
     throw e
   }
+}
+
+/** Acts that can carry a `board` (#3612 cases 3 and 4). */
+const BOARD_ACTIONS = new Set<ComputerAction>(["click", "key", "drag", "hold"])
+
+/** An act on a board with no words: read the colours before and after, and
+ *  say which cells changed and where. The grid goes through the screenshot
+ *  action, so a private window in the area refuses it as it does there. A
+ *  refused act is answered as it is; the second grid is the newest frame, and
+ *  `frameAgeMs` says how old it is when the answer leaves. */
+async function withBoard(deps: ComputerDeps, method: string, body: Record<string, unknown>, proof: CallerProof): Promise<Reply> {
+  const action = String(body.action ?? "") as ComputerAction
+  const spec = BOARD_ACTIONS.has(action) ? parseBoard(body.board, asRect) : null
+  if (!spec) return computer(deps, method, body, proof)
+  const bad = (error: string): Reply => ({ status: 400, body: { ok: false, action, error } })
+  if ("error" in spec) return bad(spec.error)
+  const now = deps.now ?? Date.now
+  const grid = async (): Promise<{ cells: string[][]; region: Rect | null; at: number } | string> => {
+    const g = await computer(deps, method, {
+      agentId: body.agentId, action: "screenshot", grid: { cols: spec.cols, rows: spec.rows },
+      ...(spec.rect ? { rect: spec.rect } : {}),
+    }, proof)
+    const out = g.body as { ok?: boolean; error?: string; cells?: string[][]; region?: Rect }
+    return out.ok === true && out.cells ? { cells: out.cells, region: out.region ?? spec.rect, at: now() } : (out.error ?? "no colours read")
+  }
+  const before = await grid()
+  if (typeof before === "string") return bad(`board: ${before} Nothing was pressed.`)
+  const { board: _drop, ...rest } = body
+  const r = await computer(deps, method, rest, proof)
+  if (r.status >= 400) return r
+  const after = await grid()
+  const out = r.body as Record<string, unknown>
+  if (typeof after === "string") {
+    return { ...r, body: { ...out, board: { error: after }, note: `The press was made, but the board could not be read after it: look before saying it is done.` } }
+  }
+  const diff = diffBoard(before.cells, after.cells, after.region)
+  if (!diff) return { ...r, body: { ...out, board: { error: "the grid changed shape between the reads" } } }
+  const board = { ...diff, cols: spec.cols, rows: spec.rows, after: after.cells, frameAgeMs: Math.max(0, now() - after.at) }
+  // The board is the effect on a canvas: a press that moved no cell is no change there.
+  return { ...r, body: { ...out, board, ...(diff.changed === 0 ? { note: "No cell of the board changed. If it should have, look before going on." } : {}) } }
 }
 
 async function computer(
@@ -644,6 +688,35 @@ async function computer(
 
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
+
+  // A slow page or app (#3612 case 10): wait for the change, with a limit,
+  // and say it is slow. Nothing is pressed.
+  if (action === "wait") {
+    const seconds = body.seconds === undefined ? WAIT_SECONDS : Number(body.seconds)
+    if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_WAIT_SECONDS) return refuse(`seconds: 1 to ${MAX_WAIT_SECONDS}`, 400)
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    const until = t0 + seconds * 1000
+    let ready = false
+    while (!ready) {
+      if (target) {
+        const read = await deps.read({ ocr: true, request: target })
+        if (isExcludedApp(read.app, excluded)) return off(read.app)
+        ready = !!pick(target, read.items)
+      } else {
+        // No words: the screen has stopped changing. Not watched: not ready.
+        ready = (await deps.settle?.(0))?.stable === true
+      }
+      if (ready || now() >= until) break
+      await sleep(LOAD_POLL_MS)
+    }
+    const waitedMs = now() - t0
+    if (!ready) {
+      return refuse(`Still ${target ? `no "${target}" on screen` : "changing or not watchable"} after ${Math.round(waitedMs / 1000)} s: the page or app is slow. ` +
+        "Tell the person it is slow and ask whether to wait more; do not press anything on a screen that has not finished.")
+    }
+    if (state) { state.changedAt = null; state.settling = null }
+    return done({ waited: { ms: waitedMs, for: target || "the screen to stop changing" }, ready: true }, { waitMs: waitedMs })
+  }
   // Key, open and a point, scroll or drag that brings its own rects never
   // read the screen, so the front app is their only check: unknown is a no.
   const given = SPOT_ACTIONS.has(action) ? asSpot(body.rect) ?? asSpot({ x: body.x, y: body.y }) : asRect(body.rect)
@@ -1136,7 +1209,7 @@ async function computer(
     if (chosen && "ambiguous" in chosen) {
       const list = chosen.ambiguous.slice(0, 5).map((c) => `"${nameOf(c)}" at ${JSON.stringify(c.rect)}`).join("; ")
       return refuse(`${chosen.ambiguous.length} things in ${screen.app} read "${target}": ${list}. ` +
-        "Call again with rect: the one you mean (from a look), or with more of its words.")
+        `Do not pick one: ask the person one short question, which of these they mean. Then call again with rect: the one they chose (from a look), or with more of its words.`)
     }
     if (given) {
       // A rect names one place: press what is there or nothing, never a
@@ -1403,7 +1476,7 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
   const chosen = pickTarget(target, lines, given)
   if (chosen && "ambiguous" in chosen) {
     const list = chosen.ambiguous.slice(0, 5).map((x) => `"${x.label}" at ${JSON.stringify(x.rect)}`).join("; ")
-    return refuse(`${chosen.ambiguous.length} lines in ${screen.app} read "${target}": ${list}. Call again with rect: the one you mean, or with more of its words.`)
+    return refuse(`${chosen.ambiguous.length} lines in ${screen.app} read "${target}": ${list}. Do not pick one: ask the person one short question, which of these they mean. Then call again with rect: the one they chose, or with more of its words.`)
   }
   const found = chosen?.found
   if (!found?.rect || !coversMost(target, found)) {
@@ -1814,8 +1887,13 @@ export function describeComputer(data: any, status: number): string {
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`
   // A press's effect (#3612) on its own line: the agent reads it, while
   // the first line, the one a voice talk says, stays as it was.
-  const effect = data.effect ? `\nEffect: ${data.effect}.${data.note ? ` ${data.note}` : ""}` : ""
+  const board = data.board && !data.board.error
+    ? `\nBoard: ${data.board.changed} of ${data.board.total} cells changed${data.board.region ? ` in ${r(data.board.region)}` : ""} (frame ${data.board.frameAgeMs} ms old).` +
+      (data.board.cells.length ? ` ${data.board.cells.map((c: { col: number; row: number; was: string; now: string }) => `col ${c.col} row ${c.row} ${c.was} to ${c.now}`).join("; ")}.` : "")
+    : data.board?.error ? `\nBoard: not read (${data.board.error}).` : ""
+  const effect = (data.effect ? `\nEffect: ${data.effect}.${data.note ? ` ${data.note}` : ""}` : data.board && data.note ? `\n${data.note}` : "") + board
   switch (data.action) {
+    case "wait": return `Ready: ${data.waited.for} showed after ${data.waited.ms} ms${ms}.`
     case "look": {
       const items = (data.items ?? []) as ComputerItem[]
       return [`${data.app}${data.window ? ` — "${data.window}"` : ""}: ${items.length} items${data.ocr ? " (with text read off the window)" : ""}${ms}`,
