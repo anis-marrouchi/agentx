@@ -48,6 +48,9 @@ The GitHub channel must be set up for these repositories: AgentX uses its token 
 | `precedents.seedDays` | `30` | How far back the first sweep reads. |
 | `precedents.briefs` | `true` | Adds the matching cards to new briefs. |
 | `precedents.resume` | `true` | Starts a hand-off or issue work with [where that work stands](/jobs/resume-brief). |
+| `precedents.publishStop` | `[]` | Projects (`group/project`) where [an unapproved version cannot go live](/jobs/publish-stop). |
+
+To record which exact version of a design you approved, see [Record which version you approved](/jobs/work-versions).
 
 ## Commands
 
@@ -57,7 +60,8 @@ All are run **in a terminal**, in the install folder.
 |---|---|
 | `agentx precedents list` | How many cards there are, and the 10 newest. |
 | `agentx precedents replay your-org/your-app#12` | The cards and open issues that issue's brief would be given, without starting a run. Reads the issue with `GITHUB_TOKEN`, or pass `--text`. Add `--before 2026-11-19` to use only the cards written before that date, as when the issue was opened. |
-| `agentx precedents counts` | Three approximate counts for the last 7 days (`--since YYYY-MM-DD` for another start): fixes in an area another pull request changed in the two weeks before; briefs that raised a closed item by its number; reviews that failed a change on Rule A, Rule B or Orca. Add `--until YYYY-MM-DD` to end the window on that day (not included), as the weekly communication report does for its Monday-to-Monday week; `--json` for a script. |
+| `agentx precedents counts` | Three approximate counts for the last 7 days (`--since YYYY-MM-DD` for another start): fixes in an area another pull request changed in the two weeks before; briefs that raised a closed item by its number; reviews that failed a change on Rule A, Rule B or Orca. Also how many [publishes were stopped](/jobs/publish-stop), and how many of them you marked as for nothing. Add `--until YYYY-MM-DD` to end the window on that day (not included), as the weekly communication report does for its Monday-to-Monday week; `--json` for a script. |
+| `agentx precedents compare <approved> <other>` | What differs between two versions of a page: headings, words, images, animations, prices and links. Each side is a file or a web address. |
 | `agentx precedents sweep` | Writes the missed cards now, as the daily sweep does. |
 | `agentx precedents export` | Writes the merged pull request and rule cards to `docs/precedents/` in a repository checkout, one file per month. Request cards are never exported: their words can name people or money. |
 

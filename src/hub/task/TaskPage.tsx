@@ -40,7 +40,7 @@ import { Composer, type ComposerPause, type ComposerSend } from "../shell/Compos
 import { RequestProjectPicker } from "../pages/ShellTasks"
 import { INPUT } from "../settings/parts"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
-import { Ago, FactList, LinkRow, Prose, TaskSkeleton, Thread } from "./parts"
+import { Ago, FactList, LinkRow, Prose, ResumedFrom, TaskSkeleton, Thread } from "./parts"
 import {
   allAgents, closeCall, closeConfirmText, closeNoteLabel, isOpen, mentionText, mentionedAgents, nextStepLine, nodeAgents, statusLine, taskTitle,
   taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
@@ -176,6 +176,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
           </p>
           {why && <p className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
           {next && <p data-slot="task-next" className="flex items-start gap-1.5 text-[13px] text-muted-foreground"><Icon name="arrow-right" className="mt-0.5 size-3.5 shrink-0" />{next}</p>}
+          {p.resumedFrom && <ResumedFrom from={p.resumedFrom} />}
           {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}
         </header>
 

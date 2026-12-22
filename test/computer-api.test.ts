@@ -1080,3 +1080,138 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     expect(n).toBe(12)
   })
 })
+
+describe("typed text is read back (#3612 case 5)", () => {
+  const text = (field: () => Promise<string | null>, typed: string[] = []) => ({
+    zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null,
+    typeHere: async (t: string) => { typed.push(t); return { error: null } }, field,
+  })
+  const sleep = async () => {}
+  const withValue = (value?: string) => async (): Promise<ComputerScreen> =>
+    ({ ...TREE, items: TREE.items.map((i) => (i.id === 2 && value !== undefined ? { ...i, value } : i)) })
+  const into = { action: "type", target: "Search repositories", text: "agentx" }
+
+  it("at the cursor: changed when the field shows it, on the second read too", async () => {
+    const all = ["", "agen", "agentx"]
+    const s = setup({ allow: true, sleep, text: text(async () => all.shift()!) })
+    expect((await s.call({ action: "type", text: "agentx" })).body).toMatchObject({ ok: true, effect: "changed" })
+  })
+
+  it("at the cursor: not done when the field lacks it, typed once, its contents never logged", async () => {
+    const typed: string[] = []
+    const s = setup({ allow: true, sleep, text: text(async () => "private words", typed) })
+    const r = await s.call({ action: "type", text: "agentx" })
+    expect(r.status).not.toBe(200)
+    expect(r.body).toMatchObject({ effect: "unknown", error: expect.stringContaining('The field reads "private words"') })
+    expect(typed).toEqual(["agentx"])
+    expect(s.log.join("\n")).not.toContain("private words")
+  })
+
+  it("says unknown, not done, when the field cannot be read", async () => {
+    const s = setup({ allow: true, sleep, text: text(async () => null) })
+    const r = await s.call({ action: "type", text: "agentx" })
+    expect(r.body).toMatchObject({ ok: true, effect: "unknown", note: expect.stringContaining("look before") })
+  })
+
+  it("into a control: changed only when the words were not there before", async () => {
+    const field = text(async () => "agentx")
+    const run = async (value?: string) => (await setup({ allow: true, sleep, text: field, read: withValue(value) }).call(into)).body
+    expect(await run("")).toMatchObject({ ok: true, effect: "changed" })
+    expect(await run("agentx")).toMatchObject({ ok: true, effect: "unknown" })
+    expect(await run()).toMatchObject({ ok: true, effect: "unknown" })
+  })
+
+  it("into a control: not done when the field lacks it", async () => {
+    const s = setup({ allow: true, sleep, text: text(async () => "other"), read: withValue("") })
+    expect((await s.call(into)).status).not.toBe(200)
+    expect(s.pressed).toEqual(["type Search repositories agentx"])
+  })
+
+  it("look never hands out what a field holds", async () => {
+    const r = await setup({ read: withValue("private words") }).call({ action: "look" })
+    expect(JSON.stringify(r.body)).not.toContain("private words")
+  })
+})
+
+describe("something in the way (#3612 case 7)", () => {
+  const read = async (): Promise<ComputerScreen> => ({ ...TREE, dialog: "Save changes?" })
+  it("a click that changed nothing names the open dialog and is not repeated", async () => {
+    let presses = 0
+    const s = setup({ allow: true, read, press: async () => { presses++; return { error: null, changed: false } } })
+    const r = await s.call({ action: "click", target: "People" })
+    expect(r.body).toMatchObject({ effect: "no change", error: expect.stringContaining('A dialog is open: "Save changes?"') })
+    expect(presses).toBe(1)
+  })
+
+  it("so do a hold and a key burst", async () => {
+    const s = setup({ allow: true, read, press: async () => ({ error: null, changed: false }) })
+    for (const body of [{ action: "hold", keys: "right", seconds: 1 }, { action: "key", sequence: ["left", "up"] }]) {
+      expect((await s.call(body)).body).toMatchObject({ error: expect.stringContaining('A dialog is open: "Save changes?"') })
+    }
+  })
+
+  it("with no dialog, or a window that cannot be read, it still says nothing changed", async () => {
+    let n = 0
+    const s = setup({ allow: true, read: async () => { if (n++) throw new Error("no window"); return TREE }, press: async () => ({ error: null, changed: false }) })
+    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ effect: "no change", error: expect.stringContaining("Something may be in the way") })
+  })
+})
+
+describe("a refused click (#3612 case 8)", () => {
+  const REFUSED = "refusing to click: the control there is \"Banner\""
+  const words = (label: string, x: number, y: number) => ({ id: 20, role: "OCRText", label, rect: { x, y, width: 60, height: 20 } })
+  function refusing(ocr: ReturnType<typeof words> | null, o: { error?: string; dialog?: string; second?: string; target?: string } = {}) {
+    const at: string[] = []
+    const s = setup({
+      allow: true,
+      read: async ({ ocr: o2 }) => ({ ...TREE, dialog: o.dialog ?? null, ocr: o2, items: o2 && ocr ? [...TREE.items, ocr] : TREE.items }),
+      press: async (p) => {
+        if (p.action !== "click") return { error: null }
+        at.push(`${p.role} ${p.rect.x},${p.rect.y}`)
+        return at.length === 1 ? { error: o.error ?? REFUSED } : { error: o.second ?? null, changed: true, via: "pointer" }
+      },
+    })
+    return { at, ...s, click: () => s.call({ action: "click", target: o.target ?? "People" }) }
+  }
+
+  it("tries the words on the window once, elsewhere, and says which way worked", async () => {
+    const s = refusing(words("People", 100, 300))
+    const r = await s.click()
+    expect(r.body).toMatchObject({ ok: true, effect: "changed", source: "ocr", via: "pointer", clicked: { rect: { x: 100, y: 300 } } })
+    expect(s.at).toEqual(["AXLink 100,200", "OCRText 100,300"])
+    expect(describeComputer(r.body, 200)).toContain("clicked with the pointer")
+  })
+
+  it("never at the same place, nor when the words are not there", async () => {
+    for (const w of [words("People", 101, 201), null]) {
+      const s = refusing(w)
+      const r = await s.click()
+      expect(r.body).toMatchObject({ error: expect.stringContaining("Nothing was pressed") })
+      expect(s.at).toHaveLength(1)
+    }
+  })
+
+  it("never with a dialog open", async () => {
+    const s = refusing(words("People", 100, 300), { dialog: "Save changes?" })
+    expect((await s.click()).body).toMatchObject({ error: expect.stringContaining('A dialog is open: "Save changes?"') })
+    expect(s.at).toHaveLength(1)
+  })
+
+  it("never after an error that may have come after the press", async () => {
+    const s = refusing(words("People", 100, 300), { error: "the helper timed out" })
+    expect((await s.click()).body).toMatchObject({ error: expect.stringContaining("timed out") })
+    expect(s.at).toHaveLength(1)
+  })
+
+  it("never on words that need a yes first", async () => {
+    const s = refusing(words("Delete People", 100, 300))
+    expect((await s.click()).status).not.toBe(200)
+    expect(s.at).toHaveLength(1)
+  })
+
+  it("gives both reasons when the words are refused too", async () => {
+    const s = refusing(words("People", 100, 300), { second: "refusing to click: nothing there" })
+    expect((await s.click()).body).toMatchObject({ error: expect.stringMatching(/Banner.*nothing there/) })
+    expect(s.at).toHaveLength(2)
+  })
+})

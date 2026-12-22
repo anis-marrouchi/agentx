@@ -9,6 +9,7 @@ import { homedir } from "os"
 import { extname, resolve } from "path"
 import { promisify } from "util"
 import { captureShot } from "./capture"
+import { dialogIn } from "./candidates"
 import { DEFAULT_SCREEN, type ScreenSettings } from "./capture-settings"
 import { HELPER, readScreen, rectFor } from "./screen"
 import { wheelTurned } from "./wheel"
@@ -481,18 +482,19 @@ export function coversMost(request: string, c: { label: string; shown?: string }
 
 /** Controls and text in the front window, each with its rect (#2955). */
 export async function readFront(opts: { ocr: boolean; request?: string }): Promise<{
-  app: string; window: string | null; ocr: boolean
-  items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[] }>
+  app: string; window: string | null; ocr: boolean; dialog: string | null
+  items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[]; value?: string }>
 }> {
   const s = await readScreen({ max: 120, request: opts.request, ...(opts.ocr ? { ocr: "always" as const } : {}) })
   const byId = new Map(s.elements.map((e) => [e.id, e]))
   return {
-    app: s.app, window: s.window, ocr: s.usedOCR,
+    app: s.app, window: s.window, ocr: s.usedOCR, dialog: dialogIn(s.elements),
     items: s.candidates.map((c) => {
       const words = s.ocrWords.get(c.id), found = byId.get(c.id)?.found
       return {
         id: c.id, role: c.role, label: c.label, ...(c.shown ? { shown: c.shown } : {}), rect: rectFor(s, c.id), ...(c.closes ? { closes: c.closes } : {}),
         ...(words ? { words } : {}), ...(found?.length ? { found } : {}),
+        ...(c.value !== null && c.role.startsWith("AX") ? { value: c.value } : {}),
       }
     }),
   }

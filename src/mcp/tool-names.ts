@@ -43,6 +43,7 @@ export const AGENTX_TOOL_NAMES: readonly string[] = [
   "agentx_integration_read",
   "agentx_picture",
   "agentx_note",
+  "agentx_version",
   "agentx_request",
   "agentx_sprint",
   "agentx_numbers",

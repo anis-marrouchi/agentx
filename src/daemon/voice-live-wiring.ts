@@ -4,6 +4,7 @@
 // which engine and key a talk opens with, which agent its tasks go to,
 // and the Settings › Voice test (open a session, then close it).
 
+import type { ClaudeEffort } from "../agents/process-registry"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
 import type { IncomingMessage } from "http"
@@ -368,7 +369,8 @@ export function talkModelOf(cfg: DaemonConfig): string | undefined {
   return job.provider === "claude" && job.set && job.model && job.model !== AGENT_MODEL ? job.model : undefined
 }
 
-/** How hard a Claude voice turn thinks before it speaks (#2839). */
+/** How hard a Claude voice turn thinks before it speaks (#2839), unless
+ *  voice.live.workEffort says otherwise. */
 export const CLAUDE_VOICE_EFFORT = "low"
 
 /** What claudeVoiceRuns needs from the agent registry. */
@@ -396,6 +398,8 @@ export function claudeVoiceRuns(o: {
   /** Marks the run as the owner's turn (operatorContext). */
   owner: <T extends Record<string, unknown>>(ctx: T) => T
   isQueued: (error: string | undefined) => boolean
+  /** voice.live.workEffort, read per run so a config reload applies. */
+  workEffort?: () => ClaudeEffort | undefined
 }): ClaudeVoiceRuns {
   // What the talk's process is started with: the same for the early start
   // and for every turn, or the turn could not use it.
@@ -408,7 +412,8 @@ export function claudeVoiceRuns(o: {
     // screen tool, and a small session, so a turn reads far less.
     ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
     context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
-    effort: CLAUDE_VOICE_EFFORT,
+    // A talk model only talks: it stays quick whatever the work's effort is.
+    effort: (opts?.model ? undefined : o.workEffort?.()) ?? CLAUDE_VOICE_EFFORT,
   })
   return {
     warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
@@ -419,6 +424,7 @@ export function claudeVoiceRuns(o: {
       const r = await o.registry.execute({
         ...start(agent, opts),
         message,
+        ownerWords: opts?.words,
         callerSignal: signal,
         keepProcessOnCancel: true,
         // The person is waiting on a live talk: its own lane, no wait for
@@ -455,6 +461,7 @@ export function claudeVoiceRuns(o: {
         systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
+        ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
         ...(signal ? { callerSignal: signal } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
         started = true

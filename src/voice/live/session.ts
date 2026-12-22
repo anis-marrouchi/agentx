@@ -217,6 +217,14 @@ const QUIET_MS = 300
  *  ("close the window… on the left") would act early (pm-agent review of
  *  #3584). 1 s still leaves the action and the spoken result under 2 s. */
 const CAREFUL_QUICK_MS = 1_000
+/** Qwen (#3740): its hand-over can come before the words it is for (0.8 s
+ *  before, live talk of 12-22). Words heard this long after it, spoken
+ *  before it, belong to it. A voice claim this old still counts for them. */
+const WORDS_LATE_MS = 5_000
+/** The person's last sound can reach us a little after the hand-over. */
+const HAND_OVER_SLACK_MS = 1_000
+/** A break this long in the voice's words starts a new line of its own. */
+const VOICE_BREAK_MS = 800
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
 /** Gemini (#3666): after its voice starts answering the person, before the
@@ -248,6 +256,17 @@ const EAR_TELL_MS = 2_500
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
 /** Opens a part sent again because the voice stayed silent after it (#3740). */
 export const UNSAID_PREFIX = "(A result you have but have not told me; tell me now what you have not said yet, without repeating the rest.) "
+/** Opens a failure told again: the voice spoke and did not say it (#3740). */
+export const FAILED_PREFIX = "(You have not told me yet that this did not work. Tell me now in one short sentence, and take back anything you said that sounds as if it was done.) "
+/** The voice's words say that something did not work (English, French, Arabic). */
+const SAYS_FAILED = /\b(?:fail(?:ed|ure|s)?|unable|cannot|not able|error|(?:did|could|was|is|has|have|would)(?: not|n['’]?t)|can['’]?t|went wrong)\b|échou|(?:a|est|ai|ont) pas|impossible|erreur|فشل|لم |خطأ|تعذر/i
+/** A model error the agent's run prints as if it were its answer. */
+const API_ERROR = "API Error:"
+/** Why a run failed, for the voice: never the provider's own error text. */
+const failureOf = (e: any): string => {
+  const why = String(e?.message ?? e)
+  return why.includes(API_ERROR) || /safeguards/i.test(why) ? "the AI model refused the request or gave an error" : why.slice(0, 200)
+}
 /** The voice hands over words the guard already handed over (#3568): the
  *  answer to its call, instead of a second run. */
 export const ALREADY_RUNNING = "This was already handed over and is running now; its result comes as soon as it is ready. Do not hand it over again."
@@ -425,6 +444,8 @@ export class LiveSession {
    *  later). Cleared when the person speaks again or the task fails. */
   private guarded: {
     id: string; answer?: string
+    /** The words it took, to tell a new request from the same one (#3740). */
+    words?: string
     /** Its screen action, while it runs: null when it was none (#3590). */
     done?: Promise<string | null>
     /** Gemini's screen call answers with it, so it is not told again as news. */
@@ -435,6 +456,14 @@ export class LiveSession {
    *  takes a result only on an open call; live-ab8430e8 closed it with
    *  "already running" and the answer then waited 80 s for a task_news call. */
   private tied = new Map<string, string>()
+  /** Qwen handed over words we have not heard yet: when (#3740). */
+  private owedAt = 0
+  /** The voice's words since its last break: what it says before the
+   *  person's words are heard can be the claim for them (#3740). */
+  private line = { words: "", from: 0, at: 0, before: 0 }
+  /** A failure sent and not yet said by the voice (#3740). */
+  private failure: { task: string; content: string; said: string } | null = null
+  private failureTimer: ReturnType<typeof setTimeout> | null = null
   /** When the person's last words were heard. */
   private lastHeardAt = 0
   /** When the microphone last heard speech, for the timing lines (#3615). */
@@ -448,7 +477,7 @@ export class LiveSession {
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
-  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; done?: (sent: boolean) => void }> = []
+  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; done?: (sent: boolean) => void }> = []
   /** Each task's exchange number and what was asked, at its hand-over:
    *  a later exchange when its answer lands makes it late (#3346). */
   private askedIn = new Map<string, { turn: number; asked: string }>()
@@ -537,14 +566,18 @@ export class LiveSession {
         // So are words after a hand-over whose result went to the voice, said
         // or not: that hand-over does not cover them (#3740).
         const over = !standIn && this.delegated && this.told
-        if (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply())) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        // Qwen already handed these words over, before we heard them (#3740).
+        const taken = !standIn && this.takenEarly()
+        // What the voice said just now can be its claim for these words.
+        const claim = standIn || taken ? "" : this.claimBefore()
+        if (!taken && (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply()))) { this.ask = ""; this.reply = claim; this.replyOpen = !!claim; this.delegated = false }
         // What the voice had not begun to say gives way to the new words (#3740).
-        if (!standIn) for (const u of this.unvoiced) if (u.sentAt !== undefined && !u.started) u.why ??= "the person spoke before the voice said it"
-        if (!standIn) { this.told = false; this.guarded = null; this.clearClaim(); this.personOn = false }
-        this.ask += part
+        if (!standIn && !taken) for (const u of this.unvoiced) if (u.sentAt !== undefined && !u.started) u.why ??= "the person spoke before the voice said it"
+        if (!standIn) { if (!taken) { this.told = false; this.guarded = null }; this.clearClaim(); this.personOn = false }
+        if (!taken) this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
         // person is quiet, on Qwen too (it has no screen tool in client mode).
-        if (!standIn && d.instant) this.armQuick(words)
+        if (!standIn && !taken && d.instant) this.armQuick(words)
         // Held keys (#3718) do not wait for the pause, a task or the voice.
         if ([words, this.quick].some(isStop)) this.letGo()
         else d.held?.heard(d.agent, this.speechEndAt())
@@ -553,6 +586,7 @@ export class LiveSession {
         if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
+        if (claim) this.armClaim()
       },
       voiceSpeech: (words) => {
         // The voice talking over the person mid-command does not cut their words (live-4713c99f).
@@ -560,23 +594,23 @@ export class LiveSession {
         if (!this.said) this.saidAt = now()
         this.said += words
         this.voicedCheck(words)
+        if (now() - this.line.at >= VOICE_BREAK_MS) this.line = { words: "", from: now(), at: 0, before: this.line.at }
+        this.line.words += words; this.line.at = now()
+        if (this.failure) { this.failure.said += words; this.armFailure() }
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
         // The tail of an answer the person cut into does not answer their new words.
         if (!this.personOn) this.armEarly()
         this.armGuard()
-        if (!this.claimTimer && !this.delegated && this.ask.trim() && claimed(this.reply)) {
-          this.claimTimer = setTimeout(() => {
-            this.claimTimer = null
-            if (!this.delegated && claimed(this.reply)) this.guard()
-          }, this.d.claimEarlyMs ?? CLAIM_EARLY_MS)
-        }
+        this.armClaim()
       },
       delegation: (t) => {
         this.handed++
         // Handing the person's words over is the voice answering them.
         if (this.holdFrom && !this.replyAt) this.replyStarts(now())
         const words = this.ask.trim()
+        const coming = words || d.gemini ? false : this.wordsComing()
+        const before = this.delegated
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
@@ -592,7 +626,9 @@ export class LiveSession {
           return
         }
         // The guard already handed these words over: answer from its task.
-        const dup = this.guarded
+        // Not when the person spoke since and it is about something else (#3740).
+        const same = !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
+        const dup = same ? this.guarded : null
         if (dup) {
           this.handed--
           this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
@@ -606,6 +642,9 @@ export class LiveSession {
           this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
           return
         }
+        // Its words are not heard yet: they belong to it when they come. With
+        // no microphone, a hand-over whose result is not told yet had them.
+        if (!words && !d.gemini && (coming ?? (!before || this.told))) { this.owedAt = now(); this.told = false }
         this.providerAt = now()
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         const brief = [t.summary, t.context].filter(Boolean).join("\n\n")
@@ -733,6 +772,42 @@ export class LiveSession {
     this.guardTimer = null
   }
 
+  /** The voice claims it is doing the words, nothing handed over: soon ours. */
+  private armClaim(): void {
+    if (this.claimTimer || this.delegated || !this.ask.trim() || !claimed(this.reply)) return
+    this.claimTimer = setTimeout(() => {
+      this.claimTimer = null
+      if (!this.delegated && claimed(this.reply)) this.guard()
+    }, this.d.claimEarlyMs ?? CLAIM_EARLY_MS)
+  }
+
+  /** The person spoke after the last words we heard: those are still on
+   *  their way. Null when the microphone cannot tell. */
+  private wordsComing(): boolean | null {
+    const at = this.mic.lastBefore(this.now())
+    return at === null ? null : at > this.lastHeardAt
+  }
+
+  /** The words heard now were spoken before Qwen's hand-over, so they are
+   *  the ones it took (#3740): once per hand-over. */
+  private takenEarly(): boolean {
+    const at = this.owedAt
+    this.owedAt = 0
+    if (!at || this.now() - at > WORDS_LATE_MS) return false
+    const spoken = this.mic.lastBefore(this.now())
+    // With no microphone, words after its result went to the voice are new.
+    return spoken === null ? !this.told : spoken <= at + HAND_OVER_SLACK_MS
+  }
+
+  /** Qwen answers before it sends the person's words (#3740): its last line,
+   *  when it only claims to do something and came after they spoke. */
+  private claimBefore(): string {
+    const { words, from, before } = this.line
+    if (this.d.gemini || !claimed(words) || this.now() - from > WORDS_LATE_MS) return ""
+    if (this.mic.lastBefore(this.now()) !== null && (this.mic.lastBefore(from) ?? 0) <= before) return ""
+    return words
+  }
+
   private clearClaim(): void {
     if (this.claimTimer) clearTimeout(this.claimTimer)
     this.claimTimer = null
@@ -801,7 +876,7 @@ export class LiveSession {
     const said = this.reply.replace(/\s+/g, " ").trim()
     this.reply = ""
     const id = `${GUARD_TASK}${++this.guardNo}`
-    this.guarded = { id }
+    this.guarded = { id, words }
     this.handed++
     this.dropQuick()
     if (isStop(words) && this.liveTasks()) { this.toQwen(id, this.stopWork(id, "the claim guard", words), true); return }
@@ -1210,7 +1285,7 @@ export class LiveSession {
     let first = true
     // Sends what is pending up to its last sentence end (all of it when
     // `all`): the first part as the task's result, later ones as commentary.
-    const send = (all: boolean): void => {
+    const send = (all: boolean, last = false): void => {
       // An URGENT line waits for a sentence of the answer after it.
       if (first && !all && pending.trimStart().startsWith(URGENT)) {
         const nl = pending.indexOf("\n")
@@ -1221,6 +1296,9 @@ export class LiveSession {
         cut = 0
         for (const m of pending.matchAll(SENTENCE_END)) cut = m.index! + 1
       }
+      // A model error is no result (#3740): it waits for how the run ends.
+      const error = last ? -1 : pending.indexOf(API_ERROR)
+      if (error >= 0) cut = Math.min(cut, error)
       const part = pending.slice(0, cut).trim()
       pending = pending.slice(cut)
       if (!part || sentChars >= RESULT_MAX_CHARS) return
@@ -1279,6 +1357,7 @@ export class LiveSession {
           ...(whole ? { onProgress: (p: WorkProgress) => this.progress(id, startedAt, p) } : {}),
         }, ac.signal, { rule: WORK_URGENT_RULE })
         : await this.d.ask(this.d.agent, message, ac.signal)
+      if (answer.trimStart().startsWith(API_ERROR)) throw new Error(answer)
       if (this.detached) {
         handOn(answer.trim() || "The agent finished the work from your voice talk but gave no answer.")
         outcome = `answered in ${clock() - startedAt}ms after the talk ended, delivered`
@@ -1289,7 +1368,7 @@ export class LiveSession {
       } else {
         if (!streamed) pending = answer
         if (!firstTextAt && pending.trim()) firstTextAt = clock()
-        send(true)
+        send(true, true)
         if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
         if (this.guarded?.id === id) this.guarded.answer = answer.trim().slice(0, RESULT_MAX_CHARS)
         outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
@@ -1303,11 +1382,11 @@ export class LiveSession {
       } else {
         const why = ac.signal.aborted
           ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
-          : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
+          : `The agent's run failed (${failureOf(e)}). Tell the user it did not work; never say it was done.`
         if (this.detached) handOn(ac.signal.aborted
           ? "The work from your voice talk did not finish in time, so it was stopped. Ask again if you still need it."
-          : `The work from your voice talk failed (${String(e?.message ?? e).slice(0, 200)}).`)
-        else if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
+          : `The work from your voice talk failed (${failureOf(e)}).`)
+        else if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first, undefined, false, true)
         // Aborted with the talk over: stopped by the end, not by the limit.
         outcome = `${ac.signal.aborted ? (this.ended && !this.detached ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
       }
@@ -1397,10 +1476,10 @@ export class LiveSession {
   }
 
   /** Queues one part of a task's result; it goes once nobody is talking. */
-  private toQwen(task: string, content: string, asResult: boolean, done?: (sent: boolean) => void, urgent = false): void {
+  private toQwen(task: string, content: string, asResult: boolean, done?: (sent: boolean) => void, urgent = false, failed = false): void {
     // Urgent goes ahead of every part that is not urgent (#3346).
     const at = urgent ? this.parts.findIndex((p) => !p.urgent) : -1
-    if (at < 0) this.parts.push({ task, content, asResult, urgent, done })
+    if (at < 0) this.parts.push({ task, content, asResult, urgent, failed, done })
     else this.parts.splice(at, 0, { task, content, asResult, urgent, done })
     // A wait for the voice on a part behind it ends now.
     if (urgent) this.wakeFloor?.()
@@ -1430,7 +1509,7 @@ export class LiveSession {
         const p = this.parts.shift()!
         let content = p.content
         const sent = [p.done]
-        while (this.parts[0]?.task === p.task && !this.parts[0].asResult) {
+        while (this.parts[0]?.task === p.task && !this.parts[0].asResult && !this.parts[0].failed) {
           const next = this.parts.shift()!
           const more = next.content
           sent.push(next.done)
@@ -1460,6 +1539,8 @@ export class LiveSession {
           part.sentAt = part.readyAt
           if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
           else if (p.asResult) this.q.sendResult(p.task, content)
+          // Qwen can stay silent on commentary; a failure must be said (#3740).
+          else if (p.failed) this.q.sendText(content)
           else this.q.sendCommentary(content)
         }
         // While the person has the floor Gemini holds it: not said yet.
@@ -1468,7 +1549,10 @@ export class LiveSession {
         // answer of a call made after the hold began is not held.
         if (!this.holdFrom || answered) this.told = true
         this.partSentAt = this.now()
-        if (!("ownsFloor" in this.q)) this.armUnsaid(p.task, this.partSentAt)
+        if (!("ownsFloor" in this.q)) {
+          this.armUnsaid(p.task, this.partSentAt)
+          if (p.failed) this.failure = { task: p.task, content, said: "" }
+        }
       }
     } finally {
       this.draining = false
@@ -1496,6 +1580,24 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} task ${task}: the voice said nothing ${this.now() - sentAt}ms after its part was sent: ${left.length} part(s) sent again`)
     this.partSentAt = this.now()
     this.q.sendText(UNSAID_PREFIX + left.map((u) => u.content).join(" "))
+  }
+
+  /** Checks, once the voice is quiet, that it said the failure (#3740):
+   *  Qwen said "I've added a big white dome" for a run that was refused. */
+  private armFailure(): void {
+    if (this.failureTimer) clearTimeout(this.failureTimer)
+    this.failureTimer = setTimeout(() => {
+      this.failureTimer = null
+      const f = this.failure
+      if (!f || this.ended) return
+      if (SAYS_FAILED.test(f.said)) { this.failure = null; return }
+      if (this.talking()) { this.armFailure(); return }
+      this.failure = null
+      this.d.log(`[voice-live] ${this.id} task ${f.task} failed and the voice said "${clipLog(f.said)}": the failure is sent again`)
+      this.partSentAt = this.now()
+      this.q.sendText(FAILED_PREFIX + f.content)
+    }, this.d.claimGuardMs ?? CLAIM_GUARD_MS)
+    this.failureTimer.unref?.()
   }
 
   /** Who holds the floor now: the person, the voice, or nobody (""). */
@@ -1602,6 +1704,7 @@ export class LiveSession {
     this.dropQuick()
     this.ear?.stop()
     if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
+    if (this.failureTimer) clearTimeout(this.failureTimer)
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
     this.taskGone()

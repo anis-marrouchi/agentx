@@ -2010,6 +2010,10 @@ export const precedentsConfigSchema = z.object({
   /** Start a hand-off or issue work with where that work stands: what was
    *  shown, merged and left open (src/resume, #3727). */
   resume: z.boolean().default(true),
+  /** Projects (`group/project`) where a merge or push to the live branch
+   *  waits for the owner's yes to that version (src/publish-stop, #3727).
+   *  Empty: off. */
+  publishStop: z.array(z.string().regex(/^[\w.-]+(?:\/[\w.-]+)+$/, "write a project as group/project")).default([]),
 }).default({})
 
 /** The Approvals inbox (src/approvals). Decision cards agents raise, and
@@ -3415,6 +3419,10 @@ export const daemonConfigSchema = z.object({
        *  Messages, Mail and excludedApps are never sent. Off by default:
        *  the pictures use more paid tokens (#3693). */
       screen: z.boolean().default(false),
+      /** How hard the agent thinks when it does the work of a live talk.
+       *  Left out: low while it answers in the talk, its own default for
+       *  handed-over work. A lighter talk model always stays at low. */
+      workEffort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),

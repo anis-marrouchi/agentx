@@ -52,8 +52,9 @@ export interface ScreenView {
 
 /** How an action went. `changed`: did the front window change after a
  *  click or keys (null: could not be told). `pressed`: keys sent, and
- *  `stopped` when a burst stopped early because nothing moved. */
-export interface ActResult { error: string | null; changed?: boolean | null; pressed?: number; stopped?: boolean }
+ *  `stopped` when a burst stopped early because nothing moved. `via`: which
+ *  way a click went through (#3612). */
+export interface ActResult { error: string | null; changed?: boolean | null; pressed?: number; stopped?: boolean; via?: "accessibility" | "pointer" }
 
 export interface TeachDeps {
   readScreen(): Promise<ScreenView>

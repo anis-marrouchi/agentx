@@ -935,6 +935,7 @@ const TOOLS = [
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
       "A held key does not repeat: for a long scroll use scroll with until, for repeats a key sequence. " +
       "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. click, key, a key sequence and a held key answer effect: changed, no change or unknown (not watched); say done only on changed. A click that changed nothing is refused as not done, unless you pass expectNoChange: true for a click meant to change nothing. " +
+      "type and select with edit read the field back: changed means the text is there; refused as not done means it is not, so do not type it again, look and correct it. When a dialog is named as open, say so and deal with it or ask, never click through it. " +
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
@@ -1223,6 +1224,11 @@ const TOOLS = [
         followup: { type: "string", enum: ["resurface", "bring-back", "weekly", "cleanup"], description: "create, optional: mark a follow-up card (a parked item coming back, an expired ask brought back, the weekly card, the clean-up card). Follow-up cards share a budget of 5 a day, at most 3 resurface; past it the card is refused until tomorrow." },
         decision: { type: "string", enum: ["client", "internal"], description: "create: whose decision it is. client: it concerns a client (give client); it reaches the operator. internal: not a client decision; it is approved at once under the owner's standing approval and does not reach the operator. Left out: the operator decides. One decision per card: raise one card per client." },
         client: { type: "string", description: "create, with decision client: the one client's name. A list of clients is refused." },
+        version: {
+          type: "object",
+          description: "create, when you ask the operator to approve a design, page or draft: the exact version. Their yes or no is then recorded on it. {work: issue or change link, or owner/repo#12; link: where to see it; hash: full git commit or SHA-256, or file: path to hash}. Not with choices.",
+          properties: { work: { type: "string" }, link: { type: "string" }, hash: { type: "string" }, file: { type: "string" } },
+        },
         draft: { type: "string", description: "create, optional: a suggested message the operator may edit before approving. {choice} is replaced by the pick. On yes you get the final text: send exactly that." },
         say: { type: "string", description: "create, optional: one short line the Mac popup speaks (max 160 characters). Default: the title." },
         context: { type: "string", description: "create, optional: a few lines of background shown above the question, e.g. what the other person said (max 600 characters)." },
@@ -1332,6 +1338,30 @@ const TOOLS = [
         callerAgentId: { type: "string", description: "Your agent id. Ignored when the AgentX runtime already identifies you (AGENTX_AGENT_ID)." },
       },
       required: ["title", "body"],
+    },
+  },
+  {
+    name: "agentx_version",
+    description:
+      "Record which exact version of a piece of work the owner was shown, and what they answered in this chat or talk, so the next agent on it knows. " +
+      "Use answer when the owner says yes or no here to a design, page or draft: words must be their exact words, checked against their recorded message. " +
+      "If they could mean two versions, ask which one; never pick. An edited file is a new version. If you ask with an approval card, give the card the version instead: it records by itself. " +
+      "Actions: shown (you put a version in front of the owner), answer, list (what is recorded for a work item). " +
+      "Example: {action:'answer', work:'acme/pages#7', link:'https://example.com/preview/7', file:'landing.html', answer:'yes', words:'yes, go with this one'}.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["shown", "answer", "list"], description: "shown, answer or list." },
+        work: { type: "string", description: "The issue, merge request or pull request: its link, or owner/repo#12." },
+        link: { type: "string", description: "shown, answer: http(s) link where this version can be seen." },
+        hash: { type: "string", description: "shown, answer: the full git commit (40 characters) or SHA-256 (64) of the version. Or give file." },
+        file: { type: "string", description: "shown, answer: path of the file that was shown, to compute its hash." },
+        maker: { type: "string", description: "shown, answer, optional: who made it. Default: you." },
+        answer: { type: "string", enum: ["yes", "no"], description: "answer: what the owner decided." },
+        words: { type: "string", description: "answer: the owner's exact words, not a summary." },
+        callerAgentId: { type: "string", description: "Your agent id. Ignored when the AgentX runtime already identifies you (AGENTX_AGENT_ID)." },
+      },
+      required: ["action", "work"],
     },
   },
   {
@@ -2546,6 +2576,12 @@ async function handleToolCall(
     case "agentx_note": {
       const { runNoteTool } = await import("@/native/note-tool")
       const text = await runNoteTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      return { content: [{ type: "text", text }] }
+    }
+
+    case "agentx_version": {
+      const { runVersionTool } = await import("@/precedents/version-tool")
+      const text = await runVersionTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
       return { content: [{ type: "text", text }] }
     }
 

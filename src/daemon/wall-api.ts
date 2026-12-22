@@ -19,6 +19,9 @@ import { wallCapacity } from "./wall-capacity"
 import { mergeGoals, wallGoalOf } from "./wall-goals"
 import type { RequestGoal } from "@/requests/goals"
 import { standingLine, standingView } from "@/requests/standing"
+import { normalizeHome } from "@/a2a/home"
+import { resumedFrom, type ResumedFrom } from "@/precedents/resumed-from"
+import { WorkVersionStore } from "@/precedents/work-versions"
 import { NumberStore } from "@/numbers/store"
 import { currentStep, type TaskStep } from "@/hub/tasks"
 import { hasNumbersTable } from "@/numbers/hub-api"
@@ -220,6 +223,9 @@ export interface WallPost {
   loop: RequestCard["loop"]
   /** A standing order's number and latest reading, in words (#2383). */
   standing: string | null
+  /** The last version the owner approved, or was shown (#3727): on the
+   *  opened post only. Null: none on record. */
+  resumedFrom: ResumedFrom | null
 }
 
 /** One step of a post's plan, as the opened task shows it (#1355). */
@@ -689,7 +695,13 @@ export function wallPost(r: RequestRecord, deps: WallDeps, reads?: WallPostReads
     awaitingQa: awaitingQa(r),
     loop: loopOfPost(r),
     standing: r.standing ? standingLine(standingView(r.standing, numbersOf(deps.db))) : null,
+    resumedFrom: reads ? null : resumedFromOf(r, deps.db),
   }
+}
+
+function resumedFromOf(r: RequestRecord, db: WallDeps["db"]): ResumedFrom | null {
+  const work = normalizeHome(r.home?.link)
+  return db && work ? safe(() => resumedFrom(new WorkVersionStore(db).of([work])), null) : null
 }
 
 const numberStores = new WeakMap<object, NumberStore | null>()

@@ -214,3 +214,43 @@ describe("local branches", () => {
     for (const a of asked) expect(a).toMatch(/^(remote get-url origin|for-each-ref --format=%\(committerdate:unix\) %\(refname:short\) refs\/heads)/)
   })
 })
+
+describe("the approved version", () => {
+  const TEXT = "Go on with #7."
+  const line = async (versions: ResumeDeps["versions"]) =>
+    (await service({ versions }).brief(handOff(TEXT, `${PROJECT}#7`), false))!.split("\n")
+  const version = (n: number, more: object) => ({
+    id: n, work: `${PROJECT}#7`, link: url(`v${n}`), hash: String(n).repeat(64), maker: "designer",
+    shownAt: Date.parse("2026-12-11T10:00:00Z"), state: "shown", words: null, saidWhere: null, saidAt: null, card: null, ...more,
+  }) as any
+  const yes = version(1, { state: "approved", words: "yes, this one", saidWhere: "approval card c1", saidAt: Date.parse("2026-12-22T06:00:00Z") })
+
+  it("is named with its hash, its date, the words and where they were said", async () => {
+    let asked: string[] = []
+    const brief = await line((works) => { asked = works; return [yes] })
+    expect(asked).toContain(`${PROJECT}#7`)
+    const approved = brief.filter((l) => l.startsWith("- Approved:"))
+    expect(approved).toHaveLength(1)
+    for (const part of ["2026-12-22", "1111111111", url("v1"), "yes, this one", "approval card c1", "Only this exact version"]) expect(approved[0]).toContain(part)
+    expect(brief.length).toBeLessThanOrEqual(BRIEF_LINES_MAX)
+  })
+
+  it("says a newer version that has no answer, and a later refusal", async () => {
+    const shown = version(2, { shownAt: Date.parse("2026-12-23T10:00:00Z") })
+    const no = version(3, { state: "refused", words: "no", saidWhere: "telegram, run a", saidAt: Date.parse("2026-12-24T10:00:00Z") })
+    const approved = (await line(() => [no, shown, yes])).find((l) => l.startsWith("- Approved:"))!
+    expect(approved).toMatch(/1111111111.*refused 2026-12-24.*3333333333.*shown 2026-12-23 with no answer.*2222222222/)
+  })
+
+  it("names the part of a long history that was not read", async () => {
+    const long: WorkReader = async (p, ref, first) => ({ ...await readerAt(Infinity)(p, ref, first), skipped: "2 middle pages" })
+    expect(await service({ readersFor: async () => [long] }).brief(handOff(TEXT, `${PROJECT}#7`), false)).toContain(`${PROJECT}#7 (2 middle pages)`)
+  })
+
+  it("stays 'nothing recorded' with no record, and a failed read is named", async () => {
+    expect((await line(() => [])).join("\n")).toContain("- Approved: nothing recorded as approved")
+    const failed = (await line(() => { throw new Error("locked") })).join("\n")
+    expect(failed).toContain("recorded approvals (locked)")
+    expect(failed).toContain("nothing recorded as approved")
+  })
+})

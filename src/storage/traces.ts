@@ -64,6 +64,8 @@ export interface TraceStartInput {
   person?: string | null
   /** Who sent the message, "" when the channel named no one. */
   sender?: string | null
+  /** What the person typed or said, alone (AgentTask.ownerWords). */
+  ownerWords?: string | null
 }
 
 export interface TraceEndInput {
@@ -228,8 +230,8 @@ export function recordTraceStart(
       task_id, agent_id, channel, chat_id, workflow_run_id, workflow_id,
       workflow_node_id, intent_event_id, intent_decided_by, resume_session_id,
       model, status, started_at, message_preview, original_message,
-      resume_origin, resume_attempt, resumed_from, person, sender, wake_kind
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in-flight', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      resume_origin, resume_attempt, resumed_from, person, sender, wake_kind, owner_words
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in-flight', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     taskId,
     input.agentId,
@@ -251,6 +253,7 @@ export function recordTraceStart(
     input.person ?? null,
     input.sender ?? null,
     input.wakeKind ?? null,
+    input.ownerWords ?? null,
   )
   return taskId
 }

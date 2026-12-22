@@ -2,6 +2,7 @@ import type { AgentRegistry } from "@/agents/registry"
 import { execProcess, type ExecFn } from "@/agents/spec-tests"
 import { resolveGitlabTokenForAgent } from "@/channels/gitlab-token"
 import type { DaemonConfig } from "@/daemon/config"
+import type { WorkVersionStore } from "@/precedents/work-versions"
 import { localBranches } from "@/resume/branches"
 import { githubReader } from "@/resume/github"
 import { gitlabReader } from "@/resume/gitlab"
@@ -18,6 +19,8 @@ export function attachResumeBrief(opts: {
   githubToken: (repo: string) => Promise<string | undefined>
   /** The checkouts on this computer AgentX knows. */
   checkoutDirs: () => string[]
+  /** What the owner was shown and said (#3727); undefined with no database. */
+  versions?: () => WorkVersionStore | undefined
   registry: Pick<AgentRegistry, "setResumeBrief">
   log: (msg: string) => void
   exec?: ExecFn
@@ -26,6 +29,7 @@ export function attachResumeBrief(opts: {
   const service = new ResumeService({
     readersFor: (project, input) => readersFor(project, input),
     branches: () => localBranches(opts.checkoutDirs(), opts.exec ?? execProcess),
+    versions: (works) => opts.versions?.()?.of(works) ?? [],
     enabled: () => {
       const p = opts.config().precedents
       return p.enabled && p.resume

@@ -193,8 +193,9 @@ export interface ClaudeVoiceDeps {
    *  as it is written, `onTool` each tool call, with what it is doing in
    *  plain words when known (#2838), `onRead` the tokens the run read
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
-   *  is complete (#3410). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string }) => Promise<string>
+   *  is complete (#3410). `words`: what the owner said in this turn, for
+   *  the record (#3727). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string; words?: string }) => Promise<string>
   /** Starts the agent's process when the talk opens and keeps it for the
    *  talk, so no turn waits for a start (#3410). Returns the let-go. */
   warm?: (agent: string, opts?: { model?: string }) => () => void
@@ -1084,7 +1085,8 @@ export class ClaudeVoiceSession {
     ]
     this.otherNews = []
     this.tellNotes = []
-    const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
+    const said = t.words
+    const message = notes.length ? `${notes.join("\n")}\n${said}` : said
     const handWork = (): void => {
       if (!tap?.work || t.handed) return
       t.handed = true
@@ -1120,7 +1122,7 @@ export class ClaudeVoiceSession {
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
           if (doing) sayFiller(doing)
         },
-      }, t.ac.signal, this.d.talkModel ? { model: this.d.talkModel } : undefined)
+      }, t.ac.signal, { ...(this.d.talkModel ? { model: this.d.talkModel } : {}), words: t.opener ? "" : said })
       t.asking = false
       // The person's "never mind" stands even when the answer was cut.
       for (const c of tap?.cancels ?? []) this.cancelLate(t, c)

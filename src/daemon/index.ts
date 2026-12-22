@@ -273,7 +273,7 @@ import { loadPlugins, type LoadedPlugin } from "@/plugins"
 import { getLedgerMode } from "@/intent/mode"
 import { getDefaultLedger } from "@/intent/instance"
 import { inboundTaskRaw, recordMeshDispatch } from "@/intent/sources/mesh"
-import { operatorPerson, personName, personOfTurn, resolvePerson } from "@/people/people"
+import { operatorPerson, ownerIds, personName, personOfTurn, resolvePerson } from "@/people/people"
 import { setDefaultGovernance } from "@/intent/governance"
 import { canDispatchTo, withinDelegationBudget } from "@/agents/capabilities"
 import { A2AMesh } from "@/a2a/mesh"
@@ -378,7 +378,7 @@ import { heldInput } from "@/daemon/held-input"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
-import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
+import { macHitTest, macFieldText, macSelectedText, macZoom } from "@/computer-use/text"
 import { macMenu } from "@/computer-use/menu"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -442,8 +442,13 @@ import { homeOfBody } from "@/a2a/home"
 import { ChainBudget } from "@/a2a/chain-budget"
 import { RECENT_RUNS_CAP, RecentRuns, withWorkers } from "@/agents/run-workers"
 import { PARENT_RUN_BUILTINS, withParentRun } from "@/actions/builtin/parent-run"
+import { recordCardVersion } from "@/precedents/card-versions"
+import { ownerMessages } from "@/precedents/owner-words"
+import { handleVersions, type VersionsReply } from "@/precedents/versions-api"
 import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-wiring"
+import { createPublishStop } from "@/daemon/publish-stop-wiring"
 import { attachResumeBrief } from "@/daemon/resume-wiring"
+import type { PublishStop } from "@/publish-stop/service"
 import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { appChannel } from "@/daemon/app-channel"
@@ -960,7 +965,16 @@ export class AgentXDaemon {
       config: () => this.config,
       githubToken: async (repo) => this.github?.getTokenForRepo(repo),
       checkoutDirs,
+      // Attached further down, once the database is open.
+      versions: () => this.precedents?.versions,
       registry: this.registry,
+      log: (msg) => this.log(msg),
+    })
+    this.publishStop = createPublishStop({
+      root: process.cwd(),
+      config: () => this.config,
+      githubToken: async (repo) => this.github?.getTokenForRepo(repo),
+      versions: () => this.precedents?.versions,
       log: (msg) => this.log(msg),
     })
 
@@ -2072,7 +2086,7 @@ export class AgentXDaemon {
         drag: macDrag, path: macPath, capture: macCapture, grid: macGrid, mask: maskShot, remove: removeQuietly,
       } : undefined,
       text: process.platform === "darwin" ? {
-        zoom: macZoom, selected: macSelectedText,
+        zoom: macZoom, selected: macSelectedText, field: macFieldText,
         typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
         under: (p) => macHitTest(p, HELPER),
       } : undefined,
@@ -3610,6 +3624,9 @@ export class AgentXDaemon {
   private reach: AttachedReach | null = null
   private reachTimer?: ReturnType<typeof setInterval>
   private precedents: AttachedPrecedents | null = null
+  private publishStop: PublishStop | null = null
+  /** Agents told to ask the owner which version they mean (#3727). */
+  private versionAsked = new Map<string, number>()
   private toldPrunedAt = 0
   /** Guest meshes (#380): the grants this node opened, and the join limiter. */
   private guestStore = new GuestStore(process.cwd())
@@ -3791,6 +3808,7 @@ export class AgentXDaemon {
           applyCronGoal: (card) => applyGoalAnswer(card, { root: process.cwd(), configPath: this.configPath, log: this.log, ledger: () => this.db }),
           onCardResult: (card) => {
             this.requests?.tracker.cardResolved(card)
+            this.cardVersion(card)
             this.workflowCardResult(card)
             void this.mergePolicy?.onCard(card)
             // An org chart proposal (#1678): the daemon applies it on yes.
@@ -6101,6 +6119,7 @@ export class AgentXDaemon {
           append: (agent) => `${VOICE_MODE_INSTRUCTION}\n${introInstruction(resolveAgentVoice(agent, this.config.agents, this.config.voice), false)}`,
           owner: (ctx) => operatorContext(ctx),
           isQueued: (error) => !!parseQueued(error),
+          workEffort: () => this.config.voice.live.workEffort,
         }),
         // Caption mode (#3668): speech to the act loop, its lines on the panel.
         caption: {
@@ -7244,6 +7263,41 @@ export class AgentXDaemon {
     return { agentId, owner: !!turn && isOwnerContext(turn.context as any, this.config.requests, this.config.people ?? []) }
   }
 
+  private versionsReply(req: IncomingMessage, input: Record<string, unknown>): VersionsReply {
+    const versions = this.precedents?.versions
+    const db = this.db
+    if (!versions || !db) return { status: 503, body: { error: "the record of versions is not available on this node" } }
+    const claimed = typeof input.agentId === "string" ? input.agentId.trim() : undefined
+    const caller = this.orgCaller(req, claimed)
+    const proof = this.callerProof(req)
+    const turn = caller && this.registry.findRunningTurn(caller.agentId, proof.taskId ? { taskId: proof.taskId } : { channel: proof.channel, chatId: proof.chatId })
+    const reply = handleVersions(input, {
+      store: versions,
+      caller: caller && turn ? { ...caller, taskId: turn.taskId } : null,
+      messages: (taskId) => ownerMessages(db, taskId, ownerIds(this.config.people ?? [])),
+      asked: this.versionAsked,
+    })
+    this.log(`[versions] ${caller?.agentId ?? "unknown caller"} ${String(input.action)}: ${"error" in reply.body ? `refused, ${reply.body.error}` : "ok"}`)
+    return reply
+  }
+
+  /** Why this shell command may not publish, or null (src/publish-stop). */
+  private async publishStopDenial(payload: PreToolUsePayload, agentId?: string): Promise<string | null> {
+    const command = payload.tool_input?.command
+    if (payload.tool_name !== "Bash" || typeof command !== "string") return null
+    return await this.publishStop?.check(command, payload.cwd || process.cwd(), agentId ?? "unknown") ?? null
+  }
+
+  /** A card that names a version writes its record. Never in the way of the card. */
+  private cardVersion(card: DecisionCard): void {
+    if (!card.version || !this.precedents) return
+    try {
+      recordCardVersion(this.precedents.versions, card)
+    } catch (e: any) {
+      this.log(`[versions] ${card.id}: not recorded (${e?.message ?? e})`)
+    }
+  }
+
   /** The agent whose running turn `proof` names: the owner of its task,
    *  or `claimed` when its channel and chat match a running turn of that
    *  agent. Null when the call proves none. */
@@ -7639,6 +7693,15 @@ export class AgentXDaemon {
         this.json(res, 405, { error: "Method not allowed" }); return
       }
 
+      // Which version the owner saw and what they said about it (#3727):
+      // from the turn of the agent that showed it or heard the answer.
+      if (path === "/versions") {
+        if (req.method !== "POST") { this.json(res, 405, { error: "Method not allowed" }); return }
+        const reply = this.versionsReply(req, ((await readBody(req).catch(() => ({}))) ?? {}) as Record<string, unknown>)
+        this.json(res, reply.status, reply.body)
+        return
+      }
+
       // Ideas to the owner's notes app (#1062): from an agent's turn here,
       // or forwarded by a peer whose agent wrote it.
       if (path === "/native/notes") {
@@ -7753,6 +7816,7 @@ export class AgentXDaemon {
           if (!r.ok) { this.json(res, r.status, { error: r.error }); return }
           this.log(`[approvals] ${r.card.id}: result back from ${this.config.approvals.forwardTo} for ${r.card.raised_by}: ${r.card.status === "decided" ? r.card.verdict : `expired, ${r.card.outcome}`}`)
           this.requests?.tracker.cardResolved(r.card)
+          this.cardVersion(r.card)
           if (this.config.approvals.notifyAgent) this.tellAgentCardResult(r.card)
           this.json(res, 202, { ok: true })
           return
@@ -7765,6 +7829,7 @@ export class AgentXDaemon {
           const card = (reply.body as { card: DecisionCard }).card
           const turn = this.provenTurn(card.raised_by, this.callerProof(req))
           this.requests?.tracker.cardRaised(card, turn)
+          this.cardVersion(card)
         }
         // With approvals.forwardTo, a card raised here goes to the
         // operator's node; only an agent of this node may raise one.
@@ -8068,6 +8133,15 @@ export class AgentXDaemon {
           res.writeHead(200, { "Content-Type": "application/json" })
           res.end(JSON.stringify({
             hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mcpDenial },
+          }))
+          return
+        }
+        // A version the owner did not say yes to does not go live (#3727).
+        const notPublished = await this.publishStopDenial(payload as PreToolUsePayload, agentId)
+        if (notPublished) {
+          res.writeHead(200, { "Content-Type": "application/json" })
+          res.end(JSON.stringify({
+            hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: notPublished },
           }))
           return
         }
@@ -8798,6 +8872,7 @@ export class AgentXDaemon {
                 ...(picked.model ? { model: picked.model } : {}),
                 // The requests record keeps the sentence, not the wrapper (#401).
                 requestText: message,
+                ownerWords: message,
                 // The owner typed in this node's dashboard: the turn is theirs (#393).
                 // A spoken turn (Hub mic or desktop orb) carries via: "voice" so it
                 // stays plain speech and never gets the Hub UI prompt (#3081 PR 2).
@@ -11893,6 +11968,8 @@ export class AgentXDaemon {
             const response = await this.registry.execute({
               agentId,
               message,
+              // A live talk's hand-over is the model's wording, not the owner's.
+              ownerWords: liveTask ? "" : message,
               // A warm process keeps the system prompt it started with: a
               // one-turn introduction there would be asked on every turn.
               systemPromptAppend: `${VOICE_MODE_INSTRUCTION}\n${introInstruction(voice, introduce && !def?.persistentProcess)}` +

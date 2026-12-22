@@ -2,6 +2,7 @@ import type { DaemonConfig } from "@/daemon/config"
 import type { AgentRegistry } from "@/agents/registry"
 import type { A2AMesh } from "@/a2a/mesh"
 import type { ChannelAdapter, IncomingMessage, OutgoingMessage } from "./types"
+import { ownWordsOf } from "./own-words"
 import type { TelegramAdapter } from "./telegram"
 import type { GitLabAdapter } from "./gitlab"
 import type { HookRegistry } from "@/hooks"
@@ -1462,6 +1463,7 @@ export class MessageRouter {
         // registry can record a resolution on completion. Set by
         // gitlab/router shadow-mode wiring; absent under mode=off.
         intentRef: msg.intentRef,
+        ownerWords: ownWordsOf(msg),
         context: taskContext,
       },
       onDelta,
