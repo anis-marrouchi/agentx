@@ -52,6 +52,12 @@
 //           undid; refuses in another app (#3418)
 //   select  `target` words: select them and read them back; `edit`
 //           replace (with `text`) or delete them once read back
+//
+// After type and select's edit the field is read back (#3612): text that is
+// not there is not done. A press that did nothing names the dialog open in
+// the window. A click the helper refuses is tried once more on the words
+// read off the window, and the answer says which way worked.
+//
 //   show    `text` words or emoji in very large type on a dark card
 //           (#3415): `size` S, M, L (default), XL, XXL, or bigger / smaller
 //           of what is up (no text needed); `at` center (default), top,
@@ -99,7 +105,7 @@ import { isPanelSize, PANEL_ID, PANEL_SECONDS, stepSize, PANEL_SIZES, type Panel
 import { PANEL_PLACES, type PanelPlace } from "@/computer-use/annotate"
 import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { pageArgs, type PageDeps } from "@/computer-use/page-dom"
-import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
+import { MAX_ZOOM_STEPS, ZOOM_KEYS, editLanded, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page"] as const
@@ -111,8 +117,15 @@ export interface ComputerItem {
   words?: WordBox[]
   /** Accessibility: where the read's request words sit inside the text. */
   found?: Rect[]
+  /** Accessibility: what the control holds, to check typing into it
+   *  landed (#3612). Kept off the look's items: it can be long or private. */
+  value?: string
 }
-export interface ComputerScreen { app: string; window: string | null; items: ComputerItem[]; ocr: boolean }
+export interface ComputerScreen {
+  app: string; window: string | null; items: ComputerItem[]; ocr: boolean
+  /** The dialog or sheet open in it, by its title or first words (#3612). */
+  dialog?: string | null
+}
 
 export interface ComputerDeps {
   isRunningTurn(agentId: string, proof: CallerProof): boolean
@@ -196,6 +209,9 @@ export interface TextDeps {
   zoom(zoom: Zoom): Promise<{ via: string | null; error?: string }>
   /** The focused element's selected text; null when it cannot be read. */
   selected(): Promise<{ text: string | null; role: string }>
+  /** All the text of the focused field, to check an edit landed (#3612);
+   *  null when it cannot be read or is a password. */
+  field?(): Promise<string | null>
   /** Type into whatever has focus, the selection replaced. */
   typeHere(text: string): Promise<{ error: string | null }>
   /** What is under a point, by accessibility; null when it cannot be told. */
@@ -406,11 +422,19 @@ async function computer(
   // caller said nothing should change (expectNoChange). Null: it changed,
   // or it could not be watched, which `effect` says.
   // `effect` marks that the press happened, so no caller presses again.
-  const noEffect = (changedFlag: boolean | null | undefined, what: string): Reply | null => {
+  const noEffect = async (changedFlag: boolean | null | undefined, what: string): Promise<Reply | null> => {
     if (changedFlag !== false || body.expectNoChange === true) return null
-    const r = refuse(`${what}, but nothing in the window changed, so it is not done. Something may be in the way, like a dialog, ` +
-      "or it missed: look before going on. When nothing is meant to change, pass expectNoChange: true.")
+    const dialog = await openDialog(deps, excluded)
+    const r = refuse(`${what}, but nothing in the window changed, so it is not done. ${dialog ? inTheWay(dialog)
+      : "Something may be in the way, like a dialog, or it missed: look before going on."} When nothing is meant to change, pass expectNoChange: true.`)
     return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
+  }
+  // An edit the field does not show is not done (#3612 case 5). What the
+  // field reads goes to the agent only, never to the log.
+  const notInField = (what: string, reads: string): Reply => {
+    const r = refuse(`${what}, but the field does not show the edit, so it is not done. Do not type it again: look, then correct it with select and edit, or undo.`)
+    const body = r.body as Record<string, unknown>
+    return { ...r, body: { ...body, error: `${body.error} The field reads "${reads.length > 200 ? `…${reads.slice(-200)}` : reads}".`, effect: "unknown" } }
   }
   // Where the target was found: a control in the accessibility tree, or
   // text read off the window (#3625).
@@ -693,7 +717,7 @@ async function computer(
     }
     return done({ clicked: r.clicked, ...(app ? { app } : {}) }, {})
   }
-  if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, done, now, drop, changed, settle })
+  if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, notInField, done, now, drop, changed, settle })
 
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
@@ -773,7 +797,7 @@ async function computer(
     return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
-  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { agentId, target, text, confirmed, refuse, done, now, drop, changed })
+  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { agentId, target, text, confirmed, excluded, refuse, done, now, drop, changed })
 
   if (action === "key") {
     const keys = normalizeKeys(String(body.keys ?? text ?? ""))
@@ -803,8 +827,11 @@ async function computer(
     if (r.error) return refuse(r.error, 502)
     changed()
     // As a key burst (#3410): a hold that moved nothing says so.
-    if (r.changed === false) return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
-      "Something may be in the way, like a dialog, or the key does nothing here: look before holding again.")
+    if (r.changed === false) {
+      const dialog = await openDialog(deps, excluded)
+      return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
+        (dialog ? inTheWay(dialog) : "Something may be in the way, like a dialog, or the key does nothing here: look before holding again."))
+    }
     return done({ held: { keys: hold.keys, seconds: hold.seconds }, effect: effectOf(r.changed) }, { holdMs: now() - t0 })
   }
   // The mouse is held on what target names, checked as a click is.
@@ -818,10 +845,15 @@ async function computer(
       return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
     }
     drop()
+    const before = await deps.text!.field?.() ?? null
+    const t1 = now()
     const r = await deps.text!.typeHere(text)
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ typed: { here: true, chars: text.length } }, { typeMs: now() - t0 })
+    const typeMs = now() - t1
+    const checked = await readBack(deps, text, before)
+    if (checked.landed === false) return notInField("Typed where the cursor is", checked.reads)
+    return done({ typed: { here: true, chars: text.length }, ...editEffect(checked.landed) }, { typeMs, readBackMs: now() - t1 - typeMs })
   }
 
   // The real pointer to a rect, or a small way from where it is.
@@ -855,9 +887,9 @@ async function computer(
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
-    const none = noEffect(r.changed, `Clicked at ${center(given)}`)
+    const none = await noEffect(r.changed, `Clicked at ${center(given)}`)
     if (none) return none
-    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed) }, { hitMs, actMs: now() - t2 })
+    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
   }
 
   // Up with nothing named: all of it.
@@ -1062,7 +1094,7 @@ async function computer(
   const readMs = now() - tRead
   if (isExcludedApp(screen.app, excluded)) return off(screen.app)
   if (action === "look") {
-    const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, ...i }) => i)
+    const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, value: _v, ...i }) => i)
     // With target: every place its words are written, each its own rect.
     const matches = target ? matchesOf(target, screen.items) : null
     return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}) }, { ...waited, readMs })
@@ -1188,17 +1220,103 @@ async function computer(
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
   const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  const r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
+  let r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
+  let pressedAt = rect
+  // The helper refused before pressing anything (#3612 case 8): try the
+  // words on the window once, unless they are where it was just refused.
+  // A press that happened is never repeated, nor one with a dialog open.
+  if (action === "click" && r.error && NOT_PRESSED.test(r.error)) {
+    const words = found.role === "OCRText" ? null : await wordsAt(deps, target, rect, given, excluded)
+    if (stopped()) { drop(); changed(); return refuse(STOPPED) }
+    const dialog = words ? words.dialog : await openDialog(deps, excluded)
+    const at = words?.at
+    // The words may name more than the control did: same checks again.
+    const gated = at && (closeBlocked(at.item, target) || (riskyClick(at.item.label, at.item.role) && !confirmed))
+    if (dialog || !at || gated) {
+      drop(); changed()
+      return refuse(`${r.error}. Nothing was pressed. ${dialog ? inTheWay(dialog)
+        : `${words ? "The words on the window gave no other safe place to click. " : ""}Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`}`, 502)
+    }
+    deps.log(`[computer] ${agentId} click refused by the control; trying the words on the window`)
+    deps.pointer(agentId).moveTo(at.rect, { highlight: true })
+    const first = r.error
+    r = await deps.press({ action, rect: at.rect, label: wordsOf(at.item.label, target), role: "OCRText", ...how })
+    if (r.error) {
+      drop(); changed()
+      return refuse(`${first}. Then the words on the window were tried: ${r.error}. Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`, 502)
+    }
+    pressedAt = at.rect
+    source = "ocr"
+  }
   // Pressed or not, the press may have changed the screen.
   drop()
   changed()
   if (r.error) return refuse(r.error, 502)
+  if (action === "type") {
+    const typeMs = now() - t3
+    // What the field held before is known from the tree only; without it
+    // the words may have been there already.
+    const checked = await readBack(deps, text, found.value ?? null)
+    if (checked.landed === false) return notInField(`Typed into "${name}"`, checked.reads)
+    return done({ typed: { label: name, rect }, ...editEffect(checked.landed) }, { ...timings, actMs: typeMs, readBackMs: now() - t3 - typeMs })
+  }
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
-  const none = action === "click" ? noEffect(r.changed, `Clicked "${name}"`) : null
+  const none = await noEffect(r.changed, `Clicked "${name}"`)
   if (none) return none
-  const effect = action === "click" ? { effect: effectOf(r.changed) } : {}
-  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how, ...effect }, { ...timings, actMs: now() - t3 })
+  return done({ clicked: { label: name, rect: pressedAt }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { ...timings, actMs: now() - t3 })
 }
+
+/** The helper's own check refused the click, so nothing was pressed. Any
+ *  other error (a timeout) may have come after the press. */
+const NOT_PRESSED = /^refusing to click\b/
+
+/** The dialog open in the front window, if any, read after a press that did
+ *  nothing (#3612 case 7). Null when there is none or it cannot be read. */
+async function openDialog(deps: ComputerDeps, excluded: string[]): Promise<string | null> {
+  try {
+    const s = await deps.read({ ocr: false })
+    return isExcludedApp(s.app, excluded) ? null : s.dialog ?? null
+  } catch (e) {
+    deps.log(`[computer] could not read the window for a dialog: ${(e as Error).message}`)
+    return null
+  }
+}
+const inTheWay = (dialog: string) =>
+  `A dialog is open: "${dialog}". Tell the person, and deal with it or ask them before trying again.`
+
+/** Where the target's words are written on the window, when that is one
+ *  place and not the one just refused; and the dialog open there. */
+async function wordsAt(deps: ComputerDeps, target: string, refused: Rect, near: Rect | null, excluded: string[]):
+  Promise<{ dialog: string | null; at: { item: ComputerItem; rect: Rect } | null }> {
+  const s = await deps.read({ ocr: true, request: target })
+  if (isExcludedApp(s.app, excluded)) return { dialog: null, at: null }
+  const dialog = s.dialog ?? null
+  const chosen = pickTarget(target, s.items.filter((i) => i.role === "OCRText" && i.rect), near)
+  if (!chosen || "ambiguous" in chosen || !coversMost(target, chosen.found)) return { dialog, at: null }
+  const rect = tight(target, chosen.found as ComputerItem & { rect: Rect })
+  const a = middleOf(rect), b = middleOf(refused)
+  return { dialog, at: Math.hypot(a.x - b.x, a.y - b.y) < SAME_PLACE_PX ? null : { item: chosen.found, rect } }
+}
+/** Closer than this, a second click lands where the first was refused. */
+const SAME_PLACE_PX = 4
+
+/** Slow fields show typed text a moment later: one more read after this. */
+const FIELD_RETRY_MS = 150
+
+/** Read the focused field after an edit and say if it landed (#3612 case 5).
+ *  A new line may have sent the text and emptied the field: not told. */
+async function readBack(deps: ComputerDeps, words: string, before: string | null, gone = false): Promise<{ landed: boolean | null; reads: string }> {
+  const field = deps.text?.field
+  if (!field || (!gone && /[\r\n]/.test(words))) return { landed: null, reads: "" }
+  let reads = await field()
+  if (editLanded(words, before, reads, gone) === false) {
+    await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(FIELD_RETRY_MS)
+    reads = await field()
+  }
+  return { landed: editLanded(words, before, reads, gone), reads: reads ?? "" }
+}
+const editEffect = (landed: boolean | null) => landed ? { effect: "changed" }
+  : { effect: "unknown", note: "The field could not be checked: look before you say it is done." }
 
 /** Longest list of keys one burst takes, how long it may repeat, and
  *  the wait between presses (Skydive 2048 run, 12-17: 60 ms played well). */
@@ -1210,7 +1328,7 @@ export const BURST_DELAY_MS = 60
  *  `forSeconds` when given. Each key passes the same checks as one key.
  *  A burst that changed nothing on the window says so, not "pressed". */
 async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
-  agentId: string; target: string; text: string; confirmed: boolean
+  agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
   refuse: (e: string, s?: number) => Reply; done: (o: Record<string, unknown>, t: Record<string, number>) => Reply
   now: () => number; drop: () => void; changed: () => void
 }): Promise<Reply> {
@@ -1240,8 +1358,9 @@ async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
   const pressed = r.pressed ?? keys.length
   if (r.changed === false || r.stopped) {
     const what = r.changed === false ? "keys had no effect: nothing in the window changed" : "keys stopped having an effect: the window stopped changing, so the burst stopped"
+    const dialog = await openDialog(deps, c.excluded)
     return refuse(`${what} after ${pressed} keys. ` +
-      "Something may be in the way, like a dialog: look before sending more.")
+      (dialog ? inTheWay(dialog) : "Something may be in the way, like a dialog: look before sending more."))
   }
   return c.done({ pressed, keys, changed: r.changed ?? null, effect: effectOf(r.changed) }, { keyMs: now() - t0 })
 }
@@ -1257,6 +1376,7 @@ export function effectOf(changed: boolean | null | undefined): "changed" | "no c
 async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: {
   agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
   refuse: (e: string, s?: number) => Reply; off: (app: string) => Reply
+  notInField: (what: string, reads: string) => Reply
   done: (o: Record<string, unknown>, t: Record<string, number>) => Reply; now: () => number
   drop: () => void; changed: () => void; settle: () => Promise<Record<string, number>>
 }): Promise<Reply> {
@@ -1326,11 +1446,15 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
     return refuse(`Selected "${sel.text.slice(0, 200)}" in ${screen.app}, not "${target}", so nothing is changed. Try again with the words as they read, or with rect.`)
   }
   if (!edit) return c.done({ selected: sel.text, app: screen.app, rect: shown }, timings)
+  const before = await deps.text!.field?.() ?? null
   const t4 = now()
   const e = edit === "delete" ? await deps.press({ action: "key", keys: "delete" }) : await deps.text!.typeHere(text)
   if (e.error) return refuse(`"${sel.text}" is selected but was not ${edit === "delete" ? "deleted" : "replaced"}: ${e.error}`, 502)
-  return c.done({ selected: sel.text, app: screen.app, rect: shown, [edit === "delete" ? "deleted" : "replaced"]: edit === "delete" ? sel.text : text },
-    { ...timings, editMs: now() - t4 })
+  const editMs = now() - t4
+  const checked = edit === "delete" ? await readBack(deps, sel.text, before, true) : await readBack(deps, text, before)
+  if (checked.landed === false) return c.notInField(`${edit === "delete" ? "Deleted" : "Replaced"} "${sel.text}"`, checked.reads)
+  return c.done({ selected: sel.text, app: screen.app, rect: shown, [edit === "delete" ? "deleted" : "replaced"]: edit === "delete" ? sel.text : text, ...editEffect(checked.landed) },
+    { ...timings, editMs, checkMs: now() - t4 - editMs })
 }
 
 /** Most scrolls one `until` takes. */
@@ -1684,6 +1808,7 @@ export function describeComputer(data: any, status: number): string {
   // Where the target was found, so the agent knows a text match from a
   // declared control (#3625).
   const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"] : []
+  if (data.action === "click" && data.via) via.push(data.via === "accessibility" ? "pressed through Accessibility" : "clicked with the pointer")
   const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
   const ms = parts.length ? ` (${parts.join(", ")})` : ""
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`
@@ -1715,7 +1840,7 @@ export function describeComputer(data: any, status: number): string {
     case "hover": return data.hovered?.by
       ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`
       : `Mouse over ${data.hovered?.label ? `"${data.hovered.label}"` : r(data.hovered.rect)}${ms}.`
-    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.` : `Typed into "${data.typed?.label}"${ms}.`
+    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.${effect}` : `Typed into "${data.typed?.label}"${ms}.${effect}`
     case "hold": return `Held ${data.held?.keys ?? (data.held?.label ? `the mouse on "${data.held.label}"` : "the mouse")} for ${data.held?.seconds} s${ms}.${effect}`
     case "key": return `Pressed ${data.pressed}${typeof data.pressed === "number" ? " keys" : ""}${ms}.${effect}`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
@@ -1741,8 +1866,8 @@ export function describeComputer(data: any, status: number): string {
       const what = pg.do === "carry" ? `Carrying "${pg.label}" from ${r(pg.from)} to ${r(pg.to)}` : `Outlined "${pg.label}" at ${r(pg.from)}`
       return `${what} on ${pg.url}${ms}. Only this tab's view changed; it is undone after ${pg.seconds} s, by do: restore, or by a reload.`
     }
-    case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.`
-      : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.`
+    case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.${effect}`
+      : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.${effect}`
       : `Selected "${data.selected}" in ${data.app}${ms}.`
     default: return JSON.stringify(data)
   }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../src/daemon/computer-api"
-import { firstWordAim, notText, parseZoom, sameWords, ZOOM_KEYS, ZOOM_MENU, type Hit } from "../src/computer-use/text"
+import { editLanded, firstWordAim, notText, parseZoom, sameWords, ZOOM_KEYS, ZOOM_MENU, type Hit } from "../src/computer-use/text"
 import type { Presence } from "../src/voice/presence"
 
 // Zoom and text selection (#3416), in the three apps the issue names.
@@ -14,7 +14,7 @@ const APPS: Record<string, { menu: string | null; at: { x: number; y: number }; 
   TextEdit: { menu: "View > Zoom In", at: { x: 141, y: 91 }, hit: { role: "AXTextArea", label: "", ancestors: ["AXScrollArea "] } },
 }
 
-function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?: string | null; lines?: string[]; hit?: Omit<Hit, "app"> | null; closes?: boolean } = {}) {
+function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?: string | null; lines?: string[]; hit?: Omit<Hit, "app"> | null; closes?: boolean; field?: () => Promise<string | null> } = {}) {
   const at = APPS[app].at
   const lines = over.lines ?? [LINE]
   const per = 296 / LINE.length
@@ -69,6 +69,7 @@ function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?
         return { text: sel ? sel.line.slice(sel.start, sel.end) : "", role: "AXTextArea" }
       },
       typeHere: async (t) => { pressed.push(`type ${t}`); return { error: null } },
+      ...(over.field ? { field: over.field } : {}),
       under: async () => {
         const h = over.hit === undefined ? APPS[app].hit : over.hit
         return h ? { ...h, app } : null
@@ -233,5 +234,52 @@ describe("select (#3416)", () => {
 
   it("allows text in a table on a web page", () => {
     expect(notText({ role: "AXStaticText", label: "", app: "Google Chrome", ancestors: ["AXCell ", "AXRow ", "AXTable ", "AXWebArea demo"] })).toBeNull()
+  })
+})
+
+describe("an edit is read back (#3612 case 5)", () => {
+  it("editLanded tells landed, missing and not known apart", () => {
+    expect(editLanded("Hello", "", "hello")).toBe(true)
+    expect(editLanded("Hello", "Hello", "Hello Hello")).toBe(true)
+    expect(editLanded("Hello", "", "Help")).toBe(false)
+    // There already, never read before, unreadable, empty, no letters.
+    expect(editLanded("Hello", "Hello", "Hello")).toBeNull()
+    expect(editLanded("Hello", null, "Hello")).toBeNull()
+    expect(editLanded("Hello", "", null)).toBeNull()
+    expect(editLanded("Hello", "", "")).toBeNull()
+    expect(editLanded("!!", "", "!!")).toBeNull()
+  })
+
+  it("editLanded forgives a phone number's format, not a decimal point", () => {
+    expect(editLanded("98765432", "", "98 765 432")).toBe(true)
+    expect(editLanded("1.5", "", "15")).toBe(false)
+    expect(editLanded("1.5", "", "1.5 kg")).toBe(true)
+  })
+
+  it("editLanded for a delete wants the words gone, once", () => {
+    expect(editLanded("fox", "a fox", "a", true)).toBe(true)
+    expect(editLanded("fox", "fox fox", "fox", true)).toBe(true)
+    expect(editLanded("fox", "a fox", "a fox", true)).toBe(false)
+    expect(editLanded("fox", null, "a fox", true)).toBeNull()
+  })
+
+  const reads = (...all: Array<string | null>) => async () => (all.length > 1 ? all.shift()! : all[0])
+
+  it("a replace the field shows is changed, one it does not show is refused", async () => {
+    const good = setup("Notes", { field: reads(LINE, LINE.replace("quick", "slow")) })
+    const r = await good.call({ action: "select", target: "quick", edit: "replace", text: "slow" })
+    expect(r.body).toMatchObject({ ok: true, replaced: "slow", effect: "changed" })
+    const bad = setup("Notes", { field: reads(LINE) })
+    const b = await bad.call({ action: "select", target: "quick", edit: "replace", text: "slow" })
+    expect(b.status).not.toBe(200)
+    expect(b.body).toMatchObject({ effect: "unknown", error: expect.stringContaining("does not show the edit") })
+    expect(bad.pressed.filter((p) => p === "type slow")).toHaveLength(1)
+  })
+
+  it("a delete that left the words is refused", async () => {
+    const s = setup("Notes", { field: reads(LINE) })
+    const r = await s.call({ action: "select", target: "quick", edit: "delete", confirmed: true })
+    expect(r.status).not.toBe(200)
+    expect(s.pressed.filter((p) => p === "key delete")).toHaveLength(1)
   })
 })
