@@ -1,3 +1,5 @@
+import Carbon
+import CoreGraphics
 import Foundation
 
 // Wait-for-change, wait-for-stable and the in-memory ring, on a fake clock:
@@ -429,6 +431,38 @@ do {
     check(h.said == ["the time limit", "another app came to the front"], "each is told to the daemon, once: \(h.said)")
     check(h.held.releaseAll(also: [.key("d"), .button("left")]) == ["d", "left"] && h.take() == ["up left", "up d"],
           "what an earlier helper left down comes up too")
+}
+
+do {
+    // Shortcuts on real layouts (#3752); every Mac has these installed.
+    func layout(_ id: String) -> [KeyLayout] {
+        let want = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(id)"] as CFDictionary
+        let found = TISCreateInputSourceList(want, true)?.takeRetainedValue() as? [TISInputSource]
+        return [KeyLayout(found?.first)].compactMap { $0 }
+    }
+    let us = layout("US"), french = layout("French"), arabic = layout("Arabic")
+    check(us.count == 1 && french.count == 1 && arabic.count == 1, "the layouts are there")
+    func hits(_ name: Character, _ mods: CGEventFlags, _ on: [KeyLayout], _ code: CGKeyCode, _ all: CGEventFlags, line: Int = #line) {
+        let k = KeyLayout.press(name, mods: mods, in: on)
+        check(k?.code == code && k?.mods == all, "\(name): \(String(describing: k))", line: line)
+    }
+    let cmd = CGEventFlags.maskCommand, shift = CGEventFlags.maskShift
+    for (name, onUS, onFrench) in [("z", 6, 13), ("a", 0, 12), ("w", 13, 6), ("q", 12, 0), ("=", 24, 44), ("-", 27, 24)] as [(Character, CGKeyCode, CGKeyCode)] {
+        hits(name, cmd, us, onUS, cmd)
+        hits(name, cmd, french, onFrench, cmd)
+        hits(name, cmd, arabic + us, onUS, cmd)
+    }
+    hits("+", cmd, us, 24, [cmd, shift])
+    hits("+", cmd, french, 44, [cmd, shift])
+    hits("1", cmd, french, 18, cmd)
+    hits("1", [], french, 18, shift)
+    hits("a", [], arabic + us, 0, [])
+    check(KeyLayout.press("漢", mods: [], in: french) == nil, "a character no key has is refused, not guessed")
+    var codes: [UInt16?] = []
+    let held = Held(post: { i, _, _, _ in codes.append(i.code) }, move: { _, _, _, _, _ in }, front: { nil }, now: { 0 })
+    var a = Held.Input.key("a"); a.code = 12
+    _ = held.down([a], asOf: held.stops); held.up([.key("a")])
+    check(codes == [12, 12], "a held key comes up on the key it went down on")
 }
 
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }

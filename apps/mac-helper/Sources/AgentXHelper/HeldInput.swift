@@ -8,7 +8,7 @@ enum HeldInput {
     static let held = Held(
         post: { input, down, mods, at in
             switch input.kind {
-            case .key: Typer.heldKey(input.name, down: down, mods: mods, pid: input.pid)
+            case .key: Typer.heldKey(input.name, code: input.code, down: down, mods: mods, pid: input.pid)
             case .button: Typer.heldButton(input.name, down: down, at: at, mods: mods)
             }
             // A game that looks once a frame must see each press; letting go
@@ -50,6 +50,24 @@ enum HeldInput {
         return keys.map { .key($0, pid: pid) } + (button.map { [.button($0, with: mods(a))] } ?? [])
     }
 
+    /// A letter held beside cmd, ctrl or alt is a shortcut, so it goes by the
+    /// layout (#3752): cmd+a must not go down as cmd+q. Found here, before
+    /// the lock of `Held`: reading the layout waits for the main thread,
+    /// which takes that lock when it leaves.
+    private static func placed(_ new: [Held.Input]) throws -> [Held.Input] {
+        let flags = Typer.flags(from: held.names + new.map(\.name))
+        guard !flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]) else { return new }
+        return try new.map { input in
+            guard input.kind == .key else { return input }
+            guard let key = Typer.key(input.name, mods: flags) else {
+                throw Refusal(message: "key \"\(input.name)\" is not on this keyboard layout")
+            }
+            var input = input
+            input.code = key.code
+            return input
+        }
+    }
+
     /// --mod: modifiers that mark the mouse events, without a key down.
     private static func mods(_ a: Argv) -> [String] {
         (a.flag("mod") ?? "").split(separator: "+").map { Held.modifier[$0.lowercased()] ?? String($0) }
@@ -77,7 +95,7 @@ enum HeldInput {
                 throw Refusal(message: "refusing to hold return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
             }
             let pid = names.contains { $0.kind == .key } ? Target.forKeys().pid : nil
-            went = held.down(try inputs(a, pid: pid), at: at, asOf: asOf)
+            went = held.down(try placed(try inputs(a, pid: pid)), at: at, asOf: asOf)
         case "up":
             held.up(try inputs(a), at: at)
             went = true

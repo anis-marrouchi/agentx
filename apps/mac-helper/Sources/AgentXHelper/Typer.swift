@@ -80,7 +80,7 @@ enum Typer {
     ]
 
     /// Whether the helper can press this key at all.
-    static func known(_ name: String) -> Bool { code(name) != nil || mediaKeys[name.lowercased()] != nil }
+    static func known(_ name: String) -> Bool { key(name, mods: []) != nil || mediaKeys[name.lowercased()] != nil }
 
     /// Press a media key: down, then up, as the keyboard sends it.
     private static func media(_ key: Int) {
@@ -121,7 +121,20 @@ enum Typer {
         return f
     }
 
-    /// The key code for a name; nil when the key is unknown.
+    /// The key for a name in the layout in use, with the modifiers its
+    /// character needs there (#3752); nil when no key has it.
+    static func key(_ name: String, mods: CGEventFlags) -> (code: CGKeyCode, mods: CGEventFlags)? {
+        let n = name.lowercased()
+        guard let ch = n == "plus" ? "+" : n.first, n == "plus" || n.count == 1 else { return code(n).map { ($0, mods) } }
+        let layouts = KeyLayout.active()
+        // No layout to read: the US places, as before.
+        guard !layouts.isEmpty else { return code(n).map { ($0, n == "plus" ? mods.union(.maskShift) : mods) } }
+        return KeyLayout.press(ch, mods: mods, in: layouts)
+    }
+
+    /// The key code for a name by its place on a US keyboard; nil when the
+    /// key is unknown. Keys held with no cmd, ctrl or alt use it: games read
+    /// W, A, S, D by place.
     static func code(_ name: String) -> CGKeyCode? { keyCodes[name.lowercased()] ?? letterCode(name) }
 
     /// Press a named key with optional modifiers, e.g. cmd+a. `hold` is
@@ -131,10 +144,8 @@ enum Typer {
     /// are `Burst.wait`: `Thread.sleep` ran 3-4 times long here.
     static func press(_ name: String, modifiers: [String] = [], hold: TimeInterval = 0.025, pid: pid_t? = nil) -> Bool {
         if let m = mediaKeys[name.lowercased()] { media(m); return true }
-        guard let code = code(name) else { return false }
+        guard let (code, mods) = key(name, mods: flags(from: modifiers)) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
-        var mods = flags(from: modifiers)
-        if name.lowercased() == "plus" { mods.insert(.maskShift) }
         func post(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags, gap: TimeInterval = 0.012) {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             e?.flags = flags
@@ -163,8 +174,8 @@ enum Typer {
 
     /// One held key (#3718) going down or coming up, with the modifiers
     /// held beside it. No wait: `Held` decides the pace.
-    static func heldKey(_ name: String, down: Bool, mods: [String], pid: pid_t?) {
-        guard let code = code(name) else { return }
+    static func heldKey(_ name: String, code: CGKeyCode? = nil, down: Bool, mods: [String], pid: pid_t?) {
+        guard let code = code ?? self.code(name) else { return }
         var f = flags(from: mods).union(marks(code))
         if name.lowercased() == "plus" { f.insert(.maskShift) }
         if down { f.formUnion(modifierOfCode[code] ?? []) }
@@ -203,9 +214,8 @@ enum Typer {
     /// there, or let `up`, so it is held across other actions, like space
     /// held to pan while the mouse drags. A media key has no halves.
     static func step(_ name: String, modifiers: [String] = [], down: Bool, pid: pid_t? = nil) -> Bool {
-        guard let code = code(name) else { return false }
+        guard let (code, mods) = key(name, mods: flags(from: modifiers)) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
-        let mods = flags(from: modifiers)
         let used = modifierCodes.filter { mods.contains($0.0) }
         func post(_ code: CGKeyCode, _ isDown: Bool, _ flags: CGEventFlags) {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: isDown)
