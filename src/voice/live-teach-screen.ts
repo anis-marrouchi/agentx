@@ -7,8 +7,23 @@ import { openOnScreen, scrollArgv, type HelperReply } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
+import type { RawElement } from "@/computer-use/candidates"
 import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
 
+
+const DIALOG_SUBROLE = /^AX(System|Application)?(Alert)?Dialog$/
+
+/** The open dialog or sheet, by its title or its first words: a macOS sheet
+ *  or alert, or a web page's own dialog. The last one is the one on top. */
+export function dialogIn(elements: RawElement[]): string | null {
+  const d = elements.filter((e) => e.role === "AXSheet" || DIALOG_SUBROLE.test(e.subrole ?? "")).at(-1)
+  if (!d) return null
+  const inside = new Set([d.id])
+  // A parent always comes before its children in a read.
+  for (const e of elements) if (inside.has(e.parent)) inside.add(e.id)
+  const words = elements.find((e) => inside.has(e.id) && e.role === "AXStaticText" && (e.label || e.value))
+  return (d.label || words?.label || words?.value || "A dialog").slice(0, 60)
+}
 
 export async function readScreenView(): Promise<ScreenView> {
   // A drawing app with a shape selected shows ~75 controls (colour, fill,
@@ -19,6 +34,8 @@ export async function readScreenView(): Promise<ScreenView> {
     window: s.window,
     candidates: s.candidates.map((c) => ({ id: c.id, role: c.role, label: c.label, shown: c.shown, value: c.value, ...(c.closes ? { closes: c.closes } : {}) })),
     rectOf: (id) => rectFor(s, id),
+    dialog: dialogIn(s.elements),
+    texts: s.elements.flatMap((e) => [e.label, e.value ?? ""]).filter(Boolean),
   }
 }
 

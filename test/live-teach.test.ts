@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
-import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd, stepEffect, teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
+import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd, gameOver, stepEffect, teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
+import { dialogIn } from "../src/voice/live-teach-screen"
 import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
@@ -675,6 +676,13 @@ describe("LiveTeach: the screen changes between planning and acting", () => {
   })
 })
 
+/** Every step reports that it changed the window: a batch goes on only then (#3612). */
+function seenToChange(t: LiveTeach): void {
+  const deps = (t as any).deps as TeachDeps
+  const act = deps.act
+  deps.act = async (a) => ({ ...await act(a), changed: true })
+}
+
 describe("LiveTeach: several steps from one plan (#3382)", () => {
   const step = (action: string, target: string, say = "Doing it.") => `TARGET: ${target}\nACTION: ${action}\nSAY: ${say}\n`
 
@@ -683,6 +691,7 @@ describe("LiveTeach: several steps from one plan (#3382)", () => {
     // The fake app's window changes on the first act, so keep it still.
     const view = fakeApp().view()
     ;(s.t as any).deps.readScreen = async () => view
+    seenToChange(s.t)
     await s.t.run()
     expect(s.acted).toEqual(["click New", "key tab"])
     expect(s.model.prompts).toHaveLength(2) // the batch, then "done"
@@ -792,6 +801,116 @@ describe("LiveTeach: one instruction, many steps, each checked before the next (
     s.t.on((e) => { if (e.type === "effect" && e.n === 2) s.t.door("stop") })
     await s.t.run()
     expect(s.seq.filter((x) => x !== "look")).toHaveLength(2)
+  })
+
+  /** The game above, with a moving ad, and `after(moves)` laid over each read. */
+  function board(replies: string[], after: (moves: number) => Partial<ScreenView> & { text?: string }) {
+    const s = game(replies)
+    const deps = (s.t as any).deps
+    const read = deps.readScreen
+    let ad = 0
+    deps.readScreen = async (): Promise<ScreenView> => {
+      const v = await read()
+      const { text, ...over } = after(s.seq.filter((x) => x !== "look").length)
+      const extra = [`Ad ${ad++}`, ...(text ? [text] : [])].map((label, i) => ({ id: i + 2, role: "AXStaticText", label }))
+      return { ...v, candidates: [...v.candidates, ...extra], ...over }
+    }
+    return { ...s, moves: () => s.seq.filter((x) => x !== "look").length }
+  }
+  const lefts = (n: number) => Array(n).fill(key("left"))
+
+  it("a step whose effect is unknown drops the rest of its plan too", async () => {
+    const s = game([key("up") + key("left"), key("right")])
+    const act = (s.t as any).deps.act
+    ;(s.t as any).deps.act = async (a: any) => {
+      if (a.keys !== "up") return act(a)
+      s.seq.push("up checked")
+      return { error: null, changed: null }
+    }
+    await s.t.run()
+    expect(s.seq.filter((x) => x !== "look")).toEqual(["up checked", "right checked"])
+    expect(s.effects()).toEqual(["unknown", "changed"])
+  })
+
+  it("stops at Game over while an ad keeps moving, and says so", async () => {
+    const s = board([key("left") + key("left") + key("left"), ...lefts(5)], (m) => m >= 2 ? { text: "Game over!" } : {})
+    await s.t.run()
+    await (s.t as any).speaking
+    expect(s.moves()).toBe(2)
+    expect(s.end()).toBe("game over")
+    expect(s.said.at(-1)).toBe("The game is over, so I'll stop here.")
+  }, 20_000)
+
+  it("stops at a Game over that is not among the capped candidates", async () => {
+    const s = board(lefts(5), (m) => m >= 1 ? { texts: ["Game over!"] } : {})
+    await s.t.run()
+    expect([s.moves(), s.end()]).toEqual([1, "game over"])
+  }, 20_000)
+
+  it("a Game over left from the last game does not stop a new one", async () => {
+    const s = board([key("n"), key("left"), DONE], (m) => m === 0 || m >= 2 ? { text: "Game over!" } : {})
+    await s.t.run()
+    // Gone after the first move, so the one after the second is this game's.
+    expect([s.moves(), s.end()]).toEqual([2, "game over"])
+  }, 20_000)
+
+  it("Game over scrolled into view is not the end of a game", async () => {
+    const s = board(["TARGET: none\nACTION: scroll\nTEXT: down 5\nSAY: Down.\n", DONE], () => ({}))
+    const deps = (s.t as any).deps
+    const read = deps.readScreen
+    let scrolled = false
+    deps.act = async () => { scrolled = true; return { error: null } }
+    deps.readScreen = async () => ({ ...await read(), texts: scrolled ? ["Game over"] : [] })
+    await s.t.run()
+    expect(s.end()).toBe("goal reached")
+  }, 20_000)
+
+  it("a dialog that comes up stops the moves; no answer ends the task", async () => {
+    const s = board([key("left") + key("left"), ...lefts(5)], (m) => m >= 1 ? { dialog: "Save changes?" } : {})
+    await s.t.run()
+    expect(s.moves()).toBe(1)
+    expect(s.said).toContain("“Save changes?” came up. Shall I go on?")
+    expect(s.said.at(-1)).toBe("Okay, I'll stop here.")
+    expect(s.end()).toBe("a dialog came up")
+  }, 20_000)
+
+  it("a dialog that comes up while the next move is planned stops that move", async () => {
+    let up = false
+    const s = board(lefts(5), () => up ? { dialog: "Save changes?" } : {})
+    const reply = s.model.reply.bind(s.model)
+    s.model.reply = (m, sig) => { if (s.model.prompts.length === 1) up = true; return reply(m, sig) }
+    await s.t.run()
+    expect([s.moves(), s.end()]).toEqual([1, "a dialog came up"])
+  }, 20_000)
+
+  it("goes on after a yes, and does not ask again about the same dialog", async () => {
+    const s = board([...lefts(3), DONE], (m) => m >= 1 ? { dialog: "Save as" } : {})
+    s.t.on((e) => { if (e.type === "step" && e.say.includes("Shall I go on?")) setTimeout(() => s.t.door("yes"), 60) })
+    await s.t.run()
+    expect(s.said.filter((l) => l.includes("Shall I go on?"))).toHaveLength(1)
+    expect([s.moves(), s.end()]).toEqual([3, "goal reached"])
+  }, 20_000)
+
+  it("a dialog open from the start is what the task is about", async () => {
+    const s = board([...lefts(2), DONE], () => ({ dialog: "Save as" }))
+    await s.t.run()
+    expect([s.moves(), s.end()]).toEqual([2, "goal reached"])
+  }, 20_000)
+
+  it("gameOver: the game's own line, not a text that mentions it", () => {
+    const v = (label: string): ScreenView => ({ app: "A", window: null, candidates: [{ id: 1, role: "AXStaticText", label }], rectOf: () => null })
+    for (const l of ["Game over!", "GAME OVER - Score 128", "You lose", "Partie terminée", "انتهت اللعبة"]) expect(gameOver(v(l)), l).toBe(l)
+    for (const l of ["Score 4", "New game", "When no tile can move any more the game is over and you lose the points of that round."]) expect(gameOver(v(l)), l).toBeNull()
+  })
+
+  it("dialogIn: a sheet, an alert and a web page's dialog, by title or first words", () => {
+    const el = (id: number, parent: number, role: string, label = "", subrole: string | null = null) =>
+      ({ id, parent, role, label, subrole, enabled: true, x: 0, y: 0, width: 9, height: 9 })
+    const win = el(0, -1, "AXWindow", "Notes", "AXStandardWindow")
+    expect(dialogIn([win, el(1, 0, "AXButton", "New")])).toBeNull()
+    expect(dialogIn([win, el(1, 0, "AXStaticText", "Behind"), el(2, 0, "AXSheet"), el(3, 2, "AXGroup"), el(4, 3, "AXStaticText", "Save changes?")])).toBe("Save changes?")
+    expect(dialogIn([el(0, -1, "AXWindow", "Delete file", "AXDialog")])).toBe("Delete file")
+    expect(dialogIn([win, el(1, 0, "AXGroup", "", "AXApplicationAlertDialog")])).toBe("A dialog")
   })
 
   it("stepEffect: sure only when the window was compared; a copy or a tab shows nothing", () => {
@@ -1028,6 +1147,7 @@ describe("screen-done check after a batch (#3382)", () => {
     const view = fakeApp().view()
     ;(s.t as any).deps.readScreen = async () => view
     ;(s.t as any).deps.done = async () => true
+    seenToChange(s.t)
     await s.t.run()
     expect(s.acted).toEqual(["click New", "key tab"])
     expect(s.said).toEqual(["First line."])
@@ -1077,6 +1197,7 @@ describe("the settle's last read is the next look (#3382)", () => {
     const seq: string[] = []
     const deps = (s.t as any).deps as TeachDeps
     deps.readScreen = async () => { seq.push("read"); return view }
+    seenToChange(s.t)
     const act = deps.act
     deps.act = async (a) => { seq.push(a.action); return act(a) }
     await s.t.run()
