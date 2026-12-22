@@ -29,8 +29,10 @@ const PANE = "voice"
 const optionLabel = (o: VoiceOption) => (o.detail ? `${o.label}, ${o.detail}` : o.label)
 
 /** The provider row of a job, then its model and voice rows. */
-export function JobRows({ job, pick, providers, disabled, onSave }: {
+export function JobRows({ job, pick, providers, more = [], disabled, onSave }: {
   job: VoiceJob; pick: JobChoice; providers: ProviderView[]; disabled: boolean
+  /** Choices that are not a provider, so they have no model or voice (caption mode, #3668). */
+  more?: { value: string; label: string }[]
   onSave: (pick: { provider: string; model?: string | null; voice?: string | null }) => void
 }) {
   const rows = ROWS[job]
@@ -52,7 +54,7 @@ export function JobRows({ job, pick, providers, disabled, onSave }: {
     <Mark on={job === "live"} step={1} focus label={rowDef(PANE, rows.provider).label}>
       <SettingsRow
         pane={PANE} row={rows.provider}
-        control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: providerLabel(p, job) }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
+        control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={[...able.map((p) => ({ value: p.id, label: providerLabel(p, job) })), ...more]} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
       />
     </Mark>
     {keyMissing && job !== "live" && <Note text={`${provider!.label} needs its key under Service keys.`} />}

@@ -224,9 +224,9 @@ import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
-import { NOTICES_RUN_MESSAGE } from "@/jobs/headline"
+import { HELD_WORK_RUN_MESSAGE, NOTICES_RUN_MESSAGE } from "@/jobs/headline"
 import { dbFacts } from "@/jobs/facts"
-import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, tellJobNotice, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_DAYS, NoticeFanout, sweepSkip } from "@/agents/notices"
@@ -371,8 +371,10 @@ import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
 import { PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
-import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
-import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
+import { onHelperLetGo } from "@/computer-use/resident"
+import { heldInput } from "@/daemon/held-input"
+import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
@@ -741,7 +743,9 @@ export class AgentXDaemon {
       // Who is speaking and who waits, live for the menu and any client.
       onQueue: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:queue", ...view })),
       onFloor: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:floor", ...view })),
+      onStop: (how) => void heldInput.release(how),
       presence: {
+        onStop: (how) => void heldInput.release(how),
         panel: () => this.panel,
         // The person's own "click Send" / "type hello": their words are the ask,
         // so no agent turn has to be running (#3476).
@@ -749,6 +753,8 @@ export class AgentXDaemon {
       },
     })
     this.voiceTalk.speech.pronounce = this.sayAs
+    // The Mac helper let go by itself, or is gone (#3718): so has this side.
+    if (process.platform === "darwin") onHelperLetGo((why) => void heldInput.release(why))
     // A line waits while something outside the queue speaks here, such as
     // an agent's own `say` narration (#1126). The daemon's own players
     // are its children and do not count.
@@ -1102,14 +1108,6 @@ export class AgentXDaemon {
           this.registry.setOpenRequestOnIssue((provider, project, n, agentId) => requestStore.openOnIssue(provider, project, n, agentId))
           // The daemon owns the wake-up of a job (#1861, phase 3).
           const requests = this.requests
-          // A job's notice (stalled, blocked on another node): read at the
-          // head of the agent's next run, no run of its own. Left for the
-          // next pass while the agent's notices are full.
-          const tellJobNotice = (agentId: string, text: string): boolean => {
-            if (this.registry.notices.count(agentId) >= MAX_NOTICES) return false
-            this.registry.notices.add(agentId, "the job ledger", text)
-            return true
-          }
           const jobWake = new JobWake({
             jobs: requests.jobs,
             settings: () => (jobsOn(this.config.requests)
@@ -1160,7 +1158,7 @@ export class AgentXDaemon {
             // A stalled job is told as a notice: read at the head of the
             // agent's next run, no run of its own. Left for the next pass
             // while the agent's notices are full, so none pushes another out.
-            tell: (agentId, text) => tellJobNotice(agentId, text),
+            tell: (agentId, text, job) => tellJobNotice(this.registry.notices, agentId, text, job),
             resumeNow: () => this.config.events.jobResume !== false,
             log: this.log,
           })
@@ -1181,7 +1179,7 @@ export class AgentXDaemon {
             // it is back, the other node's end is the job's end.
             handOffOut: (job) => job.id.startsWith("job-dlg-") && !!this.delegations?.isPending(job.id.slice("job-".length)),
             hasAgent: (id) => !!this.registry.getAgent(id),
-            tell: (agentId, text) => tellJobNotice(agentId, text),
+            tell: (agentId, text) => tellJobNotice(this.registry.notices, agentId, text),
             log: this.log,
           })
           requests.doors.setLeftBackground((job, end) => jobWake.runLeftBackground(
@@ -2040,6 +2038,7 @@ export class AgentXDaemon {
         return f.held && f.agentId !== id ? f.holder ?? "someone" : null
       },
       pointer: (id) => this.voiceTalk.presence.pointer(id),
+      holding: (id, on) => this.voiceTalk.presence.holding(id, on),
       speak: (id, line) => speakPointed(id, line, {
         talks: () => this.voiceLive?.talks() ?? [],
         talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
@@ -2070,6 +2069,9 @@ export class AgentXDaemon {
       panel: process.platform === "darwin" ? this.panel : undefined,
       menu: process.platform === "darwin" ? macMenu : undefined,
       mouse: process.platform === "darwin" ? macMouse : undefined,
+      steer: process.platform === "darwin" ? macSteer : undefined,
+      releaseHeld: process.platform === "darwin" ? macReleaseHeld : undefined,
+      stopRuns: process.platform === "darwin" ? stopHelperRuns : undefined,
       keyStep: process.platform === "darwin" ? macKeyStep : undefined,
       apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
       page: cdpPage(),
@@ -2112,6 +2114,8 @@ export class AgentXDaemon {
     const start = Date.now()
     this.shuttingDown = true
     this.shutdownAt ??= start
+    // Before anything slow: no key stays down while the rest stops (#3718).
+    await heldInput.release("the daemon is stopping")
     this.delegations.stop()
     planUsageReader.stop()
     stopAllLogins()
@@ -6137,6 +6141,7 @@ export class AgentXDaemon {
             })
           },
         } : {}),
+        held: heldInput,
         // "Scroll down" in a live talk is pressed at once, as on the
         // turn-by-turn path, not handed to an agent run (#3410).
         instant: async (agent, words) => {
@@ -6231,7 +6236,7 @@ export class AgentXDaemon {
         this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
-          message: NOTICES_RUN_MESSAGE,
+          message: work ? HELD_WORK_RUN_MESSAGE : NOTICES_RUN_MESSAGE,
           notices: notes,
           context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,

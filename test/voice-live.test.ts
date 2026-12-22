@@ -70,7 +70,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -82,6 +82,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
+    ...(opts.held ? { held: opts.held } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
@@ -119,6 +120,33 @@ describe("Qwen Live client (Live reference, client mode)", () => {
     const e = await new QwenLive(QCFG, {}, (u, h) => new FakeQwen(u, h, "rate")).open().catch((x) => x)
     expect(e.kind).toBe("rate")
     expect(e.message).toMatch(/request limit/)
+  })
+})
+
+describe("held keys in a live talk (#3718)", () => {
+  const held = () => {
+    const letGo: string[] = []
+    return { letGo, deps: { active: true, heard() {}, release: async (why: string) => { letGo.push(why); return { released: ["w"], error: null } } } as LiveSessionDeps["held"] }
+  }
+
+  it("lets go when stop is heard, before the talk ends", async () => {
+    const h = held()
+    const t = session({ held: h.deps })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
+    expect(h.letGo[0]).toBe("stop said")
+    t.s.stop("close_requested")
+  })
+
+  it("lets go when the talk ends, and when the connection is lost", async () => {
+    for (const end of ["close", "lost"] as const) {
+      const h = held()
+      const t = session({ held: h.deps })
+      await t.s.start()
+      if (end === "close") t.s.stop("close_requested")
+      else t.qwen.drop()
+      expect(h.letGo, end).toContain("the talk ended")
+    }
   })
 })
 

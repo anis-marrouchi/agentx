@@ -26,7 +26,7 @@ interface VoiceView {
     provider: "system" | "elevenlabs"
     /** For desktop apps before #3463; this page reads liveEngine. */
     engine: "classic" | "qwen" | "claude"
-    liveEngine: "classic" | "qwen" | "claude" | "gemini"
+    liveEngine: "classic" | "qwen" | "claude" | "gemini" | "caption"
     /** The orb's words always shown, or only on hover (#3576). */
     orbTextAlways?: boolean
     /** Gemini Live sees the front window (#3693). */
@@ -45,6 +45,8 @@ const REGIONS = [
   { value: "ap-southeast-1", label: "Singapore (ap-southeast-1)" },
   { value: "cn-beijing", label: "Beijing (cn-beijing)" },
 ]
+/** Caption mode (#3668): an engine with no talking provider behind it. */
+const CAPTION = { value: "caption", label: "Captions only" }
 
 export default function VoicePane() {
   const q = useQuery({ queryKey: KEY, queryFn: () => apiGet<VoiceView>("/api/admin/voice/settings") })
@@ -55,7 +57,10 @@ export default function VoicePane() {
   const save = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. The orb uses it from its next talk.")
   const qwenMissing = g?.liveEngine === "qwen" && (!g.qwen.keySet || !g.qwen.workspace)
   // Gemini Live (#3449) is a live engine of its own, not the classic loop.
-  const onGemini = g?.jobs.live.provider === "gemini"
+  const onGemini = g?.liveEngine === "gemini"
+  // Caption mode wins over the saved live provider, so it is saved as the
+  // engine; picking a provider again replaces it.
+  const onCaption = g?.liveEngine === "caption"
   const geminiMissing = onGemini && !providers.find((p) => p.id === "gemini")?.keySet
   const job = (j: VoiceJob) => g && (
     <JobRows job={j} pick={g.jobs[j]} providers={providers} disabled={off} onSave={(pick) => save({ jobs: { [j]: pick } })} />
@@ -73,7 +78,10 @@ export default function VoicePane() {
           {/* data-mirage-*: docs marks, read by Mirage's marks runner to make this group's docs still and loop (noqta/mirage#30). */}
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
-            {job("live")}
+            <JobRows
+              job="live" pick={onCaption ? { provider: CAPTION.value, model: "", set: false } : g.jobs.live} providers={providers} more={[CAPTION]} disabled={off}
+              onSave={(pick) => save(pick.provider === CAPTION.value ? { engine: CAPTION.value } : { jobs: { live: pick } })}
+            />
             {onGemini && g.liveScreen !== undefined && (
               <SettingsRow
                 pane={PANE} row="vo-live-screen"
@@ -103,7 +111,8 @@ export default function VoicePane() {
                 </p>
               </Disclosure>
             </>}
-            {g.liveEngine === "claude" && <>{job("stt")}{job("tts")}</>}
+            {(g.liveEngine === "claude" || onCaption) && job("stt")}
+            {g.liveEngine === "claude" && job("tts")}
             <div data-mirage-step="3" data-mirage-label={rowDef(PANE, "vo-provider").label}>
               <SettingsRow
                 pane={PANE} row="vo-provider"
@@ -130,6 +139,11 @@ export default function VoicePane() {
             {g.liveEngine === "claude" && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Agent voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.
+              </p>
+            )}
+            {onCaption && (
+              <p role="status" className="py-2.5 text-xs text-muted-foreground">
+                Your words become screen actions, shown as text with no spoken reply. Send, delete, pay and post wait for your yes.
               </p>
             )}
             <WriteNote note={w.note} />

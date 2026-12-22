@@ -6,9 +6,11 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { JobStore, type JobRecord } from "../src/jobs/store"
 import { JobDoors } from "../src/jobs/doors"
-import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
+import { AgentNotices, NOTICE_HOLD_MS } from "../src/agents/notices"
+import { HELD_WORK_RUN_MESSAGE, NOTICES_ENDED_PROOF, NOTICES_RUN_MESSAGE } from "../src/jobs/headline"
+import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWakeKind, tellJobNotice, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
 import type { JobFacts } from "../src/jobs/status"
-import { toDeclaration } from "../src/jobs/run-state-ledger"
+import { recordRunState, toDeclaration } from "../src/jobs/run-state-ledger"
 import { refusedMoves } from "../src/jobs/transition"
 import { requestsConfigSchema } from "../src/daemon/config"
 
@@ -62,6 +64,84 @@ function open(id = "job-1", over: Partial<Parameters<JobStore["open"]>[0]> = {})
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
+
+// graph-agent, 2026-12-19 to 12-21: each notices run ended with no state,
+// was reported stalled, and that notice started the next run.
+describe("a run that only hands over notices (#3706)", () => {
+  let notices: AgentNotices
+  let ledger: JobWake
+  let n: number
+
+  beforeEach(() => {
+    n = 0
+    notices = new AgentNotices({ now: () => clock })
+    // The door as the daemon wires it: a run that stated nothing is left
+    // for the check. No run here ever states one: the agent cannot.
+    doors.setOnUndeclared(() => true)
+    ledger = new JobWake({
+      jobs, settings: () => settings, log: (m) => logs.push(m), now: () => clock,
+      facts: (): JobFacts => ({ lastRunEndedAt: clock - 11 * MIN }),
+      start: async () => ({}), hasAgent: (id) => id === "coder",
+      tell: (to, text, job) => tellJobNotice(notices, to, text, job),
+    })
+  })
+
+  /** The daemon's hourly sweep: one run per agent with an overdue notice. */
+  function sweep(during?: (runId: string) => void): string[] {
+    return notices.overdue().map((agentId) => {
+      const work = notices.hasWork(agentId)
+      const runId = `sweep-${++n}`
+      const run = { taskId: runId, agentId, channel: "a2a", chatId: "notices", sender: { name: "agent" } }
+      doors.taskStarted({ ...run, fullMessage: notices.take(agentId) + (work ? HELD_WORK_RUN_MESSAGE : NOTICES_RUN_MESSAGE) } as any)
+      during?.(runId)
+      doors.taskCompleted({ ...run, finalResponse: '{"decision":"skip"}' } as any)
+      return runId
+    })
+  }
+
+  /** Two days, minute by minute: how many runs the sweep started. */
+  function twoDays(): number {
+    let runs = 0
+    for (let i = 0; i < 48 * 60; i++) { clock += MIN; ledger.tick(); runs += sweep().length }
+    return runs
+  }
+
+  it("does not start another one when the agent cannot state a state", () => {
+    notices.add("coder", "devops", "Disk is fine.")
+    expect(twoDays()).toBe(1)
+    expect(jobs.byRun("sweep-1")).toMatchObject({ state: "done", proof: NOTICES_ENDED_PROOF })
+    expect(notices.count("coder")).toBe(0)
+  })
+
+  it("is done, not stalled, when no state could be read from its answer", () => {
+    notices.add("coder", "devops", "Disk is fine.")
+    clock += NOTICE_HOLD_MS
+    sweep()
+    recordRunState(jobs, ["sweep-1"], { kind: "stalled", reason: "none could be read" }, clock)
+    expect(jobs.byRun("sweep-1")).toMatchObject({ state: "done", proof: NOTICES_ENDED_PROOF })
+  })
+
+  it("keeps a wait it declared; when that stalls, the line waits for the next run and starts none", () => {
+    notices.add("coder", "devops", "Disk is full.")
+    clock += NOTICE_HOLD_MS
+    sweep((runId) => jobs.declare(jobs.byRun(runId)!.id, { state: "waiting", on: "devops", until: clock + HOUR }, { runId, now: clock }))
+    expect(jobs.byRun("sweep-1")!.state).toBe("waiting")
+    expect(twoDays()).toBe(0)
+    expect(jobs.byRun("sweep-1")!.state).toBe("stalled")
+    expect(notices.take("coder")).toContain("[Job stalled] job-sweep-1")
+  })
+
+  it("still stalls when it carried held work", () => {
+    notices.add("coder", "the requests check", "step 2 is yours", { key: "k", act: true })
+    clock += NOTICE_HOLD_MS
+    sweep()
+    clock += 11 * MIN
+    expect(ledger.tick().stalled).toBe(1)
+    expect(jobs.byRun("sweep-1")!.state).toBe("stalled")
+    // Its line starts one run, and that one ends there.
+    expect(twoDays()).toBe(1)
+  })
+})
 
 describe("the wake", () => {
   it("starts the next run when the time has come, once, in the job's chat with its note", async () => {

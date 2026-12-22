@@ -132,6 +132,27 @@ export function jobStateInText(reply: string | undefined): JobState | null {
   return null
 }
 
+/** The state of a JSON-only run (#3719), from an answer that is one JSON
+ *  object or array (a code fence is fine): the state its fields give, named
+ *  as in the tool, else done, since the JSON is what was asked for. Null for
+ *  any other answer, and for a state that lacks its detail. */
+export function jobStateInJson(reply: string | undefined): JobState | null {
+  if (!reply) return null
+  const body = reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
+  let value: unknown
+  try {
+    value = JSON.parse(body)
+  } catch {
+    return null // Not JSON: the caller reads the state another way.
+  }
+  if (!value || typeof value !== "object") return null
+  const fields = value as Record<string, unknown>
+  const given = jobStateFrom(fields)
+  if (typeof given !== "string") return given
+  const unfinished = JOB_STATES.some((s) => s !== "done" && s === text(fields.state))
+  return unfinished ? null : { state: "done", proof: "gave its JSON answer, with no other state in it" }
+}
+
 /** The reply without state lines, for checks that read the bare answer
  *  (a schedule's quiet word, #1289). */
 export function withoutStateLines(reply: string): string {

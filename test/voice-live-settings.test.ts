@@ -191,6 +191,28 @@ describe("Settings › Voice pane", () => {
     expect(render(base)).not.toContain("Gemini Live needs its key")
   })
 
+  it("Captions only (#3668) shows who hears, never who speaks, whatever live provider is saved", () => {
+    const caption = { ...base, engine: "claude", liveEngine: "caption", liveScreen: false, jobs: { ...jobs, live: { provider: "gemini", model: "gemini-live-duplex-1", set: true } } }
+    const html = render(caption, { keys: { elevenlabs: true } })
+    expect(rowsOf(html).slice(0, 4)).toEqual(["talk", "vo-engine", "vo-stt", "vo-provider"])
+    expect(html).toContain("shown as text with no spoken reply")
+    expect(html).not.toContain("Gemini Live needs its key")
+    expect(html).not.toContain("Agent voice listens hands-free")
+    expect(render(base)).not.toContain("shown as text with no spoken reply")
+    expect(searchSettings(buildSettingsIndex(), "caption mode").some((h) => h.row === "vo-engine")).toBe(true)
+  })
+
+  it("Captions only is saved as the engine, and picking a provider leaves it (#3668)", () => {
+    const raw = rawConfig()
+    const engine = () => voiceSettingsView(parse(raw), []).general.liveEngine
+    applyVoiceSettings(raw, { general: { jobs: { live: { provider: "claude" }, stt: { provider: "system" } } } })
+    applyVoiceSettings(raw, { general: { engine: "caption" } })
+    expect(engine()).toBe("caption")
+    expect(raw.voice.jobs).toEqual({ stt: { provider: "system" } })
+    applyVoiceSettings(raw, { general: { jobs: { live: { provider: "system" } } } })
+    expect(engine()).toBe("classic")
+  })
+
   it("shows the screen sharing switch on Gemini Live only, as saved (#3693)", () => {
     const gemini = { ...base, engine: "claude", liveEngine: "gemini", liveScreen: false, jobs: { ...jobs, live: unset("gemini", "gemini-live-duplex-1") } }
     const switchOf = (html: string) => html.match(/<button[^>]*aria-label="Share my screen with Gemini"[^>]*>/)?.[0]

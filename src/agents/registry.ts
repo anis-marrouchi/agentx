@@ -43,7 +43,7 @@ import { serializeOrigin, type RunOrigin } from "./resume/origin"
 import { parkableOrigin, parkedRow } from "@/admission/park"
 import { outStamp, outStampTrim, type OutStamp } from "./output-stamps"
 import { buildTimeLimitNote, DEFAULT_TIME_LIMIT_SETTINGS, handedOffTimeLimitError, planTimeLimit, reportedTimeLimitError } from "./resume/time-limit"
-import { describeJobState, JOB_STATE_RULE, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
+import { describeJobState, JOB_STATE_RULE, jobStateInJson, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
 import { INFERRED_MARK, inferJobState } from "./infer-job-state"
 import { changedTurnBlocks } from "./turn-blocks"
 import { isQuietAnswer } from "@/crons/quiet"
@@ -3062,7 +3062,7 @@ export class AgentRegistry {
       response = { ...response, error: reportedTimeLimitError(response.error!, limit.reason) }
     }
     const isStructuredTask = Boolean(this.resolveTaskResponseFormat(task))
-    if (!task.jobStateAsk && !isStructuredTask) response = await this.checkJobState(task, response)
+    if (!task.jobStateAsk) response = await this.checkJobState(task, response, isStructuredTask)
     if (!task.jobStateAsk && !isStructuredTask) response = await this.checkStatusClaim(task, response)
     if (!task.jobStateAsk && !isStructuredTask) this.checkUnsourcedFigures(task, response)
     if (!task.jobStateAsk) this.checkDueTime(task, response, startedAt)
@@ -3102,8 +3102,11 @@ export class AgentRegistry {
    * answer by a small model, marked inferred (#3264), with no second run;
    * the caller still gets the run's own answer. None read: the answer
    * carries a line saying the job is stalled, so whoever asked is told.
+   *
+   * A JSON-only run (`structured`) gives its state in its JSON, and no line
+   * is ever added to its answer: whoever asked parses it (#3719).
    */
-  private async checkJobState(task: AgentTask, response: AgentResponse): Promise<AgentResponse> {
+  private async checkJobState(task: AgentTask, response: AgentResponse, structured = false): Promise<AgentResponse> {
     const channel = task.context?.channel as string | undefined
     const runId = task.runningTaskId
     if (!needsJobState(this.config.jobState, channel) || response.error || response.viaMesh || response.midTurnDelivered) {
@@ -3117,7 +3120,7 @@ export class AgentRegistry {
     const where = `${task.agentId} ${channel ?? "-"} ${task.taskId ?? "-"}`
     // A state the answer does not already show goes on its last line, so
     // whoever asked reads it with the answer (not a schedule's answer).
-    const onAnswer = stateOnAnswer(channel)
+    const onAnswer = stateOnAnswer(channel) && !structured
     const withState = (state: JobState, inferred = false): AgentResponse => {
       // An answer that goes to a person loses the run's own State line too.
       if (!onAnswer) {
@@ -3138,7 +3141,7 @@ export class AgentRegistry {
       this.tellJobState(runIds, { kind: "stated", state })
       return { ...response, content: bare, jobState: state }
     }
-    const stated = this.takeJobState(task, response)
+    const stated = this.takeJobState(task, response) ?? (structured ? jobStateInJson(withoutExitMarker(bare)) : null)
     if (stated) {
       this.log(`[job-state] ${where}: ${describeJobState(stated)}`)
       this.tellJobState(runIds, { kind: "stated", state: stated })
