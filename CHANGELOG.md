@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.482.1](https://github.com/anis-marrouchi/agentx/compare/v0.482.0...v0.482.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **precedents:** a hand-off's home decides whose cards it gets ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3729](https://github.com/anis-marrouchi/agentx/issues/3729)) ([6afc51a](https://github.com/anis-marrouchi/agentx/commit/6afc51a317af1923ed9093c510174d9acbdee5e5))
+
 ## [0.482.0](https://github.com/anis-marrouchi/agentx/compare/v0.481.0...v0.482.0) (2026-12-22)
 
 
