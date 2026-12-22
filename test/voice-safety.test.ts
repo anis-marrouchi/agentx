@@ -167,6 +167,21 @@ describe("the gate in a live lesson (#3382)", () => {
     expect(s.said.join()).toContain("would send")
   })
 
+  it("asks before a send shortcut spoken during the lesson, and presses it after the yes (#3714)", async () => {
+    const s = lesson({ replies: [
+      "TARGET: none\nACTION: wait_for_user\nSAY: Have a look.",
+      "TARGET: none\nACTION: key\nTEXT: cmd+shift+d\nSAY: Sending.",
+    ] })
+    while (!s.said.includes("Have a look.")) await sleep(5)
+    s.t.door("press command shift D")
+    await s.asked()
+    await sleep(20)
+    expect(s.acted).toEqual([])
+    s.t.door("Yes.")
+    await s.run
+    expect(s.acted).toEqual(["key cmd+shift+d"])
+  })
+
   it("asks before Return after typing in a form field named like an address", async () => {
     const typeThenReturn = (label: string, role: string) => lesson({ label, role, replies: [
       "TARGET: 1\nACTION: type\nTEXT: a@b.co\nSAY: Typing it.",

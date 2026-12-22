@@ -19,7 +19,7 @@ import { residentCall } from "@/computer-use/resident"
 import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
 import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
-import { isExcludedApp } from "@/voice/safety"
+import { isExcludedApp, riskyKey } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
 import type { LineModel } from "@/voice/talk-model"
 import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
@@ -190,8 +190,8 @@ export class PresenceHost {
    * nothing, so any agent may; keys, opening an app and minimizing,
    * closing or making full screen the window in front (#3476) only for an agent
    * allowed to act (`presence.allowActions`), and never a key that leaves
-   * the app or closes a window. Null when this agent may not: the turn
-   * goes on as usual.
+   * the app, closes a window, or sends or deletes (#3714: the turn asks for
+   * a yes first). Null when this agent may not: the turn goes on as usual.
    */
   async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
     // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
@@ -210,7 +210,7 @@ export class PresenceHost {
     if (cmd.kind === "panel") return null
     const look = presenceLook(agentId, this.agents()[agentId])
     if ((cmd.kind === "key" || cmd.kind === "app" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click") && !look.allowActions) return null
-    if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
+    if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys) || riskyKey(cmd.keys))) return null
     const t0 = Date.now()
     if (cmd.kind === "type" || cmd.kind === "click") {
       if (!this.deps.computer) return null
