@@ -1,6 +1,7 @@
 import { INFERRED_MARK } from "@/agents/infer-job-state"
 import { parseDue } from "@/requests/loops"
 import type { JobState as RunJobState } from "@/agents/run-state"
+import { endsUnstated, NOTICES_ENDED_PROOF } from "./headline"
 import { wantsFullRun } from "./lean-wake"
 import type { JobDeclaration, JobStore } from "./store"
 
@@ -82,6 +83,7 @@ export function recordRunState(
     const d = toDeclaration(ev.state, now, opts)
     store.declare(job.id, ev.inferred ? inferredDeclaration(d) : d, { runId: ids[0], now })
   }
+  else if (endsUnstated(job)) store.declare(job.id, { state: "done", proof: NOTICES_ENDED_PROOF }, { runId: ids[0], now })
   else if (store.markStalled(job.id, ev.reason, now)) {
     // The stalled line goes back in the run's own answer: that told them.
     store.markRequesterTold(job.id, now)

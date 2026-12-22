@@ -42,12 +42,16 @@ export interface Notice {
   act?: boolean
   /** Listed first among the held work: a failed or blocked answer. */
   first?: boolean
+  /** Waits for a run that starts for another reason: never makes the
+   *  hourly sweep start one (#3706). */
+  quiet?: boolean
 }
 
 export interface AddOptions {
   key?: string
   act?: boolean
   first?: boolean
+  quiet?: boolean
   /** Characters kept; default 1000, at most 3000. */
   max?: number
 }
@@ -79,7 +83,7 @@ export class AgentNotices {
     const max = Math.min(Math.max(opts.max ?? NOTICE_CLIP, 100), NOTICE_CLIP_MAX)
     const body = text.length > max ? text.slice(0, max - 1) + "…" : text
     const same = opts.key ? list.findIndex((n) => n.key === opts.key) : -1
-    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.act ? { act: true } : {}), ...(opts.first ? { first: true } : {}) }
+    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.act ? { act: true } : {}), ...(opts.first ? { first: true } : {}), ...(opts.quiet ? { quiet: true } : {}) }
     if (same >= 0) list[same] = { ...list[same], from, text: body, ...extra }
     else list.push({ id: randomBytes(6).toString("hex"), from, text: body, at: this.now(), ...extra })
     // Full: the oldest plain notice goes first; held work only when all is work.
@@ -147,11 +151,15 @@ export class AgentNotices {
     return n
   }
 
-  /** Agents whose oldest notice has waited longer than maxHoldMs. */
+  /** Agents whose oldest notice, quiet ones aside, has waited longer than
+   *  maxHoldMs. */
   overdue(): string[] {
     const limit = this.opts.maxHoldMs ?? NOTICE_HOLD_MS
     const out: string[] = []
-    for (const [agentId, list] of this.byAgent) if (list.length && this.now() - list[0].at >= limit) out.push(agentId)
+    for (const [agentId, list] of this.byAgent) {
+      const oldest = list.find((n) => !n.quiet)
+      if (oldest && this.now() - oldest.at >= limit) out.push(agentId)
+    }
     return out
   }
 
@@ -178,7 +186,7 @@ export class AgentNotices {
         if (seen.has(n.id)) { bad++; continue }
         seen.add(n.id)
         if (this.now() - n.at > maxAge) { stale++; continue }
-        ok.push({ id: n.id, from: n.from, text: n.text, at: n.at, ...(typeof n.key === "string" ? { key: n.key } : {}), ...(n.act === true ? { act: true } : {}), ...(n.first === true ? { first: true } : {}) })
+        ok.push({ id: n.id, from: n.from, text: n.text, at: n.at, ...(typeof n.key === "string" ? { key: n.key } : {}), ...(n.act === true ? { act: true } : {}), ...(n.first === true ? { first: true } : {}), ...(n.quiet === true ? { quiet: true } : {}) })
       }
       ok.sort((a, b) => a.at - b.at)
       while (ok.length > MAX_NOTICES) ok.shift()
