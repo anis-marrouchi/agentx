@@ -14,7 +14,7 @@ import { loadDaemonConfig } from "@/daemon/config"
 
 export const process_ = new Command()
   .name("process")
-  .description("inspect / rotate persistent claude processes (--persistentProcess agents)")
+  .description("inspect / rotate warm claude processes (persistentProcess agents, live talks)")
 
 interface ResolvedDaemon {
   baseUrl: string
@@ -80,7 +80,7 @@ process_
       process.exit(1)
     }
     if (res.status === 503) {
-      console.log(chalk.dim(`  daemon at ${baseUrl} has no agents with persistentProcess: true`))
+      console.log(chalk.dim(`  daemon at ${baseUrl} has no agents on Claude Code`))
       return
     }
     if (!res.ok) {

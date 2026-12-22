@@ -19,7 +19,7 @@ import {
   type ContinuityInput,
   type SessionContinuityAnswers,
 } from "@/decisions/seats/session-continuity"
-import { executeTask, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
+import { executeTask, holdWarmProcess, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
 import { friendlyModelError, renderFriendlyError } from "./error-map"
 import { moveOf, type RunGate } from "./session-moves"
 import { restoreWorktree, type WorktreeParcel } from "./session-worktree"
@@ -1770,6 +1770,139 @@ export class AgentRegistry {
           : tier === "antigravity-cli"
             ? this.sessions.getAntigravitySessionId(agentId, channel, chatId)
             : undefined
+  }
+
+  /** The system prompt a run starts with: the agent's own text, AgentX's
+   *  rules and the agent's identity. One place for a run and for a process
+   *  started ahead of it (warmChat). Order matters for the prompt cache:
+   *  the most stable part (config-defined) first. A soul switch in a
+   *  session makes a new text and a new cache key; that is by design. */
+  private startAppend(
+    def: AgentDef, tier: AgentDef["tier"], task: Pick<AgentTask, "agentId" | "context" | "systemPromptAppend" | "isolated">,
+    channel: string, chatId: string, projectRunbook = "",
+  ): string | undefined {
+    const isolated = task.isolated === true
+    // A spoken question in a phone conversation is still a voice turn (#1455).
+    const surface = task.context?.via === "voice" ? "voice" : channel
+    const thin = !isolated && tier === "claude-code" && def.startPrompt === "thin"
+
+    // Bootstrap identity files (SOUL.md or SOUL.{profile}.md). They ride in
+    // the cached system prompt, not in the per-turn user message, which
+    // would pay cache-create on every new session.
+    const activeSoul = this.activeSouls.get(`${task.agentId}:${channel}:${chatId}`)
+    const bootstrap = buildBootstrapContext(loadBootstrapFiles(def.workspace, activeSoul), { thin })
+
+    // Context Surgery — Fix 3: the workspace CLAUDE.md, capped at 4KB; a
+    // missing or unreadable file is a no-op. A claude-code session gets it
+    // from Claude Code itself: it runs in the workspace, and its setting
+    // sources include the project unless a lean profile leaves it out.
+    // Appending it here as well sent it twice (#615 for lean, #455 for full:
+    // about 2.5k characters on every call of a session).
+    const claudeLoadsWorkspace = tier === "claude-code"
+      && (isolated || resolveSessionProfile(this.config.session, channel, tier) !== "lean" || leanLoadsWorkspace(leanConfig(this.config.session)))
+    let projectClaudeMd = ""
+    if (def.workspace && !claudeLoadsWorkspace) {
+      const claudeMdPath = resolve(def.workspace, "CLAUDE.md")
+      if (existsSync(claudeMdPath)) {
+        try {
+          const content = readFileSync(claudeMdPath, "utf-8")
+          const trimmed = content.length > 4000
+            ? content.slice(0, 4000) + "\n\n[CLAUDE.md truncated to 4KB]"
+            : content
+          projectClaudeMd = `[Project CLAUDE.md]\n${trimmed}`
+        } catch {
+          // silent — the agent works fine without it
+        }
+      }
+    }
+
+    return [
+      def.systemPrompt || "",
+      // Code-first operating principle; empty for non-coding tiers.
+      codingInstructions(tier),
+      // Rich-reply convention: interactive chat channels only, unless the
+      // agent opted out. Short and conditional, so agents don't spray
+      // buttons on every reply.
+      richReplyPrompt(def.richMessages, surface),
+      // OpenUI answer-block rule — written Hub/desktop chat turns only (#3081 PR 2).
+      hubUiReplyPrompt(def.richMessages, surface, chatId),
+      // Every agent, in a worktree or not: the CI fix loop finds a
+      // change's agent by this marker (#2102 review).
+      requestMarkerInstruction(task.agentId),
+      projectClaudeMd,
+      projectRunbook,
+      bootstrap || "",
+      // The caller's own append, last: the voice-mode rules of /ask, a
+      // guest grant's brief, /chat's system text.
+      task.systemPromptAppend || "",
+    ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
+  }
+
+  /** The `claude` flags of a run's process, and which instruction files it
+   *  gets. Lean sessions start with only the agentx MCP server and the
+   *  project's settings (#615); full ones add the agentx server to what
+   *  they load anyway (#668). The flags describe the process, so a resumed
+   *  session carries them too. No flags on another tier. */
+  private claudeStart(
+    def: AgentDef, task: Pick<AgentTask, "isolated" | "talkOnly" | "effort">, channel: string,
+  ): { args?: string[]; sources: SettingSource[] } {
+    const profile = resolveSessionProfile(this.config.session, channel, def.tier)
+    const lean = leanConfig(this.config.session)
+    const sources: SettingSource[] = task.isolated
+      ? ["project", "local"]
+      : profile === "lean" ? lean.settingSources : ["user", "project", "local"]
+    if (def.tier !== "claude-code") return { sources }
+    const args = task.isolated
+      ? isolatedClaudeArgs()
+      : task.talkOnly
+        ? talkOnlyClaudeArgs(def.workspace, lean)
+        : profile === "lean"
+          ? leanClaudeArgs(def.workspace, lean, undefined, channel)
+          : fullClaudeArgs(def.workspace, undefined, startTools(this.config.session, channel))
+    // The caller's effort (a voice turn, #2839) is a flag of the process too.
+    return { args: task.effort ? [...args, "--effort", task.effort] : args, sources }
+  }
+
+  /**
+   * Start the process of a live talk's chat when the talk opens (#3410), so
+   * the first turn does not wait for it: 33–40 s on an old Mac. It makes no
+   * model call. Best effort: whatever it cannot do, or guesses wrong (the
+   * turn rotates the session, or picks another model), the turn does itself,
+   * as before. Returns the let-go for the end of the talk.
+   */
+  warmChat(task: Pick<AgentTask, "agentId" | "context" | "systemPromptAppend" | "effort" | "model" | "talkOnly">): () => void {
+    const nothing = () => {}
+    try {
+      const { agentId } = task
+      const def = this.agents.get(agentId)?.def
+      const { channel, chatId } = warmProcessChat(task.context)
+      if (!def || def.tier !== "claude-code" || this.sessions.getEngineMove(agentId, channel, chatId)) return nothing
+      // The rotations the turn makes by rule, before any model is asked.
+      const context = this.sessions.getLastTurnContextTokens(agentId, channel, chatId)
+      const rotates = this.sessions.isSessionStale(agentId, channel, chatId, this.sessions.sessionIdleMs(agentId, channel, chatId))
+        || this.sessions.shouldRotateByTierTwo(agentId, channel, chatId)
+        || this.sessions.shouldRotateByTurns(agentId, channel, chatId)
+        || (task.talkOnly && shouldRotateTalk({ contextTokens: context, turns: this.sessions.getTurnCount(agentId, channel, chatId) }))
+      const stored = rotates ? undefined : this.resumeIdFor(agentId, def.tier, channel, chatId)
+      const storedModel = stored ? this.sessions.getSessionModel(agentId, channel, chatId) : undefined
+      const resume = task.model && storedModel && namedModelRotates(storedModel, task.model) ? undefined : stored
+      const model = task.model ?? (resume ? storedModel : undefined) ?? def.model
+      const { args, sources } = this.claudeStart(def, task, channel)
+      const start: AgentTask = {
+        ...task,
+        message: "",
+        systemPromptAppend: this.startAppend(def, def.tier, task, channel, chatId),
+        callerAppend: task.systemPromptAppend || "",
+        claudeArgs: args,
+        ownClaudeMd: true,
+        ...(model ? { model } : {}),
+      }
+      const own = withClaudeMdFiles(start, def.workspace, sources, undefined, this.config.session.autoMemoryMaxChars, def.startPrompt === "thin" ? "" : undefined)
+      return holdWarmProcess(def, own.task, resume) ?? nothing
+    } catch (e: any) {
+      this.log(`[${task.agentId}] early start for the live talk failed (non-fatal): ${e?.message ?? e}`)
+      return nothing
+    }
   }
 
   /** Swap the workflows block on a config reload (#858): matching,
@@ -5168,23 +5301,7 @@ export class AgentRegistry {
         this.log(`[${task.agentId}] Soul switched to: ${soulSwitch}`)
       }
     }
-    const activeSoul = this.activeSouls.get(soulSessionKey)
 
-    // Load bootstrap identity files (SOUL.md or SOUL.{profile}.md).
-    // These are delivered via --append-system-prompt to Claude Code so they
-    // live inside the cached system prompt — we no longer append them into
-    // the per-turn user-message context (which would pay cache-create on
-    // every new session). The context builder still gets a flag-empty
-    // bootstrapContext so the `[Identity]` / `[Personality]` block is
-    // suppressed in the rendered context (Claude sees them once, cached).
-    const bootstrapFiles = loadBootstrapFiles(state.def.workspace, activeSoul)
-    const bootstrapContextText = buildBootstrapContext(bootstrapFiles, { thin: thinStart })
-
-    // Compose the cacheable system-prompt preamble. Order matters for cache
-    // stability: agent.systemPrompt is the most stable (config-defined),
-    // bootstrap files follow. Soul-switching mid-session produces a new
-    // append-text and a new Claude cache key; that's by design — the rare
-    // switch is worth a one-time cache-create cost.
     // AgentMemory — structured per-agent memory (user / feedback /
     // project / reference). Its index changes on every memory write, so it
     // stays out of the cached system prompt and the workspace CLAUDE.md
@@ -5196,47 +5313,6 @@ export class AgentRegistry {
       state.def.workspace ? resolve(state.def.workspace, ".agentx-memory.md") : "`agentx memory index`",
       this.config.session.memoryIndexMaxChars,
     )
-
-    // Context Surgery — Fix 4: code-first operating principle for coding-tier
-    // agents. Cacheable (lives in the system-prompt prefix). Empty for non-
-    // coding tiers so chat/orchestrator agents are unaffected.
-    const codeFirstInstruction = codingInstructions(runDef.tier)
-
-    // Rich-reply convention — only on interactive chat channels, and only when
-    // the agent hasn't opted out. Rides the cacheable system prompt so it
-    // costs nothing per turn. Kept short and conditional ("when it genuinely
-    // helps") so agents don't spray buttons on every reply.
-    // A spoken question in a phone conversation is still a voice turn (#1455).
-    const richReplyInstruction = richReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel)
-    // OpenUI answer-block rule — written Hub/desktop chat turns only (#3081 PR 2).
-    const hubUiReplyInstruction = hubUiReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel, chatId)
-
-    // Context Surgery — Fix 3: per-workspace CLAUDE.md auto-injection. Read
-    // once at task-setup, cap at 4KB to bound prompt size, silent fallback so
-    // a missing/unreadable file is a no-op. Lives in the cacheable system
-    // prompt prefix; project-specific patterns reach the agent before any
-    // task context.
-    // A claude-code session gets the workspace CLAUDE.md from Claude Code
-    // itself: it runs in the workspace, and its setting sources include the
-    // project unless a lean profile leaves it out. Appending it here as well
-    // sent it twice (#615 for lean, #455 for full: about 2.5k characters on
-    // every call of a session).
-    const claudeLoadsWorkspace = runDef.tier === "claude-code" &&(isolated || sessionProfile !== "lean" || leanLoadsWorkspace(lean))
-    let projectClaudeMd = ""
-    if (state.def.workspace && !claudeLoadsWorkspace) {
-      const claudeMdPath = resolve(state.def.workspace, "CLAUDE.md")
-      if (existsSync(claudeMdPath)) {
-        try {
-          const content = readFileSync(claudeMdPath, "utf-8")
-          const trimmed = content.length > 4000
-            ? content.slice(0, 4000) + "\n\n[CLAUDE.md truncated to 4KB]"
-            : content
-          projectClaudeMd = `[Project CLAUDE.md]\n${trimmed}`
-        } catch {
-          // silent — the agent works fine without it
-        }
-      }
-    }
 
     // Per-channel-event runbook injection — when a project rule resolves a
     // runbook path (gitlab/github adapters stamp it onto IncomingMessage),
@@ -5282,9 +5358,7 @@ export class AgentRegistry {
     // Both are read after inTaskWorktree, from the folder the process
     // really starts in (withClaudeMdFiles).
     const ownClaudeMd = runDef.tier === "claude-code"
-    const claudeSources: SettingSource[] = isolated
-      ? ["project", "local"]
-      : sessionProfile === "lean" ? lean.settingSources : ["user", "project", "local"]
+    const { args: claudeArgs, sources: claudeSources } = this.claudeStart(runDef, task, channel)
 
     const liveAgentDef = this.config.agents?.[task.agentId] ?? state.def
     const effectiveResponseFormat = this.resolveTaskResponseFormat(task, liveAgentDef)
@@ -5295,22 +5369,7 @@ export class AgentRegistry {
           liveAgentDef.systemPrompt || "",
           task.systemPromptAppend || "",
         ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
-      : [
-          state.def.systemPrompt || "",
-          codeFirstInstruction,
-          richReplyInstruction,
-          hubUiReplyInstruction,
-          // Every agent, in a worktree or not: the CI fix loop finds a
-          // change's agent by this marker (#2102 review).
-          requestMarkerInstruction(task.agentId),
-          projectClaudeMd,
-          projectRunbook,
-          bootstrapContextText || "",
-          // The caller's own append, last: the voice-mode rules of /ask, a
-          // guest grant's brief, /chat's system text.
-          // This list used to replace it, so none of them reached the agent.
-          task.systemPromptAppend || "",
-        ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
+      : this.startAppend(state.def, runDef.tier, task, channel, chatId, projectRunbook)
 
     // Read here, after the planner may have dropped the session above.
     const runRules = this.rulesForRun(task, channel, chatId, !resumeSessionId)
@@ -5528,21 +5587,6 @@ export class AgentRegistry {
     if (!routedModelSettled) traceStep("route-model")
     const routedModel = await routedModelPending
 
-    // Lean claude-code sessions also start the CLI with only the agentx MCP
-    // server and the project's settings (#615); full ones add the agentx
-    // server to what they load anyway (#668). The flags describe the
-    // process, so a resumed session carries them too.
-    const profileArgs = runDef.tier !== "claude-code"
-      ? undefined
-      : isolated
-        ? isolatedClaudeArgs()
-        : task.talkOnly
-          ? talkOnlyClaudeArgs(state.def.workspace, lean)
-          : sessionProfile === "lean"
-          ? leanClaudeArgs(state.def.workspace, lean, undefined, channel)
-          : fullClaudeArgs(state.def.workspace, undefined, startTools(this.config.session, channel))
-    // The caller's effort (a voice turn, #2839) is a flag of the process too.
-    const claudeArgs = profileArgs && task.effort ? [...profileArgs, "--effort", task.effort] : profileArgs
     if (claudeArgs && task.talkOnly && !resumeSessionId) {
       this.log(`[${task.agentId}] session profile for ${channel}: talk only (no built-in tools, agentx_computer)`)
     } else if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
@@ -5729,9 +5773,10 @@ export class AgentRegistry {
         // A persistent-process handle counts as "warm" — its subprocess already
         // has the system prompt cached, so no fresh cache-create is needed even
         // when there's no --resume session ID stored for this chatId yet.
+        // One started ahead of its first turn (#3410) has nothing cached yet.
         const procReg = state.def.persistentProcess ? getProcessRegistry() : null
         const hasLiveProcess = procReg != null
-          && procReg.hasLive({ agentId: task.agentId, channel, chatId })
+          && procReg.hasServed({ agentId: task.agentId, channel, chatId })
         const hasWarmSession = Boolean(resumeSessionId) || hasLiveProcess
         const runModel = task.model || dropModel || runDef.model
         const runPriority = priorityOfTask(task)

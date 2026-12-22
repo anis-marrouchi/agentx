@@ -38,7 +38,7 @@ import type { AgentDef } from "@/daemon/config"
 import { noteCallUsage, type CallUsage } from "@/daemon/token-tracker"
 import type { SeededMessage } from "@/channels/types"
 import { getProcessRegistry } from "./process-registry-instance"
-import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, withAutoCompactWindow,type ClaudeEffort, type ProcessHandle, type ProcessKey } from "./process-registry"
+import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, withAutoCompactWindow,type ClaudeEffort, type ProcessHandle, type ProcessKey, type SpawnOptions } from "./process-registry"
 import { TurnDeadlineExceeded, TurnInterrupted } from "./claude-process-factory"
 import { effectiveMcpConfig } from "./codegraph-bootstrap"
 import { resolveHttpHeaders, type McpPolicyFields } from "@/agent/mcp-policy"
@@ -2411,6 +2411,54 @@ async function settleAfterResult(proc: PromiseLike<any>, resultSeen: Promise<voi
   return { exitCode: 0, stdout: "", stderr: "", detachedAfterResult: true }
 }
 
+/** What the warm process of this chat is started with. */
+function warmSpawnOptions(agent: AgentDef, task: AgentTask, resumeSessionId?: string): SpawnOptions {
+  return {
+    agentId: task.agentId,
+    ...warmProcessChat(task.context),
+    workspace: agent.workspace,
+    model: task.model || agent.model,
+    permissionMode: agent.permissionMode,
+    billing: agent.billing,
+    systemPromptAppend: task.systemPromptAppend,
+    callerAppend: task.callerAppend,
+    resumeSessionId,
+    extraArgs: task.claudeArgs,
+    ownClaudeMd: task.ownClaudeMd,
+    subagentModel: task.subagentModel,
+    autoCompactWindow: agent.autoCompactWindow,
+  }
+}
+
+/** Start the chat's process before its first turn and keep it until the
+ *  returned let-go is called (#3410): a live talk opens seconds before the
+ *  person's first words end. Null when the pool has no room or is off; the
+ *  turn then starts its own, as before. */
+export function holdWarmProcess(agent: AgentDef, task: AgentTask, resumeSessionId?: string): (() => void) | null {
+  const registry = getProcessRegistry()
+  if (!registry) return null
+  const key: ProcessKey = { agentId: task.agentId, ...warmProcessChat(task.context) }
+  const had = registry.hasLive(key)
+  try {
+    registry.acquire(key, warmSpawnOptions(agent, task, resumeSessionId))
+  } catch (e: any) {
+    if (e instanceof RegistryCapExceeded) return null
+    throw e
+  }
+  if (!had) logClaudeSpawn(task.agentId, agent, task.model, resumeSessionId, "persistent")
+  return registry.hold(key)
+}
+
+/** Does this run use the chat's warm process? An agent with
+ *  `persistentProcess` always; any other in a live talk (#3410), and for a
+ *  run in a chat whose process is still up, so one session never runs in two
+ *  processes. Not with a folder of its own: the process runs in the workspace. */
+function usesWarmProcess(agent: AgentDef, task: AgentTask): boolean {
+  if (agent.persistentProcess) return true
+  if (task.cwd) return false
+  return !!task.liveTalk || !!getProcessRegistry()?.hasLive({ agentId: task.agentId, ...warmProcessChat(task.context) })
+}
+
 async function executeClaudeCodePersistent(
   agent: AgentDef,
   task: AgentTask,
@@ -2440,22 +2488,7 @@ async function executeClaudeCodePersistent(
   let wasFreshSpawn = false
   try {
     const before = registry.list().length
-    handle = registry.acquire(key, {
-      agentId: task.agentId,
-      channel,
-      chatId,
-      workspace: agent.workspace,
-      model: task.model || agent.model,
-      permissionMode: agent.permissionMode,
-      billing: agent.billing,
-      systemPromptAppend: task.systemPromptAppend,
-      callerAppend: task.callerAppend,
-      resumeSessionId,
-      extraArgs: task.claudeArgs,
-      ownClaudeMd: task.ownClaudeMd,
-      subagentModel: task.subagentModel,
-      autoCompactWindow: agent.autoCompactWindow,
-    })
+    handle = registry.acquire(key, warmSpawnOptions(agent, task, resumeSessionId))
     wasFreshSpawn = registry.list().length > before
   } catch (e: any) {
     if (e instanceof RegistryCapExceeded) return null
@@ -2732,7 +2765,7 @@ export async function executeTask(
       // Returns null when the registry isn't available or can't allocate
       // a slot — we fall through to the legacy spawn-per-task path so
       // a registry-only failure can never block dispatch.
-      if (agent.persistentProcess) {
+      if (usesWarmProcess(agent, task)) {
         const persistent = await executeClaudeCodePersistent(agent, task, historyContext, resumeSessionId, onEvent, abortSignal, onDelta)
         if (persistent !== null) return persistent
       }

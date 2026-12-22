@@ -267,6 +267,9 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
     if (snap.claudeSessionId && snap.claudeSessionId !== opts.resumeSessionId) {
       return `session changed (${snap.claudeSessionId.slice(0, 8)} -> ${opts.resumeSessionId.slice(0, 8)})`
     }
+    // Started ahead of its first turn (#3410), and another run of the chat
+    // stored a session since: this process does not have it.
+    if (state === "warm-cold" && handle.opts && !snap.claudeSessionId) return "session stored since the start"
     return null
   }
   // Claude reported a session id and the caller now passes none: the
@@ -274,6 +277,9 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
   // continuity, planner). A process that never reported an id is reused;
   // the id is the only signal that distinguishes a rotation from a
   // caller that simply has nothing stored.
+  // One started fresh ahead of its first turn (#3410) may already name its
+  // own new, empty session: nothing to rotate.
+  if (state === "warm-cold" && handle.opts && !handle.opts.resumeSessionId) return null
   if (snap.claudeSessionId) return "session rotated"
   return null
 }
@@ -359,6 +365,8 @@ export class ProcessRegistry {
    *  re-reads each handle's workspace via the currentWorkspaceHash
    *  hook to compare against the stored hash. */
   private handleWorkspace = new Map<ProcessKeyString, string>()
+  /** Chats in an open live talk, and how many hold each (#3410). */
+  private holds = new Map<ProcessKeyString, number>()
   /** Who gets the replies no question asked for (#1861). */
   private unaskedReplyHandler?: (r: UnaskedReply) => void
   /** Since start (#2007 C6): warm processes spawned, evicted at a cap, and
@@ -488,6 +496,30 @@ export class ProcessRegistry {
   }
 
   /**
+   * Keep this chat's process while a live talk is open (#3410): the idle
+   * timer, `closeIdle` and a cap leave it alone. The stale limit still ends
+   * it, so a hold never let go cannot keep a process for good. Returns the
+   * let-go: a process no turn ever used ends then, others go back to the
+   * idle timer.
+   */
+  hold(key: ProcessKey): () => void {
+    const ks = processKeyToString(key)
+    this.holds.set(ks, (this.holds.get(ks) ?? 0) + 1)
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      const left = (this.holds.get(ks) ?? 1) - 1
+      if (left > 0) { this.holds.set(ks, left); return }
+      this.holds.delete(ks)
+      if (this.handles.get(ks)?.state() === "warm-cold") {
+        this.kill(key, "live talk ended before its first turn")
+          .catch((e: any) => this.cfg.log(`[process-registry] closing ${ks} failed: ${e?.message || e}`))
+      }
+    }
+  }
+
+  /**
    * Drop a key from the registry, optionally killing the process.
    * Without `kill: true`, the handle stays alive — useful when the
    * caller wants the registry to forget about it (e.g. config reload)
@@ -509,13 +541,19 @@ export class ProcessRegistry {
     return Array.from(this.handles.values()).map((h) => h.snapshot())
   }
 
-  /** True when a non-dead handle exists for this key. Used by the preflight
-   *  overage gate so persistent-process agents aren't treated as cold even
-   *  when no --resume session ID is stored for a given chatId. */
+  /** True when a non-dead handle exists for this key. */
   hasLive(key: ProcessKey): boolean {
     const ks = processKeyToString(key)
     const h = this.handles.get(ks)
     return h != null && h.state() !== "dead"
+  }
+
+  /** True when a live process already ran a turn, so its prompt is cached.
+   *  Used by the preflight overage gate so persistent-process agents aren't
+   *  treated as cold even when no --resume session ID is stored for a given
+   *  chatId. One started ahead of its first turn (#3410) is still cold. */
+  hasServed(key: ProcessKey): boolean {
+    return this.hasLive(key) && this.handles.get(processKeyToString(key))!.state() !== "warm-cold"
   }
 
   /** Background work the live process for this key still has open: its
@@ -547,7 +585,7 @@ export class ProcessRegistry {
     const now = Date.now()
     const quiet: Array<{ ks: ProcessKeyString; handle: ProcessHandle; quietFor: number }> = []
     for (const [ks, handle] of this.handles.entries()) {
-      if (handle.state() !== "idle") continue
+      if (handle.state() !== "idle" || this.holds.has(ks)) continue
       const snap = handle.snapshot()
       if ((snap.backgroundTasks ?? 0) > 0 || snap.unaskedTurn) continue
       const quietFor = now - Math.max(snap.lastTurnAt, snap.lastActivityAt ?? 0)
@@ -610,7 +648,7 @@ export class ProcessRegistry {
     let target: ProcessHandle | undefined
     let oldest = Number.POSITIVE_INFINITY
     for (const h of this.handles.values()) {
-      if (h.state() !== "idle") continue
+      if (h.state() !== "idle" || this.holds.has(processKeyToString(h.key))) continue
       if (scope.scope === "agent" && h.key.agentId !== scope.agentId) continue
       const snap = h.snapshot()
       if ((snap.backgroundTasks ?? 0) > 0 || snap.unaskedTurn) continue
@@ -670,7 +708,7 @@ export class ProcessRegistry {
       // killing the process kills them. Drift waits for them too.
       if (working) continue
       const quietFor = now - Math.max(snap.lastTurnAt, snap.lastActivityAt ?? 0)
-      if (quietFor >= this.cfg.idleTimeoutMs) {
+      if (quietFor >= this.cfg.idleTimeoutMs && !this.holds.has(ks)) {
         this.handles.delete(ks)
         this.handleWorkspace.delete(ks)
         void h.kill(`idle (${Math.round(quietFor / 1000)}s)`)
