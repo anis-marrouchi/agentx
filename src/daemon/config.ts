@@ -1996,6 +1996,7 @@ export const mergeReadyConfigSchema = z.object({
    *  "Approve" review on GitHub from a person counts. */
   reviewers: z.array(z.string().min(1)).default([]),
 }).default({})
+const publishProject = z.string().regex(/^[\w.-]+(?:\/[\w.-]+)+$/, "write a project as group/project")
 /** Precedent cards (#2619, src/precedents). Inert until `repos` names a
  *  repository: request cards are written either way while enabled. */
 export const precedentsConfigSchema = z.object({
@@ -2012,8 +2013,12 @@ export const precedentsConfigSchema = z.object({
   resume: z.boolean().default(true),
   /** Projects (`group/project`) where a merge or push to the live branch
    *  waits for the owner's yes to that version (src/publish-stop, #3727).
-   *  Empty: off. */
-  publishStop: z.array(z.string().regex(/^[\w.-]+(?:\/[\w.-]+)+$/, "write a project as group/project")).default([]),
+   *  As `{ project, deploy }`, the commands in `deploy` (such as
+   *  `vercel --prod`) wait too (#3749). Empty: off. */
+  publishStop: z.array(z.union([
+    publishProject,
+    z.object({ project: publishProject, deploy: z.array(z.string().trim().min(1)).default([]) }).strict(),
+  ])).default([]),
 }).default({})
 
 /** The Approvals inbox (src/approvals). Decision cards agents raise, and

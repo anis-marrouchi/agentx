@@ -29,9 +29,22 @@ export interface ForgeReader {
   defaultBranch(project: string): Promise<string>
   /** SHA-256 of the files it changes, as they are at its commit. */
   fileHashes(change: PublishChange, number: number): Promise<string[]>
+  /** The change a commit came from; none when it was pushed without one. */
+  changeWith(project: string, commit: string): Promise<CameFrom | null>
   record: WorkReader
   /** Links between issues are set by hand here, not by a mention. */
   linksCount: boolean
+}
+
+/** `head`: the last commit of the change, when the commit asked for is what
+ *  merging it made. The owner's yes to the one is a yes to the other. */
+export interface CameFrom { number: number; head?: string }
+
+function cameFrom(rows: { number: number; head: string; open: boolean; made: unknown[] }[], commit: string): CameFrom | null {
+  const merged = rows.find((r) => r.made.includes(commit))
+  if (merged) return { number: merged.number, head: merged.head }
+  const row = rows.find((r) => r.head === commit) ?? rows.find((r) => r.open) ?? rows[0]
+  return row ? { number: row.number } : null
 }
 
 /** More files than this is no single page or document to compare. */
@@ -62,6 +75,12 @@ export function gitlabForge(host: string, token: () => string | undefined, fetch
         branch: mr.source_branch, head: mr.sha, url: mr.web_url, live: mr.target_branch === live,
       }
     },
+    async changeWith(project, commit) {
+      const rows = await json(`${at(project)}/repository/commits/${commit}/merge_requests?per_page=100`) as any[]
+      return cameFrom(rows.map((m) => ({
+        number: m.iid, head: m.sha, open: m.state === "opened", made: m.state === "merged" ? [m.merge_commit_sha, m.squash_commit_sha] : [],
+      })), commit)
+    },
     async fileHashes(change, number) {
       const files = await json(`${at(change.project)}/merge_requests/${number}/diffs?per_page=${FILES_MAX + 1}`) as any[]
       return hashAll(files.filter((f) => !f.deleted_file).map((f) => f.new_path),
@@ -88,6 +107,11 @@ export function githubForge(tokenFor: (repo: string) => Promise<string | undefin
         ref: work, work, project: project.toLowerCase(), title: pr.title ?? "", text: pr.body ?? "", branch: pr.head.ref,
         head: pr.head.sha, url: pr.html_url, live: pr.base.ref === pr.base.repo.default_branch,
       }
+    },
+    async changeWith(project, commit) {
+      const rows = await json(project, `/commits/${commit}/pulls?per_page=100`) as any[]
+      // An open pull request also has a merge commit, made to test it.
+      return cameFrom(rows.map((p) => ({ number: p.number, head: p.head.sha, open: p.state === "open", made: p.merged_at ? [p.merge_commit_sha] : [] })), commit)
     },
     fileHashes: async (change, number) => hashAll(await changedFiles(call, change.project, number),
       (f) => get(change.project, `/contents/${f.split("/").map(encodeURIComponent).join("/")}?ref=${change.head}`, "application/vnd.github.raw")),
