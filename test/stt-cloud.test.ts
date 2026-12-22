@@ -18,7 +18,7 @@ const mockFetch = (body: unknown, status = 200) =>
 const rec = (name: string) => { const f = join(dir, name); writeFileSync(f, Buffer.from("fake-audio")); return f }
 
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "stt-cloud-")); calls = [] })
-afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }) })
 
 describe("OpenAI", () => {
   it.each(SAYINGS)("sends the file with the key and returns %s", async (said) => {
@@ -38,9 +38,15 @@ describe("Gemini", () => {
   it.each(SAYINGS)("sends the audio inline and returns %s", async (said) => {
     mockFetch({ candidates: [{ content: { parts: [{ text: said }, { text: "" }] } }] })
     expect(await geminiTranscribe(rec("a.m4a"), "audio/mp4", "g-key")).toBe(said)
-    expect(calls[0].url).toContain("gemini-2.5-flash:generateContent")
+    expect(calls[0].url).toContain("/gemini-3.5-flash-lite:generateContent")
     expect((calls[0].init.headers as any)["x-goog-api-key"]).toBe("g-key")
     expect(JSON.parse(String(calls[0].init.body)).contents[0].parts[1].inlineData.mimeType).toBe("audio/mp4")
+  })
+  it("uses the model set in AGENTX_GEMINI_STT_MODEL", async () => {
+    vi.stubEnv("AGENTX_GEMINI_STT_MODEL", "gemini-other")
+    mockFetch({ candidates: [] })
+    await geminiTranscribe(rec("a.webm"), "audio/webm", "k")
+    expect(calls[0].url).toContain("/gemini-other:generateContent")
   })
   it("returns nothing for silence", async () => {
     mockFetch({ candidates: [{ content: { parts: [] } }] })
