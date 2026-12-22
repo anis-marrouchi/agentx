@@ -32,7 +32,7 @@
 // for the voice to finish. The work run is told when it may use URGENT.
 
 import { randomUUID } from "crypto"
-import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
+import { QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
@@ -342,6 +342,10 @@ interface Unvoiced {
   started?: boolean; why?: string
 }
 
+/** Screen commands done directly that are remembered, and how long a screen
+ *  call for one may come late (#3756: Gemini's came up to 17 s after). */
+const HANDLED_KEPT = 5
+const LATE_CALL_MS = 30_000
 /** Parts kept for the voiced log (#3620). */
 const UNVOICED_KEPT = 20
 const COMMON = new Set(["that", "this", "with", "from", "have", "were", "will", "your", "what", "they", "there", "their", "about", "into", "been", "then", "than", "them", "just", "also", "result", "work"])
@@ -361,6 +365,12 @@ export function voices(part: Set<string>, said: string): boolean {
   let n = 0
   for (const w of part) if (heard.has(w) && ++n >= Math.min(3, part.size)) return true
   return false
+}
+
+/** Whether these words ask for the screen command already done (#3756). */
+function sameCommand(words: string, done: string): boolean {
+  const a = instantCommand(words), b = instantCommand(done)
+  return a && b ? JSON.stringify(a) === JSON.stringify(b) : voices(keyWords(words), done)
 }
 
 /** The voice's words without its "still checking" sentences: filler does not
@@ -448,14 +458,24 @@ export class LiveSession {
     words?: string
     /** Its screen action, while it runs: null when it was none (#3590). */
     done?: Promise<string | null>
-    /** Gemini's screen call answers with it, so it is not told again as news. */
+    /** The voice's screen call answers with it, so it is not told again as news. */
     byTool?: boolean
+    /** The one command a screen call did, and when: another command in the
+     *  same sentence is not covered by it (#3756). */
+    did?: { command: string; at: number }
   } | null = null
   /** Gemini's own hand_over call of words a guard task already runs, by that
    *  task: it stays open and ends with the task's answer (#3476). Duplex
    *  takes a result only on an open call; live-ab8430e8 closed it with
    *  "already running" and the answer then waited 80 s for a task_news call. */
   private tied = new Map<string, string>()
+  /** The last screen commands done with no agent run, each with its result
+   *  (#3756): told once to a hand-over, and a late screen call for one is
+   *  answered from it. */
+  private handled: Array<{ command: string; said: string; at: number; told?: boolean }> = []
+  /** What Qwen last handed over, so a screen call for the same words does
+   *  not do them a second time (#3756). */
+  private tookOver: { words: string; at: number } | null = null
   /** Qwen handed over words we have not heard yet: when (#3740). */
   private owedAt = 0
   /** The voice's words since its last break: what it says before the
@@ -477,7 +497,7 @@ export class LiveSession {
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
-  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; done?: (sent: boolean) => void }> = []
+  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; taken?: boolean; done?: (sent: boolean) => void }> = []
   /** Each task's exchange number and what was asked, at its hand-over:
    *  a later exchange when its answer lands makes it late (#3346). */
   private askedIn = new Map<string, { turn: number; asked: string }>()
@@ -576,7 +596,7 @@ export class LiveSession {
         if (!standIn) { if (!taken) { this.told = false; this.guarded = null }; this.clearClaim(); this.personOn = false }
         if (!taken) this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
-        // person is quiet, on Qwen too (it has no screen tool in client mode).
+        // person is quiet, whether or not the voice calls its screen tool.
         if (!standIn && !taken && d.instant) this.armQuick(words)
         // Held keys (#3718) do not wait for the pause, a task or the voice.
         if ([words, this.quick].some(isStop)) this.letGo()
@@ -627,7 +647,10 @@ export class LiveSession {
         }
         // The guard already handed these words over: answer from its task.
         // Not when the person spoke since and it is about something else (#3740).
-        const same = !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
+        const did = this.guarded?.did
+        const since = did && this.spokenSince(did.at)
+        const same = did ? !since && sameCommand(t.summary, did.command)
+          : !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
         const dup = same ? this.guarded : null
         if (dup) {
           this.handed--
@@ -646,8 +669,13 @@ export class LiveSession {
         // no microphone, a hand-over whose result is not told yet had them.
         if (!words && !d.gemini && (coming ?? (!before || this.told))) { this.owedAt = now(); this.told = false }
         this.providerAt = now()
+        this.tookOver = { words: t.summary, at: now() }
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
-        const brief = [t.summary, t.context].filter(Boolean).join("\n\n")
+        // Qwen's context quotes earlier words too: what was done of them is said (#3756).
+        const news = this.handled.filter((h) => !h.told)
+        for (const h of news) h.told = true
+        const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.command}" (${h.said})`).join("; ")}` : ""
+        const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
         const message = this.d.hear ? this.d.hear(brief) : brief
         if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
         if (this.d.instant) void this.instantOr(t.id, [t.summary, words], message)
@@ -658,7 +686,8 @@ export class LiveSession {
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       closed: (reason) => this.end(reason, true),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
-      screen: (command) => this.screenTool(command),
+      // Without a Mac to act on, Qwen is not offered the tool (#3756).
+      ...(d.gemini || d.instant ? { screen: (command: string) => this.screenTool(command) } : {}),
       working: () => this.liveTasks() > 0,
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
@@ -786,6 +815,11 @@ export class LiveSession {
   private wordsComing(): boolean | null {
     const at = this.mic.lastBefore(this.now())
     return at === null ? null : at > this.lastHeardAt
+  }
+
+  /** The person spoke after `at` (Qwen only: Gemini's words come first). */
+  private spokenSince(at: number): boolean {
+    return !this.d.gemini && (this.mic.lastBefore(this.now()) ?? this.lastHeardAt) > at
   }
 
   /** The words heard now were spoken before Qwen's hand-over, so they are
@@ -1127,58 +1161,92 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
+    if (cmd) this.handled = [...this.handled, { command: words.find((w) => instantCommand(w))!, said, at: this.now() }].slice(-HANDLED_KEPT)
     return said
   }
 
-  /** Gemini's screen tool (#3590): the command runs on the Mac with no
+  /** The done command this Gemini call is late for (#3756): it is not the
+   *  guard's own, and the person's words now do not ask for it again. */
+  private lateCall(command: string) {
+    const g = this.guarded, own = g?.did?.command ?? g?.words
+    if (g && (!own || sameCommand(command, own))) return undefined
+    const all = (t: string): string[] => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+    const now = new Set(all(this.ask))
+    const again = all(command).every((w) => now.has(w)) || (!!this.ask.trim() && sameCommand(command, this.ask))
+    return again ? undefined : this.handled.findLast((h) => this.now() - h.at < LATE_CALL_MS && sameCommand(command, h.command))
+  }
+
+  /** The voice's screen tool (Gemini #3590, Qwen #3756): the command runs on the Mac with no
    *  agent run, and the call is answered only once it returned, so the
    *  voice says "done" when it is. Words the session already acts on
-   *  (the quick path, the guard) are answered from that task, never run twice. */
+   *  (the quick path, the guard) are answered from that task, never run twice.
+   *  Qwen can call before we hear the words the call is for. */
   private async screenTool(command: string): Promise<string> {
+    const notOne = this.d.gemini ? NOT_A_SCREEN_ACTION : QWEN_NOT_A_SCREEN_ACTION
+    const by = `${this.engine}'s screen call`
     // "Stop" is never answered from the task it stops.
     if (isStop(command)) this.letGo()
     if (isStop(command) && this.liveTasks()) {
       const id = `screen-${++this.guardNo}`
       this.handed++
-      const said = this.stopWork(id, "Gemini's screen call", command)
+      const said = this.stopWork(id, by, command)
       this.guarded = { id, answer: said, byTool: true }
       this.told = true
       return said
     }
-    const dup = this.guarded
+    const coming = !this.d.gemini && !this.ask.trim() && !!this.wordsComing()
+    const late = this.d.gemini && this.lateCall(command)
+    if (late) {
+      this.d.log(`[voice-live] ${this.id} screen call not run: already done ${this.now() - late.at}ms ago: ${clipLog(command)}`)
+      return ALREADY_ANSWERED + late.said
+    }
+    const g = this.guarded
+    // Not the same request: spoken since, or the next command of the sentence.
+    const next = g && ((coming && this.spokenSince(g.did?.at ?? 0)) || (g.did && !sameCommand(command, g.did.command)))
+    const dup = next ? null : g
     if (dup) {
       dup.byTool = true
       const said = dup.answer ?? (dup.done ? await dup.done : null)
+      if (said !== null && !this.d.gemini) for (const p of this.parts) if (p.task === dup.id && p.asResult) p.taken = true
       this.d.log(`[voice-live] ${this.id} screen call answered from task ${dup.id} (${said === null ? "running" : "done"}): ${clipLog(command)}`)
       return said ?? ALREADY_RUNNING
     }
     const cmd = instantCommand(command)
+    const took = this.tookOver
+    if (!this.d.gemini && !g && took && !this.spokenSince(took.at) && sameCommand(command, took.words)) {
+      this.d.log(`[voice-live] ${this.id} screen call not run: its words were just handed over as a task: ${clipLog(command)}`)
+      return ALREADY_RUNNING
+    }
     if (cmd?.kind === "queue") {
       const said = this.queueSaid()
       this.told = true
       this.d.log(`[voice-live] ${this.id} screen call what's queued: ${clipLog(said)}`)
       return said
     }
-    if (cmd && !this.ended) this.newestWins(command, "Gemini's screen call")
+    if (cmd && !this.ended) this.newestWins(command, by)
     if (this.ended || !this.d.instant || !cmd || cmd.kind === "stop") {
       this.d.log(`[voice-live] ${this.id} screen call is no quick screen action: ${clipLog(command)}`)
-      return NOT_A_SCREEN_ACTION
+      return notOne
     }
     this.providerAt = this.now()
+    // The words are not heard yet: they belong to this call when they come.
+    if (coming) this.owedAt = this.now()
     this.dropQuick()
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()
     this.clearClaim()
     const id = `screen-${++this.guardNo}`
     const done = this.runInstant(id, [command])
-    this.guarded = { id, done, byTool: true }
+    this.guarded = { id, done, byTool: true, did: { command, at: this.now() } }
     this.handed++
     this.d.log(`[voice-live] ${this.id} screen call: task ${id} run on the Mac ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(command)}`)
     const said = await done
     this.told = true
     if (said === null) {
       if (this.guarded?.id === id) this.guarded = null
-      return NOT_A_SCREEN_ACTION
+      // Kept for the claim guard, should Qwen say it does it and hand nothing over.
+      if (!this.d.gemini) this.ask ||= command
+      return notOne
     }
     return said
   }
@@ -1507,6 +1575,8 @@ export class LiveSession {
         // it goes now, not after the voice's 15 s reply hold (#3476).
         if (this.holdFrom && this.parts[0].asResult && this.guarded?.id === this.parts[0].task) this.releaseHold("the answer to their words is ready")
         const p = this.parts.shift()!
+        // Qwen's own call took it while it waited: not told twice (#3756).
+        if (p.taken) { p.done?.(true); this.told = true; continue }
         let content = p.content
         const sent = [p.done]
         while (this.parts[0]?.task === p.task && !this.parts[0].asResult && !this.parts[0].failed) {

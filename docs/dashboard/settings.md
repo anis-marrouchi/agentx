@@ -213,6 +213,14 @@ If you leave a talk open while the agent is still working on something you asked
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
+**What Qwen Live receives.** During a talk, these go to Alibaba Cloud in the **Region** you picked (Singapore or Beijing):
+
+- the sound from your microphone, unless you muted it;
+- the first paragraph of the agent's instructions, and up to 10 recent turns of its Hub chat;
+- the results it reads out to you: the agent's answers, and the result of each screen command. These are text, and can mention what is on your screen.
+
+**No picture of your screen is sent to Qwen Live.** **Share my screen with Gemini** works with Gemini Live only.
+
 **Gemini Live** ([#3449](https://github.com/anis-marrouchi/agentx/issues/3449)) is opt-in: pick it in **Talk engine**, then paste a Google AI Studio key under **Service keys** (saved to `.env` as `GEMINI_API_KEY`). Until the key is saved, the orb talks turn by turn. With the key saved, the orb opens a Gemini Live talk and the pill names it, for example **Nadia · Gemini Live** ([#3463](https://github.com/anis-marrouchi/agentx/issues/3463)). A desktop app built before this change talks live with Gemini too, but its pill says **Claude voice**; update the app to see **Gemini Live**. It talks the same way as Qwen Live, with these differences:
 
 - The model is **Live Duplex 1** (`gemini-live-duplex-1`); **Live 1** (`gemini-live-1`) is under **Engine model**. The voice is `Fola`.
@@ -229,6 +237,8 @@ If Qwen Live cannot start or drops, the orb says why and goes back to talking tu
 `pnpm bench:voice:gemini` measures the time from the end of a spoken question to Gemini's first word, and with `--cut`, how long its audio keeps coming after you cut in. `--out <dir>` saves each answer as a WAV file. `pnpm bench:voice:late` runs one real talk whose answer comes 30 seconds late (`--wait` changes that) and prints when it was ready, delivered and spoken; `--no-call` tests the spoken reminder.
 
 `pnpm voice:gate` is the spoken speed test, a step of every release ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)). It speaks each short command of the checklist (stop, scroll, keys, copy and paste, window, open, type, click) into a real Agent voice talk and times it from the end of speech to the action done. A command that goes to the agent instead, does nothing, or misses its target in 2 of 3 runs fails the release. A known gap with a fix date is shown as `gap` and fails only after that date. Speech to text and the action itself are simulated, so it runs without a microphone or screen: `--stt-ms 4000` shows what you feel with a slower speech to text, `--only copy` runs one command, `--json` gives one line per command.
+
+`npx tsx bench/voice-qwen-live.ts` speaks short screen commands to the real Qwen Live, and with `--engine gemini` to the real Gemini Live, so you can compare them. For each command it prints how it was understood, what was done, and how long after the end of the speech. Nothing on your screen is touched. It needs that engine's key, and uses about a minute and a half of a live talk.
 
 `pnpm voice:bench` compares the three talk engines, Agent voice, Gemini and Qwen, on seven scenarios: simple key, type, click, scroll, minimize, three commands in a row, and five quick "press left" ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)). For each line it gives the time from the last word to the action's start and end, against the bar (300 ms, 1 s for click). `--soak 200` adds one long talk of 200 commands per engine. It compares the first 50 and the last 50, and checks that the queue is empty at the end and that the talk did not grow. Speech to text and actions are simulated the same way (`--stt-ms`), so it runs anywhere. `--audio` and `--hold` use real recorded speech and the real Whisper worker; Whisper needs ffmpeg, so run those on a machine where it is allowed.
 

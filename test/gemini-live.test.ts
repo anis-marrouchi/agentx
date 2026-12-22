@@ -847,8 +847,33 @@ describe("a Gemini live talk", () => {
       t.s.stop("close_requested")
     })
 
+    it("#3756: a call that comes late for a command already done does not do it again; asked again, it does", async () => {
+      const seen: string[] = []
+      const t = await talk(async (words) => { seen.push(words[0]!); return `Done: ${words[0]}.` })
+      const heard = (text: string) => t.made().emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text })
+      const call = (id: string, command: string) => t.made().emit({ event_type: "function_call", call_id: id, name: "screen", arguments: { command } })
+      heard("click the Name field")
+      // A click waits longer: a name can go on.
+      await wait(1_300)
+      expect(seen).toEqual(["click the Name field"])
+      // The person has gone on, and only now Gemini calls for the first words.
+      heard("Okay, let's give it a")
+      call("s1", "click the Name field")
+      await wait(10)
+      expect(seen).toHaveLength(1)
+      expect(t.result("s1")?.result).toBe(ALREADY_ANSWERED + "Done: click the Name field.")
+      expect(t.logs.join("\n")).toMatch(/screen call not run: already done \d+ms ago/)
+      heard(" try. Click the Name field")
+      call("s2", "click the Name field")
+      await wait(10)
+      expect(seen).toHaveLength(2)
+      t.s.stop("close_requested")
+    })
+
     it("offers the screen tool with a command, and tells the voice to use it for short screen commands", () => {
       expect(GEMINI_TOOL_RULES).toContain("call screen with the user's words")
+      expect(GEMINI_TOOL_RULES).toMatch(/click a control by its name/)
+      expect(GEMINI_TOOL_RULES).toMatch(/type exact words/)
     })
   })
 

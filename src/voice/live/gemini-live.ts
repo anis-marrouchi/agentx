@@ -53,7 +53,7 @@ export const GEMINI_TOOL_RULES =
   "Say that you are still waiting or checking at most once per task; after that say nothing about it until its result comes. " +
   "The words \"Call task news now\" are a signal from the system, not the user: never answer or mention them, call task_news at once without a word, then tell the user what it brings. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
-  "For a short screen command (minimize or close the window, open or switch to an app, scroll, an arrow key, next tab), call screen with the user's words, " +
+  "For a short screen command (click a control by its name, type exact words, scroll, an arrow key, next tab, open or switch to an app, minimize or close the window), call screen with the user's words, " +
   "and say it is done only when its answer says so; when it answers that it is no quick screen action, call hand_over instead. " +
   "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
   "Tell the user each one in a few words, then call task_news again. " +
@@ -118,16 +118,17 @@ const TOOLS = [
   {
     type: "function", name: "hand_over",
     description: "Hand real work to the agent's own run: something to do, or a fact you do not already know from the talk or your memory. " +
-      "The run sees and acts on the user's screen (look, point, click, type, keys, open apps and pages, play games): hand every screen request over here, except a quick screen command, which goes to screen.",
+      "The run sees and acts on the user's screen (look, point, click, type, keys, open apps and pages, play games): hand every screen request over here, except one quick screen command (such as 'click Submit' or 'type hello'), which goes to screen.",
     parameters: { type: "object", properties: { task: { type: "string", description: "The user's request, in full." } }, required: ["task"] },
   },
   {
     type: "function", name: "screen",
-    description: "Do a quick screen action on the user's Mac at once, with no run (#3590): minimize, close, maximize or fullscreen the window, " +
+    description: "Do a quick screen action on the user's Mac at once, with no run: click a button, link or field by its name, type exact words where the cursor is, " +
+      "minimize, close, maximize or fullscreen the window, " +
       "open or switch to an app, scroll (a little, a page, to the top), press a key (back, forward, next tab, reload, arrows, " +
-      "or keys by name such as 'command shift 4'), select all, copy, cut, paste, undo, redo. Its answer comes when it is done. " +
+      "or keys by name such as 'command shift 4'), select all, copy, cut, paste, undo, redo. One call per action; its answer comes when it is done. " +
       "For anything else on the screen, use hand_over.",
-    parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'minimize the window', 'scroll down', 'open Safari'." } }, required: ["command"] },
+    parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'click Submit', 'type hello world', 'scroll down', 'open Safari'." } }, required: ["command"] },
   },
   {
     type: "function", name: "task_news",
