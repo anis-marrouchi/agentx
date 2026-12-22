@@ -76,4 +76,33 @@ describe("the slot wait of a caller that waits for a busy agent", () => {
     const longRes = await long.run
     expect(longRes.error ?? "").not.toMatch(/slot wait timed out/)
   })
+
+  // #3288: the slot wait is a line of the admission queue, for a gated and
+  // an ungated tier alike, and the ticket alone gives the slot back.
+  it.each(["claude-code", "sdk"] as const)("waits in the queue with its reason and deadline, starts when the slot frees, and leaves no slot taken (%s)", async (tier) => {
+    const config = daemonConfigSchema.parse({
+      node: { id: "test", name: "test" },
+      agents: { builder: { name: "Builder", tier, workspace: dir, maxConcurrent: 1 } },
+      // A re-check only once a minute: the freed slot itself must wake it.
+      admission: { sampleSeconds: 60, minStartGapSeconds: 0, boot: { startsPerInterval: 0 }, maxLoadPerCore: 0, maxSwapPercent: 100, minMemFreeMB: 0, minDiskFreeMB: 0 },
+    })
+    const r = new AgentRegistry(config, () => {})
+    const state = (r as any).agents.get("builder")
+    const busy = start(r, "a2a")
+    const busyId = await busy.started
+    const next = start(r, "api", 50_000)
+    await vi.waitFor(() => expect((r as any).admission.waitingCount).toBe(1))
+    const [row] = (r as any).admission.snapshot().waiting
+    expect(row.waits).toEqual([{ kind: "slot", text: "agent busy", behind: busyId }])
+    expect(Date.parse(row.dropAt) - Date.parse(row.queuedAt)).toBeGreaterThan(45_000)
+    expect(state.activeTasks).toBe(1)
+
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    const id = await next.started
+    expect(state.activeTasks).toBe(1)
+    r.cancelRunningTask(id, "done")
+    await next.run
+    expect(state.activeTasks).toBe(0)
+  })
 })

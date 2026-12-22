@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { AdmissionQueue, contextWithAdmissionPriority, DEFAULT_ADMISSION_SETTINGS, gateReasons, priorityOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "../src/admission/queue"
+import { AdmissionQueue, ClaimTaken, contextWithAdmissionPriority, DEFAULT_ADMISSION_SETTINGS, gateReasons, priorityOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "../src/admission/queue"
 import { parseMeminfo, parseSwapUsage, parseVmStat, ResourceSampler, type ResourceSample } from "../src/native/resources"
 import { formatQueue } from "../src/admission/format"
 import type { CloseIdleRequest, ProcessKey } from "../src/agents/process-registry"
@@ -970,5 +970,384 @@ describe("incident owner wake past the shortage it reports (#3177)", () => {
     expect(reportsOf(["disk:", "load:", "x"])).toEqual(["disk:"])
     expect(reportsOf("disk:")).toBeUndefined()
     expect(reportsOf([])).toBeUndefined()
+  })
+})
+
+describe("claims with undo (#3288)", () => {
+  const boom = () => { throw new Error("boom") }
+
+  it("half-claim: a throwing claim undoes the ones before it, in reverse, and the run does not start", async () => {
+    const { q, logs } = setup()
+    const order: string[] = []
+    let slots = 0
+    const out = await q.admit({
+      agentId: "a", channel: "telegram",
+      claims: [
+        { kind: "slot", claim: () => { slots++; order.push("slot"); return () => { slots--; order.push("undo slot") } } },
+        { kind: "home", claim: () => { order.push("home"); return () => order.push("undo home") } },
+        { kind: "request", claim: boom },
+      ],
+    })
+    expect(out).toMatchObject({ ok: false, reason: "start-failed", blockedBy: ["request claim: boom"] })
+    expect(order).toEqual(["slot", "home", "undo home", "undo slot"])
+    expect(slots).toBe(0)
+    expect(q.snapshot().running).toHaveLength(0)
+    expect(logs.join("\n")).toMatch(/\[admission\] start of a failed at request claim: boom/)
+  })
+
+  it("a throwing onStart stops the start instead of being swallowed", async () => {
+    const { q } = setup()
+    const out = await q.admit({ agentId: "a", channel: "telegram", onStart: boom })
+    expect(out).toMatchObject({ ok: false, reason: "start-failed" })
+    expect(q.snapshot().running).toHaveLength(0)
+  })
+
+  it("admission off still runs the claims and their undo", async () => {
+    const { q } = setup({ enabled: false })
+    let slots = 0
+    const ok = await q.admit({ agentId: "a", channel: "telegram", claims: [{ kind: "slot", claim: () => { slots++; return () => { slots-- } } }] })
+    expect(ok.ok).toBe(true)
+    expect(slots).toBe(1)
+    const bad = await q.admit({
+      agentId: "b", channel: "telegram",
+      claims: [{ kind: "slot", claim: () => { slots++; return () => { slots-- } } }, { kind: "chat", claim: boom }],
+    })
+    expect(bad).toMatchObject({ ok: false, reason: "start-failed" })
+    expect(slots).toBe(1)
+  })
+
+  /** One seat of `kind`, as the registry's slot and home claims are. */
+  function seat(kind: string) {
+    const s = { by: null as string | null, claimFor: (who: string) => ({
+      kind,
+      check: () => (s.by ? { kind, text: `${kind}: held by ${s.by}`, behind: s.by } : null),
+      claim: () => { s.by = who; return () => { s.by = null } },
+    }) }
+    return s
+  }
+
+  it("a run waits for its claims, says for what, and starts when the ticket gives them back", async () => {
+    const { q } = setup()
+    const slot = seat("slot"), home = seat("home")
+    const a = ask(q, "a", { claims: [slot.claimFor("a"), home.claimFor("a")] })
+    await tick(); await tick()
+    const b = ask(q, "b", { claims: [slot.claimFor("b"), home.claimFor("b")] })
+    await tick(); await tick()
+    expect(b.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].waits).toEqual([
+      { kind: "slot", text: "slot: held by a", behind: "a" }, { kind: "home", text: "home: held by a", behind: "a" },
+    ])
+    a.ticket!.release()
+    expect(slot.by).toBeNull()
+    expect(b.ticket).toBeUndefined() // not inside the release itself
+    await tick(); await tick()
+    expect(b.ticket).toBeTruthy()
+    a.ticket!.release() // a second release gives nothing back twice
+    expect([slot.by, home.by]).toEqual(["b", "b"])
+  })
+
+  it("priority then age decides who gets a claim next", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    const first = ask(q, "a", { claims: [slot.claimFor("first")] })
+    await tick(); await tick()
+    const cron = ask(q, "a", { channel: "cron", claims: [slot.claimFor("cron")] })
+    advance(1000)
+    const chat = ask(q, "a", { claims: [slot.claimFor("chat")] })
+    advance(1000)
+    const owner = ask(q, "a", { owner: true, claims: [slot.claimFor("owner")] })
+    await tick(); await tick()
+    const got: string[] = []
+    for (const box of [first, owner, chat, cron]) {
+      got.push(slot.by!)
+      expect(box.ticket).toBeTruthy()
+      box.ticket!.release()
+      await tick(); await tick()
+    }
+    expect(got).toEqual(["first", "owner", "chat", "cron"])
+  })
+
+  it("drops a run at dropAt while a claim holds it, and names the claim", async () => {
+    const { q, advance, logs } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    const p = q.admit({ agentId: "a", channel: "a2a", dropAt: 1_000_000 + 60_000, claims: [slot.claimFor("a")] })
+    await tick(); await tick()
+    advance(59_000); await q.pump()
+    expect(q.waitingCount).toBe(1)
+    advance(1_000); await q.pump()
+    expect(await p).toMatchObject({ ok: false, reason: "timeout", kind: "slot", waitedMs: 60_000, blockedBy: ["slot: held by other"] })
+    expect(logs.join("\n")).toMatch(/a adm-1 waiting→dropped after 60s \(reasons: slot\): slot: held by other/)
+  })
+
+  it("logs one line per run that leaves the queue, with every kind of thing that held it", async () => {
+    const { q, advance, logs } = setup()
+    const slot = seat("slot"), home = seat("home")
+    slot.by = "other"; home.by = "other"
+    ask(q, "straight")
+    ask(q, "a", { claims: [slot.claimFor("a"), home.claimFor("a")] })
+    await tick(); await tick()
+    for (let i = 0; i < 5; i++) { advance(1_000); await q.pump() }
+    slot.by = null
+    await q.pump()
+    home.by = null
+    await q.pump()
+    await tick()
+    expect(logs.filter((l) => /straight|waiting→/.test(l))).toEqual(["[admission] a adm-2 waiting→started after 5s (reasons: slot, home)"])
+  })
+
+  it("a pass over 200 waiting runs reads memory only and stays under 5 ms", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    for (let i = 0; i < 200; i++) ask(q, `agent-${i % 20}`, { dropAt: 1_000_000 + 60_000 + i, claims: [slot.claimFor("x")] })
+    await tick(); await tick()
+    expect(q.waitingCount).toBe(200)
+    // The best of 20 passes: what a pass costs, not what else the test
+    // machine was doing meanwhile.
+    let best = Infinity
+    for (let i = 0; i < 20; i++) {
+      const t0 = performance.now()
+      await q.pump()
+      best = Math.min(best, performance.now() - t0)
+    }
+    expect(best).toBeLessThan(5)
+    q.close()
+  })
+
+  it("a run close to its dropAt goes first among its own agent's runs, and moves no other agent", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot"), other = seat("slot")
+    slot.by = other.by = "busy"
+    const min = 60_000
+    const cron = ask(q, "a", { channel: "cron", chatId: "cron", dropAt: 1_000_000 + 10 * min, claims: [slot.claimFor("cron")] })
+    advance(1000)
+    ask(q, "b", { chatId: "b1", claims: [other.claimFor("b1")] })
+    ask(q, "a", { chatId: "a1", claims: [slot.claimFor("a1")] })
+    ask(q, "b", { chatId: "b2", claims: [other.claimFor("b2")] })
+    await tick(); await tick()
+    const order = () => q.snapshot().waiting.map((w) => w.chatId)
+    expect(order()).toEqual(["b1", "a1", "b2", "cron"])
+    // 20% of a 10 min wait: from 8 min on.
+    advance(7 * min); await q.pump()
+    expect(order()).toEqual(["b1", "a1", "b2", "cron"])
+    advance(min); await q.pump()
+    expect(order()).toEqual(["b1", "cron", "b2", "a1"])
+    slot.by = null
+    await q.pump(); await tick()
+    expect(cron.ticket).toBeTruthy()
+    expect(slot.by).toBe("cron")
+  })
+
+  it("a background run behind a stream of chat runs starts before it is dropped", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    let current = ask(q, "a", { claims: [slot.claimFor("chat")] })
+    await tick(); await tick()
+    const cron = ask(q, "a", { channel: "cron", dropAt: 1_000_000 + 25 * 60_000, claims: [slot.claimFor("cron")] })
+    let next = current
+    for (let min = 0; min < 25 && !cron.ticket; min++) {
+      next = ask(q, "a", { claims: [slot.claimFor("chat")] })
+      advance(60_000)
+      await q.pump()
+      current.ticket?.release()
+      await tick(); await tick()
+      current = next
+      // The oldest chat run got the slot; the one asked now ends next round.
+    }
+    expect(cron.ticket).toBeTruthy()
+  })
+
+  it("orders and lists 200 waiting runs in a few ms", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "busy"
+    for (let i = 0; i < 200; i++) ask(q, `agent-${i % 20}`, { chatId: String(i), dropAt: 1_000_000 + 60_000, claims: [slot.claimFor(String(i))] })
+    await tick(); await tick()
+    advance(55_000); await q.pump()
+    const times = Array.from({ length: 5 }, () => {
+      const t = performance.now()
+      expect(q.snapshot().waiting).toHaveLength(200)
+      return performance.now() - t
+    })
+    expect(Math.min(...times)).toBeLessThan(5)
+  })
+
+  it("replays 10 Dec: two hand-offs for one busy agent are one line each, in order, and none is dropped", async () => {
+    // devops-agent ran 1796883523849-lvdg8m; pm-agent sent dlg-mxh63cg2 at
+    // 06:19:46 and dlg-mxh64sm9 at 06:20:53, both about noqta/noqta#987.
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "1796883523849-lvdg8m"
+    const handOff = (id: string, at: number) => ask(q, "devops-agent", { channel: "a2a", chatId: id, dropAt: at + 25 * 60_000, claims: [slot.claimFor(id)] })
+    const first = handOff("dlg-mxh63cg2", 1_000_000)
+    advance(67_000)
+    const second = handOff("dlg-mxh64sm9", 1_067_000)
+    await tick(); await tick()
+    expect(q.snapshot().waiting.map((w) => [w.position, w.chatId, w.waits[0].behind])).toEqual([
+      [1, "dlg-mxh63cg2", "1796883523849-lvdg8m"], [2, "dlg-mxh64sm9", "1796883523849-lvdg8m"],
+    ])
+    advance(36_000) // 06:21:29
+    slot.by = null
+    await q.pump(); await tick()
+    expect(first.ticket).toBeTruthy()
+    expect(q.snapshot().waiting.map((w) => [w.position, w.chatId, w.waits[0].behind])).toEqual([[1, "dlg-mxh64sm9", "dlg-mxh63cg2"]])
+    advance(739_000) // 06:33:48
+    first.ticket!.release()
+    await tick(); await tick()
+    expect(second.ticket).toBeTruthy()
+    expect(q.waitingCount).toBe(0)
+  })
+
+  it("does not drop a run at dropAt for a wait it goes past by itself", async () => {
+    const { q, advance } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    let onRequest = true
+    const claims = [
+      { kind: "request", check: () => (onRequest ? { kind: "request", text: "on it", goesAhead: true } : null), claim: () => () => {} },
+      slot.claimFor("a"),
+    ]
+    const both = q.admit({ agentId: "a", channel: "a2a", dropAt: 1_000_000 + 1000, claims })
+    const only = ask(q, "b", { dropAt: 1_000_000 + 1000, claims: [claims[0]] })
+    await tick(); await tick()
+    advance(2000); await q.pump()
+    // Named by the wait that does end it, not by the first one.
+    expect(await both).toMatchObject({ ok: false, reason: "timeout", kind: "slot" })
+    expect(only.ticket).toBeUndefined()
+    expect(q.waitingCount).toBe(1)
+    onRequest = false
+    await q.pump()
+    await tick()
+    expect(only.ticket).toBeTruthy()
+  })
+
+  it("wakes at dropAt with no other wake-up", async () => {
+    const slot = seat("slot")
+    slot.by = "other"
+    const sampler = new ResourceSampler("/", 0, async () => ({ ...roomy, at: Date.now() }))
+    const q = new AdmissionQueue(() => ({ ...DEFAULT_ADMISSION_SETTINGS, sampleSeconds: 60 }), sampler)
+    const out = await q.admit({ agentId: "a", channel: "a2a", dropAt: Date.now() + 30, claims: [slot.claimFor("a")] })
+    expect(out).toMatchObject({ ok: false, reason: "timeout", kind: "slot" })
+  })
+
+  it("a run only the machine holds is not dropped at dropAt", async () => {
+    const { q, advance } = setup({}, { memAvailableMB: 200 })
+    ask(q, "first")
+    await tick(); await tick()
+    const a = ask(q, "a", { dropAt: 1_000_000 + 1000, claims: [seat("slot").claimFor("a")] })
+    await tick(); advance(5000); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].waits).toEqual([])
+  })
+
+  it("time held by another run is not the node's: maxWaitMinutes does not refuse it", async () => {
+    const { q, advance } = setup({ maxWaitMinutes: 1 }, { memAvailableMB: 200 })
+    ask(q, "first")
+    await tick(); await tick()
+    const slot = seat("slot")
+    slot.by = "other"
+    const a = ask(q, "a", { claims: [slot.claimFor("a")] })
+    await tick(); advance(120_000); await q.pump(); advance(120_000); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(q.waitingCount).toBe(1)
+  })
+
+  it("answers delivered when a running turn took the message meanwhile", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    slot.by = "other"
+    let taken = false
+    const p = q.admit({ agentId: "a", channel: "telegram", delivered: () => taken, claims: [slot.claimFor("a")] })
+    await tick(); await tick()
+    taken = true
+    slot.by = null
+    q.kick()
+    expect(await p).toMatchObject({ ok: false, reason: "delivered" })
+    expect(slot.by).toBeNull()
+  })
+
+  it("a claim taken by someone else after the check goes back to waiting", async () => {
+    const { q } = setup()
+    const slot = seat("slot")
+    let guest = true
+    const home = { kind: "home", claim: () => {
+      if (guest) throw new ClaimTaken({ kind: "home", text: "home held by a guest", behind: "guest" })
+      return () => {}
+    } }
+    const a = ask(q, "a", { claims: [slot.claimFor("a"), home] })
+    await tick(); await tick()
+    expect(a.ticket).toBeUndefined()
+    expect(slot.by).toBeNull()
+    expect(q.snapshot().waiting[0]).toMatchObject({ blockedBy: ["home held by a guest"] })
+    guest = false
+    await q.pump()
+    expect(a.ticket).toBeTruthy()
+  })
+
+  it("a check that throws holds the run and says so once", async () => {
+    const { q, logs } = setup()
+    const a = ask(q, "a", { claims: [{ kind: "home", check: boom, claim: () => () => {} }] })
+    await tick(); await tick(); await q.pump()
+    expect(a.ticket).toBeUndefined()
+    expect(logs.filter((l) => /home: could not check: boom/.test(l))).toHaveLength(1)
+  })
+
+  for (const [name, over, extra] of [
+    ["admission off", { enabled: false }, {}],
+    ["observe", { mode: "observe" }, {}],
+    ["a run with no local process", {}, { ungated: true }],
+  ] as Array<[string, Partial<AdmissionSettings>, Record<string, unknown>]>) {
+    it(`${name}: past the machine limits, but still waits for its claims`, async () => {
+      const { q } = setup({ maxSessions: 1, minStartGapSeconds: 600, ...over }, { memAvailableMB: 10 })
+      const slot = seat("slot")
+      const other = ask(q, "other", extra)
+      const a = ask(q, "a", { ...extra, claims: [slot.claimFor("a")] })
+      const b = ask(q, "a", { ...extra, claims: [slot.claimFor("b")] })
+      await tick(); await tick()
+      expect(other.ticket).toBeTruthy()
+      expect(a.ticket).toBeTruthy()
+      expect(b.ticket).toBeUndefined()
+      a.ticket!.release()
+      await tick(); await tick()
+      expect(b.ticket).toBeTruthy()
+    })
+  }
+
+  it("a run with no local process takes no seat, and no failing reading holds it or a deadline", async () => {
+    let now = 1000
+    const sampler = new ResourceSampler("/", 0, async () => { throw new Error("no reading") })
+    const q = new AdmissionQueue(() => DEFAULT_ADMISSION_SETTINGS, sampler, () => {}, () => now)
+    const slot = seat("slot")
+    const a = ask(q, "a", { ungated: true, claims: [slot.claimFor("a")] })
+    expect(slot.by).toBe("a") // in the same step
+    await tick()
+    expect(a.ticket).toBeTruthy()
+    expect(q.snapshot().running).toEqual([])
+    const p = q.admit({ agentId: "b", channel: "a2a", dropAt: 2000, claims: [slot.claimFor("b")] })
+    now = 2000
+    await q.pump()
+    expect(await p).toMatchObject({ ok: false, reason: "timeout" })
+  })
+
+  it("a run held by another run holds nothing up behind it", async () => {
+    const { q } = setup({ minStartGapSeconds: 10 })
+    const slot = seat("slot")
+    slot.by = "other"
+    const held = ask(q, "a", { priority: "critical", claims: [slot.claimFor("a")] })
+    const free = ask(q, "b")
+    await tick(); await tick()
+    expect(held.ticket).toBeUndefined()
+    expect(free.ticket).toBeTruthy()
+  })
+
+  it("a failed start leaves no place taken: the run behind it starts", async () => {
+    const { q } = setup()
+    const bad = ask(q, "a", { claims: [{ kind: "slot", claim: boom }] })
+    const good = ask(q, "b")
+    await tick(); await tick()
+    expect(bad.ticket).toBeNull()
+    expect(good.ticket).toBeTruthy()
+    expect(q.snapshot().running.map((r) => r.agentId)).toEqual(["b"])
   })
 })

@@ -76,7 +76,7 @@ import { buildOwnerDecisions } from "./owner-decisions"
 import { decisionPagesFor, decisionsForBlock } from "@/wiki/decision-approvals"
 import { buildRulesBlock, parseRegistry, rulesForRun, rulesHash, wallProjectsOf, type RunFacts } from "./rules-registry"
 import { repoOfChat } from "@/daemon/wall-projects"
-import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, isHomeRefusal, leaseHomeOf, type HomeEntry, type HomeHolderInfo, type HomeLeaseRows } from "./work-lane"
+import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, leaseHomeOf, homeWaitReason, type HomeEntry, type HomeHolderInfo, type HomeLeaseRows, type HomeWait, type RequestWait } from "./work-lane"
 import { requestIdOfRun } from "./run-request"
 import { AgentNotices } from "./notices"
 import { getAttachRegistry } from "@/attach"
@@ -93,7 +93,7 @@ import { autoSwitchClaudeAccount } from "./account-auto-switch"
 import { effectiveEngine, guardedInMovedChat, isGuardedTask, providerOfTier } from "./engine-move"
 import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget, type QuotaGateAbort } from "./claude-code-quota"
 import { activeCliAccountName } from "./cli-accounts"
-import { priorityOfTask, setPlanPriority } from "./plan-priority"
+import { priorityOfTask, runClassOfRecord, setPlanPriority, type RunPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
 import { holdMessage, holdsRoot } from "./holds"
 import { budgetProjectResolver } from "./budget-projects"
@@ -170,9 +170,10 @@ const STEP_BUDGET_MS: Record<string, number> = {
   "route-edge": 5_000,
 }
 import { appAttachHint } from "@/utils/artifact-sentinel"
-import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
+import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionClaim, type AdmissionSettings, type AdmissionSnapshot, type AdmissionTicket } from "@/admission/queue"
 import { waitRefusalText } from "@/admission/wait-notice"
 import { runCard } from "@/admission/card"
+import { readPastRuns } from "@/admission/estimate"
 import { ResourceSampler } from "@/native/resources"
 import { prepareOutbox } from "@/utils/app-outbox"
 import { parentRunOf } from "./run-workers"
@@ -350,6 +351,9 @@ export interface TaskRecord {
   startedAt: string
   endedAt: string
   durationMs: number
+  /** What kind of run it was (priorityOfTask, #3288). Absent on records
+   *  saved before it: runClassOfRecord reads it from the channel. */
+  runClass?: RunPriority
   ok: boolean
   error?: string
   /** Set when a deadline ended the run: `timeout`, with the step it was in;
@@ -1005,6 +1009,12 @@ function homeBusy(agentId: string, home: string, holder: string, waitedMs: numbe
   }
 }
 
+/** A wait's length in words. A wake with a deadline can wait well under a
+ *  minute (#1596). */
+function waitLabelOf(ms: number): string {
+  return ms < 60_000 ? `${Math.max(1, Math.ceil(ms / 1000))}s` : `${Math.round(ms / 60_000)}m`
+}
+
 /** A slot-wait refusal on a home run, saying whether it was kept (#2337 B1). */
 function slotTimedOut(refusal: AgentResponse, kept: boolean): AgentResponse {
   return kept ? { ...refusal, error: `${refusal.error}; kept as a notice for its next run, do not send it again` } : refusal
@@ -1099,26 +1109,15 @@ export class AgentRegistry {
   readonly admission: AdmissionQueue
   private admissionTickets = new WeakMap<AgentTask, AdmissionTicket>()
   /**
-   * Voice chats a waiting question has claimed between its wait ending and
-   * the chat being marked running (the rate limiter awaits in between).
-   * Without the claim, two questions waiting on one chat could both see it
-   * free and run at once.
+   * Voice and phone chats a question has claimed between its admission and
+   * the chat being marked running. Without the claim, two questions waiting
+   * on one chat could both see it free and run at once.
    */
-  private voiceClaims = new Set<string>()
-  /** Claims whose run waits in the node queue for one of its agent's slots
-   *  (#3410): a live talk turn needs no slot, so it goes first. */
-  private parkedVoiceClaims = new Set<string>()
-  /** Voice chats a talk turn took past a parked claim, until the turn marks
-   *  the chat running: the parked run does not start beside it. */
-  private voiceJumps = new Set<string>()
+  private chatClaims = new Set<string>()
   /** Messages for a run already going in their chat (mid-turn.ts). */
   readonly midTurn = new MidTurnInbox()
   /** One run at a time per agent and owner's request (work-lane.ts). */
   private workLanes = new WorkLanes({ log: (line) => this.log(line) })
-  /** Runs waiting for a free slot before their home, by agent and home, in
-   *  the order they came (#2337 C2): only the first one goes when a slot
-   *  frees, so the 500 ms polls cannot reorder them. */
-  private slotLines = new Map<string, object[]>()
   /** Notices for an agent's next run (notices.ts, /send/agent notice:true). */
   readonly notices: AgentNotices
   /** Chat messages waiting for an agent paused by its monthly budget (#1162). */
@@ -1237,6 +1236,8 @@ export class AgentRegistry {
       Date.now,
       (req) => getProcessRegistry()?.closeIdle(req) ?? [],
     )
+    this.workLanes.onFree = () => this.admission.kick()
+    this.admission.times.history = (agentId) => readPastRuns(resolve(process.cwd(), TASK_HISTORY_DIR, this.safe(agentId)), runClassOfRecord)
 
     // Apply the claude-code fleet dispatch budget. See DaemonConfig.session
     // for the tuning knobs. Pools all claude-code agents under one counter
@@ -2610,23 +2611,6 @@ export class AgentRegistry {
 
   /** The answer for a run whose HTTP caller left before it got a slot
    *  (#822). Logged so the dropped request is visible on the node. */
-  /** Wait until no run holds or has claimed `chatId` (up to 25 min), then
-   *  claim it: the claim, or the response for a turn that will not run. */
-  private async waitForChat(agentId: string, channel: string, chatId: string, task?: AgentTask): Promise<string | AgentResponse> {
-    const start = Date.now()
-    const maxWaitMs = 25 * 60_000
-    const claim = `${agentId}\u0000${chatId}`
-    while (this.messageQueue.isBusy(agentId, channel, chatId) || this.voiceClaims.has(claim)) {
-      if (task?.callerSignal?.aborted) return this.callerGone(task, "chat wait")
-      if (Date.now() - start > maxWaitMs) {
-        return { content: "", error: `Agent "${agentId}" busy — ${channel} wait timed out after ${Math.round(maxWaitMs / 60000)}m` }
-      }
-      await new Promise((r) => setTimeout(r, 500))
-    }
-    this.voiceClaims.add(claim)
-    return claim
-  }
-
   private callerGone(task: AgentTask, during: string): AgentResponse {
     const reason = abortReason(task.callerSignal!).message
     this.log(`[${task.agentId}] caller gone during ${during} — not starting (${reason})`)
@@ -2730,7 +2714,8 @@ export class AgentRegistry {
     if (!structured && needsJobState(this.config.jobState, channel) && !task.jobStateAsk) {
       task = { ...task, message: JOB_STATE_RULE + task.message }
     }
-    if (task.freshSessionAt) {
+    // On a home it is decided once the run holds it (enterHeld).
+    if (task.freshSessionAt && !task.homeWait) {
       const { freshSessionAt, ...rest } = task
       task = { ...rest, freshSession: freshSessionAt() }
     }
@@ -2855,96 +2840,70 @@ export class AgentRegistry {
     if (notAdmitted) return notAdmitted
     const awaited = channel !== "gitlab" && channel !== "github" && !wokenJobId(task.context)
     const deadline = awaited ? start + (task.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS) : undefined
-    // Wait for a slot before taking the lease (#2337), so holding it means
-    // running on the home now: a run still in the slot queue no longer
-    // spends the budget of the runs behind it. A forge comment queues at
-    // once when the slots are full, so it never waits here. Checked first
-    // without an await, so a run with a free slot joins the line in the
-    // order it came; one that finds others of its home already waiting
-    // joins the end of their line, even with a slot free (C2).
-    //
-    // The gap (C1): the slot is only looked at here, not taken. Another run
-    // can take it before this one reaches executeInternal; this one then
-    // waits there for a slot with what is left of its budget, holding the
-    // lease. If that wait runs out too, the message is kept (below).
-    const agentState = this.agents.get(task.agentId)
-    const lineKey = `${task.agentId}\u0000${home}`
-    if (channel !== "gitlab" && channel !== "github" && agentState && (this.slotFull(agentState, task) || this.slotLines.has(lineKey))) {
-      const noSlot = await this.waitForFreeSlot(task, deadline ?? start + (task.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS), `${channel}:${chatId}`, lineKey)
-      if (noSlot) {
-        // Out of budget with no slot (#2337 B1): kept, like a home_busy
-        // refusal, so the hand-off is not lost.
-        if (!/slot wait timed out/.test(noSlot.error ?? "")) return noSlot
-        emitSignal({ kind: "home_busy", agentId: task.agentId, ref: home, detail: `${channel} refused: no slot within the wait budget, before the home` })
-        return slotTimedOut(noSlot, this.keepRefused(task, home, channel, chatId, "while every slot of yours was busy (slot wait timed out)"))
-      }
-    }
-    const entry = await this.workLanes.enterHome(task.agentId, home, {
-      deadline,
-      signal: task.callerSignal,
+    const def = this.agents.get(task.agentId)?.def
+    const limitMin = (typeof task.timeoutMinutes === "number" && task.timeoutMinutes > 0 ? task.timeoutMinutes : def?.maxExecutionMinutes ?? 20) + 5
+    let backstop: ReturnType<typeof setTimeout> | undefined
+    let longHold: ReturnType<typeof setTimeout> | undefined
+    let followUp: Promise<unknown> | undefined
+    // The wait is a line of the admission queue (#3288): the home is taken
+    // in the same step as the slot, so holding it means running on it now
+    // (#2337), and a run waiting for either spends nobody else's budget.
+    // The queue does not give the home back with the slot: it is kept here
+    // until the due-time ask ends, over every spawn of the run.
+    const homeWait = this.workLanes.homeWait(task.agentId, home, {
       source: `${channel}:${chatId}`,
       onWait: (h) => getEventBus().emit("task:joined", {
         agentId: task.agentId, home, holderId: h.holderId, ...(h.taskId ? { taskId: h.taskId } : {}),
         channel, chatId, at: new Date().toISOString(),
       }),
+      // A local lease row has no expiry (#2150 v3.2): say so once when one
+      // is held far past the run's limit (a stuck release), so a held home
+      // is never silent.
+      onHold: (entry) => {
+        longHold = setTimeout(() => {
+          if (this.workLanes.homeHolder(task.agentId, home)?.holderId !== entry.holderId) return
+          this.log(`[${task.agentId}] ${home}: lease ${entry.holderId} held ${2 * limitMin} min, twice the run limit; it ends only by release, the backstop or a restart`)
+        }, 2 * limitMin * 60_000)
+        ;(longHold as any).unref?.()
+      },
     })
-    if (isHomeRefusal(entry)) {
-      if (entry.refused === "caller_gone") return this.callerGone(task, `the wait for ${home}`)
-      const kept = this.keepRefused(task, home, channel, chatId)
-      return homeBusy(task.agentId, home, entry.taskId ?? entry.holderId, entry.waitedMs, kept)
-    }
-    // Let the run ahead finish its own wrap-up (a hand-off frees its
-    // session there) before this one reads which session to continue.
-    if (entry.waitedMs > 0) await new Promise((r) => setImmediate(r))
-    const def = this.agents.get(task.agentId)?.def
-    const limitMin = (typeof task.timeoutMinutes === "number" && task.timeoutMinutes > 0 ? task.timeoutMinutes : def?.maxExecutionMinutes ?? 20) + 5
-    let backstop: ReturnType<typeof setTimeout> | undefined
-    let followUp: Promise<unknown> | undefined
-    // A local lease row has no expiry (#2150 v3.2): say so once when one
-    // is held far past the run's limit (a wait before the run, or a stuck
-    // release), so a held home is never silent.
-    const longHold = setTimeout(() => {
-      if (this.workLanes.homeHolder(task.agentId, home)?.holderId !== entry.holderId) return
-      this.log(`[${task.agentId}] ${home}: lease ${entry.holderId} held ${2 * limitMin} min, twice the run limit; it ends only by release, the backstop or a restart`)
-    }, 2 * limitMin * 60_000)
-    ;(longHold as any).unref?.()
     // Armed on every spawn (the job-state and due-time asks too), and
     // stops the spawn that is live before the lease is freed.
     const onStart = (runId: string) => {
-      entry.setTaskId(runId)
-      if (backstop) clearTimeout(backstop)
-      backstop = setTimeout(() => this.leaseBackstop(task.agentId, home, runId, limitMin, entry), limitMin * 60_000)
-      ;(backstop as any).unref?.()
+      const entry = homeWait.entry
+      if (entry) {
+        entry.setTaskId(runId)
+        if (backstop) clearTimeout(backstop)
+        backstop = setTimeout(() => this.leaseBackstop(task.agentId, home, runId, limitMin, entry), limitMin * 60_000)
+        ;(backstop as any).unref?.()
+      }
       task.onStart?.(runId)
     }
     let response: AgentResponse = { content: "", error: "run did not end" }
-    let run = task
     try {
-      run = this.prepareRun({
-        ...task, admitted: true, leaseHome: home, onStart,
+      const run = this.prepareRun({
+        ...task, admitted: true, leaseHome: home, homeWait, onStart,
         ...(deadline !== undefined ? { leaseDeadline: deadline } : {}),
         onFollowUp: (p) => { followUp = p },
       })
-      if (entry.note) run = { ...run, message: entry.note + run.message }
       // No same-work offer from a home (#2891): a forge reply would post
       // the delivered text as a stray comment.
       response = await this.executeInLane(key, run, onDelta, onThinking, onEvent)
-      // The slot wait after the lane ran out: the lane wait used the budget
-      // up, or another run took the slot in the gap (C1). Kept either way.
-      if (response.errorKind === "agent_busy" && /slot wait timed out/.test(response.error ?? "")) {
-        emitSignal({ kind: "home_busy", agentId: task.agentId, ref: home, detail: `${channel} refused: no slot within the wait budget left after the lane` })
-        if (entry.waitedMs > 0) {
-          response = homeBusy(task.agentId, home, "a busy slot", Date.now() - start, this.keepRefused(task, home, channel, chatId))
-        } else {
-          response = slotTimedOut(response, this.keepRefused(task, home, channel, chatId, "while every slot of yours was busy (slot wait timed out)"))
-        }
+      // Out of budget (#2337 B1): the message is kept, so it is not lost.
+      const refusal = homeWait.refusal
+      if (refusal) {
+        response = homeBusy(task.agentId, home, refusal.by, refusal.waitedMs, this.keepRefused(task, home, channel, chatId))
+      } else if (response.errorKind === "agent_busy" && /slot wait timed out/.test(response.error ?? "")) {
+        emitSignal({ kind: "home_busy", agentId: task.agentId, ref: home, detail: `${channel} refused: no slot within the wait budget` })
+        response = slotTimedOut(response, this.keepRefused(task, home, channel, chatId, "while every slot of yours was busy (slot wait timed out)"))
       }
     } finally {
+      homeWait.leave()
       const queued = !!response.error && isQueued(response.error)
       const release = () => {
         if (backstop) clearTimeout(backstop)
-        clearTimeout(longHold)
-        entry.release({ text: response.error ? response.error : response.content ?? "", ok: !response.error, ran: !queued })
+        if (longHold) clearTimeout(longHold)
+        homeWait.entry?.release({ text: response.error ? response.error : response.content ?? "", ok: !response.error, ran: !queued })
       }
       if (followUp) void followUp.then(release, release)
       else release()
@@ -2952,38 +2911,121 @@ export class AgentRegistry {
     return response
   }
 
-  /** Wait until the agent has a free slot, up to `by` (epoch ms). The slot
-   *  is not taken here: the run takes it in executeInternal, so another
-   *  run can still take it first, and the run then waits there as before.
-   *  It goes in the line of `lineKey` (agent and home) and leaves only from
-   *  its front, so runs of one home go in the order they came (C2).
-   *  Null: a slot is free and this run is first in its line. */
-  private async waitForFreeSlot(task: AgentTask, by: number, chat: string, lineKey: string): Promise<AgentResponse | null> {
-    const state = this.agents.get(task.agentId)
-    if (!state) return null
-    const me = {}
-    const line = this.slotLines.get(lineKey) ?? []
-    line.push(me)
-    this.slotLines.set(lineKey, line)
-    try {
-      const waitMs = Math.max(0, by - Date.now())
-      const waitLabel = waitMs < 60_000 ? `${Math.max(1, Math.ceil(waitMs / 1000))}s` : `${Math.round(waitMs / 60_000)}m`
-      this.log(`[${task.agentId}] busy, waiting for a slot before its home (up to ${waitLabel}, ${line.length - 1} ahead on it) behind=${state.runningTasks.map((r) => r.id).join(",") || "-"} chat=${chat}`)
-      while (this.slotFull(state, task) || line[0] !== me) {
-        if (task.callerSignal?.aborted) return this.callerGone(task, "slot wait")
-        if (Date.now() >= by) {
-          this.log(`[${task.agentId}] slot wait timed out after ${waitLabel} chat=${chat} — message not run`)
-          return { content: "", error: `Agent "${task.agentId}" busy — slot wait timed out after ${waitLabel}`, errorKind: "agent_busy" }
-        }
-        await new Promise((r) => setTimeout(r, line[0] === me ? 500 : 100))
-      }
-      return null
-    } finally {
-      // Leaving is synchronous with the caller's enterHome (no await
-      // between), so the next in line cannot reach the home lease first.
-      line.splice(line.indexOf(me), 1)
-      if (line.length === 0) this.slotLines.delete(lineKey)
+  /** What GET /api/queue and `agentx queue` show: the admission queue, the
+   *  chat messages held behind a running turn, and a line per agent. */
+  queueSnapshot(): AdmissionSnapshot {
+    return this.admission.snapshot({ agentIds: Object.keys(this.config.agents ?? {}), messages: this.messageQueue.held() })
+  }
+
+  /** Lists a run the agent's rate limit holds; returns what removes it. */
+  private showRateWait(task: AgentTask, w: { channel: string; chatId: string; runClass: RunPriority; reason: string; until: number; dropAt: number }): () => void {
+    const person = personOfTurn(this.config.people, task.context as any)
+    const card = runCard(task, runPreview(task), this.config.people?.find((p) => p.id === person?.id)?.name)
+    return this.admission.showPending({
+      agentId: task.agentId, channel: w.channel, chatId: w.chatId, runClass: w.runClass, dropAt: w.dropAt,
+      label: card.headline, facts: () => card.facts,
+      wait: () => {
+        const left = Math.round((w.until - Date.now()) / 1000)
+        return { kind: "rate-limit", text: `${w.reason}, ${left > 0 ? `room in ~${left}s` : "next in turn"}` }
+      },
+    })
+  }
+
+  /** The home as a claim of the admission queue. The undo does nothing: the
+   *  claim is the last one taken, and executeOnHome gives the home back. */
+  private homeClaim(wait: HomeWait): AdmissionClaim {
+    return {
+      kind: "home",
+      check: () => {
+        const by = wait.check()
+        return by ? homeWaitReason(wait.home, by) : null
+      },
+      claim: () => { wait.claim(); return () => {} },
     }
+  }
+
+  /** The request's lane as a claim of the admission queue. Undone only while
+   *  the start can still fail: executeInLane gives a kept lane back. */
+  private requestClaim(wait: RequestWait): AdmissionClaim {
+    return {
+      kind: "request",
+      check: () => wait.check(),
+      claim: () => { wait.claim(); return () => wait.undo() },
+    }
+  }
+
+  /** What a run does once it holds its home and its request: both are kept
+   *  over its later spawns, it is told what the run before it said, and on a
+   *  home its session is decided now, not when it was sent. */
+  private enterHeld(task: AgentTask): void {
+    task.requestWait?.keep()
+    for (const entry of [task.homeWait?.entry, task.requestWait?.entry]) {
+      if (!entry?.note) continue
+      task.message = entry.note + task.message
+      entry.note = ""
+    }
+    if (task.homeWait?.entry && task.freshSessionAt) {
+      task.freshSession = task.freshSessionAt()
+      delete task.freshSessionAt
+    }
+  }
+
+  /** An attached session or another node may answer a run before it reaches
+   *  the admission queue: its request and its home are taken first, on their
+   *  own line there, so that answer is not given beside the run on them.
+   *  Null: held, or nobody else would answer. */
+  private async takeWorkFirst(task: AgentTask): Promise<AgentResponse | null> {
+    const home = task.homeWait?.entry ? undefined : task.homeWait
+    const request = task.requestWait?.entry ? undefined : task.requestWait
+    const state = this.agents.get(task.agentId)
+    if (!home && !request) return null
+    // An agent this node does not host is answered by a peer.
+    const elsewhere = !state || !!this.placedNodeOf(task)
+    if (!elsewhere && !getAttachRegistry().sessionFor(task.agentId)) return null
+    const { channel, chatId } = warmProcessChat(task.context)
+    // A forge comment is offered to the session with every slot taken.
+    const seat = home && !elsewhere && channel !== "gitlab" && channel !== "github" ? state : undefined
+    const from = Date.now()
+    const outcome = await this.admission.admit({
+      agentId: task.agentId, label: runCard(task, runPreview(task)).headline, channel, chatId,
+      ungated: true, dropAt: task.leaseDeadline ?? null, signal: task.callerSignal,
+      delivered: () => !!request?.delivered(),
+      claims: [
+        ...(seat ? [{
+          kind: "slot",
+          check: () => (this.slotFull(seat, task) ? { kind: "slot", text: "agent busy" } : null),
+          claim: () => () => {},
+        }] : []),
+        ...(request ? [this.requestClaim(request)] : []),
+        ...(home ? [this.homeClaim(home)] : []),
+      ],
+    })
+    if (outcome.ok) {
+      this.enterHeld(task)
+      outcome.ticket.release()
+      return null
+    }
+    if (outcome.reason === "delivered") return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
+    if (outcome.reason === "caller-gone") return this.callerGone(task, home?.check() ? `the wait for ${home.home}` : "the wait for its request")
+    if (outcome.reason === "timeout") return this.waitTimedOut(task, outcome.kind, waitLabelOf((task.leaseDeadline ?? from) - from))
+    if (outcome.reason === "closed") return { content: "", error: `Agent "${task.agentId}" not started: the daemon is restarting`, errorKind: "interrupted", queueClosed: true }
+    return { content: "", error: `Agent "${task.agentId}" not started: ${outcome.reason === "cancelled" ? "an operator cancelled its place in the queue" : "its start failed"}`, errorKind: outcome.reason === "cancelled" ? "interrupted" : "unknown" }
+  }
+
+  /** A run whose time to wait ended with its slot, its home or its chat
+   *  still taken. */
+  private waitTimedOut(task: AgentTask, kind: string | undefined, label: string): AgentResponse {
+    if (kind === "home" && task.homeWait) {
+      const { by, waitedMs } = task.homeWait.refuse()
+      return homeBusy(task.agentId, task.homeWait.home, by, waitedMs)
+    }
+    const { channel, chatId } = warmProcessChat(task.context)
+    if (kind === "chat") {
+      this.log(`[${task.agentId}] chat wait timed out after ${label} chat=${channel}:${chatId} — message not run`)
+      return { content: "", error: `Agent "${task.agentId}" busy — ${channel} wait timed out after ${label}` }
+    }
+    this.log(`[${task.agentId}] slot wait timed out after ${label} chat=${channel}:${chatId} — message not run`)
+    return { content: "", error: `Agent "${task.agentId}" busy — slot wait timed out after ${label}`, errorKind: "agent_busy" }
   }
 
   /** True when the agent has a free slot now (#3122): the hand-off queue
@@ -3064,26 +3106,38 @@ export class AgentRegistry {
     }
     // Same-work queue (#2891): while this waits for the run on the request,
     // that run is offered the message mid-turn. Read: this never runs.
+    // The wait is a line of the admission queue (#3288), taken there with
+    // the slot and kept until this run ends, over every spawn of it.
     let offered: string | undefined
-    const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal, {
+    const wait = this.workLanes.requestWait(task.agentId, key, {
+      rootId: currentRoot()?.rootId,
       chat: warmProcessChat(task.context),
-      onHeld: (holder) => { if (rawMessage) offered = this.offerToLaneHolder(task, key, holder, rawMessage) },
+      onHeld: (holder) => {
+        if (rawMessage) offered = this.offerToLaneHolder(task, key, holder, rawMessage)
+        // Read by that run: the wait ends now, not at the next look.
+        if (offered) this.midTurn.onTaken(offered, () => this.admission.kick())
+      },
       delivered: () => this.midTurn.isTaken(offered),
       withdraw: () => !!offered && this.midTurn.withdraw(offered),
     })
-    if (entry.delivered) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
+    task.requestWait = wait
     let response: AgentResponse = { content: "", error: "run did not end" }
-    let run = task
     const startedAt = Date.now()
     try {
-      run = entry.note ? { ...task, message: entry.note + task.message } : task
-      response = await this.runWithRecovery(run, onDelta, onThinking, onEvent)
+      response = await this.runWithRecovery(task, onDelta, onThinking, onEvent)
     } finally {
+      delete task.requestWait
       const queued = !!response.error && isQueued(response.error)
-      entry.release({ text: response.error ? response.error : response.content ?? "", ok: !response.error, ran: !queued })
+      wait.entry?.release({ text: response.error ? response.error : response.content ?? "", ok: !response.error, ran: !queued })
+      // It gave up waiting, but the run on the request read it after all:
+      // that run answers it, so the sender is not told it failed.
+      const read = wait.leave()
+      if (read && response.error && !response.parked) response = { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
     }
+    // Never on the request itself (refused, or read by the run on it).
+    if (!wait.entry) return response
     // Outside the finally: nothing here can change the lane's release.
-    this.queueRunSignals(run, response, startedAt)
+    this.queueRunSignals(task, response, startedAt)
     return response
   }
 
@@ -3439,6 +3493,9 @@ export class AgentRegistry {
     // cannot enforce it refuse, rather than run it with its usual tools.
     if (task.isolated) task.autonomy = "report"
 
+    const workRefused = await this.takeWorkFirst(task)
+    if (workRefused) return workRefused
+
     // An issue placed on another node (#2104) runs there, whatever started
     // the task: a channel message, a Hub turn, a cron, a workflow step.
     const placedRun = await this.runOnPlacedNode(task)
@@ -3534,10 +3591,6 @@ export class AgentRegistry {
 
     // Build session key for queue management
     const { channel: qChannel, chatId: qChatId } = warmProcessChat(task.context)
-    // Held from a voice wait ending until the chat is marked running.
-    let voiceClaim: string | undefined
-    // Set when a talk turn starts past a parked claim (#3410).
-    let voiceJump: string | undefined
     // A spoken question /ask runs in a phone conversation (#1455): waited
     // for like a voice turn, on its own chat, not behind the agent's slots.
     const spokenInApp = qChannel === "app" && task.context?.via === "voice"
@@ -3565,21 +3618,29 @@ export class AgentRegistry {
     // A run of this agent is already going in this chat: offer the message
     // to it as well, read after its next tool call (mid-turn.ts). It still
     // takes its usual way below; if the run takes it, it is not run again.
-    this.offerMidTurn(task, state, qChannel, qChatId)
+    // Not from a home (#2891): it waits for that run and runs after it. Nor
+    // behind a run on the same request: that run is offered it already.
+    const behindRequest = !!task.requestWait?.check()
+    if (!task.homeWait && !behindRequest) this.offerMidTurn(task, state, qChannel, qChatId)
 
-    // One turn at a time in a phone conversation: the dashboard keeps one
-    // per conversation for the phone, but a spoken question /ask runs in
-    // the same conversation (#1455) and the dashboard does not see it.
-    if (qChannel === "app") {
-      const waited = await this.waitForChat(task.agentId, qChannel, qChatId, task)
-      if (typeof waited !== "string") return waited
-      voiceClaim = waited
-    }
-    const dropVoiceClaim = () => {
-      if (voiceClaim) this.voiceClaims.delete(voiceClaim)
-      if (voiceJump) this.voiceJumps.delete(voiceJump)
-    }
-
+    // A run someone waits on (why each channel is here: the comment below)
+    // waits for its slot in the admission queue, until this budget ends.
+    // "voice" and a question spoken in the app: /ask waits on the answer to
+    // speak it, and has no adapter to re-route a queued reply to.
+    const callerWaits = qChannel === "api" || qChannel === "sensor" || qChannel === "app" || qChannel === "voice" || qChannel === "a2a" || qChannel === "mcp"
+      || qChannel === "reminder" || qChannel === "events" || qChannel === "guest" || qChannel === "sprint"
+      || restricted || !!wokenJobId(task.context) || awaitsSlot(task.context) || task.leaseDeadline !== undefined
+    // A forge comment on a held home, or a message behind a run on the same
+    // request, keeps its place in the queue though nobody waits on it.
+    const queueHere = callerWaits || behindRequest || !!task.homeWait?.check()
+    const slotWaitFrom = Date.now()
+    // A run on a home (#2084) has what its lane wait left of the budget.
+    const slotWaitMs = task.leaseDeadline !== undefined ? Math.max(0, task.leaseDeadline - slotWaitFrom) : task.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS
+    // A forge comment or a job's wake on a home has no caller waiting: it
+    // waits its turn however long it takes.
+    const waitsItsTurn = !!task.homeWait && task.leaseDeadline === undefined
+    const slotDropAt = callerWaits && !waitsItsTurn ? slotWaitFrom + slotWaitMs : null
+    const slotWaitLabel = waitLabelOf(slotWaitMs)
     if (this.slotFull(state, task)) {
       // Synchronous API callers (mesh /task, /ask, direct curl) can't observe
       // a queued result — the queue's flush callback re-routes via channels,
@@ -3610,40 +3671,10 @@ export class AgentRegistry {
       // A schedule's goal-check wake (#863, await-slot.ts) is awaited by the
       // goal check, which raises the card when the turn ends: queued, the
       // card would go up at once with no recommendation.
-      if (qChannel === "api" || qChannel === "sensor" || (qChannel === "app" && !spokenInApp) || qChannel === "a2a" || qChannel === "mcp" || qChannel === "reminder" || qChannel === "events" || qChannel === "guest" || qChannel === "sprint" || restricted || !!wokenJobId(task.context) || awaitsSlot(task.context) || task.leaseDeadline !== undefined) {
-        const start = Date.now()
-        // A run on a home (#2084) has what its lane wait left of the budget.
-        const maxWaitMs = task.leaseDeadline !== undefined ? Math.max(0, task.leaseDeadline - start) : task.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS
-        const pollIntervalMs = 500
-        // A wake with a deadline can wait well under a minute (#1596).
-        const waitLabel = maxWaitMs < 60_000 ? `${Math.max(1, Math.ceil(maxWaitMs / 1000))}s` : `${Math.round(maxWaitMs / 60000)}m`
-        if (this.slotFull(state, task)) {
-          this.log(`[${task.agentId}] busy, waiting for a slot (up to ${waitLabel}) behind=${state.runningTasks.map((r) => r.id).join(",") || "-"} chat=${qChannel}:${qChatId}`)
-        }
-        while (this.slotFull(state, task)) {
-          if (task.callerSignal?.aborted) { dropVoiceClaim(); return this.callerGone(task, "slot wait") }
-          if (Date.now() - start > maxWaitMs) {
-            dropVoiceClaim()
-            this.log(`[${task.agentId}] slot wait timed out after ${waitLabel} chat=${qChannel}:${qChatId} — message not run`)
-            return { content: "", error: `Agent "${task.agentId}" busy — slot wait timed out after ${waitLabel}`, errorKind: "agent_busy" }
-          }
-          await new Promise((r) => setTimeout(r, pollIntervalMs))
-        }
-        // Slot freed — fall through to normal execution path below.
-        if (Date.now() - start >= 60_000) {
-          this.log(`[${task.agentId}] slot free after ${Math.round((Date.now() - start) / 60000)}m wait chat=${qChannel}:${qChatId}`)
-        }
-      } else if (qChannel === "voice" || spokenInApp) {
-        // /ask waits on the answer to speak it, and "voice" has no adapter
-        // to re-route a queued reply to: queued, it was answered into
-        // nothing. Wait for the same voice chat instead, as the queue
-        // would — other work on the agent still runs alongside.
-        // A spoken question in a phone conversation holds its chat already.
-        if (!voiceClaim) {
-          const waited = await this.waitForChat(task.agentId, qChannel, qChatId)
-          if (typeof waited !== "string") return waited
-          voiceClaim = waited
-        }
+      if (queueHere) {
+        // The wait itself is in the admission queue below (#3288), up to
+        // slotDropAt: one line with every other wait, in one order.
+        this.log(`[${task.agentId}] busy, waiting for a slot (${slotDropAt === null ? "until its turn" : `up to ${slotWaitLabel}`}) behind=${state.runningTasks.map((r) => r.id).join(",") || "-"} chat=${qChannel}:${qChatId}`)
       } else {
         // Channel callers (telegram/gitlab/whatsapp/...) already ack'd the
         // user's message, so queueing is the right behavior — the flush
@@ -3692,60 +3723,52 @@ export class AgentRegistry {
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
+    const runClass = priorityOfTask(task)
+    const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
+    const rateDropAt = Date.now() + rateWaitMs
+    let hideRateWait = () => {}
     const rateResult = await this.rateLimiter.acquire(task.agentId, {
-      maxWaitMs: task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000,
+      maxWaitMs: rateWaitMs,
       limits: rateLimits,
       onWait: (reason, waitMs) => {
         this.log(`[${task.agentId}] ${reason} — queued, resumes in ~${Math.max(1, Math.round(waitMs / 1000))}s`)
+        // Not in line yet, but nobody should have to guess why it does not
+        // start (#3288): the queue view lists it.
+        hideRateWait = this.showRateWait(task, { channel: qChannel, chatId: qChatId, runClass, reason, until: Date.now() + waitMs, dropAt: rateDropAt })
       },
-    })
-    // The voice claim is kept through the node wait below and dropped only
-    // once the run holds its agent slot (or does not start), so a second
-    // question on the same voice chat cannot slip past while this one waits.
+    }).finally(() => hideRateWait())
     if (!rateResult.ok) {
-      dropVoiceClaim()
       this.log(`[${task.agentId}] ${rateResult.reason}`)
       return { content: "", error: rateResult.reason }
     }
     // The rate-limit wait above can be minutes long too. The token it
     // took is spent even though this run never starts; that is accepted,
     // since the next caller only waits one token interval longer.
-    if (task.callerSignal?.aborted) { dropVoiceClaim(); return this.callerGone(task, "rate-limit wait") }
+    if (task.callerSignal?.aborted) return this.callerGone(task, "rate-limit wait")
 
-    // The run this message waited behind took it mid-turn: its answer
-    // covers it, so it does not start a turn of its own.
-    if (this.midTurn.isTaken(task.midTurnId)) {
-      dropVoiceClaim()
-      this.log(`[${task.agentId}] message ${task.midTurnId} was read by the running turn; not run again chat=${qChannel}:${qChatId}`)
-      const spoken = qChannel === "voice" || spokenInApp
-      return { content: spoken ? DELIVERED_SPOKEN : DELIVERED_TEXT, midTurnDelivered: true }
-    }
-
-    // Node admission (#1521): wait for room on the node. The agent's slot is
-    // NOT held while waiting: the queue checks it (canStart) and takes it
-    // (onStart) in the same step as admission, so nothing can slip in
+    // Admission (#1521, #3288): one queue for the agent's slot and for room
+    // on the node. The slot is NOT held while waiting: the queue checks it
+    // and takes it in the same step as admission, so nothing can slip in
     // between, and a later, higher-priority message to the same agent still
     // reaches the queue instead of waiting behind this one. Tiers that start
-    // no local process are not gated. From admission to markRunning below
-    // nothing awaits.
+    // no local process wait for their slot only (ungated). From admission to
+    // markRunning below nothing awaits.
     const admissionSettings = this.admissionSettings()
-    if (admissionSettings.tiers.includes(state.def.tier)) {
+    {
       const person = personOfTurn(this.config.people, task.context as any)
-      const voiceKey = qChannel === "voice" ? `${task.agentId}\u0000${qChatId}` : null
-      // Whether the voice chat is free for this run. A talk turn goes past a
-      // run that holds the chat's claim but still waits for a slot (#3410:
-      // a delegation's answer to the voice chat waited 196 s for the agent's
-      // one slot, and the talk turn waited behind it); that run then waits
-      // for the talk turn to end, so two runs never share the chat.
-      const voiceChatFree = (): boolean => {
-        if (!voiceKey) return true
-        const busy = this.messageQueue.isBusy(task.agentId, qChannel, qChatId) || this.voiceJumps.has(voiceKey)
-        if (busy || voiceKey === voiceClaim) return !busy
-        if (!this.voiceClaims.has(voiceKey)) return true
-        return !!task.liveTalk && this.parkedVoiceClaims.has(voiceKey)
+      // One turn at a time in a voice chat and in a phone conversation: the
+      // dashboard keeps one per conversation for the phone, but a spoken
+      // question /ask runs in the same conversation (#1455) and the
+      // dashboard does not see it. A run that waits for a slot does not hold
+      // its chat, so a talk turn, which needs no slot, goes past it (#3410).
+      const chatKey = qChannel === "voice" || qChannel === "app" ? `${task.agentId}\u0000${qChatId}` : null
+      let chatClaimed = false
+      // Forgets what it dropped: called again, it must not take away a claim
+      // another run on the same chat took in between.
+      const dropChatClaim = () => {
+        if (chatClaimed && chatKey) this.chatClaims.delete(chatKey)
+        chatClaimed = false
       }
-      const parked = voiceKey && voiceClaim === voiceKey && !task.liveTalk ? voiceKey : null
-      if (parked) this.parkedVoiceClaims.add(parked)
       // What the Queue page says about it (#3267), built before the daemon's
       // notes are put in front of the message.
       const card = runCard(task, runPreview(task), this.config.people?.find((p) => p.id === person?.id)?.name)
@@ -3755,10 +3778,15 @@ export class AgentRegistry {
       // stored, and the next daemon starts it (admission/park.ts).
       const parkOrigin = this.parkHook ? parkableOrigin(this.originOf(task), { delegated, keepOnClose }) : null
       const queuedAt = Date.now()
+      const ungated = !admissionSettings.tiers.includes(state.def.tier)
+      // A spoken question no node limit applies to waits for its chat only:
+      // the person hears silence while the agent's other work goes on.
+      const besideOtherWork = (ungated || !admissionSettings.enabled) && (qChannel === "voice" || spokenInApp)
       let storedForRestart = false
       const outcome = await this.admission.admit({
         agentId: task.agentId,
         label: card.headline,
+        runClass,
         facts: () => ({ ...card.facts, runId: task.runningTaskId, step: this.planStepOf(state, task) }),
         channel: qChannel,
         chatId: qChatId,
@@ -3783,7 +3811,7 @@ export class AgentRegistry {
               id: `park-${queuedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
               agentId: task.agentId, channel: qChannel, chatId: qChatId,
               enqueuedAt: queuedAt, now: Date.now(), maxWaitMinutes: admissionSettings.maxWaitMinutes,
-              message: task.message, origin: parkOrigin,
+              message: task.message, origin: parkOrigin, dropAt: slotDropAt,
             })
             storedForRestart = !!row && !!this.parkHook?.(row)
             return storedForRestart
@@ -3795,26 +3823,66 @@ export class AgentRegistry {
         ...(task.onHeld && heldNoticeMsOf(task, admissionSettings) > 0
           ? { longWait: { afterMs: heldNoticeMsOf(task, admissionSettings), notify: task.onHeld } }
           : {}),
-        // One question at a time per voice chat: the claim is taken at
-        // admission, before any other entry of the same pass is checked,
-        // and held until this run marks the chat running.
-        canStart: () => !this.slotFull(state, task) && voiceChatFree(),
-        onStart: () => {
-          state.activeTasks++
-          if (task.liveTalk) state.liveTalks++
-          if (parked) this.parkedVoiceClaims.delete(parked)
-          if (voiceKey && !voiceClaim) {
-            // Only a talk turn past a parked claim finds the chat claimed here.
-            if (this.voiceClaims.has(voiceKey)) { voiceJump = voiceKey; this.voiceJumps.add(voiceKey) }
-            else { voiceClaim = voiceKey; this.voiceClaims.add(voiceKey) }
-          }
-        },
+        ungated,
+        dropAt: slotDropAt,
+        // The run this message waited behind took it mid-turn: its answer
+        // covers it, so it does not start a turn of its own.
+        delivered: () => this.midTurn.isTaken(task.midTurnId) || !!task.requestWait?.delivered(),
+        // Slot, chat, request, then home (#3288). The queue undoes a claim when a
+        // later one throws, and all of them when the ticket is released.
+        // The home is last: its claim has no undo, so nothing may fail after it.
+        claims: [
+          {
+            kind: "slot",
+            check: () => !besideOtherWork && this.slotFull(state, task)
+              ? { kind: "slot", text: "agent busy", behind: state.runningTasks.map((r) => r.id).join(",") || undefined }
+              : null,
+            claim: () => {
+              state.activeTasks++
+              if (task.liveTalk) state.liveTalks++
+              return () => {
+                state.activeTasks--
+                if (task.liveTalk) state.liveTalks--
+                this.applyPendingTier(state)
+              }
+            },
+          },
+          {
+            // One question at a time per voice chat: the claim is taken at
+            // admission, before any other entry of the same pass is checked,
+            // and held until this run marks the chat running.
+            kind: "chat",
+            check: () => chatKey && (this.messageQueue.isBusy(task.agentId, qChannel, qChatId) || this.chatClaims.has(chatKey))
+              ? { kind: "chat", text: "agent busy" }
+              : null,
+            claim: () => {
+              if (!chatKey) return () => {}
+              this.chatClaims.add(chatKey)
+              chatClaimed = true
+              return dropChatClaim
+            },
+          },
+          ...(task.requestWait ? [this.requestClaim(task.requestWait)] : []),
+          ...(task.homeWait ? [this.homeClaim(task.homeWait)] : []),
+        ],
         signal: task.callerSignal,
       })
-      if (parked) this.parkedVoiceClaims.delete(parked)
-      dropVoiceClaim()
+      dropChatClaim()
       if (!outcome.ok) {
-        if (outcome.reason === "caller-gone") return this.callerGone(task, "node queue")
+        if (outcome.reason === "caller-gone") {
+          return this.callerGone(task, this.slotFull(state, task) ? "slot wait"
+            : chatKey && this.messageQueue.isBusy(task.agentId, qChannel, qChatId) ? "chat wait"
+            : task.requestWait?.check() ? "the wait for its request"
+            : task.homeWait?.check() ? `the wait for ${task.homeWait.home}` : "node queue")
+        }
+        if (outcome.reason === "delivered") {
+          if (task.requestWait?.delivered()) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
+          this.log(`[${task.agentId}] message ${task.midTurnId} was read by the running turn; not run again chat=${qChannel}:${qChatId}`)
+          const spoken = qChannel === "voice" || spokenInApp
+          return { content: spoken ? DELIVERED_SPOKEN : DELIVERED_TEXT, midTurnDelivered: true }
+        }
+        // Past slotDropAt with its slot or its home still taken.
+        if (outcome.reason === "timeout" && outcome.kind) return this.waitTimedOut(task, outcome.kind, slotWaitLabel)
         if (outcome.reason === "cancelled") {
           return { content: "", error: `Agent "${task.agentId}" not started: an operator cancelled its place in the queue`, errorKind: "interrupted" }
         }
@@ -3829,26 +3897,31 @@ export class AgentRegistry {
             ...(storedForRestart ? { parked: true } : {}),
           }
         }
+        if (outcome.reason === "start-failed") {
+          return { content: "", error: `Agent "${task.agentId}" not started: its start failed`, errorKind: "unknown" }
+        }
         // Plain words only: this text can reach a thread everyone reads.
         // The queue has already logged the full reason with its numbers.
         return { content: "", error: waitRefusalText(outcome.blockedBy), errorKind: "no_room" }
       }
       this.admissionTickets.set(task, outcome.ticket)
-    } else {
-      dropVoiceClaim()
-      state.activeTasks++
-      if (task.liveTalk) state.liveTalks++
     }
 
     // A turn that went out of date while it waited for its lane or for
     // room on the node (#2966: a plan nudge ran 34 min after its request
     // was closed) gives its place back and does not start.
     if (this.isRunOutdated(task)) {
-      state.activeTasks--
-      if (task.liveTalk) state.liveTalks--
       this.admissionTickets.get(task)?.release()
       return { content: "", duration: 0 }
     }
+    // Paused while it waited, which on a busy home can be long.
+    const heldSince = holdMessage(holdsRoot(), task.agentId)
+    if (heldSince) {
+      this.log(`[${task.agentId}] refused — put on hold while it waited`)
+      this.admissionTickets.get(task)?.release()
+      return { content: "", error: heldSince, errorKind: "agent_held" }
+    }
+    this.enterHeld(task)
 
     // A flushed queued message that waited long enough for its subject to
     // change is told so (#282). Added here, when it really starts, and
@@ -4172,9 +4245,7 @@ export class AgentRegistry {
       this.runReleases.delete(runningTask.id)
       if (deadline) clearTimeout(deadline)
       clearPreSpawnDeadline()
-      state.activeTasks--
-      if (task.liveTalk) state.liveTalks--
-      this.applyPendingTier(state)
+      // Gives back the slot too (#3288): it is one of the ticket's claims.
       this.admissionTickets.get(task)?.release()
       // Remove this run from the running-tasks list.
       const idx = state.runningTasks.findIndex((r) => r.id === runningTask.id)
@@ -4213,6 +4284,7 @@ export class AgentRegistry {
           startedAt: runningTask.startedAt.toISOString(),
           endedAt: endedAt.toISOString(),
           durationMs: endedAt.getTime() - runningTask.startedAt.getTime(),
+          runClass,
           ok: !finalResponse?.error,
           error: finalResponse?.error,
           ...(this.stoppedRuns.has(runningTask.id) || finalResponse?.errorKind === "stopped"
@@ -6438,6 +6510,7 @@ export class AgentRegistry {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     const file = resolve(dir, `${this.safe(record.id)}.json`)
     writeFileSync(file, JSON.stringify(record, null, 2), "utf-8")
+    this.admission.times.record(record.agentId, { id: record.id, runClass: runClassOfRecord(record), ms: record.durationMs })
     this.sessionIndex?.note(record)
   }
 

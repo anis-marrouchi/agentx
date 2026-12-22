@@ -187,6 +187,15 @@ function checks(r: SensorReadings, l: SensorLines): LineCheck[] {
   return out
 }
 
+/** The queue line's reading: only runs this machine holds. A run behind its
+ *  own busy agent, home, request or rate limit waits its turn as it should
+ *  (#3288), however long that takes. */
+export function queueReading(waiting: ReadonlyArray<{ agentId: string; label: string; waitingSeconds: number; heldSeconds?: number; waits?: readonly unknown[]; blockedBy: string[] }>): NonNullable<SensorReadings["queue"]> {
+  const held = waiting.filter((w) => !w.waits?.length).map((w) => ({ ...w, seconds: w.heldSeconds ?? w.waitingSeconds })).sort((a, b) => b.seconds - a.seconds)
+  const oldest = held[0]
+  return { waiting: held.length, oldestSeconds: oldest?.seconds ?? 0, ...(oldest ? { label: `${oldest.agentId}: ${oldest.label}`, blockedBy: oldest.blockedBy } : {}) }
+}
+
 /** One round of every line: the events to send and the new state. */
 export function senseAll(r: SensorReadings, lines: SensorLines, prev: SensorState, now: number): { emits: SensorEmit[]; state: SensorState } {
   const state: SensorState = { ...prev }

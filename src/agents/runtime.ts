@@ -6,6 +6,7 @@ import { codexProcessPool, CodexUnavailable } from "./codex-process"
 import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, agyQuotaError, agyRetryAt, buildAgyArgs } from "./antigravity-cli"
 import { agyModelProblem } from "./antigravity-guard"
 import { redactSecrets } from "./memory-trust"
+import type { HomeWait, RequestWait } from "./work-lane"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
 import { mkdtempSync, readFileSync, rmSync } from "fs"
@@ -243,6 +244,10 @@ export interface AgentTask {
    *  before the lane. `onFollowUp` gets the due-time ask that runs after
    *  the answer, so the lease is kept until it ends. Internal. */
   leaseHome?: string
+  /** Its place on that home: taken in the admission queue, with the slot. */
+  homeWait?: HomeWait
+  /** Its place behind another run on the same request, taken the same way. */
+  requestWait?: RequestWait
   leaseDeadline?: number
   admitted?: boolean
   onFollowUp?: (p: Promise<unknown>) => void

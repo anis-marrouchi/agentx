@@ -11,7 +11,8 @@ import { CoordLeaseStore, GUEST_LEASE_TTL_MS, type LeaseClaim } from "../src/coo
 import { COORD_PREFIX, handleCoordVerb, type CoordVerbDeps } from "../src/coord/guest-verbs"
 import { explainAccess } from "../src/coord/explain"
 import { WorkLanes, leaseHomeOfText, type HomeEntry } from "../src/agents/work-lane"
-import { crowdedHome, type HomeActor } from "../src/a2a/home-owner"
+import { ClaimTaken } from "../src/admission/queue"
+import { crowdedHome,type HomeActor } from "../src/a2a/home-owner"
 import type { GuestGrant } from "../src/guests/store"
 
 const R1 = "req-01M9DR9BNWW3KAAGM471PKQS61"
@@ -126,55 +127,70 @@ describe("coord_leases: the row", () => {
   })
 })
 
-describe("enterHome with the row", () => {
+describe("homeWait with the row", () => {
   function lanes(t: { now: number }) {
-    const l = new WorkLanes({ now: () => t.now, sleep: async (ms) => { t.now += ms }, log: (x) => logs.push(x) })
+    const l = new WorkLanes({ now: () => t.now, log: (x) => logs.push(x) })
     l.setLeaseRows(leases, "mac")
     return l
   }
+  function hold(l: WorkLanes): HomeEntry {
+    const w = l.homeWait("coder", HOME)
+    expect(w.check()).toBeNull()
+    w.claim()
+    return w.entry!
+  }
 
-  it("a local run writes its row and frees it on release; the task id lands on the row", async () => {
+  it("a local run writes its row and frees it on release; the task id lands on the row", () => {
     const t = { now }
     const l = lanes(t)
-    const e = await l.enterHome("coder", HOME) as HomeEntry
+    const e = hold(l)
     e.setTaskId("task-1")
     expect(leases.holder(HOME, "coder", t.now)).toMatchObject({ leaseId: e.holderId, holderKind: "local", taskId: "task-1", expiresAt: null })
     e.release({ text: "ok", ok: true })
     expect(leases.row(HOME, "coder")).toBeNull()
   })
 
-  it("the second run of the same agent waits in line for the first", async () => {
-    const l = new WorkLanes({ log: (x) => logs.push(x) })
-    l.setLeaseRows(leases, "mac")
-    const a = await l.enterHome("coder", HOME) as HomeEntry
-    let entered = false
-    const b = l.enterHome("coder", HOME).then((e) => { entered = true; return e as HomeEntry })
-    await new Promise((r) => setTimeout(r, 20))
-    expect(entered).toBe(false)
+  it("the second run of the same agent waits for the first, then takes the row", async () => {
+    const l = lanes({ now })
+    const a = hold(l)
+    expect(l.homeWait("coder", HOME).check()).toMatchObject({ holderId: a.holderId })
     a.release({ text: "done", ok: true })
-    const second = await b
-    expect(leases.holder(HOME, "coder", Date.now())?.leaseId).toBe(second.holderId)
-    second.release({ text: "done", ok: true })
+    await new Promise((r) => setImmediate(r))
+    expect(leases.holder(HOME, "coder", now)).toBeNull()
+    const second = hold(l)
+    expect(leases.holder(HOME, "coder", now)?.leaseId).toBe(second.holderId)
   })
 
-  it("a local run waits for a guest's row and is refused home_busy at its deadline, the guest named", async () => {
+  it("a claim on a guest's row says it is taken, and the guest stays named past the re-read", () => {
     leases.acquire({ ...guestClaim("coder", "glease-a", "g_1", now + GUEST_LEASE_TTL_MS), taskId: `${R1}#1` }, now)
     const t = { now }
-    const r = await lanes(t).enterHome("coder", HOME, { deadline: now + 3000 })
-    expect(r).toMatchObject({ refused: "home_busy", holderId: "glease-a", taskId: `${R1}#1` })
+    const w = lanes(t).homeWait("coder", HOME)
+    let thrown: unknown
+    try { w.claim() } catch (e) { thrown = e }
+    expect(thrown).toBeInstanceOf(ClaimTaken)
+    expect((thrown as ClaimTaken).wait).toMatchObject({ kind: "home", behind: `${R1}#1` })
+    expect(w.entry).toBeUndefined()
+    t.now += 3000
+    expect(w.check()).toMatchObject({ holderId: "glease-a", taskId: `${R1}#1` })
+    expect(w.refuse()).toEqual({ by: `${R1}#1`, waitedMs: 3000 })
   })
 
-  it("a local run takes the home once the guest's row expires", async () => {
+  it("a local run takes the home once the guest's row expires", () => {
     leases.acquire(guestClaim("coder", "glease-a", "g_1", now + 2500), now)
     const t = { now }
-    const e = await lanes(t).enterHome("coder", HOME) as HomeEntry
-    expect(t.now).toBeGreaterThan(now + 2500)
-    expect(leases.holder(HOME, "coder", t.now)?.leaseId).toBe(e.holderId)
+    const w = lanes(t).homeWait("coder", HOME)
+    expect(() => w.claim()).toThrow(ClaimTaken)
+    t.now += 1500
+    expect(w.check()).not.toBeNull()
+    t.now += 1500
+    expect(w.check()).toBeNull()
+    w.claim()
+    expect(leases.holder(HOME, "coder", t.now)?.leaseId).toBe(w.entry!.holderId)
   })
 
-  it("a leftover local row of this node (no run of this process) is freed and taken", async () => {
+  it("a leftover local row of this node (no run of this process) is freed and taken", () => {
     leases.acquire(local("coder", "lease-old"), now)
-    const e = await lanes({ now }).enterHome("coder", HOME) as HomeEntry
+    const e = hold(lanes({ now }))
     expect(leases.holder(HOME, "coder", now)?.leaseId).toBe(e.holderId)
     expect(logs.some((x) => x.includes("lease-old") && x.includes("freed"))).toBe(true)
   })
@@ -182,7 +198,7 @@ describe("enterHome with the row", () => {
   it("a database error does not stop the run: the home is held in this process", async () => {
     const l = new WorkLanes({ log: (x) => logs.push(x) })
     l.setLeaseRows({ acquire: () => { throw new Error("disk") }, release: () => false, setTask: () => {}, holder: () => null }, "mac")
-    const e = await l.enterHome("coder", HOME) as HomeEntry
+    const e = hold(l)
     expect(l.homeHolder("coder", HOME)).toMatchObject({ holderId: e.holderId, kind: "local" })
     expect(logs.some((x) => x.includes("held in this process only"))).toBe(true)
     e.release({ text: "", ok: true })

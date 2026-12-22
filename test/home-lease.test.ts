@@ -16,8 +16,9 @@ vi.mock("../src/agents/request-planner", async (importOriginal) => {
   }
 })
 
-import { WorkLanes, isHomeRefusal, leaseHomeOf, MESH_TASK_WAIT_MS, SAME_WORK_MARKER, type HomeEntry } from "../src/agents/work-lane"
+import { WorkLanes, leaseHomeOf, MESH_TASK_WAIT_MS, SAME_WORK_MARKER, type HomeEntry } from "../src/agents/work-lane"
 import { AgentRegistry } from "../src/agents/registry"
+import { getAttachRegistry } from "../src/attach"
 import type { AgentTask } from "../src/agents/runtime"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { workflowAgents } from "../src/daemon/workflow-agents"
@@ -45,69 +46,80 @@ describe("leaseHomeOf", () => {
 })
 
 describe("WorkLanes home lease", () => {
-  it("serves waiters first in, first out, and tells each what the run before it said", async () => {
+  const hold = (lanes: WorkLanes, agent = "coder", home = H): HomeEntry => {
+    const w = lanes.homeWait(agent, home)
+    expect(w.check()).toBeNull()
+    w.claim()
+    return w.entry!
+  }
+
+  it("keeps a waiter out until the holder has wrapped up, then tells it what that run said", async () => {
     const lanes = new WorkLanes()
-    const first = await lanes.enterHome("coder", H) as HomeEntry
-    const order: string[] = []
-    const b = lanes.enterHome("coder", H, { source: "b" }).then((e) => { order.push("b"); return e as HomeEntry })
-    await tick(5)
-    const c = lanes.enterHome("coder", H, { source: "c" }).then((e) => { order.push("c"); return e as HomeEntry })
-    await tick()
-    expect(order).toEqual([])
-    expect(lanes.homeWaiting("coder", H)).toBe(2)
+    const freed = vi.fn()
+    lanes.onFree = freed
+    const joined = vi.fn()
+    const first = hold(lanes)
+    first.setTaskId("task-1")
+    const b = lanes.homeWait("coder", H, { source: "b", onWait: joined })
+    expect(b.check()).toMatchObject({ name: "task-1", state: "running" })
+    b.check()
+    expect(joined).toHaveBeenCalledTimes(1)
+    expect(lanes.homeWaiting("coder", H)).toBe(1)
     first.release({ text: "Opened MR !5.", ok: true })
-    const eb = await b
-    expect(eb.note).toContain(SAME_WORK_MARKER)
-    expect(eb.note).toContain("Opened MR !5.")
-    expect(await quick(c)).toBe(false)
-    eb.release({ text: "ok", ok: true })
-    await c
-    expect(order).toEqual(["b", "c"])
+    // The run before it is still ending in this tick.
+    expect(b.check()).not.toBeNull()
+    expect(freed).not.toHaveBeenCalled()
+    await new Promise((r) => setImmediate(r))
+    expect(freed).toHaveBeenCalledTimes(1)
+    expect(b.check()).toBeNull()
+    b.claim()
+    expect(lanes.homeWaiting("coder", H)).toBe(0)
+    expect(b.entry!.note).toContain(SAME_WORK_MARKER)
+    expect(b.entry!.note).toContain("Opened MR !5.")
+    // The run that holds it never waits on itself.
+    expect(b.check()).toBeNull()
+    const held = b.entry
+    b.claim()
+    expect(b.entry).toBe(held)
   })
 
-  it("has no same-root skip and lets other agents and other homes through", async () => {
+  it("gives no note to a run that did not wait", async () => {
     const lanes = new WorkLanes()
-    const held = await lanes.enterHome("coder", H) as HomeEntry
-    expect(await quick(lanes.enterHome("reviewer", H))).toBe(true)
-    expect(await quick(lanes.enterHome("coder", "noqta/agentx#1"))).toBe(true)
-    const again = lanes.enterHome("coder", H)
-    expect(await quick(again)).toBe(false)
-    held.release({ text: "", ok: true })
-    expect(isHomeRefusal(await again)).toBe(false)
+    hold(lanes).release({ text: "Opened MR !5.", ok: true })
+    await new Promise((r) => setImmediate(r))
+    expect(hold(lanes).note).toBe("")
   })
 
-  it("refuses a waiter past its deadline (home_busy) and it never runs", async () => {
+  it("has no same-root skip and lets other agents and other homes through", () => {
+    const lanes = new WorkLanes()
+    hold(lanes)
+    hold(lanes, "reviewer")
+    hold(lanes, "coder", "noqta/agentx#1")
+    expect(lanes.homeWait("coder", H).check()).toMatchObject({ state: "not started yet" })
+  })
+
+  it("says who held the home when a waiter is refused, and stops counting it", () => {
     let t = 0
-    const lanes = new WorkLanes({ now: () => t, sleep: async () => { t += 60_000 } })
-    const held = await lanes.enterHome("coder", H) as HomeEntry
-    held.setTaskId("task-1")
-    const r = await lanes.enterHome("coder", H, { deadline: 5 * 60_000 })
-    expect(isHomeRefusal(r)).toBe(true)
-    expect(r).toMatchObject({ refused: "home_busy", taskId: "task-1" })
+    const logs: string[] = []
+    const lanes = new WorkLanes({ now: () => t, log: (x) => logs.push(x) })
+    hold(lanes).setTaskId("task-1")
+    const w = lanes.homeWait("coder", H)
+    w.check()
+    t = 5 * 60_000
+    expect(w.refuse()).toEqual({ by: "task-1", waitedMs: 5 * 60_000 })
+    w.leave()
+    w.leave()
     expect(lanes.homeWaiting("coder", H)).toBe(0)
     expect(lanes.homeHolder("coder", H)?.taskId).toBe("task-1")
-  })
-
-  it("drops a waiter whose caller left; its retry runs once, after the holder", async () => {
-    const lanes = new WorkLanes()
-    const held = await lanes.enterHome("coder", H) as HomeEntry
-    const ac = new AbortController()
-    const gone = lanes.enterHome("coder", H, { signal: ac.signal })
-    await tick()
-    ac.abort()
-    expect(await gone).toMatchObject({ refused: "caller_gone" })
-    const retry = lanes.enterHome("coder", H)
-    held.release({ text: "", ok: true })
-    const e = await retry
-    expect(isHomeRefusal(e)).toBe(false)
-    expect(lanes.homeWaiting("coder", H)).toBe(0)
+    expect(logs.some((x) => /still held by task-1 \(running\) after 300s; refused \(home_busy\), not run/.test(x))).toBe(true)
   })
 
   it("frees the lease once however often it is released", async () => {
     const lanes = new WorkLanes()
-    const a = await lanes.enterHome("coder", H) as HomeEntry
+    const a = hold(lanes)
     a.release({ text: "", ok: true })
-    const b = await lanes.enterHome("coder", H) as HomeEntry
+    await new Promise((r) => setImmediate(r))
+    const b = hold(lanes)
     a.release({ text: "", ok: true })
     expect(lanes.homeHolder("coder", H)?.holderId).toBe(b.holderId)
     b.release({ text: "", ok: true })
@@ -305,7 +317,6 @@ describe("one run per agent and home, in the registry", () => {
     const secondId = await second.started
     r.cancelRunningTask(secondId, "done")
     await second.run
-    expect((r as any).slotLines.size).toBe(0)
   }, 15_000)
 
   it("#2337 C1: a run whose free slot is taken in the gap waits after the lease, and is kept if that wait runs out", async () => {
@@ -367,6 +378,62 @@ describe("one run per agent and home, in the registry", () => {
     await busy.run
     expect(r.hasFreeSlot("coder")).toBe(true)
     expect(r.hasFreeSlot("nobody")).toBe(false)
+  }, 15_000)
+
+  it("#3288: one line in the queue names the slot and the home a run waits for", async () => {
+    const { r } = registry(1)
+    const waiting = () => (r as any).admission.snapshot().waiting
+    const holder = start(r, a2a("a2a:pm:coder:1", H))
+    const holderId = await holder.started
+    const next = start(r, a2a("a2a:pm:coder:2", H), { slotWaitMs: 10_000 })
+    await tick(100)
+    expect(waiting()).toHaveLength(1)
+    expect(waiting()[0].waits.map((w: any) => w.kind)).toEqual(["slot", "home"])
+    expect(waiting()[0].waits[1]).toMatchObject({ text: `home ${H} busy`, behind: holderId })
+    expect(waiting()[0].dropAt).not.toBeNull()
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    const id = await next.started
+    expect(waiting()).toEqual([])
+    r.cancelRunningTask(id, "done")
+    await next.run
+  }, 15_000)
+
+  it("#3288: a forge comment on a held home waits its turn with no deadline", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1", H))
+    const holderId = await holder.started
+    const forge = start(r, { channel: "github", chatId: "noqta/agentx:issue:2084", home: H })
+    await tick(100)
+    const [entry] = (r as any).admission.snapshot().waiting
+    expect(entry).toMatchObject({ channel: "github", dropAt: null })
+    expect(forge.didStart()).toBe(false)
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    r.cancelRunningTask(await forge.started, "done")
+    await forge.run
+  }, 15_000)
+
+  it("#3288: an attached session is not offered a message while another run is on its home", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1", H))
+    const holderId = await holder.started
+    const reg = getAttachRegistry()
+    const session = vi.spyOn(reg, "sessionFor").mockReturnValue({ sessionId: "sess-1" } as any)
+    const offer = vi.spyOn(reg, "offer").mockReturnValue(Promise.resolve({ kind: "answered", text: "did it", sessionId: "sess-1" }) as any)
+    try {
+      const next = start(r, a2a("a2a:pm:coder:2", H), { slotWaitMs: 10_000 })
+      await tick(200)
+      expect(offer).not.toHaveBeenCalled()
+      r.cancelRunningTask(holderId, "done")
+      await holder.run
+      expect((await next.run).content).toMatch(/^did it/)
+      expect(offer).toHaveBeenCalledTimes(1)
+      expect((r as any).workLanes.homeHolder("coder", H)).toBeNull()
+    } finally {
+      session.mockRestore()
+      offer.mockRestore()
+    }
   }, 15_000)
 
   it("a caller that leaves while waiting is dropped and never runs", async () => {
@@ -511,6 +578,54 @@ describe("same-work queue (#2891)", () => {
     expect(h.midTurnDelivered).toBeFalsy()
     expect(forge.didStart() && homed.didStart()).toBe(true)
   }, 20_000)
+
+  it("#3288: the wait is a line of the queue, holds no slot, and the lane is kept until the run ends", async () => {
+    const { r, tasks } = registry(2)
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const second = start(r, a2a("a2a:reviewer:coder:2"), { message: `also ${REQ}` })
+    await tick(200)
+    const [line] = r.admission.snapshot().waiting
+    expect(line.waits).toEqual([expect.objectContaining({ kind: "request", behind: "a2a:a2a:pm:coder:1", goesAhead: true })])
+    // The waiter spends none of the agent's two slots.
+    const other = start(r, a2a("a2a:qa:coder:3"), { message: "something else" })
+    r.cancelRunningTask(await other.started, "done")
+    await other.run
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    const secondId = await second.started
+    const third = start(r, a2a("a2a:qa:coder:4"), { message: `and ${REQ}` })
+    await tick(300)
+    expect(third.didStart()).toBe(false)
+    r.cancelRunningTask(secondId, "done")
+    await second.run
+    r.cancelRunningTask(await third.started, "done")
+    await third.run
+    expect(tasks).toHaveLength(4)
+    expect((r as any).workLanes.held("coder", REQ)).toBe(false)
+  }, 20_000)
+
+  it("#3288: an attached session is not offered a message while another run is on its request", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const reg = getAttachRegistry()
+    const session = vi.spyOn(reg, "sessionFor").mockReturnValue({ sessionId: "sess-1" } as any)
+    const offer = vi.spyOn(reg, "offer").mockReturnValue(Promise.resolve({ kind: "answered", text: "did it", sessionId: "sess-1" }) as any)
+    try {
+      const next = start(r, a2a("a2a:pm:coder:2"), { message: `also ${REQ}` })
+      await tick(200)
+      expect(offer).not.toHaveBeenCalled()
+      r.cancelRunningTask(holderId, "done")
+      await holder.run
+      expect((await next.run).content).toMatch(/^did it/)
+      expect(offer).toHaveBeenCalledTimes(1)
+      expect((r as any).workLanes.held("coder", REQ)).toBe(false)
+    } finally {
+      session.mockRestore()
+      offer.mockRestore()
+    }
+  }, 15_000)
 })
 
 describe("workflow nodes through the real wrapper", () => {

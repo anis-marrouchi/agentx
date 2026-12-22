@@ -26,10 +26,14 @@ export interface DirectOrigin {
   context?: Record<string, unknown>
   model?: string
   autonomy?: string
+  /** Only on a run parked while it waited (#3288): what is left of its wait. */
+  slotWaitMs?: number
 }
 
 export interface MeshOrigin {
   kind: "mesh"
+  /** As on DirectOrigin. */
+  slotWaitMs?: number
   /** Node that received the message and forwarded it; absent from older
    *  senders, in which case any healthy peer hosting the channel is used. */
   node?: string
@@ -44,6 +48,14 @@ export interface MeshOrigin {
 }
 
 export type RunOrigin = RouterOrigin | MeshOrigin | DirectOrigin
+
+/** The origin and slot wait to start a stored run with. The wait left is
+ *  taken off the origin: once the run starts, a later resume of it must get
+ *  a full wait again. */
+export function originToStart<T extends MeshOrigin | DirectOrigin>(origin: T): { origin: T; slotWaitMs?: number } {
+  const { slotWaitMs, ...rest } = origin
+  return { origin: rest as T, ...(typeof slotWaitMs === "number" && slotWaitMs > 0 ? { slotWaitMs } : {}) }
+}
 
 /** Marks a turn the resume step itself starts on a calling agent (a notice
  *  or a re-run's answer). Such a turn is never "delivered" again. */
