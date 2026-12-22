@@ -1457,6 +1457,13 @@ export class AgentRegistry {
     this.precedentBrief = fn
   }
 
+  /** Where a hand-off's or an issue's work really stands (#3727). */
+  private resumeBrief?: (input: { agentId: string; channel: string; chatId: string; text: string; home?: unknown }, resumed: boolean) => Promise<string | undefined>
+
+  setResumeBrief(fn: AgentRegistry["resumeBrief"]): void {
+    this.resumeBrief = fn
+  }
+
   /** Where an issue's runs go (#2104 B1): the placement store and a
    *  request's home. Read at the start of every execute. */
   setPlacements(deps: RunNodeDeps): void {
@@ -5475,6 +5482,13 @@ export class AgentRegistry {
       if (turnBlocks.skipped.includes("memory")) memoryFacts = []
       if (turnBlocks.skipped.includes("job-state")) task.message = task.message.replace(JOB_STATE_RULE, "")
     }
+    // Where this work really stands (#3727). In a resumed session too, when
+    // it is about another issue than last time: the service keeps count.
+    // Read here, after the last place that may drop the session.
+    const resumeBrief = task.talkOnly || isStructuredOutput
+      ? undefined
+      : await this.resumeBrief?.({ agentId: task.agentId, channel, chatId, text: task.requestText?.trim() || task.message || "", home: task.context?.home }, Boolean(resumeSessionId))
+
     const contextInput: ContextInput = {
       channel,
       chatId,
@@ -5530,6 +5544,7 @@ export class AgentRegistry {
       rotationMemo,
       ownerDecisions,
       precedents,
+      resumeBrief,
       rulesBlock: runRules.block,
       // Checked here, after the planner may have dropped the session.
       eventDigest: !resumeSessionId ? buildEventDigest(task.agentId, this.config.agents[task.agentId]?.subscriptions ?? state.def.subscriptions) : undefined,

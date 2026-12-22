@@ -101,6 +101,7 @@ const groups = [
     { text: "Send coding tasks to Claude cloud sessions", link: "/jobs/cloud-sessions" },
     { text: "Have a second agent review pull requests", link: "/jobs/review-gate" },
     { text: "Show agents what was already decided", link: "/jobs/precedent-cards" },
+    { text: "Start work from where it really stands", link: "/jobs/resume-brief" },
     { text: "Let agents merge only edge changes", link: "/jobs/merge-policy" },
     { text: "Have a second agent write tests from the issue", link: "/jobs/spec-tests" },
     { text: "Give each coding task its own worktree", link: "/jobs/task-worktrees" },
