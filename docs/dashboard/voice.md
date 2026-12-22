@@ -1517,7 +1517,7 @@ Some rules always apply:
 - Selected words are read back before they change. If the selection is not the words asked for, or cannot be read, nothing is replaced or deleted.
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
 - A shortcut that leaves the app in front happens only after you said yes: switching apps (⌘Tab), Spotlight (⌘Space), hide (⌘H), minimise (⌘M), quit (⌘Q), Force Quit, Mission Control, Show Desktop, Spaces (Control with an arrow) and Globe (fn) with a letter. Live lessons never press these. A hover also stays off the screen corners, so it cannot set off a hot corner.
-- Keys are written for a US or ABC keyboard layout. With another layout, such as French, some letters and punctuation press a different key.
+- Shortcuts follow the keyboard layout in use, so ⌘Z is undo on a French keyboard too. Keys held down with `down` go by their place on a US keyboard, because games read W, A, S and D that way.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - When several things on screen have the same words, for example **See more** under each post of a feed, the agent does not guess which one to click or type into. It looks again and names the one it means by its place on the screen.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
