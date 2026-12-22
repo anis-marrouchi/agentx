@@ -350,7 +350,8 @@ final class Hands {
         post: { [unowned self] i, down, mods, _ in log.append("\(down ? "down" : "up") \(i.name)\(mods.isEmpty ? "" : " [\(mods.joined(separator: "+"))]")\(i.pid.map { " @\($0)" } ?? "")") },
         move: { [unowned self] _, dx, dy, button, _ in moved.x += dx; moved.y += dy; if let button { log.append("drag \(button)") } },
         front: { [unowned self] in front }, now: { [unowned self] in t })
-    func run(_ seconds: TimeInterval) { for _ in 0..<Int((seconds / 0.008).rounded()) { t += 0.008; held.tick() } }
+    var said: [String] = []
+    func run(_ seconds: TimeInterval) { for _ in 0..<Int((seconds / 0.008).rounded()) { t += 0.008; if let why = held.tick() { said.append(why) } } }
     func take() -> [String] { defer { log = [] }; return log }
 }
 
@@ -404,6 +405,7 @@ do {
     _ = h.held.down([.key("w")], asOf: h.held.stops); _ = h.take()
     h.front = 8; h.run(0.1)
     check(h.take() == ["up w"], "another app in front: let go")
+    check(h.said == ["the time limit", "another app came to the front"], "each is told to the daemon, once: \(h.said)")
     check(h.held.releaseAll(also: [.key("d"), .button("left")]) == ["d", "left"] && h.take() == ["up left", "up d"],
           "what an earlier helper left down comes up too")
 }

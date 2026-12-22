@@ -145,19 +145,21 @@ final class Held {
         }
     }
 
-    /// Called every few milliseconds while something is held.
-    func tick() {
+    /// Called every few milliseconds while something is held. When it let go
+    /// of everything, why.
+    @discardableResult
+    func tick() -> String? {
         locked {
-            guard !inputs.isEmpty || steering else { return }
+            guard !inputs.isEmpty || steering else { return nil }
             let t = now()
-            if t >= until { releaseAll(); return }
+            if t >= until { releaseAll(); return "the time limit" }
             if t - looked >= Held.frontEvery {
                 looked = t
                 // Another app came forward, maybe a private one: what is
                 // held was meant for the app it started in.
-                if front() != home { releaseAll(); return }
+                if front() != home { releaseAll(); return "another app came to the front" }
             }
-            guard steering else { return }
+            guard steering else { return nil }
             // By the clock, so a late tick does not slow the turn.
             let dt = min(0.1, t - ticked)
             ticked = t
@@ -165,6 +167,7 @@ final class Held {
             let dx = x.rounded(.towardZero), dy = y.rounded(.towardZero)
             rest = (x - dx, y - dy)
             if dx != 0 || dy != 0 { move(nil, dx, dy, button, mods) }
+            return nil
         }
     }
 

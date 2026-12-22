@@ -26,6 +26,7 @@ import { providerKey } from "@/voice/providers/keys"
 import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
+import type { HeldVoice } from "@/daemon/held-input"
 import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
@@ -252,6 +253,8 @@ export function liveSessionFactory(o: {
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   /** A short screen command done at once, with no agent run (#3410). */
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  /** Keys and mouse held on this screen (#3718), let go on "stop" and at a talk's end. */
+  held?: HeldVoice
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
   memory?: (agent: string, query: string) => string
   /** The voice's words for the agent's running hand-over (#3565). */
@@ -297,7 +300,7 @@ export function liveSessionFactory(o: {
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
-      name, ...(o.records ? { records: o.records } : {}),
+      name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -591,6 +594,7 @@ export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => 
 function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
   log: (line: string) => void; keyOf?: KeyOf
   caption?: CaptionRuns
+  held?: HeldVoice
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }): CaptionSession | { refuse: string } {
   if (!o.caption) return { refuse: "Caption mode is not available on this daemon." }
@@ -598,7 +602,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   if ("refuse" in ears) return ears
   const hear = hearOf(cfg)
   return new CaptionSession(socket, {
-    agent, ...o.caption,
+    agent, ...o.caption, ...(o.held ? { held: o.held } : {}),
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
     endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
@@ -616,6 +620,7 @@ const queuedCaptionInstant = (instant: NonNullable<CaptionDeps["instant"]>, agen
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   records?: TalkRecordStore
+  held?: HeldVoice
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
@@ -629,7 +634,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const hear = hearOf(cfg)
   const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io, transcribe,
+    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     // "Invite Nadia" said in the talk (#2979): agents of this node only.

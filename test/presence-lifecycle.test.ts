@@ -287,6 +287,22 @@ describe("PresenceOverlay process", () => {
     expect(JSON.parse(readFileSync(got, "utf8").trim())).toEqual({ cmd: "guard", esc: true, mouse: false })
   })
 
+  it("Esc twice stops what an agent holds with no lesson running (#3718)", () => {
+    let gesture = (_by: "esc" | "mouse") => {}
+    const guards: unknown[] = []
+    const how: string[] = []
+    const host = new PresenceHost(() => agents, () => {}, {
+      overlay: () => ({ moveTo() {}, say() {}, clear() {}, park() {}, close() {}, guard: (on) => { guards.push(on) }, onStop: (fn) => { gesture = fn } }),
+      onStop: (h) => how.push(h),
+    })
+    host.holding("secretary-agent", true)
+    gesture("esc")
+    host.holding("secretary-agent", false)
+    expect(guards).toEqual([{ esc: true, mouse: false }, { esc: false, mouse: false }])
+    expect(how).toEqual(["Esc twice"])
+    host.close()
+  })
+
   it("a lesson whose overlay is closed on screen ends (#1493)", () => {
     let dismiss = () => {}
     const host = new PresenceHost(() => agents, () => {}, {

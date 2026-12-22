@@ -304,12 +304,16 @@ enum Press {
         var last = Date()
         let out = FileHandle.standardOutput
         let write = DispatchQueue(label: "tn.acme.agentx.serve.out")
+        func say(_ line: [String: Any]) {
+            let d = (try? JSONSerialization.data(withJSONObject: line)) ?? Data()
+            write.sync { try? out.write(contentsOf: d + Data([0x0A])) }
+        }
         func answer(_ reply: [String: Any], _ id: Any) {
             var reply = reply
             reply["id"] = id
-            let d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
-            write.sync { try? out.write(contentsOf: d + Data([0x0A])) }
+            say(reply)
         }
+        HeldInput.onLetGo = { say(["event": "released", "why": $0]) }
         // Verbs run here, one at a time and in order. The reader stays free,
         // so a stop never waits behind the verb that is running.
         let verbs = DispatchQueue(label: "tn.acme.agentx.serve.verbs", qos: .userInteractive)
@@ -332,7 +336,7 @@ enum Press {
             let orphaned = getppid() == 1 || (parent.map { kill($0, 0) != 0 && errno == ESRCH } ?? false)
             if orphaned || (idle > 0 && Date().timeIntervalSince(last) > idle) { HeldInput.leave() }
         }
-        write.sync { try? out.write(contentsOf: Data(#"{"event":"ready"}"#.utf8) + Data([0x0A])) }
+        say(["event": "ready"])
         app.run()
     }
 

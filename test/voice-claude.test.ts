@@ -667,6 +667,23 @@ describe("ClaudeVoiceSession", () => {
       expect(heard()).toBe(1)
     })
 
+    it("stop lets go of held keys at the quick pause, and so does the end of the talk (#3718)", async () => {
+      const letGo: unknown[][] = []
+      const held = { active: true, heard() {}, release: async (...a: unknown[]) => { letGo.push(a); return { released: ["w"], error: null } } }
+      const { s, orb } = session({
+        endpointer: { endMs: 2_000, quickPauseMs: 100 }, transcribe: async () => "Stop.", instant: async () => null,
+        held: held as ClaudeVoiceDeps["held"],
+      })
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
+      await until(() => letGo.length > 0)
+      // The full pause has not passed: it did not wait for the turn's end.
+      expect(letGo[0][0]).toBe("stop said")
+      expect(letGo[0][1]).toBeTypeOf("number")
+      s.stop("close_requested")
+      expect(letGo.at(-1)).toEqual(["the talk ended"])
+    })
+
     it("typing waits for the normal pause, and uses the quick pause's words", async () => {
       const { s, orb, pressed, heard } = quick("Type hello world.")
       await s.start()

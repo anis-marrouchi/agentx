@@ -25,6 +25,7 @@ import { randomUUID } from "crypto"
 import { Endpointer, wavOf, type EndpointerOptions } from "./endpointer"
 import { isLiveNoise } from "../noise"
 import { isStop } from "../talk"
+import type { HeldVoice } from "@/daemon/held-input"
 import type { Utterance } from "../speaker"
 import type { TeachEvent } from "../live-teach"
 import type { OrbSocket } from "./session"
@@ -59,6 +60,8 @@ export interface CaptionDeps {
   log: (line: string) => void
   endpointer?: EndpointerOptions
   now?: () => number
+  /** Keys and mouse held on this screen (#3718): "stop" and the end let go. */
+  held?: HeldVoice
 }
 
 /** The panel's own limit (annotate.ts slices at 200). */
@@ -107,6 +110,8 @@ export class CaptionSession {
   stop(reason: string): void {
     if (this.ended) return
     this.ended = true
+    // First: nobody is left to say stop (#3718).
+    void this.d.held?.release("the talk ended")
     for (const ac of this.hearing) ac.abort()
     this.hearing.clear()
     this.lesson?.stop("talk ended")
@@ -143,6 +148,10 @@ export class CaptionSession {
   /** One final transcript: to the running loop, else an instant command, else a new loop. */
   async handle(words: string, endAt: number, heardMs: number): Promise<void> {
     this.heard = words
+    const holding = !!this.d.held?.active
+    const speechEnd = endAt - this.ep.endMs
+    if (isStop(words)) void this.d.held?.release("stop said", speechEnd)
+    else this.d.held?.heard(this.d.agent, speechEnd)
     this.show("…")
     // A loop under way takes the words: a yes to its question, "stop", or more to do.
     if (this.lesson && this.lesson.state !== "ended") {
@@ -151,7 +160,7 @@ export class CaptionSession {
       return
     }
     // "Stop" with nothing running starts nothing.
-    if (isStop(words)) { this.show("Nothing is running."); return }
+    if (isStop(words)) { this.show(holding ? "Stopped." : "Nothing is running."); return }
     const r = await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: words, error: String(e?.message ?? e) })) ?? null
     if (r) {
       const ms = this.now() - endAt

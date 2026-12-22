@@ -19,6 +19,9 @@ enum HeldInput {
         front: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         now: Press.clock)
 
+    /// Let go without being asked: `serve` tells the daemon.
+    static var onLetGo: (String) -> Void = { _ in }
+
     private static let ticks = DispatchQueue(label: "tn.acme.agentx.held", qos: .userInteractive)
     private static var timer: DispatchSourceTimer?
 
@@ -29,7 +32,7 @@ enum HeldInput {
             let t = DispatchSource.makeTimerSource(flags: .strict, queue: ticks)
             t.schedule(deadline: .now(), repeating: 0.008, leeway: .nanoseconds(0))
             t.setEventHandler {
-                held.tick()
+                if let why = held.tick() { onLetGo(why) }
                 if !held.active { timer?.cancel(); timer = nil }
             }
             timer = t
