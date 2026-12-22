@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
 import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd, gameOver, stepEffect, teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
-import { dialogIn } from "../src/voice/live-teach-screen"
+import { dialogIn } from "../src/computer-use/candidates"
 import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"

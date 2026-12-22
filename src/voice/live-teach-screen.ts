@@ -7,23 +7,8 @@ import { openOnScreen, scrollArgv, type HelperReply } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
-import type { RawElement } from "@/computer-use/candidates"
+import { dialogIn } from "@/computer-use/candidates"
 import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
-
-
-const DIALOG_SUBROLE = /^AX(System|Application)?(Alert)?Dialog$/
-
-/** The open dialog or sheet, by its title or its first words: a macOS sheet
- *  or alert, or a web page's own dialog. The last one is the one on top. */
-export function dialogIn(elements: RawElement[]): string | null {
-  const d = elements.filter((e) => e.role === "AXSheet" || DIALOG_SUBROLE.test(e.subrole ?? "")).at(-1)
-  if (!d) return null
-  const inside = new Set([d.id])
-  // A parent always comes before its children in a read.
-  for (const e of elements) if (inside.has(e.parent)) inside.add(e.id)
-  const words = elements.find((e) => inside.has(e.id) && e.role === "AXStaticText" && (e.label || e.value))
-  return (d.label || words?.label || words?.value || "A dialog").slice(0, 60)
-}
 
 export async function readScreenView(): Promise<ScreenView> {
   // A drawing app with a shape selected shows ~75 controls (colour, fill,
@@ -114,7 +99,7 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   if (quick && action === "click" && named && role?.startsWith("AX") && !button &&!(clicks && clicks > 1) && !modifiers?.length) {
     const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2))]
     const pressed = replyOf(await call(["press", ...at, "--settle", "0.1", "--expect", expect]))
-    if (!pressed.error) return { error: null, changed: changedOf(pressed.out) }
+    if (!pressed.error) return { error: null, changed: changedOf(pressed.out), via: "accessibility" }
     log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking with the pointer`)
   }
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]
@@ -128,7 +113,8 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
     ...(modifiers?.length ? ["--mod", modifiers.join("+")] : []),
   ]
   const clicked = replyOf(await call(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how]))
-  if (clicked.error || action === "click") return { error: clicked.error, changed: changedOf(clicked.out) }
+  if (clicked.error) return { error: clicked.error, changed: changedOf(clicked.out) }
+  if (action === "click") return { error: null, changed: changedOf(clicked.out), via: "pointer" }
   return { error: await run(["type", "--text", text ?? ""]) }
 }
 

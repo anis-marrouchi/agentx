@@ -378,7 +378,7 @@ import { heldInput } from "@/daemon/held-input"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
-import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
+import { macHitTest, macFieldText, macSelectedText, macZoom } from "@/computer-use/text"
 import { macMenu } from "@/computer-use/menu"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -2062,7 +2062,7 @@ export class AgentXDaemon {
         drag: macDrag, path: macPath, capture: macCapture, grid: macGrid, mask: maskShot, remove: removeQuietly,
       } : undefined,
       text: process.platform === "darwin" ? {
-        zoom: macZoom, selected: macSelectedText,
+        zoom: macZoom, selected: macSelectedText, field: macFieldText,
         typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
         under: (p) => macHitTest(p, HELPER),
       } : undefined,
