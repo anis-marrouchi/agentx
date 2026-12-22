@@ -123,6 +123,10 @@ export interface AgentTask {
   /** What the person typed, when `message` wraps it in a prompt of the
    *  caller's own. The requests record keeps this text (#401). */
   requestText?: string
+  /** The words the person typed or said in this turn, alone, kept so an
+   *  answer they gave can be proved later (#3727). Set only where a person
+   *  writes or speaks: a run with none proves nothing. */
+  ownerWords?: string
   /** Cacheable text delivered to Claude via --append-system-prompt. Typically
    *  agent.systemPrompt + SOUL/IDENTITY/AGENTS.md. Passing stable content
    *  here (instead of in the user-message body) keeps it inside Claude's

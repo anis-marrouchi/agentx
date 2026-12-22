@@ -40,6 +40,10 @@ export function githubReader(tokenFor: (repo: string) => Promise<string | undefi
     if (item.pull_request) changes.unshift(changeOf(item, project))
     const links = sources.filter((i) => !i.pull_request && repoOf(i).toLowerCase() === project.toLowerCase())
       .map((i) => ({ number: i.number as number, change: false }))
-    return { ref, title: item.title ?? "", url: item.html_url ?? "", comments, changes, links }
+    const between = last - 1 - pages.length
+    return {
+      ref, title: item.title ?? "", url: item.html_url ?? "", comments, changes, links,
+      ...(between > 0 ? { skipped: `${between} middle page${between > 1 ? "s" : ""} of its history, about ${between * 100} entries` } : {}),
+    }
   }
 }

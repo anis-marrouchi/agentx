@@ -49,6 +49,8 @@ The GitHub channel must be set up for these repositories: AgentX uses its token 
 | `precedents.briefs` | `true` | Adds the matching cards to new briefs. |
 | `precedents.resume` | `true` | Starts a hand-off or issue work with [where that work stands](/jobs/resume-brief). |
 
+To record which exact version of a design you approved, see [Record which version you approved](/jobs/work-versions).
+
 ## Commands
 
 All are run **in a terminal**, in the install folder.

@@ -3,6 +3,7 @@ import type { AgentRegistry } from "@/agents/registry"
 import { createPrecedentGitHub } from "@/precedents/github"
 import { PrecedentService, type PrecedentSettings } from "@/precedents/service"
 import { PrecedentStore } from "@/precedents/store"
+import { WorkVersionStore } from "@/precedents/work-versions"
 import type { RequestStore } from "@/requests/store"
 
 // --- Precedent cards in the daemon (#2619) ---
@@ -15,7 +16,7 @@ import type { RequestStore } from "@/requests/store"
 const FIRST_SWEEP_MS = 60_000
 const SWEEP_EVERY_MS = 24 * 3_600_000
 
-export interface AttachedPrecedents { service: PrecedentService; stop: () => void }
+export interface AttachedPrecedents { service: PrecedentService; versions: WorkVersionStore; stop: () => void }
 
 export function attachPrecedents(opts: {
   db: Database.Database
@@ -43,6 +44,7 @@ export function attachPrecedents(opts: {
   daily.unref?.()
   return {
     service,
+    versions: new WorkVersionStore(opts.db),
     stop: () => {
       clearTimeout(first)
       clearInterval(daily)

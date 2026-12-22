@@ -2135,7 +2135,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     await s.start()
     talk(orb)
     await until(() => said.length === 1)
-    expect(opts).toEqual([undefined])
+    expect(opts).toEqual([{ words: "what is on my list" }])
     expect(work).toEqual([])
   })
 

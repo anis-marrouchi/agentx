@@ -67,6 +67,7 @@ it("GitHub: a long issue is read from its first and last pages", async () => {
   expect(r.comments.map((c) => c.text).sort()).toEqual(["c1", "c4", "c5"])
   expect(r.links).toEqual([{ number: 9, change: false }])
   expect(r.changes).toMatchObject([{ ref: "acme/app#10", state: "merged" }])
+  expect(r.skipped).toBe("2 middle pages of its history, about 200 entries")
 })
 
 it("daemon: the asking agent's own token reads GitLab, a listed repository goes to GitHub alone, and the setting turns it off", async () => {

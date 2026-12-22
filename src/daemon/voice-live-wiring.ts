@@ -419,6 +419,7 @@ export function claudeVoiceRuns(o: {
       const r = await o.registry.execute({
         ...start(agent, opts),
         message,
+        ownerWords: opts?.words,
         callerSignal: signal,
         keepProcessOnCancel: true,
         // The person is waiting on a live talk: its own lane, no wait for

@@ -34,6 +34,8 @@ export interface WorkRecord {
   changes: ResumeChange[]
   /** Linked issues of the same project, when they were asked for. */
   links: WorkRef[]
+  /** What of it was left out, in words: part of a very long history. */
+  skipped?: string
 }
 
 /** Reads one issue or change; throws when it cannot be read. `withLinks`:

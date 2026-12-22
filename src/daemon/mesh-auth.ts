@@ -79,6 +79,8 @@ export function isMeshGatedPath(path: string): boolean {
     path === "/screen" ||
     // A note is written in an agent's name into the owner's notes (#1062).
     path === "/native/notes" ||
+    // The owner's answer on a version is saved from an agent's turn (#3727).
+    path === "/versions" ||
     path === "/requests" || path.startsWith("/requests/") ||
     // The job ledger (#1861): every piece of assigned work, with who asked.
     path === "/jobs" || path.startsWith("/jobs/") ||
