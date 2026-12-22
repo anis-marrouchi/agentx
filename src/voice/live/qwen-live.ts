@@ -68,6 +68,9 @@ export interface QwenLiveEvents {
   /** A direct screen action (Gemini Live's screen tool, #3590): done on the
    *  Mac with no run; what to tell the voice once it returned. */
   screen?: (command: string) => Promise<string>
+  /** Whether handed-over work still runs, the session's own hand-overs
+   *  included (#3476): an empty task_news answer says so. */
+  working?: () => boolean
 }
 
 /** Why a session could not open, in words a person can act on. */

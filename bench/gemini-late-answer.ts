@@ -1,0 +1,115 @@
+/**
+ * A late answer on a real Gemini Live talk (#3476): the real LiveSession on
+ * the real service, with a scripted person (macOS `say`) and a scripted agent
+ * whose answer comes after --wait seconds. It prints the session's own log and
+ * what the voice said, each with its time in the talk.
+ *
+ *   GEMINI_API_KEY=… pnpm bench:voice:late
+ *   pnpm bench:voice:late --wait 60
+ *   pnpm bench:voice:late --no-call   # Gemini's own hand_over is closed at once,
+ *                                     # with "already running", as 0.482.2 did
+ *
+ * Without --no-call, the answer goes on Gemini's own open hand_over. With it,
+ * no call is open, so the session has to cue Gemini for the news.
+ *
+ * Each run is one session: Duplex bills $0.09 a minute, and the free tier
+ * allows 5 sessions a day.
+ */
+import { execFileSync } from "child_process"
+import { mkdtempSync, readFileSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { GEMINI_LIVE_DUPLEX_MODEL } from "../src/voice/live/gemini-live"
+import { defaultWs, type WsFactory } from "../src/voice/live/qwen-live"
+import { ALREADY_RUNNING, LiveSession, type OrbSocket } from "../src/voice/live/session"
+
+const CHUNK_MS = 100
+const IN_BYTES_PER_MS = 32 // 16 kHz PCM16 mono
+const AFTER_MS = 25_000// time the voice has to tell the answer
+const QUESTION = "How far is the recording on the old Mac now?"
+const ANSWER = "The recording stands at sixty-two percent, and the kangaroo scene is missing."
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** A phrase spoken by macOS `say`, as raw 16 kHz PCM16 (the WAV header dropped). */
+function spoken(text: string): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), "gemini-bench-"))
+  try {
+    const wav = join(dir, "q.wav")
+    execFileSync("say", ["-o", wav, "--file-format=WAVE", "--data-format=LEI16@16000", text])
+    const b = readFileSync(wav)
+    return b.subarray(b.indexOf("data") + 8)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) { console.error("Set GEMINI_API_KEY (a Google AI Studio key)."); process.exit(1) }
+  const at = args.indexOf("--wait")
+  const waitMs = (at >= 0 ? Number(args[at + 1]) : 30) * 1000
+  const noCall = args.includes("--no-call")
+  const question = spoken(QUESTION)
+
+  const t0 = Date.now()
+  const line = (l: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${l}`)
+
+  // The real socket, read on the way in: what the voice says, and which calls it makes.
+  let voice = ""
+  const modelIds = new Set<string>()
+  const flush = () => { if (voice.trim()) line(`VOICE: ${voice.trim()}`); voice = "" }
+  const ws: WsFactory = (url, headers) => {
+    const real = defaultWs(url, headers)
+    let handler: typeof real.onmessage = null
+    real.onmessage = (ev: any) => {
+      let e: any
+      // Gemini's frames come as bytes.
+      try { e = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString()) } catch { /* not JSON: the client reads it */ }
+      // Gemini names whose words they are on the start event only.
+      if (e?.event_type === "output.transcript.start" && e.source === "model") modelIds.add(e.transcript_id)
+      if (e?.event_type === "output.transcript.delta" && modelIds.has(e.transcript_id) && e.transcription_type === "final") {
+        voice += e.text
+        if (/[.?!]\s*$/.test(voice)) flush()
+      }
+      if (e?.event_type === "function_call") {
+        const close = noCall && e.name === "hand_over"
+        line(`GEMINI CALLS ${e.name} (${e.call_id})${close ? ", closed at once by --no-call" : ""}`)
+        if (close) {
+          real.send(JSON.stringify({ event_type: "function_result", call_id: e.call_id, name: e.name, is_error: false, result: ALREADY_RUNNING }))
+          return
+        }
+      }
+      handler?.call(real, ev)
+    }
+    return new Proxy(real, {
+      get: (o: any, k) => { const v = o[k]; return typeof v === "function" ? v.bind(o) : v },
+      set: (o: any, k, v) => { if (k === "onmessage") handler = v; else o[k] = v; return true },
+    })
+  }
+
+  const on: Record<string, Function[]> = {}
+  const orb: OrbSocket = { send: () => {}, close: () => {}, on: (e: string, fn: Function) => { (on[e] ??= []).push(fn) } }
+  const s = new LiveSession(orb, {
+    agent: "coder", gemini: { apiKey, model: GEMINI_LIVE_DUPLEX_MODEL }, ws,
+    usage: { record: () => {} } as any, log: line,
+    ask: async () => { line("AGENT starts the work"); await sleep(waitMs); line("AGENT answers"); return ANSWER },
+  })
+  if (!await s.start()) process.exit(1)
+
+  // The microphone: the question, then silence, in real time.
+  const step = CHUNK_MS * IN_BYTES_PER_MS
+  const quiet = Buffer.alloc(step)
+  const until = Date.now() + question.length / IN_BYTES_PER_MS + waitMs + AFTER_MS
+  line(`PERSON: ${QUESTION}`)
+  for (let i = 0, next = Date.now(); Date.now() < until; i += step) {
+    const pcm = i < question.length ? question.subarray(i, i + step) : quiet
+    for (const fn of on.message ?? []) fn(pcm, true)
+    next += CHUNK_MS
+    await sleep(Math.max(0, next - Date.now()))
+  }
+  flush()
+  for (const fn of on.close ?? []) fn()
+  await sleep(500)
+  process.exit(0)
+}
+
+main().catch((e) => { console.error(e?.message ?? e); process.exit(1) })

@@ -335,6 +335,13 @@ const LOG_WORDS_MAX = 300
 export const wheelTimings = (wordsAt: number, wheelAt: number): string =>
   !wheelAt ? "" : wordsAt ? `, wheel turned ${wheelAt - wordsAt}ms after the last words` : ", wheel turned"
 
+/** A part of an answer on its way: ready, then sent to the voice (`sentAt`;
+ *  on Gemini it can wait for a call to go on, #3476), then voiced. */
+interface Unvoiced {
+  task: string; readyAt: number; sentAt?: number; words: Set<string>; content: string; said: string
+  started?: boolean; why?: string
+}
+
 /** Parts kept for the voiced log (#3620). */
 const UNVOICED_KEPT = 20
 const COMMON = new Set(["that", "this", "with", "from", "have", "were", "will", "your", "what", "they", "there", "their", "about", "into", "been", "then", "than", "them", "just", "also", "result", "work"])
@@ -355,6 +362,11 @@ export function voices(part: Set<string>, said: string): boolean {
   for (const w of part) if (heard.has(w) && ++n >= Math.min(3, part.size)) return true
   return false
 }
+
+/** The voice's words without its "still checking" sentences: filler does not
+ *  count as telling the answer (#3476). */
+const withoutClaims = (said: string): string =>
+  (said.match(/[^.!?…]+[.!?…]*/g) ?? []).filter((x) => !claimOnly(x.trim())).join(" ")
 
 const clipLog = (s: string): string => {
   const t = s.replace(/\s+/g, " ").trim()
@@ -439,6 +451,11 @@ export class LiveSession {
     /** Gemini's screen call answers with it, so it is not told again as news. */
     byTool?: boolean
   } | null = null
+  /** Gemini's own hand_over call of words a guard task already runs, by that
+   *  task: it stays open and ends with the task's answer (#3476). Duplex
+   *  takes a result only on an open call; live-ab8430e8 closed it with
+   *  "already running" and the answer then waited 80 s for a task_news call. */
+  private tied = new Map<string, string>()
   /** Qwen handed over words we have not heard yet: when (#3740). */
   private owedAt = 0
   /** The voice's words since its last break: what it says before the
@@ -486,7 +503,7 @@ export class LiveSession {
   private heldDone: Array<(sent: boolean) => void> = []
   /** Parts sent and not yet voiced, for the latency log: voiced only when the
    *  voice's words carry the part's words, not when it next makes a sound (#3620). */
-  private unvoiced: Array<{ task: string; sentAt: number; words: Set<string>; content: string; said: string; started?: boolean; why?: string }> = []
+  private unvoiced: Unvoiced[] = []
   /** Qwen: checks that the voice took up the last part sent (#3740). */
   private unsaidTimer: ReturnType<typeof setTimeout> | null = null
   private readonly now: () => number
@@ -555,7 +572,7 @@ export class LiveSession {
         const claim = standIn || taken ? "" : this.claimBefore()
         if (!taken && (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply()))) { this.ask = ""; this.reply = claim; this.replyOpen = !!claim; this.delegated = false }
         // What the voice had not begun to say gives way to the new words (#3740).
-        if (!standIn && !taken) for (const u of this.unvoiced) if (!u.started) u.why ??= "the person spoke before the voice said it"
+        if (!standIn && !taken) for (const u of this.unvoiced) if (u.sentAt !== undefined && !u.started) u.why ??= "the person spoke before the voice said it"
         if (!standIn) { if (!taken) { this.told = false; this.guarded = null }; this.clearClaim(); this.personOn = false }
         if (!taken) this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
@@ -616,6 +633,12 @@ export class LiveSession {
           this.handed--
           this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
           if (dup.answer !== undefined) dup.byTool = true
+          if (this.q instanceof GeminiLive) {
+            // Still running: the call stays open for its answer.
+            if (dup.answer === undefined && !this.tied.has(dup.id)) { this.tied.set(dup.id, t.id); return }
+            // Done, and its answer still waits to be asked for: it goes on this call.
+            if (dup.answer !== undefined && this.q.sendWaiting(t.id, dup.id)) return
+          }
           this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
           return
         }
@@ -636,6 +659,7 @@ export class LiveSession {
       closed: (reason) => this.end(reason, true),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
       screen: (command) => this.screenTool(command),
+      working: () => this.liveTasks() > 0,
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
     if (d.ear && d.instant) this.ear = new SideEar(d.ear, wavOf,
@@ -1075,9 +1099,14 @@ export class LiveSession {
     if (mine) mine.done = done
     const said = await done
     if (said === null) { this.queueTask(id, message); return }
-    if (tellMs && !mine?.byTool) await new Promise((r) => { setTimeout(r, tellMs).unref?.() })
+    const open = this.tied.get(id)
+    if (tellMs && !mine?.byTool && !open) await new Promise((r) => { setTimeout(r, tellMs).unref?.() })
     // The voice's own call took this result as its answer: not told twice.
-    if (mine?.byTool) return
+    if (mine?.byTool) {
+      this.tied.delete(id)
+      if (open && !this.ended) this.toQwen(open, ALREADY_ANSWERED + said, true)
+      return
+    }
     if (!this.ended) this.toQwen(id, said, true)
   }
 
@@ -1185,7 +1214,7 @@ export class LiveSession {
     this.parts = this.parts.filter((p) => {
       if (!gone.has(p.task)) return true
       // A hand_over call's answer still goes, as the stop.
-      if (p.asResult && !p.task.startsWith(GUARD_TASK)) { p.content = STOPPED_RESULT; return true }
+      if (p.asResult && this.hasCall(p.task)) { p.content = STOPPED_RESULT; return true }
       parts++
       p.done?.(false)
       return false
@@ -1198,6 +1227,11 @@ export class LiveSession {
     this.guarded = { id, answer: STOPPED_SAID }
     this.d.log(`[voice-live] ${this.id} stop heard: task ${id} by ${by} stopped ${ids.length} task(s) (${ids.join(", ")}) ${this.now() - this.lastHeardAt}ms after the last words, dropped ${parts} part(s) and ${steps} step(s): ${clipLog(words)}`)
     return STOPPED_SAID
+  }
+
+  /** The task has a hand_over call of the voice to answer: its own, or one tied to it. */
+  private hasCall(task: string): boolean {
+    return !task.startsWith(GUARD_TASK) || this.tied.has(task)
   }
 
   /** When the person's last words ended, by the microphone when it heard them. */
@@ -1286,7 +1320,7 @@ export class LiveSession {
     let outcome: string
     const stopped = () => this.stopped.has(id)
     // A hand_over call is answered even when its work never started.
-    const sayStopped = () => { if (first && !id.startsWith(GUARD_TASK) && !this.ended) this.toQwen(id, STOPPED_RESULT, true) }
+    const sayStopped = () => { if (first && this.hasCall(id) && !this.ended) this.toQwen(id, STOPPED_RESULT, true) }
     if (ac.signal.aborted) {
       if (stopped()) { sayStopped(); await this.outbox; this.stopped.delete(id); this.d.log(`[voice-live] ${this.id} task ${id} stopped by the person before it started`) }
       this.tasks.delete(id); this.taskGone()
@@ -1481,20 +1515,40 @@ export class LiveSession {
           sent.push(next.done)
           content += " " + (more.startsWith(MORE_PREFIX) ? more.slice(MORE_PREFIX.length) : more)
         }
+        // Ready is not sent: Gemini may get it only later (#3476).
+        const asked = keyWords(this.askedIn.get(p.task)?.asked ?? "")
+        const all = keyWords(content)
+        // Words of the question are in the voice's filler too: they prove nothing.
+        const own = new Set([...all].filter((w) => !asked.has(w)))
+        const part: Unvoiced = { task: p.task, readyAt: this.now(), words: own.size ? own : all, content, said: "" }
+        this.unvoiced.push(part)
+        if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
         let answered = false
-        if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
-        else if (p.asResult) answered = this.q.sendResult(p.task, content) === true
-        // Qwen can stay silent on commentary; a failure must be said (#3740).
-        else if (p.failed) this.q.sendText(content)
-        else this.q.sendCommentary(content)
+        if (this.q instanceof GeminiLive) {
+          const got = () => {
+            part.sentAt = this.now()
+            this.d.log(`[voice-live] ${this.id} task ${p.task} delivered to Gemini ${part.sentAt - part.readyAt}ms after its answer was ready`)
+          }
+          const call = p.asResult ? this.tied.get(p.task) ?? (p.task.startsWith(GUARD_TASK) ? undefined : p.task) : undefined
+          this.d.log(`[voice-live] ${this.id} task ${p.task} answer ready (${content.length} chars), queued for Gemini ${call ? `on its open call ${call}` : "as news"}`)
+          if (p.asResult) this.tied.delete(p.task)
+          if (call) answered = this.q.sendResult(call, content, got)
+          else if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content, got, p.task)
+          else this.q.sendCommentary(content, got, p.task)
+        } else {
+          part.sentAt = part.readyAt
+          if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
+          else if (p.asResult) this.q.sendResult(p.task, content)
+          // Qwen can stay silent on commentary; a failure must be said (#3740).
+          else if (p.failed) this.q.sendText(content)
+          else this.q.sendCommentary(content)
+        }
         // While the person has the floor Gemini holds it: not said yet.
         for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
         // Held is not told: the voice has not got it yet (#3666). The
         // answer of a call made after the hold began is not held.
         if (!this.holdFrom || answered) this.told = true
         this.partSentAt = this.now()
-        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt, words: keyWords(content), content, said: "" })
-        if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
         if (!("ownsFloor" in this.q)) {
           this.armUnsaid(p.task, this.partSentAt)
           if (p.failed) this.failure = { task: p.task, content, said: "" }
@@ -1582,9 +1636,9 @@ export class LiveSession {
 
   /** The voice starts saying something: log how long the person waited. */
   private voiceStarts(at: number): void {
-    const sent = this.unvoiced.find((u) => !u.started)
+    const sent = this.unvoiced.find((u) => u.sentAt !== undefined && !u.started)
     // The voice made a sound after a part went: not yet proof it said it (#3620).
-    if (sent) {
+    if (sent?.sentAt !== undefined) {
       sent.started = true
       this.d.log(`[voice-live] ${this.id} task ${sent.task}: the voice started ${at - sent.sentAt}ms after its part was sent` +
         (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
@@ -1598,8 +1652,10 @@ export class LiveSession {
     const at = this.now()
     for (let i = 0; i < this.unvoiced.length; i++) {
       const u = this.unvoiced[i]!
+      // Words said before Gemini had it are filler, never the answer (#3476).
+      if (u.sentAt === undefined) continue
       u.said += ` ${words}`
-      if (!voices(u.words, u.said)) continue
+      if (!voices(u.words, withoutClaims(u.said))) continue
       this.unvoiced.splice(i--, 1)
       this.d.log(`[voice-live] ${this.id} task ${u.task} voiced ${at - u.sentAt}ms after its part was sent` +
         (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
@@ -1689,7 +1745,9 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
     // A result the voice never said is a fault to see in the log (#3620).
-    for (const u of this.unvoiced.splice(0)) this.d.log(`[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end (${u.why ?? (this.lastAudioAt >= u.sentAt ? "the voice spoke after it, in other words" : "the voice said nothing after it")})`)
+    for (const u of this.unvoiced.splice(0)) this.d.log(u.sentAt === undefined
+      ? `[voice-live] ${this.id} task ${u.task} never delivered to Gemini: ready ${now - u.readyAt}ms before the end`
+      : `[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end (${u.why ?? (this.lastAudioAt >= u.sentAt ? "the voice spoke after it, in other words" : "the voice said nothing after it")})`)
     this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
   }

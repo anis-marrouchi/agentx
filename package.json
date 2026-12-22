@@ -81,6 +81,7 @@
     "voice:gate": "tsx bench/voice-speed-gate.ts",
     "voice:bench": "tsx bench/voice-scenarios.ts",
     "bench:voice:gemini": "tsx bench/gemini-first-word.ts",
+    "bench:voice:late": "tsx bench/gemini-late-answer.ts",
     "bench:leann": "tsx bench/leann-1390/cli.ts",
     "bench:football": "tsx bench/football/cli.ts",
     "test": "vitest run",
