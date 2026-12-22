@@ -888,6 +888,8 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper`, the local transcription executable |
 | `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo`; when set, it wins over the model picked in Settings |
 | `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
+| `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
+| `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
