@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.482.2](https://github.com/anis-marrouchi/agentx/compare/v0.482.1...v0.482.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **voice:** zoom, reset zoom and first tab go direct; a refused Qwen result is sent again ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3737](https://github.com/anis-marrouchi/agentx/issues/3737)) ([383720a](https://github.com/anis-marrouchi/agentx/commit/383720a94d078138161e81341323d41d9dae4b1b))
+
 ## [0.482.1](https://github.com/anis-marrouchi/agentx/compare/v0.482.0...v0.482.1) (2026-12-22)
 
 
