@@ -335,7 +335,7 @@ describe("Gemini Live hears each step at once (#3476)", () => {
         ask: async () => "",
         askStream: (_a, _m, o) => { on = o; return new Promise((r) => { finish = r }) },
         deliver: (_a, text) => delivered.push(text),
-        ws: () => (made = new FakeGemini()), now: () => t,
+        ws: () => (made = new FakeGemini()), now: () => t, reconnects: 0, // a dropped line ends this talk; reconnecting is #3797's own test
       })
       expect(await s.start()).toBe(true)
       made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
