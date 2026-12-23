@@ -1683,6 +1683,18 @@ Each one is written to the daemon log, for example `[presence] helper instant ke
 
 In `act` mode, the agent now does each step first and says it while it moves on, so its voice never holds up the clicks. With [presence mode](#presence-mode) on, the fast model is also started while the seat decides, so the first step comes sooner.
 
+### Ask while the agent is busy
+
+In a live talk (Gemini Live, Qwen Live or Agent voice), the conversation comes first ([#3767](https://github.com/anis-marrouchi/agentx/issues/3767)):
+
+- **Work you ask for starts at once.** It runs beside whatever the agent is already doing, and does not count towards its limit of runs. Ask for two things and both go on side by side.
+- **Ask "what is running?"** The answer is the real list of what your agents are doing on this computer and for how long, not a guess. No agent is started to answer it.
+- **Ask about work already going** ("where do we stand?") and you hear about that work; no second run starts.
+
+Two things still make work wait: low memory and a nearly full disk. The voice then says the work has not started, and why. It gives no result until there is one.
+
+When other work of the same agent is going, the new run is told what it is, and not to change files in a folder that work uses. This is an instruction to the agent, not a lock.
+
 ### Check a running lesson in the browser
 
 1. **Browser:** open the dashboard's [Live](./live.md) tab.
@@ -1839,6 +1851,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 37. **Mac:** open a page with the same word in a heading and inside a sentence, and ask an agent "highlight every voice on my screen". Each mark sits on its word, the one inside the sentence too, not on the whole line.
 38. **Mac:** ask an agent "show 'Build passed ✅' big on my screen". A large dark card with the words shows in the middle of the screen. Hold **Option–Space** and say "make it bigger": the card grows within a second. Say "close it": it goes. **Terminal:** run `grep 'instant make it bigger' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line gives its time in ms.
 39. **Mac:** in a live talk, with a web page in front, say "scroll down", then "what's queued?". You hear "Nothing queued." once the scroll is done. **Terminal:** run `grep '\[voice-timing\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: one line names `scroll`, with its time in ms and its bar.
+40. **Mac:** in a live talk, ask your agent for something long ("review the open pull requests"). While it works, ask "what is running?": you hear that work named and for how long. Then ask a new question: its answer comes without waiting for the long work. **Terminal:** the daemon's error log has `answered from the run list` for the first, and `held 0ms before it started` for the second.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
@@ -1856,6 +1869,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 - **A row says Done but its request is still open on the Hub, or it has no stage line:** the app links a row to a request only for questions asked after this update, and only when the agent opened the request in that turn. Older rows keep the turn's own state. Ask again to get a linked row.
 - **A `[voice-timing]` line says `over` on Agent voice:** the time after it says where it went. A long `pause and writing down` means Whisper is slow: pick **Whisper base** or **Whisper small** in Settings › Voice. If every turn is slow, the log says why Whisper could not stay loaded (`Whisper stopped …`); it is tried again after 5 minutes, and meanwhile it loads on every turn.
+- **In a live talk, the voice says your work has not started yet:** the computer is short of memory or disk space, and the voice says which. Close apps or free space; the work then starts by itself.
+- **In a live talk, the voice says it asked the agent, but nothing is running:** look in the daemon's error log for `handed over` after your words. If the line is missing, the voice did not pass them on. Say it again starting with "ask the agent to", and report the voice's exact words in an issue.
 - **"Cancel all" or "what's queued" goes to the agent as a question:** these work only in a live talk (Gemini Live, Qwen Live or Agent voice), not with **Option–Space**.
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or, in a talk with the orb's Agent voice, when other words come with them.
 - **The agent says it scrolled but nothing moved:** the page is at its end, or the middle of the window in front is not the part that scrolls. Click once in the part you want to scroll, or name it ("scroll down over the feed"). Without the Screen Recording permission for AgentX Helper the check cannot run, and the scroll goes where your mouse is.

@@ -107,6 +107,9 @@ describe("the owner's words", () => {
     say("talk", "yes, that one", T, { channel: "voice", chatId: "voice:dev" })
     say("work", "", T + 1, { channel: "voice", chatId: "voice-work:dev" })
     expect(ownerMessages(db, "work", ["sam"]).map((m) => m.taskId)).toEqual(["talk"])
+    // Work beside another job of the talk has a lane number (#3767).
+    say("beside", "", T + 2, { channel: "voice", chatId: "voice-work:dev#2" })
+    expect(ownerMessages(db, "beside", ["sam"]).map((m) => m.taskId)).toEqual(["talk"])
   })
 
   it("are not an issue event's text, nor a forwarded message", () => {

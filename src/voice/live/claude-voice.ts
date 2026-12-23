@@ -64,7 +64,8 @@ import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote,
 import type { Addressable } from "../address"
 import { progressLog, progressNews, progressSaid, type WorkProgress } from "./work-progress"
 import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, SAY, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
-import type { RunOffer } from "./session"
+import { runMeant, type RunOffer } from "./session"
+import { asksWhatRuns } from "./running"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -106,7 +107,7 @@ const PROGRESS_TEXTS_MAX = 3
 export { CANCELS, HANDOFF, HandoffTap, REPLACES, TELL, TOLD } from "./late-results"
 
 /** A turn's message passed to running work, not read yet (#3572). */
-interface RunTell { agent: string; offer: RunOffer; at: number; un?: () => void }
+interface RunTell { n: number; offer: RunOffer; at: number; un?: () => void }
 
 /** What a talk model is told (#2902): talk short, hand real work over. */
 export const TALK_MODEL_RULE = [
@@ -195,7 +196,7 @@ export interface ClaudeVoiceDeps {
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
    *  is complete (#3410). `words`: what the owner said in this turn, for
    *  the record (#3727). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string; words?: string }) => Promise<string>
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void; onChat?: (chatId: string) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string; words?: string; lane?: boolean }) => Promise<string>
   /** Starts the agent's process when the talk opens and keeps it for the
    *  talk, so no turn waits for a start (#3410). Returns the let-go. */
   warm?: (agent: string, opts?: { model?: string }) => () => void
@@ -208,8 +209,9 @@ export interface ClaudeVoiceDeps {
    *  the text it wrote before a step, to say while it works (#3476).
    *  `signal` stops it (a Gemini talk's task limit or end, #3524).
    *  `detail`: its steps say what they acted on and found (Gemini, #3565).
-   *  `rule`: added to the run's system prompt (the `URGENT:` rule, #3346). */
-  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal, detail?: boolean, rule?: string) => Promise<string>
+   *  `rule`: added to the run's system prompt (the `URGENT:` rule, #3346).
+   *  `onChat`: the chat it runs in, one of its own beside other work (#3767). */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal, detail?: boolean, rule?: string, onChat?: (chatId: string) => void) => Promise<string>
   /** The owner's other runs ending and requests changing state during the
    *  talk, one short line each (#3572, Gemini's feed of #3565); gives
    *  back the unsubscribe. */
@@ -217,7 +219,9 @@ export interface ClaudeVoiceDeps {
   /** Passes a turn's `TELL:` message to the agent's running hand-over
    *  (#3572, Gemini's tell_run of #3565): read after its current step.
    *  Null: it cannot take messages (another runtime, or mid-run messages off). */
-  tellRun?: (agent: string, message: string) => RunOffer | null
+  tellRun?: (agent: string, message: string, chatId?: string) => RunOffer | null
+  /** What the agents are running now (#3767): a turn that asks gets it. */
+  runs?: () => string
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -334,7 +338,7 @@ export class ClaudeVoiceSession {
   private late = new LateResults()
   private lateSaying = false
   /** Handed-over work still running, by the turn that handed it over. */
-  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; news: string[]; ac: AbortController }>()
+  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; chat?: string; news: string[]; ac: AbortController }>()
   /** News of the owner's other work, for the next turn (#3572). */
   private otherNews: string[] = []
   private unOtherRuns?: () => void
@@ -451,19 +455,21 @@ export class ClaudeVoiceSession {
    *  The next turn hears whether it was passed, read, or never read. */
   private tellRun(agent: string, message: string): void {
     const note = (s: string): void => { this.tellNotes.push(`[${s}]`) }
-    if (![...this.running.values()].some((w) => w.agent === agent)) {
+    // Several can go side by side (#3767): the one the message is about, else the newest.
+    const run = runMeant([...this.running].filter(([, w]) => w.agent === agent), ([, w]) => w.brief, message)
+    if (!run) {
       this.d.log(`[voice-live] ${this.id} message for the run not passed: no work running`)
       note(`No work was running, so your message did not reach it: "${message.slice(0, BRIEF_NOTE_MAX)}". Hand it over with a ${HANDOFF} line if it still matters.`)
       return
     }
-    const offer = this.d.tellRun?.(agent, message) ?? null
+    const offer = this.d.tellRun?.(agent, message, run[1].chat) ?? null
     if (!offer) {
       this.d.log(`[voice-live] ${this.id} message for the run not passed: the run cannot take messages`)
       note(`The running work cannot take messages while it runs. Hand it over again with a ${HANDOFF} line once it is done.`)
       return
     }
     this.d.log(`[voice-live] ${this.id} told the run (${message.length} chars)`)
-    const m: RunTell = { agent, offer, at: this.now() }
+    const m: RunTell = { n: run[0], offer, at: this.now() }
     this.tells.push(m)
     m.un = offer.onTaken?.(() => this.tellRead(m, "event"))
   }
@@ -476,10 +482,9 @@ export class ClaudeVoiceSession {
     if (!this.ended) this.tellNotes.push("[The running work read your message; its answer comes with its next steps.]")
   }
 
-  /** The agent's hand-over ended: its messages were read, or never will be. */
-  private settleTells(agent: string): void {
-    if ([...this.running.values()].some((w) => w.agent === agent)) return
-    for (const m of this.tells.filter((x) => x.agent === agent)) {
+  /** Hand-over `n` ended: its messages were read, or never will be. */
+  private settleTells(n: number): void {
+    for (const m of this.tells.filter((x) => x.n === n)) {
       if (m.offer.taken()) { this.tellRead(m, "run end"); continue }
       this.tells = this.tells.filter((x) => x !== m)
       m.un?.()
@@ -1079,6 +1084,7 @@ export class ClaudeVoiceSession {
     const notes = [
       ...this.late.notes(t.agent),
       ...[...this.running].filter(([, w]) => w.agent === t.agent).map(([n, w]) => runningNote(w.brief, this.now() - w.at, w.doing, n, w.news)),
+      ...(this.d.runs && asksWhatRuns(t.words) ? [`[The computer's own run list now, the only true answer to what is running: ${this.d.runs()}]`] : []),
       ...(this.otherNews.length ? [otherRunsNote(this.otherNews)] : []),
       ...this.tellNotes,
       ...room.notes,
@@ -1275,7 +1281,7 @@ export class ClaudeVoiceSession {
     const ms = (v?: number): string => (v === undefined ? "none" : `${v} ms`)
     this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
     let answer: string
-    const job = { agent, brief, at, doing: undefined as string | undefined, news: [] as string[], ac: new AbortController() }
+    const job = { agent, brief, at, doing: undefined as string | undefined, chat: undefined as string | undefined, news: [] as string[], ac: new AbortController() }
     this.running.set(n, job)
     const progress = (p: WorkProgress): void => {
       // What each step acted on and found, for the next turn (#3572).
@@ -1292,7 +1298,7 @@ export class ClaudeVoiceSession {
     try {
       // A run that never ends is stopped at the cap, even when it ignores the signal.
       const over = new Promise<never>((_, no) => { cap = setTimeout(() => { capped = true; job.ac.abort(); no(new Error(`still running after ${capMs} ms`)) }, capMs) })
-      answer = (await Promise.race([this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress, job.ac.signal, true, WORK_URGENT_RULE), over])).trim()
+      answer = (await Promise.race([this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress, job.ac.signal, true, WORK_URGENT_RULE, (chatId) => { job.chat = chatId }), over])).trim()
       ok = true
     } catch (e: any) {
       // Stopped by the person (#3597): "Stopped." was said already.
@@ -1302,7 +1308,7 @@ export class ClaudeVoiceSession {
     } finally {
       clearTimeout(cap)
       this.running.delete(n)
-      this.settleTells(agent)
+      this.settleTells(n)
       // Steps not said yet are stale: the answer comes next.
       this.progressLines = this.progressLines.filter((l) => l.n !== n)
       this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}, wheel turned ${ms(marks.wheel)}`)

@@ -104,9 +104,13 @@ const OWN_KEPT = 200
  * the 4.0 preview failed at TTS setup with the provider's GPU out of memory.
  */
 export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-3.1-realtime-flash"
-/** 3.1 flash refuses "duplex" ("does not support the requested turn mode");
- *  server VAD is the turn mode it takes. */
-export const QWEN_LIVE_TURN_MODE = "server_vad"
+/** The turn mode each voice model takes (#3767). 3.1 flash refuses "duplex"
+ *  ("does not support the requested turn mode"); the 4.0 real-time preview
+ *  refuses "server_vad" ("Unsupported value", talk live-ec26754c) and takes
+ *  "duplex", as its docs say:
+ *  https://help.aliyun.com/en/model-studio/qwen-audio-live-client-events */
+export const qwenTurnMode = (model: string): "duplex" | "server_vad" =>
+  model.startsWith("qwen-audio-4.0-") ? "duplex" : "server_vad"
 
 let seq = 0
 /** session.update and session.close need a non-empty event_id (max 128 chars). */
@@ -140,7 +144,7 @@ export class QwenLive {
           model: this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL,
           instructions: this.cfg.instructions || LIVE_INSTRUCTIONS,
           ...(this.cfg.voice ? { voice: this.cfg.voice } : {}),
-          turn_detection: { type: QWEN_LIVE_TURN_MODE },
+          turn_detection: { type: qwenTurnMode(this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL) },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
           delegation: { type: "client" },
