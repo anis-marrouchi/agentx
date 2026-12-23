@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.1](https://github.com/anis-marrouchi/agentx/compare/v0.486.0...v0.486.1) (2026-12-23)
+
+
+### Performance Improvements
+
+* **agents:** tell Claude Code agents to run independent lookups at the same time ([#3788](https://github.com/anis-marrouchi/agentx/issues/3788)) ([f1584f6](https://github.com/anis-marrouchi/agentx/commit/f1584f6ee25277c2e49594b89d8adf9ba902905a))
+
 ## [0.486.0](https://github.com/anis-marrouchi/agentx/compare/v0.485.2...v0.486.0) (2026-12-23)
 
 
