@@ -30,6 +30,7 @@ import type { HubLayoutView } from "../layout"
 import { shellNav, type ShellMenu, type ShellNavItem } from "../shell"
 import { shortAgo, type ShellPane, type TasksView } from "../tasks"
 import { TasksViewSwitch } from "../pages/ShellTasks"
+import { COUNT_WORDS } from "../waiting"
 import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { EngineMark } from "./EngineMark"
 import {
@@ -115,7 +116,7 @@ function FoldLabel({ id, label, count, open, onFold }: { id: string; label: stri
 function AgentsHeader({ needs, unread, working }: { needs: number; unread: number; working: number }) {
   const label = needs + " need you, " + unread + " unread, " + working + " working"
   return (
-    <p data-shell="agents-count" aria-label={label} className="-mt-1 truncate px-2 pb-1.5 text-[11px] tabular-nums text-muted-foreground">
+    <p data-shell="agents-count" aria-label={label} title={COUNT_WORDS.needs + " " + COUNT_WORDS.unread + " " + COUNT_WORDS.working} className="-mt-1 truncate px-2 pb-1.5 text-[11px] tabular-nums text-muted-foreground">
       <span className={needs ? "text-foreground" : undefined}>{needs} need you</span>
       <span aria-hidden="true"> · </span>{unread} unread<span aria-hidden="true"> · </span>{working} working
     </p>

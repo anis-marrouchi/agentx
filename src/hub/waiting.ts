@@ -419,6 +419,24 @@ export function waitingTopics(entries: WaitingEntry[]): WaitingTopic[] {
   return topics.sort((a, b) => Number(b.entries.length > 1) - Number(a.entries.length > 1) || byUrgent(a.entries[0].item, b.entries[0].item))
 }
 
+/** What "need you" means, in the words every page that counts it uses (#999). */
+export const NEED_YOU_WORDS = "Need you: an agent asked you to decide, approve or answer, and is waiting for it."
+
+/** What each count says it counts, so no number stands alone (#999). */
+export const COUNT_WORDS = {
+  needs: "Need you: what is on Waiting on you. Each is an agent's question to you.",
+  unread: "Unread: agents that finished a run you have not opened yet.",
+  working: "Working: agents running something now.",
+}
+
+/** The first `n` things to look at, most urgent first: items an agent still
+ *  needs an answer to. Copies fold into one; "Not finished" requests and
+ *  items closed as superseded are bulk work, not first decisions (#999). */
+export function startHere(items: WaitingItem[], n = 3): WaitingEntry[] {
+  const first = items.filter((i) => !notFinished(i) && !waitingSuperseded(i)).sort(byUrgent)
+  return collapseSame(first).slice(0, n)
+}
+
 /** "13 items, 4 topics": the header's count. Copies are not counted twice. */
 export function topicCount(topics: WaitingTopic[], requests: number): string {
   const items = topics.reduce((n, t) => n + t.entries.length, 0) + (requests ? 1 : 0)
