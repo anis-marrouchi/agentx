@@ -2,6 +2,17 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.485.1](https://github.com/anis-marrouchi/agentx/compare/v0.485.0...v0.485.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **computer:** clicks by name work in a normal Chrome window ([#3756](https://github.com/anis-marrouchi/agentx/issues/3756)) ([#3772](https://github.com/anis-marrouchi/agentx/issues/3772)) ([8bae1e5](https://github.com/anis-marrouchi/agentx/commit/8bae1e536fe4875003dbac90e173dcf80705580d))
+* **computer:** overlay Hide/Close bar, Esc-twice exit, board timeout and talk-end clear ([#3776](https://github.com/anis-marrouchi/agentx/issues/3776)) ([#3777](https://github.com/anis-marrouchi/agentx/issues/3777)) ([4c30a1c](https://github.com/anis-marrouchi/agentx/commit/4c30a1c06e9751bfd28765313b6f0125ed2f5f18))
+* **voice:** Gemini Live newest-first delivery, missed-cue fallback, screen context and verified window close ([#3779](https://github.com/anis-marrouchi/agentx/issues/3779)) ([#3782](https://github.com/anis-marrouchi/agentx/issues/3782)) ([f02de76](https://github.com/anis-marrouchi/agentx/commit/f02de7658526215e16269ba15baab8c9b462da85))
+* **voice:** Qwen 4.0 opens, and a refused talk drops its connection ([#3767](https://github.com/anis-marrouchi/agentx/issues/3767)) ([#3774](https://github.com/anis-marrouchi/agentx/issues/3774)) ([6a0834a](https://github.com/anis-marrouchi/agentx/commit/6a0834abf325a8bc7206a39967e2f692e368d994))
+* **voice:** Qwen Live refused messages go back to the talk, and no request runs without new user words ([#3775](https://github.com/anis-marrouchi/agentx/issues/3775)) ([#3780](https://github.com/anis-marrouchi/agentx/issues/3780)) ([6ed92ab](https://github.com/anis-marrouchi/agentx/commit/6ed92abac724e8ef8c5b43261c891c062ec8c801))
+
 ## [0.485.0](https://github.com/anis-marrouchi/agentx/compare/v0.484.0...v0.485.0) (2026-12-23)
 
 
