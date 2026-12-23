@@ -939,7 +939,7 @@ const TOOLS = [
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
-      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome; minimize answers only once the window left the screen. " +
+      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide, close or quit; open takes a target file or address to open in it, and profile for Chrome; minimize and close answer only once the window left the screen, and close with two matching windows asks which one. " +
       "When the name is not one app for sure you get the close matches: ask which, never guess. quit needs the owner's spoken yes: then confirmed: true. " +
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
       "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way, button right or middle to drag with that button (orbit, pan). drag with points [[x,y],…] (2 to 200): mouse down at the first, moved through each, up at the last, to draw a stroke on a canvas. For click, move, click tools: click at x, y, hover at the next x, y, click again. " +
@@ -971,7 +971,7 @@ const TOOLS = [
       type: "object" as const,
       properties: {
         action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "wait", "watch", "unwatch", "frames"] },
-        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
+        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "close", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right", "middle", "back", "forward"], description: "click, hold, drag, down, move, up: which mouse button. Default left; back and forward are the side buttons." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
@@ -991,7 +991,7 @@ const TOOLS = [
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. click with no target: the place to click. point, scroll, click, hover, drag: a bare {x, y} is that point. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome." },
-        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen: words in the window's title, when the app has several." },
+        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen/close: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },

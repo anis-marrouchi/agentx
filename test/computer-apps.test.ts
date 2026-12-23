@@ -115,6 +115,84 @@ describe("POST /computer action app (#3413)", () => {
     expect((await call(leaves, { do: "open", title: "Board" })).status).toBe(400)
   })
 
+  it("close is done only after the named window is seen gone; two matches asks which one (#3779)", async () => {
+    const mkWin = (index: number, title: string, minimized = false) => ({
+      app: "Google Chrome", index, title, rect: { x: 0, y: 0, width: 1000, height: 700 }, minimized,
+    })
+    const ran: Array<{ app: string; verb: string; title?: string }> = []
+    const makeDeps = (windowsSeq: Array<Array<ReturnType<typeof mkWin>>>): ComputerDeps => {
+      let step = 0
+      return {
+        isRunningTurn: () => true,
+        allowActions: () => true,
+        floorHeldByOther: () => null,
+        pointer: () => ({ moveTo() {}, say() {}, clear() {}, park() {}, close() {} }),
+        read: async () => ({ app: "Google Chrome", window: "", ocr: false, items: [] }),
+        scroll: async () => null,
+        open: async (t) => ({ opened: t, error: null }),
+        press: async () => ({ error: null }),
+        log: () => {},
+        apps: {
+          installed: () => INSTALLED,
+          profiles: () => [],
+          run: async (app, verb, o) => { ran.push({ app, verb, title: o.title }); return null },
+        },
+        desk: {
+          windows: async () => windowsSeq[Math.min(step++, windowsSeq.length - 1)]!,
+        } as unknown as DeskDeps,
+      }
+    }
+    const close = (d: ComputerDeps, body: Record<string, unknown>) =>
+      handleComputer(d, "POST", { agentId: "coder-agent", action: "app", app: "Google Chrome", do: "close", ...body }, { taskId: "t1" })
+
+    // Two matching "to do" windows: refuses (409) and asks which one; nothing closed!
+    const two = makeDeps([[
+      mkWin(1, "Todo Walkthrough — saved page"),
+      mkWin(2, "Todo App — 127.0.0.1:3000"),
+    ]])
+    const ambig = await close(two, { title: "Todo" })
+    expect(ambig.status).toBe(409)
+    expect((ambig.body as any).error).toContain("Todo Walkthrough — saved page")
+    expect((ambig.body as any).error).toContain("Todo App — 127.0.0.1:3000")
+    expect((ambig.body as any).error).toMatch(/Ask the person which one/)
+    expect(ran).toEqual([])
+
+    // App claimed close succeeded, but the named window is STILL open: refused (502)!
+    const staysOpen = makeDeps([
+      [mkWin(1, "Todo Walkthrough — saved page"), mkWin(2, "Todo App — 127.0.0.1:3000")],
+      [mkWin(1, "Todo Walkthrough — saved page"), mkWin(2, "Todo App — 127.0.0.1:3000")],
+    ])
+    const stillThere = await close(staysOpen, { title: "127.0.0.1:3000" })
+    expect(stillThere.status).toBe(502)
+    expect((stillThere.body as any).error).toBe('Google Chrome was not closed: its window "Todo App — 127.0.0.1:3000" is still open.')
+
+    // Named window is actually seen gone after close: succeeds (200)!
+    ran.length = 0
+    const closesCleanly = makeDeps([
+      [mkWin(1, "Todo Walkthrough — saved page"), mkWin(2, "Todo App — 127.0.0.1:3000")],
+      [mkWin(1, "Todo Walkthrough — saved page")],
+    ])
+    const ok = await close(closesCleanly, { title: "127.0.0.1:3000" })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, app: "Google Chrome", did: "close", closed: "Todo App — 127.0.0.1:3000" })
+    expect(describeComputer(ok.body, 200)).toMatch(/^Google Chrome: closed/)
+    expect(ran).toEqual([{ app: "Google Chrome", verb: "close", title: "127.0.0.1:3000" }])
+
+    // Exact title picks uniquely even when another window contains it as a substring.
+    ran.length = 0
+    const exactMatch = makeDeps([
+      [mkWin(1, "Todo"), mkWin(2, "Todo Walkthrough")],
+      [mkWin(1, "Todo Walkthrough")],
+    ])
+    const exactOk = await close(exactMatch, { title: "Todo" })
+    expect(exactOk.status).toBe(200)
+    expect(exactOk.body).toMatchObject({ ok: true, closed: "Todo" })
+
+    // No matching open window: 404.
+    const missing = makeDeps([[mkWin(1, "Other Window")]])
+    expect((await close(missing, { title: "Todo" })).status).toBe(404)
+  })
+
   it("an unknown or unsure name is refused with its close matches, nothing done", async () => {
     const s = setup()
     const r = await s.call({ app: "chrome" })

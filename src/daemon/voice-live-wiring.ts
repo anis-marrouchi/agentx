@@ -272,6 +272,10 @@ export function liveSessionFactory(o: {
   runs?: LiveSessionDeps["runs"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
+  /** The front app, window title and browser tab at the time of speaking (#3779). */
+  screenContext?: LiveSessionDeps["screenContext"]
+  /** Missed-cue short fallback speaker for Gemini Live (#3779), per agent. */
+  speakFallback?: (agent: string) => LiveSessionDeps["speakFallback"]
   /** Called when a talk ends with the ms timestamp when it opened (#3776). */
   onTalkEnd?: (startedAt: number) => void
 }) {
@@ -331,6 +335,8 @@ export function liveSessionFactory(o: {
       ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(screenFeed ? { screenFeed } : {}),
+      ...(o.screenContext ? { screenContext: o.screenContext } : {}),
+      ...(gemini && o.speakFallback ? (() => { const fn = o.speakFallback(agent); return fn ? { speakFallback: fn } : {} })() : {}),
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
@@ -558,6 +564,27 @@ export function claudeVoiceRuns(o: {
       const c = claudeVoiceChat(agent)
       o.registry.cancelChatTasks(agent, c.channel, c.chatId, "cut in on Claude voice")
     },
+  }
+}
+
+/** A 24 kHz PCM speaker for Gemini Live's missed-cue fallback (#3779):
+ *  uses the configured TTS job when available, else the local system voice. */
+export function fallbackSpeaker(
+  cfg: DaemonConfig,
+  agent: string,
+  keyOf: KeyOf = (id) => providerKey(cfg.voice, id),
+): LiveSessionDeps["speakFallback"] {
+  const tts = liveTtsJob(cfg.voice)
+  const preferred = voiceProvider(tts.provider)
+  const usePreferred = preferred?.pcmSpeaker && (!preferred.keyEnv || keyOf(preferred.id))
+  const provider = usePreferred ? preferred : voiceProvider("system")
+  if (!provider?.pcmSpeaker) return undefined
+  const model = usePreferred ? tts.model : ""
+  const voice = claudeVoiceOf(cfg, agent, usePreferred ? tts : { provider: "system", model: "", voice: "", set: false })
+  const speak = provider.pcmSpeaker({ key: keyOf(provider.id) }, model, voice)
+  return (text, onPcm, signal) => {
+    if (signal?.aborted) return Promise.resolve()
+    return speak(text, signal ?? new AbortController().signal, onPcm)
   }
 }
 

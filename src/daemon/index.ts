@@ -378,6 +378,7 @@ import { onHelperLetGo } from "@/computer-use/resident"
 import { heldInput } from "@/daemon/held-input"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
+import { macScreenContext } from "@/computer-use/screen-context"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macFieldText, macSelectedText, macZoom } from "@/computer-use/text"
 import { macMenu } from "@/computer-use/menu"
@@ -405,7 +406,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, fallbackSpeaker, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
@@ -6197,7 +6198,11 @@ export class AgentXDaemon {
               stream: new ScreenBuffer(findHelper, log), send, log,
             })
           },
+          // Front app, window title and active browser tab at the time of speaking (#3779).
+          screenContext: () => macScreenContext({ excluded: this.config.voice?.excludedApps }),
         } : {}),
+        // Short spoken fallback when Gemini ignores a task_news cue (#3779).
+        speakFallback: (agent) => fallbackSpeaker(this.config, agent),
         held: heldInput,
         onTalkEnd: (startedAt) => this.clearMarksSince(startedAt),
         // "Scroll down" in a live talk is pressed at once, as on the
