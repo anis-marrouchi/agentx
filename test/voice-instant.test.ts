@@ -303,7 +303,7 @@ describe("PresenceHost.instant (#3382)", () => {
   })
 
   // The real handleComputer, with only the screen and the hands faked.
-  const checked = async (during: { read?: () => void; field?: () => void; press?: () => void } = {}) => {
+  const checked = async (during: { read?: () => void; field?: () => void; press?: () => void; pressError?: string; typeError?: string; fieldReads?: string[] } = {}) => {
     const { PresenceHost } = await import("../src/daemon/voice-presence")
     const { handleComputer } = await import("../src/daemon/computer-api")
     const pressed: string[] = [], logs: string[] = [], bodies: Record<string, unknown>[] = [], errors: string[] = []
@@ -315,8 +315,8 @@ describe("PresenceHost.instant (#3382)", () => {
         return { app: "Safari", window: "Form", ocr, items: ["Next page", "Submit", "Send", "Delete account", "Pay now"].map((l, i) => button(i + 1, l)) }
       },
       scroll: async () => null, open: async (t: string) => ({ opened: t, error: null }),
-      press: async (s: { action: string; label?: string }) => { pressed.push(`${s.action} ${s.label}`); during.press?.(); return { error: during.press ? "the helper was ended" : null } },
-      text: { field: async () => { during.field?.(); return null }, typeHere: async (t: string) => { pressed.push(`type ${t}`); return { error: null } },
+      press: async (s: { action: string; label?: string }) => { pressed.push(`${s.action} ${s.label}`); during.press?.(); return { error: during.pressError ?? (during.press ? "the helper was ended" : null) } },
+      text: { field: async () => { during.field?.(); return during.fieldReads?.shift() ?? null }, typeHere: async (t: string) => { pressed.push(`type ${t}`); return { error: during.typeError ?? null } },
         zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null },
       log: () => {},
     }
@@ -362,6 +362,32 @@ describe("PresenceHost.instant (#3382)", () => {
     const mid = await checked({ press: stop })
     expect(await mid.say("click Next page")).toMatchObject({ error: "stopped" })
     expect(mid.pressed).toEqual(["click Next page"])
+  })
+
+  it("#3756: words that were typed but do not read back are never handed on to be typed twice", async () => {
+    // The field reformats what it takes: "march 5" reads "03/05".
+    const t = await checked({ fieldReads: ["", "03/05", "03/05"] })
+    const r = await t.say("type march 5")
+    expect(t.pressed).toEqual(["type march 5"])
+    expect(r).toMatchObject({ error: expect.stringMatching(/may already be typed.*do not type it again/i) })
+    // What the field holds stays out of what is said and logged.
+    expect(JSON.stringify([r, t.logs])).not.toContain("03/05")
+  })
+
+  it.each([
+    ["click Next page", { pressError: "the helper did not answer click within 15000 ms" }, /may already be clicked.*do not click it again/i],
+    ["type hello", { typeError: "the helper stopped (signal SIGKILL) during type" }, /may already be typed.*do not type it again/i],
+  ])("#3756: %s: an error that can come after the act is said, never handed on", async (words, during, said) => {
+    const t = await checked(during)
+    expect(await t.say(words)).toMatchObject({ error: expect.stringMatching(said) })
+    expect(t.pressed).toHaveLength(1)
+  })
+
+  it("#3756: what the helper refused before acting is still left to the agent", async () => {
+    const t = await checked({ typeError: "refusing to type: nothing has keyboard focus" })
+    expect(await t.say("type hello")).toBeNull()
+    const c = await checked({ pressError: "refusing to click: Safari shows AXButton \"Buy\" at the cursor" })
+    expect(await c.say("click Next page")).toBeNull()
   })
 
   it("a click that changed nothing is said, never handed to the agent to press again (#3612)", async () => {

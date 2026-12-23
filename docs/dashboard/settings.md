@@ -218,6 +218,7 @@ If Qwen Live cannot start or drops, the orb says why and goes back to talking tu
 - the sound from your microphone, unless you muted it;
 - the first paragraph of the agent's instructions, and up to 10 recent turns of its Hub chat;
 - the results it reads out to you: the agent's answers, and the result of each screen command. These are text, and can mention what is on your screen.
+- the speaking style, the opener of a call, and the messages relayed from a call during the talk. These are text too.
 
 **No picture of your screen is sent to Qwen Live.** **Share my screen with Gemini** works with Gemini Live only.
 

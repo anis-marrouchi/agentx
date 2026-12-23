@@ -79,6 +79,13 @@ describe("act: a plain click goes through Accessibility first (#3504)", () => {
     expect(logged).toEqual(['[computer] Accessibility press not used for "Equals": no Accessibility press at 16,12; clicking with the pointer'])
   })
 
+  it.each(["the helper did not answer press within 15000 ms", "the helper stopped (signal SIGKILL) during press"])("#3756: %s: it may have pressed, so the pointer does not click it again", async (error) => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return argv[0] === "press" ? { error, out: {} } : null }, true, () => {})
+    expect(await act(button)).toMatchObject({ error })
+    expect(seen.map((a) => a[0])).toEqual(["press"])
+  })
+
   it("keeps the pointer for other clicks, OCR words, typing and lessons", async () => {
     for (const [s, quick] of [
       [{ ...button, button: "right" as const }, true], [{ ...button, clicks: 2 }, true], [{ ...button, modifiers: ["cmd"] }, true],

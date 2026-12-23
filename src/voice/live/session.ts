@@ -33,7 +33,7 @@
 
 import { randomUUID } from "crypto"
 import { QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
-import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
+import { ALREADY_ANSWERED, GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
@@ -281,7 +281,7 @@ export const STOPPED_SAID = "Stopped: the running work was cancelled."
 /** The answer of a hand_over call whose work the person stopped. */
 export const STOPPED_RESULT = "The user stopped this work and it was cancelled. Do not start it again unless they ask."
 const isStop = (words: string): boolean => instantCommand(words)?.kind === "stop"
-export const ALREADY_ANSWERED ="This was already handed over and done; its result was sent to you. Say it only if you have not yet: "
+export { ALREADY_ANSWERED }
 
 /** A short line that only narrates a step, no result in it: "Okay,
  *  double-clicking banana...", "Still clicking on that word..." (#3533:
@@ -352,6 +352,10 @@ interface Unvoiced {
  *  call for one may come late (#3756: Gemini's came up to 17 s after). */
 const HANDLED_KEPT = 5
 const LATE_CALL_MS = 30_000
+/** Words that ask for the last command once more without naming it (#3756). */
+const ONCE_MORE = /(?<!\p{L})(?:again|twice|another|further|repeat|continue[rz]?|carry on|go on(?! (?:to|with)(?!\p{L}))|keep(?: on)? \p{L}+ing|(?:once|one|two|three|four|five|\d+|some|a few|a bit|a little) more|encore|une autre|refais|répète|مرة (?:أخرى|اخرى|ثانية|تانية)|كمان|زيد|تابع|واصل|كمل)(?!\p{L})/iu
+/** A screen command that failed, or that could not be confirmed. */
+const notDone = (said: string | undefined): boolean => !!said?.startsWith("Could not ")
 /** Parts kept for the voiced log (#3620). */
 const UNVOICED_KEPT = 20
 const COMMON = new Set(["that", "this", "with", "from", "have", "were", "will", "your", "what", "they", "there", "their", "about", "into", "been", "then", "than", "them", "just", "also", "result", "work"])
@@ -478,7 +482,12 @@ export class LiveSession {
   /** The last screen commands done with no agent run, each with its result
    *  (#3756): told once to a hand-over, and a late screen call for one is
    *  answered from it. */
-  private handled: Array<{ command: string; said: string; at: number; told?: boolean }> = []
+  private handled: Array<{ id: string; command: string; said: string; at: number; told?: boolean }> = []
+  /** Tasks a screen call of the voice was already answered from: one more
+   *  call is one more action, not the same one late (#3756). */
+  private called = new Set<string>()
+  /** How often "stop" was heard. */
+  private stops = 0
   /** What Qwen last handed over, so a screen call for the same words does
    *  not do them a second time (#3756). */
   private tookOver: { words: string; at: number } | null = null
@@ -678,7 +687,7 @@ export class LiveSession {
         this.tookOver = { words: t.summary, at: now() }
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         // Qwen's context quotes earlier words too: what was done of them is said (#3756).
-        const news = this.handled.filter((h) => !h.told)
+        const news = this.handled.filter((h) => !h.told && now() - h.at < LATE_CALL_MS)
         for (const h of news) h.told = true
         const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.command}" (${h.said})`).join("; ")}` : ""
         const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
@@ -1167,7 +1176,7 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
-    if (cmd) this.handled = [...this.handled, { command: words.find((w) => instantCommand(w))!, said, at: this.now() }].slice(-HANDLED_KEPT)
+    if (cmd) this.handled = [...this.handled, { id, command: words.find((w) => instantCommand(w))!, said, at: this.now() }].slice(-HANDLED_KEPT)
     return said
   }
 
@@ -1176,10 +1185,11 @@ export class LiveSession {
   private lateCall(command: string) {
     const g = this.guarded, own = g?.did?.command ?? g?.words
     if (g && (!own || sameCommand(command, own))) return undefined
+    if (ONCE_MORE.test(this.ask)) return undefined
     const all = (t: string): string[] => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
     const now = new Set(all(this.ask))
     const again = all(command).every((w) => now.has(w)) || (!!this.ask.trim() && sameCommand(command, this.ask))
-    return again ? undefined : this.handled.findLast((h) => this.now() - h.at < LATE_CALL_MS && sameCommand(command, h.command))
+    return again ? undefined : this.handled.findLast((h) => !this.called.has(h.id) && this.now() - h.at < LATE_CALL_MS && sameCommand(command, h.command))
   }
 
   /** The voice's screen tool (Gemini #3590, Qwen #3756): the command runs on the Mac with no
@@ -1203,14 +1213,22 @@ export class LiveSession {
     const coming = !this.d.gemini && !this.ask.trim() && !!this.wordsComing()
     const late = this.d.gemini && this.lateCall(command)
     if (late) {
+      this.called.add(late.id)
       this.d.log(`[voice-live] ${this.id} screen call not run: already done ${this.now() - late.at}ms ago: ${clipLog(command)}`)
       return ALREADY_ANSWERED + late.said
     }
     const g = this.guarded
-    // Not the same request: spoken since, or the next command of the sentence.
-    const next = g && ((coming && this.spokenSince(g.did?.at ?? 0)) || (g.did && !sameCommand(command, g.did.command)))
+    // Not the same request: spoken since, the next command of the sentence, or
+    // one more of the same ("twice"). One that was not done is not tried again.
+    let next = !!g && ((coming && this.spokenSince(g.did?.at ?? 0)) || (!!g.did && !(notDone(g.answer) && sameCommand(command, g.did.command))))
+    if (g && !next && !g.did && g.done && this.called.has(g.id)) {
+      const stops = this.stops, before = await g.done
+      if (this.stops !== stops) return STOPPED_SAID
+      next = before !== null && !notDone(before)
+    }
     const dup = next ? null : g
     if (dup) {
+      this.called.add(dup.id)
       dup.byTool = true
       const said = dup.answer ?? (dup.done ? await dup.done : null)
       if (said !== null && !this.d.gemini) for (const p of this.parts) if (p.task === dup.id && p.asResult) p.taken = true
@@ -1219,7 +1237,7 @@ export class LiveSession {
     }
     const cmd = instantCommand(command)
     const took = this.tookOver
-    if (!this.d.gemini && !g && took && !this.spokenSince(took.at) && sameCommand(command, took.words)) {
+    if (!this.d.gemini && took && !this.spokenSince(took.at) && sameCommand(command, took.words)) {
       this.d.log(`[voice-live] ${this.id} screen call not run: its words were just handed over as a task: ${clipLog(command)}`)
       return ALREADY_RUNNING
     }
@@ -1242,6 +1260,7 @@ export class LiveSession {
     this.clearGuard()
     this.clearClaim()
     const id = `screen-${++this.guardNo}`
+    this.called.add(id)
     const done = this.runInstant(id, [command])
     this.guarded = { id, done, byTool: true, did: { command, at: this.now() } }
     this.handed++
@@ -1296,8 +1315,6 @@ export class LiveSession {
     let steps = 0
     if ("dropSteps" in this.q) for (const t of ids) steps += this.q.dropSteps(t)
     this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" })
-    const presses = this.d.instantQueue?.cancel() ?? []
-    if (presses.length) this.d.log(`[voice-live] ${this.id} stop dropped ${presses.length} waiting screen command(s): ${presses.join(", ")}`)
     this.guarded = { id, answer: STOPPED_SAID }
     this.d.log(`[voice-live] ${this.id} stop heard: task ${id} by ${by} stopped ${ids.length} task(s) (${ids.join(", ")}) ${this.now() - this.lastHeardAt}ms after the last words, dropped ${parts} part(s) and ${steps} step(s): ${clipLog(words)}`)
     return STOPPED_SAID
@@ -1313,9 +1330,13 @@ export class LiveSession {
     return this.mic.lastBefore(this.lastHeardAt) ?? this.lastHeardAt
   }
 
-  /** "Stop" with keys or the mouse held (#3718): all of it up, now. */
+  /** "Stop": held keys and the mouse up (#3718), and the screen commands still
+   *  waiting dropped, with or without an agent task running (#3756). */
   private letGo(): void {
+    this.stops++
     void this.d.held?.release("stop said", this.speechEndAt())
+    const presses = this.d.instantQueue?.cancel() ?? []
+    if (presses.length) this.d.log(`[voice-live] ${this.id} stop dropped ${presses.length} waiting screen command(s): ${presses.join(", ")}`)
   }
 
   /** "No, scroll up" (#3612): the newest words win. Tasks not started yet

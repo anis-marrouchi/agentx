@@ -876,6 +876,65 @@ describe("a Gemini live talk", () => {
       t.s.stop("close_requested")
     })
 
+    describe("#3756: a wanted repeat is done, not taken for a late call", () => {
+      const start = async () => {
+        const seen: string[] = []
+        const t = await talk(async (words) => { seen.push(words[0]!); return `Done: ${words[0]}.` })
+        return {
+          t, seen,
+          heard: (text: string) => t.made().emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text }),
+          call: async (id: string, command: string) => { t.made().emit({ event_type: "function_call", call_id: id, name: "screen", arguments: { command } }); await wait(10) },
+        }
+      }
+
+      it.each(["Once more.", "Keep going.", "And again, please.", "Encore une fois.", "مرة أخرى"])("after a screen call, \"%s\"", async (words) => {
+        const x = await start()
+        x.heard("could you scroll down for me on this page here"); await x.call("s1", "scroll down")
+        x.heard(words); await x.call("s2", "scroll down")
+        expect(x.seen).toEqual(["scroll down", "scroll down"])
+        expect(x.t.result("s2")?.result).toBe("Done: scroll down.")
+        x.t.s.stop("close_requested")
+      })
+
+      it.each(["Once more.", "Keep going.", "Encore une fois.", "مرة أخرى"])("after the words were done with no call, \"%s\"", async (words) => {
+        const x = await start()
+        x.heard("scroll down"); await wait(700)
+        expect(x.seen).toHaveLength(1)
+        x.heard(words); await x.call("s1", "scroll down")
+        expect(x.seen).toHaveLength(2)
+        x.t.s.stop("close_requested")
+      })
+
+      it("\"left, up, left\" as three calls is three presses", async () => {
+        const x = await start()
+        x.heard("Left, up, left.")
+        await x.call("s1", "left"); await x.call("s2", "up"); await x.call("s3", "left")
+        expect(x.seen).toEqual(["left", "up", "left"])
+        x.t.s.stop("close_requested")
+      })
+
+      it("a late call is still not run when the person only talks on", async () => {
+        const x = await start()
+        x.heard("scroll down"); await wait(700)
+        x.heard("Okay, tell me more about this page."); await x.call("s1", "scroll down")
+        expect(x.seen).toHaveLength(1)
+        expect(x.t.result("s1")?.result).toBe(ALREADY_ANSWERED + "Done: scroll down.")
+        x.t.s.stop("close_requested")
+      })
+    })
+
+    it("#3756: a late call's answer and the same waiting result are said once", async () => {
+      let made!: FakeGemini
+      const g = new GeminiLive(GCFG, { screen: async () => ALREADY_ANSWERED + "Done: scroll down." }, (u, h) => (made = new FakeGemini(u, h)))
+      await g.open()
+      g.sendResult("guard-1", "Done: scroll down.")
+      made.emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "scroll down" } })
+      await wait(10)
+      const result = made.of("function_result").find((e) => e.call_id === "s1")!.result
+      expect(result.split("Done: scroll down")).toHaveLength(2)
+      g.close()
+    })
+
     it("offers the screen tool with a command, and tells the voice to use it for short screen commands", () => {
       expect(GEMINI_TOOL_RULES).toContain("call screen with the user's words")
       expect(GEMINI_TOOL_RULES).toMatch(/click a control by its name/)

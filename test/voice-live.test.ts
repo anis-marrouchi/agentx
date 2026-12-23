@@ -8,6 +8,7 @@ import { QWEN_NOT_A_SCREEN_ACTION, QWEN_SCREEN_RULE, QwenLive, QwenLiveError, qw
 import { FAILED_PREFIX, GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { Echoes } from "../src/voice/live/side-ear"
 import { instantCommand } from "../src/voice/instant"
+import { InstantQueue } from "../src/voice/instant-queue"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
@@ -70,7 +71,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -86,6 +87,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
     ...(opts.held ? { held: opts.held } : {}),
+    ...(opts.instantQueue ? { instantQueue: opts.instantQueue } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
@@ -138,6 +140,21 @@ describe("held keys in a live talk (#3718)", () => {
     await t.s.start()
     t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
     expect(h.letGo[0]).toBe("stop said")
+    t.s.stop("close_requested")
+  })
+
+  it("#3756: stop drops the screen commands still waiting, with no agent task running", async () => {
+    const queue = new InstantQueue()
+    let hold!: () => void
+    void queue.run("click the name field", () => new Promise<void>((r) => { hold = r }))
+    const typed: string[] = []
+    const left = queue.run("type Sam Lee", async () => { typed.push("Sam Lee") })
+    const t = session({ instantQueue: queue })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
+    hold()
+    expect(await left).toEqual({ dropped: true })
+    expect(typed).toEqual([])
     t.s.stop("close_requested")
   })
 
@@ -561,10 +578,10 @@ describe("a live talk", () => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     const LOUD = Buffer.alloc(2048)
     for (let i = 0; i < 1024; i++) LOUD.writeInt16LE(i % 2 ? 8000 : -8000, i * 2)
-    const talk = async (act: LiveSessionDeps["instant"] = async (w) => instantCommand(w[0]!) ? `Done: ${w[0]}.` : null) => {
+    const talk = async (act: LiveSessionDeps["instant"] = async (w) => instantCommand(w[0]!) ? `Done: ${w[0]}.` : null, instantQueue?: InstantQueue) => {
       let skew = 0
       const asked: string[] = [], seen: string[] = []
-      const t = session({ now: () => Date.now() + skew, unsaidMs: 60_000, ask: async (_a, m) => { asked.push(m); return "Agent answer." }, instant: (w) => { seen.push(w[0]!); return act!(w) } })
+      const t = session({ now: () => Date.now() + skew, unsaidMs: 60_000, instantQueue, ask: async (_a, m) => { asked.push(m); return "Agent answer." }, instant: (w) => { seen.push(w[0]!); return act!(w) } })
       await t.s.start()
       return {
         t, asked, seen,
@@ -658,6 +675,79 @@ describe("a live talk", () => {
       x.calls("c1", "click Submit"); await wait(10)
       expect(x.seen).toEqual(["Click Submit"])
       expect(x.answer("c1")).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("does a command once that was handed over after another screen call", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down, and then click Next.")
+      x.calls("c1", "scroll down"); await wait(10)
+      x.hands("d1", "Click Next"); await wait(10)
+      x.calls("c2", "click Next"); await wait(10)
+      expect(x.seen).toEqual(["scroll down", "Click Next"])
+      expect(x.asked).toEqual([])
+      expect(x.answer("c2")).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("does a command as often as the voice calls for it: \"next tab, twice\"", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Next tab, twice.")
+      x.calls("c1", "next tab"); x.calls("c2", "next tab"); await wait(10)
+      expect(x.seen).toEqual(["next tab", "next tab"])
+      expect([x.answer("c1"), x.answer("c2")]).toEqual([["Done: next tab."], ["Done: next tab."]])
+      x.t.s.stop("test")
+    })
+
+    it("a second call after the words were already done is one more", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down.")
+      await wait(700)
+      x.calls("c1", "scroll down"); await wait(10)
+      expect(x.seen).toHaveLength(1)
+      x.calls("c2", "scroll down"); await wait(10)
+      expect(x.seen).toHaveLength(2)
+      x.t.s.stop("test")
+    })
+
+    it.each(["spoken", "called"])("\"stop\" (%s) drops the command still waiting, with no agent task running", async (how) => {
+      const queue = new InstantQueue(), typed: string[] = []
+      let refuse!: () => void
+      const x = await talk(async (w) => {
+        const r = await queue.run(w[0]!, async () => {
+          if (w[0]!.startsWith("click")) await new Promise<void>((r) => { refuse = r })
+          else typed.push(w[0]!)
+          return "Could not click the name field: stopped"
+        })
+        return r.dropped ? `Cancelled: ${w[0]}.` : r.value
+      }, queue)
+      x.speaks(); x.heard("Click the name field, and then type Sam Lee.")
+      x.calls("c1", "click the name field"); x.calls("c2", "type Sam Lee"); await wait(10)
+      x.speaks()
+      if (how === "spoken") x.heard("Stop."); else x.calls("c3", "stop")
+      refuse(); await wait(30)
+      expect(typed).toEqual([])
+      expect(x.asked).toEqual([])
+      expect(x.t.logs.join("\n")).toContain("stop dropped 1 waiting screen command(s): type Sam Lee")
+      x.t.s.stop("test")
+    })
+
+    it("typing that could not be confirmed is not typed again by a hand-over", async () => {
+      const x = await talk(async () => 'Could not type "hello": it may already be typed.')
+      x.speaks(); x.heard("Type hello."); x.calls("c1", "type hello"); await wait(10)
+      x.hands("d1", "Type hello"); await wait(30)
+      expect(x.seen).toHaveLength(1)
+      expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("a much later task is not told of an old screen command", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down."); x.calls("c1", "scroll down"); await wait(10)
+      for (let i = 0; i < 9; i++) x.speaks()
+      x.heard("Tell me what the page says."); x.hands("d1", "Tell me what the page says"); await wait(50)
+      expect(x.asked).toHaveLength(1)
+      expect(x.asked[0]).not.toContain("scroll down")
       x.t.s.stop("test")
     })
 

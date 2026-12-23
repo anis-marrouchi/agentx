@@ -70,6 +70,9 @@ export const GEMINI_SCREEN_RULE =
 /** The screen tool's answer for words that are no quick screen action (#3590). */
 export const NOT_A_SCREEN_ACTION = "Not a quick screen action: hand it over with hand_over."
 
+/** Before the result of a request that was already done. */
+export const ALREADY_ANSWERED = "This was already handed over and done; its result was sent to you. Say it only if you have not yet: "
+
 const OPEN_MS = 10_000
 /** Silence sent while the mic is quiet: 250 ms of 16 kHz PCM16 every 250 ms
  *  (the docs ask for audio every 100–500 ms). */
@@ -516,7 +519,7 @@ export class GeminiLive {
       this.on.note?.(`${along.length} waiting update(s) went along on the ${name} answer`)
     }
     // An update that already has this result in it: said once, not twice.
-    const own = along.some((n) => n.text.includes(result)) ? "" : `${result}\n${ALSO_NEWS}`
+    const own = along.some((n) => n.text.includes(result.replace(ALREADY_ANSWERED, ""))) ? "" : `${result}\n${ALSO_NEWS}`
     this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: along.length ? own + newsText(along) : result })
     for (const n of along) n.sent?.()
   }

@@ -480,6 +480,12 @@ async function computer(
     const body = r.body as Record<string, unknown>
     return { ...r, body: { ...body, error: `${body.error} The field reads "${reads.length > 200 ? `…${reads.slice(-200)}` : reads}".`, effect: "unknown" } }
   }
+  // The helper failed on a click or on typing. Unless it says it never got
+  // that far, the act may have happened: marked, so no caller repeats it (#3756).
+  const actFailed = (error: string, said = error): Reply => {
+    const r = refuse(said, 502)
+    return NOTHING_DONE.test(error) ? r : { ...r, body: { ...(r.body as Record<string, unknown>), effect: "unknown" } }
+  }
   // Where the target was found: a control in the accessibility tree, or
   // text read off the window (#3625).
   let source: "tree" | "ocr" | null = null
@@ -923,7 +929,7 @@ async function computer(
     const t1 = now()
     const r = await deps.text!.typeHere(text)
     changed()
-    if (r.error) return refuse(r.error, 502)
+    if (r.error) return actFailed(r.error)
     const typeMs = now() - t1
     const checked = await readBack(deps, text, before)
     if (checked.landed === false) return notInField("Typed where the cursor is", checked.reads)
@@ -960,7 +966,7 @@ async function computer(
     const r = await deps.press({ action: "click", rect: given, label: "", ...how })
     drop()
     changed()
-    if (r.error) return refuse(r.error, 502)
+    if (r.error) return actFailed(r.error)
     const none = await noEffect(r.changed, `Clicked at ${center(given)}`)
     if (none) return none
     return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
@@ -1318,7 +1324,7 @@ async function computer(
     r = await deps.press({ action, rect: at.rect, label: wordsOf(at.item.label, target), role: "OCRText", ...how })
     if (r.error) {
       drop(); changed()
-      return refuse(`${first}. Then the words on the window were tried: ${r.error}. Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`, 502)
+      return actFailed(r.error, `${first}. Then the words on the window were tried: ${r.error}. Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`)
     }
     pressedAt = at.rect
     source = "ocr"
@@ -1326,7 +1332,7 @@ async function computer(
   // Pressed or not, the press may have changed the screen.
   drop()
   changed()
-  if (r.error) return refuse(r.error, 502)
+  if (r.error) return actFailed(r.error)
   if (action === "type") {
     const typeMs = now() - t3
     // What the field held before is known from the tree only; without it
@@ -1344,6 +1350,10 @@ async function computer(
 /** The helper's own check refused the click, so nothing was pressed. Any
  *  other error (a timeout) may have come after the press. */
 const NOT_PRESSED = /^refusing to click\b/
+
+/** Errors from before the helper clicked or typed: its own check, no
+ *  permission, no helper, or it was still showing where (#3756). */
+const NOTHING_DONE = /^refusing to\b|^accessibility permission not granted|\bENOENT\b|\b(?:did not answer|during) point\b/
 
 /** The dialog open in the front window, if any, read after a press that did
  *  nothing (#3612 case 7). Null when there is none or it cannot be read. */

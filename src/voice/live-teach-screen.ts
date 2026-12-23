@@ -100,6 +100,8 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
     const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2))]
     const pressed = replyOf(await call(["press", ...at, "--settle", "0.1", "--expect", expect]))
     if (!pressed.error) return { error: null, changed: changedOf(pressed.out), via: "accessibility" }
+    // No answer: it may have pressed, so it is not clicked again (#3756).
+    if (/^the helper (did not answer|stopped)\b/.test(pressed.error)) return { error: pressed.error }
     log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking with the pointer`)
   }
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]

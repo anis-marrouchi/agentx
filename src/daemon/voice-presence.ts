@@ -232,6 +232,13 @@ export class PresenceHost {
         this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms changed nothing`)
         return { error: "it was clicked, but nothing changed on screen", ms }
       }
+      // It may have happened (#3756): handed on, the agent would do it again.
+      // The reply can quote the field, so only that much is said and logged.
+      if (r.status !== 200 && (r.body as { effect?: unknown } | null)?.effect === "unknown") {
+        const [done, again] = cmd.kind === "type" ? ["typed", "type"] : ["clicked", "click"]
+        this.log(`[presence] ${agentId} instant ${cmd.what} not confirmed after ${ms} ms, not handed on`)
+        return { error: `it may already be ${done}, but that could not be confirmed. Do not ${again} it again: ask the person to look`, ms }
+      }
       if (r.status !== 200) {
         this.log(`[presence] ${agentId} instant ${cmd.what} not done in ${ms} ms, left to the agent: ${String((r.body as { error?: unknown } | null)?.error ?? r.status).slice(0, 160)}`)
         return null
