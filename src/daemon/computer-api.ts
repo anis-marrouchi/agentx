@@ -636,7 +636,7 @@ async function computer(
     narrate()
     // Waits for the helper's word that the marks are on screen: a missing,
     // old or failing helper is a refusal, never "Drew".
-    const res = await a.draw(shapes, { fade })
+    const res = await a.draw(shapes, { fade, ...(proof.taskId ? { runId: proof.taskId } : {}) })
     if ("error" in res) {
       const part = res.ids.length ? ` Drawn before it: ${res.ids.join(", ")}.` : " Nothing was drawn."
       return refuse(`${res.error}${part}`, 502)

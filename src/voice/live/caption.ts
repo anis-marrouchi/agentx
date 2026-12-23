@@ -68,6 +68,8 @@ export interface CaptionDeps {
   now?: () => number
   /** Keys and mouse held on this screen (#3718): "stop" and the end let go. */
   held?: HeldVoice
+  /** Called once when the talk ends (e.g. clear marks drawn during it, #3776). */
+  onEnd?: () => void
 }
 
 /** The panel's own limit (annotate.ts slices at 200). */
@@ -122,6 +124,7 @@ export class CaptionSession {
     this.ended = true
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
+    this.d.onEnd?.()
     for (const ac of this.hearing) ac.abort()
     this.hearing.clear()
     this.lesson?.stop("talk ended")

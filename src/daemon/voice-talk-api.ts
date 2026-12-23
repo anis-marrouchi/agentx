@@ -64,6 +64,8 @@ export interface VoiceTalkDeps {
   stopSpeakers?: () => void
   /** The listener stopped things: by voice, a stop button or Esc twice (#3718). */
   onStop?: (how: string) => void
+  /** Called when a live lesson ends with the ms timestamp when it started (#3776). */
+  onLessonEnd?: (startedAt: number) => void
   /** Told of every change to the speaking queue. */
   onQueue?: (view: QueueView) => void
   /** Told of every change to the floor. */
@@ -102,6 +104,7 @@ export class VoiceTalkService {
   private settings: () => VoiceSettings
   private stopSpeakers: () => void
   private onStop: (how: string) => void
+  private onLessonEnd?: (startedAt: number) => void
 
   private actionLog?: string
 
@@ -122,6 +125,7 @@ export class VoiceTalkService {
     this.remote = deps.remote ?? (() => undefined)
     this.stopSpeakers = deps.stopSpeakers ?? (() => stopAllSpeakers())
     this.onStop = deps.onStop ?? (() => {})
+    this.onLessonEnd = deps.onLessonEnd
     const settings: () => VoiceSettings = deps.voiceSettings ?? (() => ({}))
     this.settings = settings
     this.floor = new Floor({
@@ -375,6 +379,7 @@ export class VoiceTalkService {
    *  nothing for 40 s needs them: each line is stamped, and a step says
    *  how long its screen read and its plan took. */
   private logLesson(lesson: LiveTeach): (msg: string) => void {
+    const startedAt = Date.now()
     const log = (msg: string) => this.log(`[teach] ${new Date().toISOString()} ${msg}`)
     lesson.on((e) => {
       if (e.type === "step") {
@@ -387,7 +392,10 @@ export class VoiceTalkService {
       else if (e.type === "effect") log(`${e.n}. effect: ${e.effect}`)
       else if (e.type === "replanned") log(`replanning: ${e.reason}`)
       else if (e.type === "error") log(`error: ${e.error}`)
-      else if (e.type === "end") log(`ended (${e.reason})`)
+      else if (e.type === "end") {
+        log(`ended (${e.reason})`)
+        this.onLessonEnd?.(startedAt)
+      }
     })
     return log
   }

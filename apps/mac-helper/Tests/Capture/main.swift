@@ -473,5 +473,31 @@ for id in ["com.apple.Safari", "com.apple.TextEdit", "com.google.ChromeRemoteDes
     check(!Target.hidesPages(id), "\(id ?? "no id") is left alone")
 }
 
+// Overlay board timeout and control bar placement (#3776).
+do {
+    // 1320x690 filled rect on 1440x900 (the reported whiteboard) is a board and gets a default fade.
+    check(AnnotateRules.isBoard(kind: "rect", fill: true, width: 1320, height: 690, screenWidth: 1440, screenHeight: 900),
+          "large filled rect is a board")
+    check(AnnotateRules.effectiveFade(kind: "rect", fill: true, width: 1320, height: 690,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 0) == AnnotateRules.defaultBoardFade,
+          "board with fade 0 gets default board fade")
+    check(AnnotateRules.effectiveFade(kind: "rect", fill: true, width: 1320, height: 690,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 45) == 45,
+          "explicit fade is kept")
+    check(!AnnotateRules.isBoard(kind: "rect", fill: false, width: 1320, height: 690, screenWidth: 1440, screenHeight: 900),
+          "unfilled outline is not a board")
+    check(!AnnotateRules.isBoard(kind: "rect", fill: true, width: 200, height: 60, screenWidth: 1440, screenHeight: 900),
+          "small filled badge is not a board")
+    check(AnnotateRules.effectiveFade(kind: "focus", fill: false, width: 200, height: 60,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 0) == 0,
+          "focus mark keeps fade 0")
+    // Control bar sits top-center inside each display's visible frame and never clips off-screen.
+    let bar = CGSize(width: 141, height: 30)
+    let p1 = AnnotateRules.barOrigin(barSize: bar, visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875))
+    check(abs(p1.x - (720 - 70.5)) < 0.5 && p1.y == 875 - 12 - 30, "bar centered near top of main display: \(p1)")
+    let p2 = AnnotateRules.barOrigin(barSize: bar, visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1055))
+    check(abs(p2.x - (1440 + 960 - 70.5)) < 0.5 && p2.y == 1055 - 12 - 30, "bar centered on second display: \(p2)")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

@@ -19,6 +19,7 @@ import { scrollChecked, scrollFront } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
 import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
 import type { InstantCommand, WindowVerb } from "@/voice/instant"
+import type { Annotator } from "@/computer-use/annotate"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp, riskyKey } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
@@ -76,6 +77,8 @@ export interface PresenceHostDeps {
   computer?: (agentId: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
+  /** On-screen marks (#3414/#3776): "close it", "hide it" or "clear the screen" clears them too. */
+  annotate?: () => Annotator | undefined
   /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
   onStop?: (how: string) => void
 }
@@ -197,15 +200,32 @@ export class PresenceHost {
    * a yes first). Null when this agent may not: the turn goes on as usual.
    */
   async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
-    // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
-    // panel; it touches no app, so any agent may. With none up, panel words
-    // go to the turn and zoom words zoom.
+    // A text panel (#3415) or drawn marks (#3776) are up: "close it", "hide it"
+    // or "clear the screen" dismisses both with no model; "bigger"/"smaller"
+    // (and zoom words) resize a shown panel. It touches no app, so any agent may.
     const panel = this.deps.panel?.()
+    const annotator = this.deps.annotate?.()
     const step = cmd.kind === "panel" ? cmd.step : cmd.kind === "key" && cmd.what === "zoom in" ? "bigger" : cmd.kind === "key" && cmd.what === "zoom out" ? "smaller" : null
-    if (step && panel?.up) {
+    if (step === "close" && (panel?.up || annotator?.hasMarks)) {
       const t0 = Date.now()
-      const r = step === "close" ? { error: panel.close() ? null : "nothing is shown" } : await panel.resize(step)
-      const what = step === "close" ? "close the panel" : `make it ${step}`
+      const hadPanel = !!panel?.up
+      const hadMarks = !!annotator?.hasMarks
+      if (annotator) {
+        panel?.forget()
+        annotator.clear()
+      } else {
+        panel?.close()
+      }
+      this.slots.get(agentId)?.presence.clear()
+      const what = hadMarks && !hadPanel ? "clear the screen" : "close the panel"
+      const ms = Date.now() - t0
+      this.log(`[presence] ${agentId} instant ${what} in ${ms} ms`)
+      return { error: null, ms, what }
+    }
+    if (step && step !== "close" && panel?.up) {
+      const t0 = Date.now()
+      const r = await panel.resize(step)
+      const what = `make it ${step}`
       const ms = Date.now() - t0
       this.log(`[presence] ${agentId} instant ${what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
       return { error: r.error, ms, what }

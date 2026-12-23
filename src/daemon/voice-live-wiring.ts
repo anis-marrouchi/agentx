@@ -276,8 +276,12 @@ export function liveSessionFactory(o: {
   screenContext?: LiveSessionDeps["screenContext"]
   /** Missed-cue short fallback speaker for Gemini Live (#3779), per agent. */
   speakFallback?: (agent: string) => LiveSessionDeps["speakFallback"]
+  /** Called when a talk ends with the ms timestamp when it opened (#3776). */
+  onTalkEnd?: (startedAt: number) => void
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
+    const startedAt = Date.now()
+    const onEnd = o.onTalkEnd ? () => o.onTalkEnd!(startedAt) : undefined
     const cfg = o.config()
     // An agent's call answered on the orb or the phone (req-01M8R223P80M9HCC81BYYAEPJ1):
     // the talk is with the calling agent, and it opens with the call's opener.
@@ -288,8 +292,8 @@ export function liveSessionFactory(o: {
     if (call) o.log(`[voice-live] answering call ${callId} live (agent ${agent})`)
     // Caption mode is a way of working, not a talk provider: it wins over
     // voice.jobs.live, which picks among the talking engines (#3668).
-    if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, o)
-    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
+    if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, { ...o, onEnd })
+    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), { ...o, onEnd }, call?.opener)
     const gemini = liveJob(cfg.voice).provider === "gemini" ? geminiConfigOf(cfg, o.keyOf) : null
     const qwen = gemini ? null : liveConfigOf(cfg)
     if (gemini && "refuse" in gemini) return gemini
@@ -314,6 +318,7 @@ export function liveSessionFactory(o: {
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
+      ...(onEnd ? { onEnd } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -710,6 +715,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   log: (line: string) => void; keyOf?: KeyOf
   caption?: CaptionRuns
   held?: HeldVoice
+  onEnd?: () => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }): CaptionSession | { refuse: string } {
   if (!o.caption) return { refuse: "Caption mode is not available on this daemon." }
@@ -717,7 +723,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   if ("refuse" in ears) return ears
   const hear = hearOf(cfg)
   return new CaptionSession(socket, {
-    agent, ...o.caption, ...(o.held ? { held: o.held } : {}),
+    agent, ...o.caption, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
     endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
@@ -737,6 +743,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   records?: TalkRecordStore
   held?: HeldVoice
+  onEnd?: () => void
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
@@ -751,7 +758,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const hear = hearOf(cfg)
   const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}),
+    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     // "Invite Nadia" said in the talk (#2979): agents of this node only.

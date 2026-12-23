@@ -224,6 +224,8 @@ export interface ClaudeVoiceDeps {
   runs?: () => string
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
+  /** Called once when the talk ends (e.g. clear marks drawn during it, #3776). */
+  onEnd?: () => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
   speak: (text: string, signal: AbortSignal, onPcm: (pcm: Buffer) => void) => Promise<void>
   usage: LiveUsageStore
@@ -499,6 +501,7 @@ export class ClaudeVoiceSession {
     this.ended = true
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
+    this.d.onEnd?.()
     if (this.idleTimer) clearInterval(this.idleTimer)
     this.letGo?.()
     this.unOtherRuns?.()

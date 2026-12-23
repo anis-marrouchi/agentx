@@ -32,7 +32,7 @@
 // for the voice to finish. The work run is told when it may use URGENT.
 
 import { randomUUID } from "crypto"
-import { QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
+import { QWEN_NO_NEW_REQUEST, QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type Delegation, type QwenLiveConfig, type QwenRefused, type WsFactory } from "./qwen-live"
 import { ALREADY_ANSWERED, GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig, type GeminiLiveEvents, type MissedCuePayload } from "./gemini-live"
 import { claimOnly, claimsAction, saysWithAgent } from "./context"
 import { asksWhatRuns } from "./running"
@@ -91,6 +91,8 @@ export interface LiveSessionDeps {
   instantQueue?: InstantQueue
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
   held?: HeldVoice
+  /** Called once when the talk ends (e.g. clear marks drawn during it, #3776). */
+  onEnd?: () => void
   /** Our own speech-to-text for short speech, so a clear screen command is
    *  done before the provider's words for it come (#3615). Needs `instant`. */
   ear?: SideEarOptions
@@ -113,6 +115,8 @@ export interface LiveSessionDeps {
   claimEarlyMs?: number
   /** Qwen's silence after a part before it is sent again; tests set their own. */
   unsaidMs?: number
+  /** How long a final-refused Qwen message waits for Qwen to start its reply (#3775); tests set their own. */
+  refusedWaitMs?: number
   /** Gemini: after its voice starts answering, before we hand the person's
    *  words over in parallel (EARLY_MS, #3666). */
   earlyHandOverMs?: number
@@ -466,6 +470,26 @@ function commandAndMore(summary: string, done: string): boolean {
   return all.length > first.length && first.every((w, i) => all[i] === w)
 }
 
+/** How long two hand-overs with no transcript yet can come from the same turn (#3775). */
+const SAME_TURN_MS = 2_000
+/** How long a hand-over with no mic audio and no new words waits for late words (#3775). */
+const PENDING_DELEGATION_MS = 1_500
+/** Maximum talk-level retries for a message Qwen refused for the last time (#3775). */
+const MAX_TALK_REFUSED_RETRIES = 2
+
+const FILLER_WORDS = new Set([
+  "the", "and", "then", "also", "please", "now", "just", "for", "with", "that", "this",
+  "from", "into", "onto", "over", "about", "what", "tell", "say", "can", "you", "could",
+  "would", "will", "are", "was", "were", "have", "has", "had", "our", "your", "their",
+])
+
+/** Words that carry meaning in a request (length >= 3 or a digit, not filler), #3775. */
+function requestWords(text: string): Set<string> {
+  const all = allWords(text)
+  const meaningful = all.filter((w) => /\d/.test(w) || (w.length >= 3 && !FILLER_WORDS.has(w)))
+  return new Set(meaningful.length ? meaningful : all)
+}
+
 const allWords = (t: string): string[] => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
 /** Which of the runs going side by side a message is for (#3767): the newest
@@ -641,6 +665,28 @@ export class LiveSession {
   private unvoiced: Unvoiced[] = []
   /** Qwen: checks that the voice took up the last part sent (#3740). */
   private unsaidTimer: ReturnType<typeof setTimeout> | null = null
+  /** Qwen is currently making/speaking a reply (`response.created` without `response.done`, #3775). */
+  private qwenReplying = false
+  /** When Qwen last emitted `response.done` (#3775). */
+  private replyFinishedAt = 0
+  /** Messages Qwen refused for the last time, waiting for Qwen to finish its reply (#3775). */
+  private refusedQueue: Array<{ info: QwenRefused; at: number; replySeen: boolean }> = []
+  private refusedTimer: ReturnType<typeof setTimeout> | null = null
+  private refusedTries = new Map<string, number>()
+  /** The last hand-over on Qwen (#3775): a later screen call or hand-over with no
+   *  new words from the person starts nothing, unless it is a second request in the
+   *  same sentence. */
+  private lastHandOver: {
+    at: number
+    micAt: number | null
+    sentence: string
+    taken: string[]
+    outputSent: boolean
+  } | null = null
+  /** Every user word heard so far in this talk, to spot new user words in delegation context (#3775). */
+  private allHeardWords = new Set<string>()
+  /** A Qwen hand-over received with no mic audio and no new words yet: waits briefly for late words (#3775). */
+  private pendingDelegation: { t: Delegation; timer: ReturnType<typeof setTimeout> } | null = null
   private readonly now: () => number
   /** Stops hearing the owner's other runs (#3565). */
   private unOtherRuns: (() => void) | null = null
@@ -679,6 +725,10 @@ export class LiveSession {
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
+        if (this.refusedQueue.length) {
+          for (const r of this.refusedQueue) r.replySeen = true
+          this.checkRefused()
+        }
       },
       userSpeech: (heard, standIn) => {
         const words = this.ear ? this.echoes.rest(heard, this.ear.startedAt) : heard
@@ -704,14 +754,30 @@ export class LiveSession {
         // So are words after a hand-over whose result went to the voice, said
         // or not: that hand-over does not cover them (#3740).
         const over = !standIn && this.delegated && this.told
+        // A hand-over arrived before these words with no mic audio (#3740, #3775).
+        let pendingTaken = false
+        if (!standIn && this.pendingDelegation) {
+          const pending = this.pendingDelegation
+          clearTimeout(pending.timer)
+          this.pendingDelegation = null
+          pendingTaken = true
+          this.lastHandOver = null
+          for (const w of requestWords(words)) this.allHeardWords.add(w)
+          this.runDelegation(pending.t, words)
+        }
         // Qwen already handed these words over, before we heard them (#3740).
-        const taken = !standIn && this.takenEarly()
+        const taken = pendingTaken || (!standIn && this.takenEarly())
         // What the voice said just now can be its claim for these words.
         const claim = standIn || taken ? "" : this.claimBefore()
         if (!taken && (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply()))) { this.ask = ""; this.reply = claim; this.replyOpen = !!claim; this.delegated = false }
         // What the voice had not begun to say gives way to the new words (#3740).
         if (!standIn && !taken) for (const u of this.unvoiced) if (u.sentAt !== undefined && !u.started) u.why ??= "the person spoke before the voice said it"
-        if (!standIn) { if (!taken) { this.told = false; this.guarded = null }; this.clearClaim(); this.personOn = false }
+        if (!standIn) {
+          for (const w of requestWords(words)) this.allHeardWords.add(w)
+          if (!taken) { this.told = false; this.guarded = null; this.lastHandOver = null }
+          else if (this.lastHandOver && !this.lastHandOver.sentence) this.lastHandOver.sentence = words
+          this.clearClaim(); this.personOn = false
+        }
         if (!taken) this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
         // person is quiet, whether or not the voice calls its screen tool.
@@ -744,72 +810,46 @@ export class LiveSession {
         this.reply += words
         // The tail of an answer the person cut into does not answer their new words.
         if (!this.personOn) this.armEarly()
+        if (this.refusedQueue.length) {
+          for (const r of this.refusedQueue) r.replySeen = true
+          this.checkRefused()
+        }
         this.armGuard()
         this.armClaim()
       },
-      delegation: (t) => {
-        this.handed++
-        // Handing the person's words over is the voice answering them.
-        if (this.holdFrom && !this.replyAt) this.replyStarts(now())
-        const words = this.ask.trim()
-        const coming = words || d.gemini ? false : this.wordsComing()
-        const before = this.delegated
-        // Qwen handed it over itself: nothing for the guard to do.
-        this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
-        this.clearGuard()
-        this.clearClaim()
-        this.clearEarly()
-        // The voice took the words: the short path must not do them again.
-        this.dropQuick()
-        // "Stop" handed over: the running work is cancelled now, never queued behind it.
-        const stop = [words, t.summary].some(isStop)
-        if (stop) this.letGo()
-        if (stop && this.liveTasks()) {
-          this.toQwen(t.id, this.stopWork(t.id, "the hand-over", words), true)
-          return
-        }
-        // The guard already handed these words over: answer from its task.
-        // Not when the person spoke since and it is about something else (#3740).
-        const did = this.guarded?.did
-        const since = did && this.spokenSince(did.at)
-        const same = did ? !since && onlyCommand(t.summary, did.command)
-          : !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
-        const dup = same ? this.guarded : null
-        if (dup) {
-          this.handed--
-          this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
-          if (dup.answer !== undefined) dup.byTool = true
-          if (this.q instanceof GeminiLive) {
-            // Still running: the call stays open for its answer.
-            if (dup.answer === undefined && !this.tied.has(dup.id)) { this.tied.set(dup.id, t.id); return }
-            // Done, and its answer still waits to be asked for: it goes on this call.
-            if (dup.answer !== undefined && this.q.sendWaiting(t.id, dup.id)) return
-          }
-          this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
-          return
-        }
-        // Its words are not heard yet: they belong to it when they come. With
-        // no microphone, a hand-over whose result is not told yet had them.
-        if (!words && !d.gemini && (coming ?? (!before || this.told))) { this.owedAt = now(); this.told = false }
-        this.providerAt = now()
-        const runs = this.runsAnswer(t.id, t.summary || words)
-        if (runs) { this.guarded = { id: t.id, answer: runs }; this.toQwen(t.id, runs, true); return }
-        this.tookOver = { words: t.summary, at: now() }
-        this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
-        // Qwen's context quotes earlier words too: what was done of them is said (#3756).
-        const news = this.handled.filter((h) => !h.told && now() - h.at < LATE_CALL_MS)
-        for (const h of news) h.told = true
-        const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.command}" (${h.said})`).join("; ")}` : ""
-        const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
-        const message = this.d.hear ? this.d.hear(brief) : brief
-        if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
-        const more = !!did && !since && !same && commandAndMore(t.summary, did.command)
-        if (this.d.instant && !more) void this.instantOr(t.id, [t.summary, words], message)
-        else this.queueTask(t.id, message)
-      },
+      delegation: (t) => this.runDelegation(t),
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
+      retrying: ({ task }) => {
+        this.told = false
+        this.partSentAt = 0
+        if (this.unsaidTimer) { clearTimeout(this.unsaidTimer); this.unsaidTimer = null }
+        if (task) {
+          const u = this.unvoiced.findLast((x) => x.task === task && x.sentAt !== undefined)
+          if (u) { u.sentAt = undefined; u.started = false }
+        }
+      },
+      resent: ({ kind, task }) => {
+        this.told = true
+        this.partSentAt = now()
+        if (task) {
+          const u = this.unvoiced.findLast((x) => x.task === task && x.sentAt === undefined)
+          if (u) u.sentAt = this.partSentAt
+          if (kind !== "screen") this.armUnsaid(task, this.partSentAt)
+        }
+      },
+      refused: (info) => this.onQwenRefused(info),
+      replyStart: () => {
+        this.qwenReplying = true
+        for (const r of this.refusedQueue) r.replySeen = true
+      },
+      replyDone: () => {
+        this.qwenReplying = false
+        this.replyFinishedAt = now()
+        for (const r of this.refusedQueue) r.replySeen = true
+        if (this.refusedQueue.length) this.checkRefused()
+      },
       closed: (reason) => this.end(reason, true),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
       // Without a Mac to act on, Qwen is not offered the tool (#3756).
@@ -1054,6 +1094,7 @@ export class LiveSession {
     if (this.liveTasks() && saysWithAgent(said) && !lists && (asksAboutRun(words) || smallTalk(words, this.d.name || this.d.agent))) return
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id, words }
+    if (!this.d.gemini) this.lastHandOver = { at: this.now(), micAt: this.mic.lastBefore(this.now()), sentence: words, taken: [words], outputSent: false }
     this.handed++
     this.dropQuick()
     const runs = this.runsAnswer(id, words)
@@ -1321,6 +1362,150 @@ export class LiveSession {
     return again ? undefined : this.handled.findLast((h) => !this.called.has(h.id) && this.now() - h.at < LATE_CALL_MS && sameCommand(command, h.command))
   }
 
+  /** Checks whether a Qwen screen call or hand-over has new words from the
+   *  person since the last hand-over, or is a second request from the same
+   *  sentence (#3775). Returns "yes", "no", or "wait" (no mic audio yet). */
+  private hasNewWordsSinceHandOver(request: string, context?: string): "yes" | "wait" | "no" {
+    if (this.d.gemini || !this.lastHandOver) return "yes"
+    if (this.ask.trim()) return "yes"
+    const micAt = this.mic.lastBefore(this.now())
+    if (micAt !== null && micAt > Math.max(this.lastHandOver.micAt ?? 0, this.lastHandOver.at)) return "yes"
+    if (this.sameSentenceRequest(request)) {
+      this.lastHandOver.taken.push(request)
+      return "yes"
+    }
+    if (context && this.hasNewContextWords(context)) return "yes"
+    if (micAt === null) {
+      if (this.lastHeardAt === 0 && !this.lastHandOver.outputSent) return "yes"
+      return "wait"
+    }
+    return "no"
+  }
+
+  /** True when `request` matches an unconsumed part of the person's sentence
+   *  from the last hand-over, or arrives right beside it before words come (#3775). */
+  private sameSentenceRequest(request: string): boolean {
+    const lo = this.lastHandOver
+    if (!lo) return false
+    if (!lo.sentence) {
+      return !lo.outputSent && this.now() - lo.at <= SAME_TURN_MS
+    }
+    const sentenceWords = requestWords(lo.sentence)
+    const takenWords = new Set<string>()
+    for (const t of lo.taken) for (const w of requestWords(t)) takenWords.add(w)
+    const leftover = new Set([...sentenceWords].filter((w) => !takenWords.has(w)))
+    if (!leftover.size) return false
+    const req = requestWords(request)
+    let hits = 0
+    for (const w of req) if (leftover.has(w)) hits++
+    if (!hits) return false
+    return lo.outputSent ? hits >= Math.ceil(req.size / 2) : true
+  }
+
+  /** True when Qwen's delegation context contains user words not yet heard (#3775). */
+  private hasNewContextWords(context: string): boolean {
+    const marker = "The user said:"
+    const idx = context.indexOf(marker)
+    if (idx < 0) return false
+    const userPart = context.slice(idx + marker.length)
+    for (const w of requestWords(userPart)) {
+      if (!this.allHeardWords.has(w)) return true
+    }
+    return false
+  }
+
+  /** Handles a delegation from Qwen or Gemini (#2796, #3756, #3775). */
+  private runDelegation(t: Delegation, wordsOverride?: string): void {
+    const now = this.now
+    this.handed++
+    // Handing the person's words over is the voice answering them.
+    if (this.holdFrom && !this.replyAt) this.replyStarts(now())
+    const words = (wordsOverride ?? this.ask).trim()
+    const coming = words || this.d.gemini ? false : this.wordsComing()
+    const before = this.delegated
+    // Check for duplicate of guard/screen first so late duplicates still get answered.
+    const did = this.guarded?.did
+    const since = did && this.spokenSince(did.at)
+    const same = did ? !since && onlyCommand(t.summary, did.command)
+      : !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
+    const dup = same ? this.guarded : null
+    if (dup) {
+      this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
+      this.clearGuard(); this.clearClaim(); this.clearEarly(); this.dropQuick()
+      this.handed--
+      this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
+      if (dup.answer !== undefined) dup.byTool = true
+      if (this.q instanceof GeminiLive) {
+        // Still running: the call stays open for its answer.
+        if (dup.answer === undefined && !this.tied.has(dup.id)) { this.tied.set(dup.id, t.id); return }
+        // Done, and its answer still waits to be asked for: it goes on this call.
+        if (dup.answer !== undefined && this.q.sendWaiting(t.id, dup.id)) return
+      }
+      this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
+      return
+    }
+    // Qwen (#3775): a hand-over with no new words from the person since the last
+    // hand-over starts nothing (two real requests in one sentence still both run).
+    const hadHandOver = this.lastHandOver
+    const allow = wordsOverride !== undefined ? "yes" : this.hasNewWordsSinceHandOver(t.summary, t.context)
+    if (allow === "no") {
+      this.handed--
+      this.d.log(`[voice-live] ${this.id} task ${t.id} ignored (no new words from the person since the last hand-over): ${clipLog(t.summary)}`)
+      return
+    }
+    if (allow === "wait") {
+      this.handed--
+      if (this.pendingDelegation) clearTimeout(this.pendingDelegation.timer)
+      const timer = setTimeout(() => {
+        if (this.pendingDelegation?.t !== t) return
+        this.pendingDelegation = null
+        this.d.log(`[voice-live] ${this.id} task ${t.id} ignored (no new words arrived since the last hand-over): ${clipLog(t.summary)}`)
+      }, PENDING_DELEGATION_MS)
+      timer.unref?.()
+      this.pendingDelegation = { t, timer }
+      return
+    }
+    // Qwen handed it over itself: nothing for the guard to do.
+    this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
+    this.clearGuard()
+    this.clearClaim()
+    this.clearEarly()
+    // The voice took the words: the short path must not do them again.
+    this.dropQuick()
+    // "Stop" handed over: the running work is cancelled now, never queued behind it.
+    const stop = [words, t.summary].some(isStop)
+    if (stop) this.letGo()
+    if (stop && this.liveTasks()) {
+      this.toQwen(t.id, this.stopWork(t.id, "the hand-over", words), true)
+      return
+    }
+    // Its words are not heard yet: they belong to it when they come. With
+    // no microphone, a hand-over whose result is not told yet had them.
+    if (!words && !this.d.gemini && (coming ?? (!before || this.told))) { this.owedAt = now(); this.told = false }
+    this.providerAt = now()
+    if (!this.d.gemini) {
+      if (hadHandOver && this.lastHandOver === hadHandOver && !words && !coming) {
+        this.lastHandOver.at = now()
+      } else {
+        this.lastHandOver = { at: now(), micAt: this.mic.lastBefore(now()), sentence: words, taken: [t.summary], outputSent: false }
+      }
+    }
+    const runs = this.runsAnswer(t.id, t.summary || words)
+    if (runs) { this.guarded = { id: t.id, answer: runs }; this.toQwen(t.id, runs, true); return }
+    this.tookOver = { words: t.summary, at: now() }
+    this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
+    // Qwen's context quotes earlier words too: what was done of them is said (#3756).
+    const news = this.handled.filter((h) => !h.told && now() - h.at < LATE_CALL_MS)
+    for (const h of news) h.told = true
+    const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.command}" (${h.said})`).join("; ")}` : ""
+    const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
+    const message = this.d.hear ? this.d.hear(brief) : brief
+    if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
+    const more = !!did && !since && !same && commandAndMore(t.summary, did.command)
+    if (this.d.instant && !more) void this.instantOr(t.id, [t.summary, words], message)
+    else this.queueTask(t.id, message)
+  }
+
   /** The voice's screen tool (Gemini #3590, Qwen #3756): the command runs on the Mac with no
    *  agent run, and the call is answered only once it returned, so the
    *  voice says "done" when it is. Words the session already acts on
@@ -1330,7 +1515,13 @@ export class LiveSession {
     const notOne = this.d.gemini ? NOT_A_SCREEN_ACTION : QWEN_NOT_A_SCREEN_ACTION
     const by = `${this.engine}'s screen call`
     // "Stop" is never answered from the task it stops.
-    if (isStop(command)) this.letGo()
+    if (isStop(command)) {
+      if (!this.d.gemini && this.hasNewWordsSinceHandOver(command) !== "yes") {
+        this.d.log(`[voice-live] ${this.id} screen call ignored (no new words from the person since the last hand-over): ${clipLog(command)}`)
+        return QWEN_NO_NEW_REQUEST
+      }
+      this.letGo()
+    }
     if (isStop(command) && this.liveTasks()) {
       const id = `screen-${++this.guardNo}`
       this.handed++
@@ -1369,6 +1560,10 @@ export class LiveSession {
     if (!this.d.gemini && took && !this.spokenSince(took.at) && sameCommand(command, took.words)) {
       this.d.log(`[voice-live] ${this.id} screen call not run: its words were just handed over as a task: ${clipLog(command)}`)
       return ALREADY_RUNNING
+    }
+    if (!this.d.gemini && this.hasNewWordsSinceHandOver(command) !== "yes") {
+      this.d.log(`[voice-live] ${this.id} screen call ignored (no new words from the person since the last hand-over): ${clipLog(command)}`)
+      return QWEN_NO_NEW_REQUEST
     }
     if (cmd?.kind === "queue") {
       const said = this.queueSaid()
@@ -1530,6 +1725,7 @@ export class LiveSession {
       p.done?.(false)
       return false
     })
+    this.refusedQueue = this.refusedQueue.filter((r) => !r.info.task || !gone.has(r.info.task))
     let steps = 0
     if ("dropSteps" in this.q) for (const t of ids) steps += this.q.dropSteps(t)
     this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" })
@@ -1886,11 +2082,12 @@ export class LiveSession {
           else this.q.sendCommentary(content, got, p.task)
         } else {
           part.sentAt = part.readyAt
-          if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
+          if (this.lastHandOver) this.lastHandOver.outputSent = true
+          if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content, p.task)
           else if (p.asResult) this.q.sendResult(p.task, content)
           // Qwen can stay silent on commentary; a failure must be said (#3740).
-          else if (p.failed) this.q.sendText(content)
-          else this.q.sendCommentary(content)
+          else if (p.failed) this.q.sendText(content, p.task)
+          else this.q.sendCommentary(content, p.task)
         }
         // While the person has the floor Gemini holds it: not said yet.
         for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
@@ -1905,6 +2102,75 @@ export class LiveSession {
       }
     } finally {
       this.draining = false
+    }
+  }
+
+  /** A message Qwen refused for the last time (#3775): does not count as
+   *  told, and waits until Qwen finishes its reply before going again. */
+  private onQwenRefused(info: QwenRefused): void {
+    this.told = false
+    this.partSentAt = 0
+    if (this.unsaidTimer) { clearTimeout(this.unsaidTimer); this.unsaidTimer = null }
+    if (info.task) {
+      const u = this.unvoiced.findLast((x) => x.task === info.task)
+      if (u) { u.sentAt = undefined; u.started = false; u.why = "refused by Qwen" }
+    }
+    if (this.ended) return
+    const key = `${info.kind}:${info.task ?? ""}:${info.content.slice(0, 80)}`
+    const attempt = (this.refusedTries.get(key) ?? 0) + 1
+    if (attempt > MAX_TALK_REFUSED_RETRIES) {
+      this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) refused again after ${attempt - 1} talk retry(ies): giving up`)
+      return
+    }
+    this.refusedTries.set(key, attempt)
+    const at = this.now()
+    const replySeen = this.qwenReplying || at < this.playsUntil ||
+      (this.lastAudioAt > 0 && at - this.lastAudioAt < TALKING_MS) ||
+      (this.line.at > 0 && at - this.line.at < TALKING_MS)
+    this.refusedQueue.push({ info, at, replySeen })
+    this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) refused for the last time: waiting for Qwen to finish its reply`)
+    this.checkRefused()
+  }
+
+  /** Sends the next refused Qwen message once Qwen has finished its reply (#3775). */
+  private checkRefused(): void {
+    if (this.refusedTimer) clearTimeout(this.refusedTimer)
+    this.refusedTimer = null
+    if (this.ended || !this.refusedQueue.length) return
+    const at = this.now()
+    const head = this.refusedQueue[0]!
+    const personEnd = this.lastHeardAt && at - this.lastHeardAt < HEARING_MS ? this.lastHeardAt + HEARING_MS : 0
+    const explicitDone = this.replyFinishedAt >= head.at
+    const explicitEnd = this.qwenReplying ? Math.min(head.at + VOICE_HOLD_MAX_MS, at + TALKING_MS) : 0
+    const audioEnd = explicitDone
+      ? (at < this.playsUntil ? this.playsUntil : 0)
+      : Math.max(
+        at < this.playsUntil ? this.playsUntil : 0,
+        this.lastAudioAt && at - this.lastAudioAt < TALKING_MS ? this.lastAudioAt + TALKING_MS : 0,
+        this.line.at && at - this.line.at < TALKING_MS ? this.line.at + TALKING_MS : 0,
+      )
+    const startWaitEnd = !head.replySeen && !explicitDone
+      ? head.at + (this.d.refusedWaitMs ?? VOICE_START_MS)
+      : 0
+    const waitUntil = Math.max(personEnd, explicitEnd, audioEnd, startWaitEnd)
+    if (waitUntil > at) {
+      this.refusedTimer = setTimeout(() => this.checkRefused(), Math.max(1, waitUntil - at))
+      this.refusedTimer.unref?.()
+      return
+    }
+    const next = this.refusedQueue.shift()!
+    this.d.log(`[voice-live] ${this.id} task ${next.info.task ?? "?"} (${next.info.kind}) sent again after Qwen finished its reply`)
+    next.info.resend()
+    this.told = true
+    this.partSentAt = this.now()
+    if (next.info.task) {
+      const u = this.unvoiced.findLast((x) => x.task === next.info.task && x.sentAt === undefined)
+      if (u) { u.sentAt = this.partSentAt; u.why = undefined }
+      if (next.info.kind !== "screen") this.armUnsaid(next.info.task, this.partSentAt)
+    }
+    if (this.refusedQueue.length) {
+      this.refusedTimer = setTimeout(() => this.checkRefused(), VOICE_START_MS)
+      this.refusedTimer.unref?.()
     }
   }
 
@@ -1923,12 +2189,13 @@ export class LiveSession {
     // The person is speaking and their words are not here yet: look again after.
     const quiet = this.micQuiet()
     if (quiet !== null && quiet < HEARING_MS) { this.armUnsaid(task, sentAt); return }
-    const left = this.unvoiced.filter((u) => u.task === task)
+    const left = this.unvoiced.filter((u) => u.task === task && u.sentAt !== undefined)
     if (!left.length) return
     for (const u of left) u.why = "sent twice"
     this.d.log(`[voice-live] ${this.id} task ${task}: the voice said nothing ${this.now() - sentAt}ms after its part was sent: ${left.length} part(s) sent again`)
     this.partSentAt = this.now()
-    this.q.sendText(UNSAID_PREFIX + left.map((u) => u.content).join(" "))
+    if (this.q instanceof QwenLive) this.q.sendText(UNSAID_PREFIX + left.map((u) => u.content).join(" "), task)
+    else this.q.sendText(UNSAID_PREFIX + left.map((u) => u.content).join(" "))
   }
 
   /** Checks, once the voice is quiet, that it said the failure (#3740):
@@ -1944,7 +2211,8 @@ export class LiveSession {
       this.failure = null
       this.d.log(`[voice-live] ${this.id} task ${f.task} failed and the voice said "${clipLog(f.said)}": the failure is sent again`)
       this.partSentAt = this.now()
-      this.q.sendText(FAILED_PREFIX + f.content)
+      if (this.q instanceof QwenLive) this.q.sendText(FAILED_PREFIX + f.content, f.task)
+      else this.q.sendText(FAILED_PREFIX + f.content)
     }, this.d.claimGuardMs ?? CLAIM_GUARD_MS)
     this.failureTimer.unref?.()
   }
@@ -2048,6 +2316,7 @@ export class LiveSession {
     this.abortFallback()
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
+    this.d.onEnd?.()
     this.clearGuard()
     this.clearClaim()
     this.clearEarly()
@@ -2055,6 +2324,9 @@ export class LiveSession {
     this.ear?.stop()
     if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
     if (this.failureTimer) clearTimeout(this.failureTimer)
+    if (this.refusedTimer) clearTimeout(this.refusedTimer)
+    this.refusedQueue = []
+    if (this.pendingDelegation) { clearTimeout(this.pendingDelegation.timer); this.pendingDelegation = null }
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
     this.taskGone()
@@ -2096,7 +2368,7 @@ export class LiveSession {
     }
     // A result the voice never said is a fault to see in the log (#3620).
     for (const u of this.unvoiced.splice(0)) this.d.log(u.sentAt === undefined
-      ? `[voice-live] ${this.id} task ${u.task} never delivered to Gemini: ready ${now - u.readyAt}ms before the end`
+      ? `[voice-live] ${this.id} task ${u.task} never delivered to ${this.d.gemini ? "Gemini" : "Qwen"}: ready ${now - u.readyAt}ms before the end`
       : `[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end (${u.why ?? (this.lastAudioAt >= u.sentAt ? "the voice spoke after it, in other words" : "the voice said nothing after it")})`)
     this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
