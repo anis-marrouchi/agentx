@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.3](https://github.com/anis-marrouchi/agentx/compare/v0.486.2...v0.486.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live busy vs closed delegation, no fixed give-up ([#3775](https://github.com/anis-marrouchi/agentx/issues/3775)) ([#3792](https://github.com/anis-marrouchi/agentx/issues/3792)) ([4c38189](https://github.com/anis-marrouchi/agentx/commit/4c38189f27fded848259373e8bde171a3b701bde))
+
 ## [0.486.2](https://github.com/anis-marrouchi/agentx/compare/v0.486.1...v0.486.2) (2026-12-23)
 
 
