@@ -1,6 +1,7 @@
 // The floating orb window (#2265 PR 2): frameless, transparent, above other
 // windows and on every workspace (full-screen apps too on macOS), out of the
 // taskbar, dragged by the orb itself. Its place is kept in orb-state.json.
+// It floats over the Hub too, and never moves or resizes the Hub (#3769).
 //
 // The page is a local file (resources/orb) and holds no token. It records
 // and plays; orb-voice.ts talks to the dashboard (#2265 PR 3).
@@ -9,7 +10,7 @@ import { BrowserWindow, ipcMain, screen, type IpcMainEvent } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { withSpans } from "./orb-md.js"
-import { clearOfHub, orbPlace, parsePlace, regrow, type Point } from "./orb-place.js"
+import { orbPlace, parsePlace, regrow, type Point } from "./orb-place.js"
 import type { OrbView } from "./orb-preload.js"
 
 export type { OrbView }
@@ -30,7 +31,6 @@ export interface OrbOptions {
 let win: BrowserWindow | null = null
 let opts: OrbOptions
 let dragFrom: Point | null = null
-let hubWindow: () => BrowserWindow | null = () => null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
 
@@ -57,26 +57,6 @@ function fromOrb(e: IpcMainEvent): BrowserWindow | null {
   return win && !win.isDestroyed() && e.sender === win.webContents ? win : null
 }
 
-/**
- * #1000: the orb never covers the Hub window. Moves the orb (or, when no
- * spot is free, narrows the Hub) whenever the two overlap. Safe to call often.
- */
-export function dockOrb(): void {
-  const hub = hubWindow()
-  if (!win || win.isDestroyed() || !hub || hub.isDestroyed() || !hub.isVisible() || hub.isMinimized() || hub.isFullScreen()) return
-  const areas = screen.getAllDisplays().map((d) => d.workArea)
-  const moved = clearOfHub(win.getBounds(), hub.getBounds(), areas)
-  if (!moved) return
-  if (moved.hub) hub.setBounds(moved.hub)
-  win.setBounds(moved.orb)
-}
-
-/** Hands over the Hub window, and docks the orb whenever the Hub moves, resizes or shows. */
-export function followHub(get: () => BrowserWindow | null, hub: BrowserWindow): void {
-  hubWindow = get
-  for (const ev of ["moved", "resized", "show", "restore", "maximize", "unmaximize"] as const) hub.on(ev as "show", dockOrb)
-}
-
 export function setupOrb(o: OrbOptions): void {
   opts = o
   ipcMain.on("orb:resize", (e, width: unknown, height: unknown) => {
@@ -87,7 +67,6 @@ export function setupOrb(o: OrbOptions): void {
     // C2: kept on the work area of the screen it is on.
     const area = screen.getDisplayMatching(now).workArea
     w.setBounds(regrow(now, Math.min(width, 480), Math.min(height, 480), area))
-    dockOrb()
   })
   ipcMain.on("orb:drag", (e, step: unknown, dx: unknown, dy: unknown) => {
     const w = fromOrb(e)
@@ -99,7 +78,6 @@ export function setupOrb(o: OrbOptions): void {
       w.setPosition(Math.round(dragFrom.x + dx), Math.round(dragFrom.y + dy))
     } else if (step === "end") {
       dragFrom = null
-      dockOrb()
       savePlace(w)
     }
   })
@@ -140,10 +118,7 @@ function createOrb(): BrowserWindow {
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
   w.webContents.on("will-navigate", (event) => event.preventDefault())
   w.webContents.on("did-fail-load", (_e, code, desc) => opts.log(`orb page did not load (${code} ${desc})`))
-  w.once("ready-to-show", () => {
-    dockOrb()
-    w.showInactive()
-  })
+  w.once("ready-to-show", () => w.showInactive())
   w.on("show", opts.onChange)
   w.on("closed", () => {
     win = null
