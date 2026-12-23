@@ -1612,9 +1612,9 @@ function removeTdTyping() {
 }
 
 window.sendScenario = function(text) {
-  const inp = $('td-input-el');
-  if (inp) inp.value = text;
+  // The box stays free: the agent asks something back, and the answer goes there.
   dispatchTd(text);
+  $('td-input-el')?.focus();
 };
 window.sendTestMessage = function(e) {
   e.preventDefault();
@@ -1634,7 +1634,7 @@ async function dispatchTd(text) {
   try {
     // Through the dashboard to the local daemon's /task (#1163): the
     // dashboard does not serve /chat or /task itself.
-    const r = await req('POST', '/api/admin/agent-chat', { agent: AGENT_ID, message: text });
+    const r = await req('POST', '/api/admin/agent-chat', { agent: AGENT_ID, message: text, chatId: __tdConvId });
     const reply = r.content || '(empty reply)';
     const queuedTask = null;
     removeTdTyping();
