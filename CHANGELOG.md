@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.485.2](https://github.com/anis-marrouchi/agentx/compare/v0.485.1...v0.485.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **voice:** resolve named window apps via resolveApp and match case-insensitively ([#3778](https://github.com/anis-marrouchi/agentx/issues/3778)) ([#3781](https://github.com/anis-marrouchi/agentx/issues/3781)) ([041805b](https://github.com/anis-marrouchi/agentx/commit/041805ba842cbf636b98a0de601560eb16dec78f))
+
 ## [0.485.1](https://github.com/anis-marrouchi/agentx/compare/v0.485.0...v0.485.1) (2026-12-23)
 
 
