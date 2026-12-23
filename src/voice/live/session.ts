@@ -137,7 +137,7 @@ export interface LiveSessionDeps {
   screenContext?: () => Promise<ScreenContext | null>
   /** Gemini missed-cue fallback (#3779): speaks the newest finished answer
    *  directly as 24 kHz PCM to the orb when Gemini ignores task_news cues. */
-  speakFallback?: (text: string, onPcm: (pcm: Buffer) => void) => Promise<void>
+  speakFallback?: (text: string, onPcm: (pcm: Buffer) => void, signal?: AbortSignal) => Promise<void>
   now?: () => number
 }
 
@@ -511,8 +511,8 @@ export class LiveSession {
   private turnScreen: { at: number; promise: Promise<ScreenContext | null> } | null = null
   /** Drops trailing Gemini audio chunks after cutting a stale "still working" line (#3779). */
   private mutedUntil = 0
-  /** True while the missed-cue fallback speaker is streaming audio to the orb (#3779). */
-  private fallbackSpeaking = false
+  /** Active missed-cue fallback speech controller, aborted on cut-in, stop and talk end (#3779). */
+  private fallbackAc: AbortController | null = null
   /** Tasks whose run began; the daemon still holds the rest (#3612). */
   private begun = new Set<string>()
   /** The chat each task runs in, to reach the right one (#3767). */
@@ -658,6 +658,8 @@ export class LiveSession {
     this.engineId = d.gemini ? "gemini" : "qwen"
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
+      this.abortFallback()
+      this.mutedUntil = 0
       this.personSpeaks()
       // Their words are not whole yet: no early hand-over of a part of them.
       this.clearEarly()
@@ -671,7 +673,7 @@ export class LiveSession {
       cutIn: () => { this.personOn = true; cutIn() },
       audio: (pcm) => {
         const at = now()
-        if (this.fallbackSpeaking || at < this.mutedUntil) return
+        if (this.fallbackAc || at < this.mutedUntil) return
         if (at - this.lastAudioAt > TALKING_MS) { this.voiceStarts(at); this.personOn = false; this.armEarly() }
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
@@ -736,6 +738,7 @@ export class LiveSession {
           this.line.words = ""
           return
         }
+        if (this.mutedUntil && !this.fallbackAc && !staleWorking(this.line.words)) this.mutedUntil = 0
         if (this.failure) { this.failure.said += words; this.armFailure() }
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
@@ -1440,6 +1443,13 @@ export class LiveSession {
     return note ? `${message}\n\n${note}` : message
   }
 
+  /** Aborts any in-flight missed-cue fallback speech immediately (#3779). */
+  private abortFallback(): void {
+    if (!this.fallbackAc) return
+    this.fallbackAc.abort()
+    this.fallbackAc = null
+  }
+
   /** Once a run has answered, the voice cannot say it is still working on it (#3779).
    *  Cuts stale filler audio immediately and triggers immediate delivery of any waiting answer. */
   private cutStaleWorking(line: string): boolean {
@@ -1450,10 +1460,12 @@ export class LiveSession {
     const at = this.now()
     this.flushed = true
     this.playsUntil = at
-    this.mutedUntil = at + STALE_MUTE_MS
     this.text({ type: "flush" })
     this.d.log(`[voice-live] ${this.id} cut stale "still working" after work already answered: "${clipLog(line)}"`)
-    if (this.q instanceof GeminiLive) this.q.deliverNow()
+    const delivered = this.q instanceof GeminiLive ? this.q.deliverNow() : false
+    // Do not mute Gemini when the answer went to Gemini (via an open task_news call or earlier),
+    // so the start of Gemini's own spoken reply is never dropped.
+    if (delivered === "cue" || delivered === "fallback") this.mutedUntil = at + STALE_MUTE_MS
     return true
   }
 
@@ -1461,6 +1473,7 @@ export class LiveSession {
    *  newest answer directly to the orb, marks it voiced, and archives older results to chat. */
   private handleMissedCue(payload: MissedCuePayload): void {
     if (this.ended) return
+    this.abortFallback()
     const clean = stripPrefixes(payload.newest.text)
     const at = this.now()
     this.flushed = true
@@ -1470,7 +1483,7 @@ export class LiveSession {
     // Remove covered tasks from unvoiced so they are not logged as never voiced.
     const covered = new Set([payload.newest.task, ...payload.older.map((o) => o.task)].filter(Boolean))
     this.unvoiced = this.unvoiced.filter((u) => !covered.has(u.task))
-    this.d.log(`[voice-live] ${this.id} task ${payload.newest.task ?? "?"} delivered by missed-cue fallback ${payload.waitedMs}ms after ready (${payload.older.length} older archived to chat)`)
+    this.d.log(`[voice-live] ${this.id} task ${payload.newest.task ?? "?"} delivered by missed-cue fallback ${payload.waitedMs}ms after oldest ready (${payload.older.length} older archived to chat)`)
     for (const item of payload.older) {
       const olderClean = stripPrefixes(item.text)
       if (olderClean) this.d.deliver?.(this.d.agent, olderClean, "chat")
@@ -1481,18 +1494,20 @@ export class LiveSession {
     this.said += (this.said ? " " : "") + clean
     this.text({ type: "said", text: clean })
     if (!this.d.speakFallback) return
-    this.fallbackSpeaking = true
+    const ac = new AbortController()
+    this.fallbackAc = ac
     void this.d.speakFallback(clean, (pcm) => {
-      if (this.ended) return
+      if (this.ended || ac.signal.aborted || this.fallbackAc !== ac) return
       const now = this.now()
       this.lastAudioAt = now
       this.flushed = false
       this.playsUntil = Math.max(this.playsUntil, now) + pcm.length / PCM_BYTES_PER_MS
       this.orb.send(pcm)
-    }).catch((e: any) => {
+    }, ac.signal).catch((e: any) => {
+      if (ac.signal.aborted) return
       this.d.log(`[voice-live] ${this.id} missed-cue fallback speech failed: ${e?.message ?? e}`)
     }).finally(() => {
-      this.fallbackSpeaking = false
+      if (this.fallbackAc === ac) this.fallbackAc = null
     })
   }
 
@@ -1537,6 +1552,10 @@ export class LiveSession {
    *  waiting dropped, with or without an agent task running (#3756). */
   private letGo(): void {
     this.stops++
+    const wasFallback = !!this.fallbackAc
+    this.abortFallback()
+    this.mutedUntil = 0
+    if (wasFallback && !this.flushed) { this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" }) }
     void this.d.held?.release("stop said", this.speechEndAt())
     const presses = this.d.instantQueue?.cancel() ?? []
     if (presses.length) this.d.log(`[voice-live] ${this.id} stop dropped ${presses.length} waiting screen command(s): ${presses.join(", ")}`)
@@ -2026,6 +2045,7 @@ export class LiveSession {
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    this.abortFallback()
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
     this.clearGuard()

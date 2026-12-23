@@ -19,6 +19,18 @@ import type { ScreenContext } from "@/voice/live/session"
 
 const AGENTX_APP = /^agentx$/i
 const CONTEXT_TIMEOUT_MS = 600
+/** Returned by browser tab scripts when the front window is in private/incognito mode. */
+export const PRIVATE_WINDOW_MARKER = "__AGENTX_PRIVATE_WINDOW__"
+
+/** Browser app names whose private/incognito window titles must never be reported. */
+const BROWSER_APP = /\b(?:chrome|chromium|safari|firefox|brave|edge|arc|vivaldi|opera|orion|zen|browser)\b/i
+const PRIVATE_WINDOW_TITLE = /(?:\b(?:incognito|inprivate|private browsing|private (?:tab|window)|navigation priv[ée]e)\b|\(\s*private\s*\)|[-—]\s*private\s*$|^private\s*[-—])/i
+
+/** True when `app` is a browser and `title` marks a private / incognito window. */
+export function isPrivateBrowserWindow(app: string, title: string | null | undefined): boolean {
+  if (!BROWSER_APP.test(app) || !title) return false
+  return PRIVATE_WINDOW_TITLE.test(title)
+}
 
 /** macOS browsers whose active tab can be queried via AppleScript. */
 const CHROMIUM_BROWSERS = new Set([
@@ -73,14 +85,37 @@ function activeTabScript(app: string): string | null {
   if (CHROMIUM_BROWSERS.has(app)) {
     return `tell application ${quoted}
   if (count of windows) > 0 then
-    set t to active tab of front window
+    set w to front window
+    try
+      if (mode of w) is not "normal" then return "${PRIVATE_WINDOW_MARKER}"
+    end try
+    try
+      if (incognito of w) is true then return "${PRIVATE_WINDOW_MARKER}"
+    end try
+    set t to active tab of w
     return (title of t) & tab & (URL of t)
   end if
 end tell
 return ""`
   }
   if (SAFARI_BROWSERS.has(app)) {
-    return `tell application ${quoted}
+    return `tell application "System Events"
+  if exists process ${quoted} then
+    tell process ${quoted}
+      if (count of windows) > 0 then
+        try
+          if (name of front window) contains "Private" then return "${PRIVATE_WINDOW_MARKER}"
+        end try
+        try
+          tell toolbar 1 of front window
+            if (exists button "Private") or (exists static text "Private") or (exists menu button "Private") then return "${PRIVATE_WINDOW_MARKER}"
+          end tell
+        end try
+      end if
+    end tell
+  end if
+end tell
+tell application ${quoted}
   if (count of windows) > 0 then
     set t to current tab of front window
     return (name of t) & tab & (URL of t)
@@ -92,7 +127,8 @@ return ""`
 }
 
 /** Reads the front app (skipping AgentX's orb), window title and active browser
- *  tab on macOS. Returns null for excluded/private apps or when unavailable. */
+ *  tab on macOS. Returns null for excluded/private apps, private browser windows,
+ *  or when unavailable. */
 export async function macScreenContext(opts: {
   excluded?: string[]
   call?: (argv: string[]) => Promise<HelperReply>
@@ -120,6 +156,7 @@ export async function macScreenContext(opts: {
 
   const hidden = [...PRIVATE_SHOT_APPS, ...(opts.excluded ?? DEFAULT_EXCLUDED_APPS)]
   if (isExcludedApp(app, hidden)) return null
+  if (isPrivateBrowserWindow(app, windowTitle)) return null
 
   const tabScript = activeTabScript(app)
   const [titleFromOs, tabRaw] = await Promise.all([
@@ -127,9 +164,12 @@ export async function macScreenContext(opts: {
     tabScript ? exec("osascript", ["-e", tabScript], CONTEXT_TIMEOUT_MS) : Promise.resolve(null),
   ])
 
+  if (tabRaw === PRIVATE_WINDOW_MARKER || isPrivateBrowserWindow(app, titleFromOs)) return null
+
   let tab: { title?: string | null; url?: string | null } | null = null
   if (tabRaw) {
     const [rawTitle = "", rawUrl = ""] = tabRaw.split("\t")
+    if (isPrivateBrowserWindow(app, rawTitle)) return null
     const title = rawTitle.trim() || null
     const url = safeTabUrl(rawUrl)
     if (title || url) tab = { ...(title ? { title } : {}), ...(url ? { url } : {}) }

@@ -577,7 +577,10 @@ export function fallbackSpeaker(
   const model = usePreferred ? tts.model : ""
   const voice = claudeVoiceOf(cfg, agent, usePreferred ? tts : { provider: "system", model: "", voice: "", set: false })
   const speak = provider.pcmSpeaker({ key: keyOf(provider.id) }, model, voice)
-  return (text, onPcm) => speak(text, new AbortController().signal, onPcm)
+  return (text, onPcm, signal) => {
+    if (signal?.aborted) return Promise.resolve()
+    return speak(text, signal ?? new AbortController().signal, onPcm)
+  }
 }
 
 /** The voice a Claude voice talk speaks with: the voice picked in Settings

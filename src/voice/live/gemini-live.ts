@@ -215,6 +215,8 @@ export class GeminiLive {
    *  was said for the news waiting now (#3476). */
   private cueLeft: Buffer = Buffer.alloc(0)
   private cueAt = 0
+  /** When the last cue started, kept across queue drains for CUE_HEARD_MS echo filtering. */
+  private cueEchoAt = 0
   private cues = 0
   /** Final words heard so far that can be the cue's, and when the last came. */
   private cueWords = ""
@@ -350,20 +352,21 @@ export class GeminiLive {
     return this.news.some((n) => !n.step)
   }
 
-  /** Immediately delivers waiting answers via the missed-cue fallback, or
-   *  fires an immediate cue when no fallback handler is wired (#3779). */
-  deliverNow(): boolean {
+  /** Immediately delivers waiting answers via an open task_news call, the
+   *  missed-cue fallback, or an immediate cue when no fallback handler is wired (#3779). */
+  deliverNow(): "news" | "fallback" | "cue" | false {
     if (this.held || !this.news.some((n) => !n.step)) return false
-    if (this.newsCall) { this.answerNews(this.newsCall.id); return true }
-    if (this.on.missedCue) return this.runFallback()
+    if (this.newsCall) { this.answerNews(this.newsCall.id); return "news" }
+    if (this.on.missedCue) return this.runFallback() ? "fallback" : false
     if (!this.cueLeft.length) {
       const at = this.now()
       this.cues++
       this.cueAt = at
+      this.cueEchoAt = at
       this.cueLeft = CUE
       this.cueWords = ""
       this.on.note?.(`stale working line cut: immediate cue ${this.cues} sent`)
-      return true
+      return "cue"
     }
     return false
   }
@@ -435,7 +438,7 @@ export class GeminiLive {
       if (source) ev = { ...ev, source }
     }
     this.note(type, ev)
-    if (type === "output.transcript.delta" && ev.source === "user" && this.cueAt && this.now() - this.cueAt < CUE_HEARD_MS) {
+    if (type === "output.transcript.delta" && ev.source === "user" && this.cueEchoAt && this.now() - this.cueEchoAt < CUE_HEARD_MS) {
       // Final words come one at a time ("Call", " task", " news"), so they are
       // read together with the cue's words before them.
       const final = ev.transcription_type !== "interim"
@@ -567,6 +570,7 @@ export class GeminiLive {
     const along = !this.held && this.news.some((n) => !n.step) ? this.news.splice(0) : []
     if (along.length) {
       this.cueLeft = Buffer.alloc(0)
+      if (!this.news.some((n) => !n.step)) { this.cues = 0; this.cueAt = 0 }
       this.on.note?.(`${along.length} waiting update(s) went along on the ${name} answer`)
       const older = along.filter((n) => !n.step)
       if (older.length) this.on.mergedOlder?.(older.map((n) => ({ text: n.text, task: n.task })))
@@ -584,23 +588,24 @@ export class GeminiLive {
    *  Steps never cue: they are told only when it asks. */
   private cueCheck(): void {
     const answers = this.news.filter((n) => !n.step)
-    if (!answers.length || this.held || this.newsCall || this.cueLeft.length) return
+    if (!answers.length || this.held || this.newsCall) return
     const at = this.now()
-    const newest = answers[answers.length - 1]!
     const oldest = answers[0]!
-    const newestWaited = at - (newest.at ?? at)
     const waited = at - (oldest.at ?? at)
     const fallbackMs = this.cfg.cueFallbackMs ?? CUE_FALLBACK_MS
-    if (this.on.missedCue && this.cues >= 1 && this.cueAt && at - this.cueAt >= fallbackMs) {
+    // Time the fallback from the oldest untold answer and never reset it when
+    // newer answers arrive close together (#3779).
+    if (this.on.missedCue && waited >= CUE_GRACE_MS + fallbackMs) {
       this.runFallback()
       return
     }
+    if (this.cueLeft.length) return
     if (waited < CUE_GRACE_MS || (this.cueAt && at - this.cueAt < (this.cues < CUES_FAST ? CUE_AGAIN_MS : CUE_SLOW_MS))) return
-    // Wait for a pause in the voice's speech using the newest answer's wait
-    // time, so a fresh answer behind an older one does not barge over speech.
-    if (at - this.wordAt < CUE_PAUSE_MS && newestWaited < CUE_WAIT_MAX_MS) return
+    // Wait for a pause in the voice's speech, capped at CUE_WAIT_MAX_MS from the oldest waiting answer.
+    if (at - this.wordAt < CUE_PAUSE_MS && waited < CUE_WAIT_MAX_MS) return
     this.cues++
     this.cueAt = at
+    this.cueEchoAt = at
     this.cueLeft = CUE
     this.cueWords = ""
     this.on.note?.(`an answer waited ${waited}ms with no task_news call: cue ${this.cues} sent`)
@@ -614,9 +619,10 @@ export class GeminiLive {
     const answers = this.news.filter((n) => !n.step)
     if (!answers.length) return false
     const at = this.now()
+    const oldest = answers[0]!
     const newest = answers[answers.length - 1]!
     const older = answers.slice(0, -1)
-    const waitedMs = at - (newest.at ?? at)
+    const waitedMs = at - (oldest.at ?? at)
     const drained = this.news.splice(0)
     this.cueLeft = Buffer.alloc(0)
     const cues = this.cues
@@ -666,8 +672,9 @@ export class GeminiLive {
       this.finishedTasks.add(task)
       this.dropSteps(task)
     }
-    // Each new answer gets its own quick cues (#3476).
-    this.cues = 0
+    // Restore quick cues only if cues had already slowed down after CUES_FAST (#3476),
+    // without resetting the fallback clock or active cue count (#3779).
+    if (this.cues >= CUES_FAST) this.cues = 0
     this.news.push({ text: content, at: this.now(), sent, task })
     this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
@@ -693,7 +700,10 @@ export class GeminiLive {
       : told.length ? newsText(told) : this.working() ? STILL_RUNNING_NEWS : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
     // It asked: what is left of the cue is not needed.
-    if (told.length) this.cueLeft = Buffer.alloc(0)
+    if (told.length) {
+      this.cueLeft = Buffer.alloc(0)
+      if (!this.news.some((n) => !n.step)) { this.cues = 0; this.cueAt = 0 }
+    }
     for (const n of told) n.sent?.()
   }
 

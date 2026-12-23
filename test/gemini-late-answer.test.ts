@@ -3,7 +3,7 @@ import type { WsLike } from "../src/voice/live/qwen-live"
 import { CUE_FALLBACK_MS, cueRest, GEMINI_LIVE_DUPLEX_MODEL, GeminiLive, newsText } from "../src/voice/live/gemini-live"
 import { NEWS_CUE } from "../src/voice/live/news-cue"
 import { ALREADY_RUNNING, formatScreenContext, LiveSession, staleWorking, STOPPED_RESULT, type OrbSocket } from "../src/voice/live/session"
-import { macScreenContext, safeTabUrl } from "../src/computer-use/screen-context"
+import { isPrivateBrowserWindow, macScreenContext, PRIVATE_WINDOW_MARKER, safeTabUrl } from "../src/computer-use/screen-context"
 
 // #3476, talk live-ab8430e8 on 0.482.2: guard-3's answer was ready, but Gemini's
 // own hand_over of the same words had been closed with "already running", so the
@@ -486,6 +486,216 @@ describe("Gemini Live: newest result first, missed-cue fallback, no stale 'still
     expect(await macScreenContext({
       call: async () => ({ error: null, out: { ok: true, app: "Notes", title: "Private Note" } }),
     })).toBeNull()
+  })
+
+  it("macScreenContext returns null for private (incognito) browser windows and keeps normal pages mentioning 'private'", async () => {
+    // Chrome incognito detected via AppleScript mode check even when the window title has no "(Incognito)" suffix.
+    expect(await macScreenContext({
+      call: async () => ({ error: null, out: { ok: true, app: "Google Chrome", title: "Todo App - Google Chrome" } }),
+      exec: async () => PRIVATE_WINDOW_MARKER,
+    })).toBeNull()
+
+    // Private window title from front helper short-circuits without running AppleScript.
+    let execCalled = false
+    expect(await macScreenContext({
+      call: async () => ({ error: null, out: { ok: true, app: "Firefox", title: "Bank — Mozilla Firefox (Private Browsing)" } }),
+      exec: async () => { execCalled = true; return null },
+    })).toBeNull()
+    expect(execCalled).toBe(false)
+
+    expect(await macScreenContext({
+      call: async () => ({ error: null, out: { ok: true, app: "Microsoft Edge", title: "Dashboard - Microsoft Edge [InPrivate]" } }),
+      exec: async () => null,
+    })).toBeNull()
+
+    expect(await macScreenContext({
+      call: async () => ({ error: null, out: { ok: true, app: "Safari", title: "Start Page — Private" } }),
+      exec: async () => null,
+    })).toBeNull()
+
+    // Normal browser window whose page title contains the word "Private" still returns context.
+    expect(isPrivateBrowserWindow("Google Chrome", "My Private Repo - GitHub - Google Chrome")).toBe(false)
+    const normal = await macScreenContext({
+      call: async () => ({ error: null, out: { ok: true, app: "Google Chrome", title: "My Private Repo - GitHub - Google Chrome" } }),
+      exec: async () => "My Private Repo\thttps://github.com/demo/private-repo?tab=readme",
+    })
+    expect(normal).toEqual({
+      app: "Google Chrome",
+      window: "My Private Repo - GitHub - Google Chrome",
+      tab: { title: "My Private Repo", url: "https://github.com/demo/private-repo" },
+    })
+  })
+
+  for (const cadenceMs of [4_000, 6_000]) {
+    it(`answers every ${cadenceMs / 1000} s with no task_news call do not reset the fallback timer`, async () => {
+      const orb = new FakeOrb()
+      const chatArchived: string[] = []
+      const spoken: Array<{ at: number; text: string }> = []
+      let made!: FakeGemini
+      let t = 0
+      const startMs = Date.now()
+      const s = new LiveSession(orb, {
+        agent: "pm",
+        gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL },
+        ask: async (_a, msg) => {
+          const n = /request (\d+)/i.exec(msg)?.[1] ?? "?"
+          await new Promise((r) => setTimeout(r, 150))
+          return `Answer ${n} ready.`
+        },
+        usage: { record: () => {} } as any,
+        log: () => {},
+        ws: () => (made = new FakeGemini()),
+        deliver: (_agent, answer, only) => { if (only === "chat") chatArchived.push(answer) },
+        speakFallback: async (text, onPcm) => {
+          spoken.push({ at: Date.now() - startMs, text })
+          onPcm(Buffer.alloc(480))
+        },
+      })
+      expect(await s.start()).toBe(true)
+      const says = (source: "user" | "model", text: string) =>
+        made.emit({ event_type: "output.transcript.delta", source, transcription_type: "final", text })
+      const audio = () => made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480).toString("base64") })
+
+      // 8 requests spaced cadenceMs apart; each answer is ready ~400 ms after the user speaks.
+      for (let i = 1; i <= 8; i++) {
+        says("user", `Please run request ${i} right now.`)
+        audio()
+        await vi.advanceTimersByTimeAsync(cadenceMs)
+        t += cadenceMs
+      }
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(spoken.length).toBeGreaterThanOrEqual(2)
+      // First answer became ready at ~0.4 s; fallback must fire around ~8 s, never pushed to 40–56 s.
+      expect(spoken[0]!.at).toBeLessThan(10_000)
+      // Older answers merged behind the newest were archived to chat.
+      expect(chatArchived.length).toBeGreaterThan(0)
+      expect(t).toBe(8 * cadenceMs)
+      s.stop("close_requested")
+    })
+  }
+
+  it("Stop, cut-in and talk end abort fallback speech immediately and unblock Gemini audio", async () => {
+    const runAbortScenario = async (trigger: "stop" | "cutIn" | "end") => {
+      const orb = new FakeOrb()
+      let made!: FakeGemini
+      let finish!: (v: string) => void
+      let capturedSignal: AbortSignal | undefined
+      let pushChunk!: (pcm: Buffer) => void
+      let resolveSpeak!: () => void
+
+      const s = new LiveSession(orb, {
+        agent: "pm",
+        gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL },
+        ask: () => new Promise<string>((r) => { finish = r }),
+        usage: { record: () => {} } as any,
+        log: () => {},
+        ws: () => (made = new FakeGemini()),
+        speakFallback: async (_text, onPcm, signal) => {
+          capturedSignal = signal
+          pushChunk = onPcm
+          // Emit chunk 1 immediately, then stay open so we can simulate 19 more chunks.
+          onPcm(Buffer.alloc(480, 1))
+          await new Promise<void>((r) => { resolveSpeak = r })
+        },
+      })
+      expect(await s.start()).toBe(true)
+      made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "Close that todo window please." })
+      made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480).toString("base64") })
+      await vi.advanceTimersByTimeAsync(400)
+      finish("Todo window closed.")
+      await vi.advanceTimersByTimeAsync(CUE_FALLBACK_MS + 2_000)
+
+      expect(capturedSignal).toBeDefined()
+      expect(capturedSignal!.aborted).toBe(false)
+      const audioAtChunk1 = orb.audio.length
+      expect(audioAtChunk1).toBeGreaterThanOrEqual(1)
+      const flushesBefore = orb.events.filter((e) => e.type === "flush").length
+
+      if (trigger === "stop") {
+        made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "Stop." })
+      } else if (trigger === "cutIn") {
+        made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "Wait" })
+      } else {
+        s.stop("close_requested")
+      }
+
+      // Abort signal fired immediately.
+      expect(capturedSignal!.aborted).toBe(true)
+      if (trigger !== "end") {
+        expect(orb.events.filter((e) => e.type === "flush").length).toBeGreaterThan(flushesBefore)
+      }
+
+      // Even if the speaker ignores the signal and pushes 19 more chunks, ZERO reach the orb.
+      for (let i = 0; i < 19; i++) pushChunk(Buffer.alloc(480, 2))
+      expect(orb.audio.length).toBe(audioAtChunk1)
+
+      // Gemini's own audio after stop/cut-in is NOT dropped while the old speaker unwinds.
+      if (trigger !== "end") {
+        const geminiPcm = Buffer.alloc(480, 7)
+        made.emit({ event_type: "output.audio.append", data: geminiPcm.toString("base64") })
+        expect(orb.audio.length).toBe(audioAtChunk1 + 1)
+        expect(orb.audio.at(-1)!.equals(geminiPcm)).toBe(true)
+      }
+
+      resolveSpeak()
+      await vi.advanceTimersByTimeAsync(10)
+      s.stop("close_requested")
+    }
+
+    await runAbortScenario("stop")
+    await runAbortScenario("cutIn")
+    await runAbortScenario("end")
+  })
+
+  it("cutStaleWorking does not drop Gemini's spoken reply when the answer went to an open task_news call", async () => {
+    const orb = new FakeOrb()
+    const logs: string[] = []
+    let made!: FakeGemini
+    let finish!: (v: string) => void
+
+    const s = new LiveSession(orb, {
+      agent: "pm",
+      gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL },
+      ask: () => new Promise<string>((r) => { finish = r }),
+      usage: { record: () => {} } as any,
+      log: (l) => logs.push(l),
+      ws: () => (made = new FakeGemini()),
+      speakFallback: async (_t, onPcm) => { onPcm(Buffer.alloc(480)) },
+    })
+    expect(await s.start()).toBe(true)
+
+    const says = (source: "user" | "model", text: string) =>
+      made.emit({ event_type: "output.transcript.delta", source, transcription_type: "final", text })
+    const calls = (id: string, name: string, args = {}) =>
+      made.emit({ event_type: "function_call", call_id: id, name, arguments: args })
+
+    says("user", "Close that todo window please.")
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480).toString("base64") })
+    await vi.advanceTimersByTimeAsync(400)
+
+    // Gemini opens a task_news call waiting for news, then the task finishes.
+    calls("n-open", "task_news")
+    finish("Closed the Todo App window.")
+    await vi.advanceTimersByTimeAsync(50)
+    expect(made.results("n-open")[0]).toContain("Closed the Todo App window.")
+
+    // A stale "Still working..." transcript arrives right after task_news was answered:
+    // cutStaleWorking flushes the stale audio, but must NOT mute Gemini's upcoming real reply.
+    const flushesBefore = orb.events.filter((e) => e.type === "flush").length
+    says("model", "Still working on closing that window for you.")
+    expect(orb.events.filter((e) => e.type === "flush").length).toBeGreaterThan(flushesBefore)
+    expect(logs.join("\n")).toContain('cut stale "still working" after work already answered')
+
+    // 100 ms later (well inside the 2 s STALE_MUTE_MS window), Gemini speaks the real answer.
+    await vi.advanceTimersByTimeAsync(100)
+    const replyPcm = Buffer.alloc(480, 9)
+    const audioBefore = orb.audio.length
+    made.emit({ event_type: "output.audio.append", data: replyPcm.toString("base64") })
+    expect(orb.audio.length).toBe(audioBefore + 1)
+    expect(orb.audio.at(-1)!.equals(replyPcm)).toBe(true)
+
+    s.stop("close_requested")
   })
 
   it("newsText preserves order for taskless commentary and puts newest first for distinct tasks", () => {
