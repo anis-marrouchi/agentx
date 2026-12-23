@@ -349,6 +349,12 @@ const STALE_WORKING = /\b(?:still (?:working|waiting|checking|running|closing|lo
 
 /** How long in-flight Gemini audio after a cut stale line is suppressed (#3779). */
 const STALE_MUTE_MS = 2_000
+/** The rest of a line Gemini began while it was silenced is dropped until it
+ *  pauses, this long at most (#3783): it must not stay silent for good. */
+const LINE_REST_MAX_MS = 10_000
+/** A fallback that sends no speech for this long, with none left to play, has
+ *  failed (#3783): Gemini may speak again. */
+const FALLBACK_STALL_MS = 8_000
 
 /** True when the voice says it is still working / waiting without reporting a result (#3779). */
 export function staleWorking(said: string): boolean {
@@ -535,8 +541,17 @@ export class LiveSession {
   private turnScreen: { at: number; promise: Promise<ScreenContext | null> } | null = null
   /** Drops trailing Gemini audio chunks after cutting a stale "still working" line (#3779). */
   private mutedUntil = 0
-  /** Active missed-cue fallback speech controller, aborted on cut-in, stop and talk end (#3779). */
+  /** The missed-cue fallback that speaks now, until it has played out, not
+   *  only been sent (#3783). Aborted on cut-in, stop and talk end (#3779). */
   private fallbackAc: AbortController | null = null
+  private fallbackTimer: ReturnType<typeof setTimeout> | null = null
+  /** The fallback told the last answer and the person has not spoken since:
+   *  Gemini may still think that work runs (#3783). */
+  private fallbackTold = false
+  /** Gemini's line that began while it was silenced: its last sound or word,
+   *  and until when the rest of it is dropped (#3783). */
+  private unheardAt = 0
+  private unheardUntil = 0
   /** Tasks whose run began; the daemon still holds the rest (#3612). */
   private begun = new Set<string>()
   /** The chat each task runs in, to reach the right one (#3767). */
@@ -704,9 +719,10 @@ export class LiveSession {
     this.engineId = d.gemini ? "gemini" : "qwen"
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
-      this.abortFallback()
-      this.mutedUntil = 0
+      // The person's hold first: it takes over from the fallback's (#3783).
       this.personSpeaks()
+      this.abortFallback()
+      this.hearGemini()
       // Their words are not whole yet: no early hand-over of a part of them.
       this.clearEarly()
       // Audio still playing counts too: Gemini sends it faster than it plays.
@@ -719,7 +735,7 @@ export class LiveSession {
       cutIn: () => { this.personOn = true; cutIn() },
       audio: (pcm) => {
         const at = now()
-        if (this.fallbackAc || at < this.mutedUntil) return
+        if (this.unheard(at) || at < this.mutedUntil) return
         if (at - this.lastAudioAt > TALKING_MS) { this.voiceStarts(at); this.personOn = false; this.armEarly() }
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
@@ -741,7 +757,7 @@ export class LiveSession {
         this.lastHeardAt = standIn?.heardAt ?? now()
         // The end of the person's speech, as the clock of every hop after it (#3476).
         this.d.log(`[voice-live] ${this.id} heard "${clipLog(words)}" at +${this.lastHeardAt - this.startedAt}ms into the talk`)
-        if (!standIn) { cutIn(); this.mutedUntil = 0; this.captureScreen() }
+        if (!standIn) { cutIn(); this.captureScreen() }
         // The person speaks again after an answer: that exchange is over.
         if (!standIn && this.said.trim()) this.keepExchange()
         // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
@@ -793,6 +809,8 @@ export class LiveSession {
         if (claim) this.armClaim()
       },
       voiceSpeech: (words) => {
+        // Nobody hears these: they told nothing and claim nothing (#3783).
+        if (this.unheard(now())) return
         // The voice talking over the person mid-command does not cut their words (live-4713c99f).
         if (this.now() - this.lastHeardAt >= HEARING_MS) this.quickReset = true
         if (!this.said) this.saidAt = now()
@@ -804,7 +822,7 @@ export class LiveSession {
           this.line.words = ""
           return
         }
-        if (this.mutedUntil && !this.fallbackAc && !staleWorking(this.line.words)) this.mutedUntil = 0
+        if (this.mutedUntil && !staleWorking(this.line.words)) this.mutedUntil = 0
         if (this.failure) { this.failure.said += words; this.armFailure() }
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
@@ -1605,6 +1623,8 @@ export class LiveSession {
    *  what it has queued and the result is heard next (#3476, Hakim 12-19). */
   private cutFiller(id: string): void {
     const at = this.now()
+    // What plays is an answer, not filler (#3783).
+    if (this.fallbackAc) return
     if (this.ended || (at - this.lastAudioAt >= TALKING_MS && at >= this.playsUntil)) return
     this.d.log(`[voice-live] ${this.id} task ${id} done: the voice's filler cut, ${Math.max(0, this.playsUntil - at)}ms of it queued`)
     this.flushed = true; this.playsUntil = at; this.text({ type: "flush" })
@@ -1638,11 +1658,61 @@ export class LiveSession {
     return note ? `${message}\n\n${note}` : message
   }
 
-  /** Aborts any in-flight missed-cue fallback speech immediately (#3779). */
+  /** Aborts the missed-cue fallback immediately, still being sent or only
+   *  still playing (#3779, #3783). The caller drops what the orb has queued. */
   private abortFallback(): void {
+    this.fallbackAc?.abort()
+    this.fallbackOver()
+  }
+
+  /** The fallback is over: Gemini gets what was kept from it meanwhile,
+   *  unless the person has the floor or the talk ended (#3783). */
+  private fallbackOver(): void {
     if (!this.fallbackAc) return
-    this.fallbackAc.abort()
     this.fallbackAc = null
+    if (this.fallbackTimer) clearTimeout(this.fallbackTimer)
+    this.fallbackTimer = null
+    if (this.ended || this.holdFrom || !(this.q instanceof GeminiLive)) return
+    const n = this.q.hold(false)
+    if (n.steps || n.other) this.told = true
+    for (const done of this.heldDone.splice(0)) done(true)
+  }
+
+  /** Ends the fallback once its speech has played out, or stalled. Checked
+   *  at the next moment one of these can happen. */
+  private fallbackCheck(ac: AbortController, sent: boolean, lastPcmAt: number): void {
+    if (this.fallbackAc !== ac) return
+    if (this.fallbackTimer) clearTimeout(this.fallbackTimer)
+    const end = sent ? this.playsUntil : Math.max(this.playsUntil, lastPcmAt) + FALLBACK_STALL_MS
+    const left = Math.ceil(end - this.now())
+    if (left > 0) {
+      this.fallbackTimer = setTimeout(() => this.fallbackCheck(ac, sent, lastPcmAt), left)
+      this.fallbackTimer.unref?.()
+      return
+    }
+    if (!sent) {
+      this.d.log(`[voice-live] ${this.id} missed-cue fallback speech failed: no sound for ${FALLBACK_STALL_MS}ms`)
+      this.abortFallback()
+      return
+    }
+    // A line Gemini is in the middle of is not picked up halfway.
+    this.unheardUntil = this.now() + LINE_REST_MAX_MS
+    this.fallbackOver()
+  }
+
+  /** Whether what Gemini says now is not for the person's ears (#3783): the
+   *  fallback speaks, or this is the rest of a line that began meanwhile. */
+  private unheard(at: number): boolean {
+    if (!this.fallbackAc && (at >= this.unheardUntil || at - this.unheardAt >= TALKING_MS)) { this.unheardUntil = 0; return false }
+    this.unheardAt = at
+    return true
+  }
+
+  /** The person spoke: whatever Gemini says next is for them. */
+  private hearGemini(): void {
+    this.mutedUntil = 0
+    this.unheardUntil = 0
+    this.fallbackTold = false
   }
 
   /** Once a run has answered, the voice cannot say it is still working on it (#3779).
@@ -1650,7 +1720,9 @@ export class LiveSession {
   private cutStaleWorking(line: string): boolean {
     if (this.ended || this.liveTasks() > 0) return false
     const hasPending = this.q instanceof GeminiLive && this.q.hasWaitingAnswer()
-    if (!hasPending && !this.unvoiced.length) return false
+    // Told by the fallback, and nothing went to Gemini since (#3783).
+    const byFallback = this.fallbackTold && !hasPending && !this.unvoiced.length
+    if (!hasPending && !this.unvoiced.length && !byFallback) return false
     if (!staleWorking(line)) return false
     const at = this.now()
     this.flushed = true
@@ -1660,12 +1732,16 @@ export class LiveSession {
     const delivered = this.q instanceof GeminiLive ? this.q.deliverNow() : false
     // Do not mute Gemini when the answer went to Gemini (via an open task_news call or earlier),
     // so the start of Gemini's own spoken reply is never dropped.
-    if (delivered === "cue" || delivered === "fallback") this.mutedUntil = at + STALE_MUTE_MS
+    // The fallback silences Gemini by itself while it speaks (#3783).
+    if (delivered === "cue") this.mutedUntil = at + STALE_MUTE_MS
+    if (byFallback) { this.unheardAt = at; this.unheardUntil = at + LINE_REST_MAX_MS }
     return true
   }
 
   /** Missed-cue short fallback (#3779): flushes stale Gemini audio, speaks the
-   *  newest answer directly to the orb, marks it voiced, and archives older results to chat. */
+   *  newest answer directly to the orb, marks it voiced, and archives older results to chat.
+   *  Until it has played out Gemini is silenced and gets no news, which it
+   *  would speak unheard (#3783). */
   private handleMissedCue(payload: MissedCuePayload): void {
     if (this.ended) return
     this.abortFallback()
@@ -1673,7 +1749,6 @@ export class LiveSession {
     const at = this.now()
     this.flushed = true
     this.playsUntil = at
-    this.mutedUntil = at + STALE_MUTE_MS
     this.text({ type: "flush" })
     // Remove covered tasks from unvoiced so they are not logged as never voiced.
     const covered = new Set([payload.newest.task, ...payload.older.map((o) => o.task)].filter(Boolean))
@@ -1691,19 +1766,23 @@ export class LiveSession {
     if (!this.d.speakFallback) return
     const ac = new AbortController()
     this.fallbackAc = ac
+    this.fallbackTold = true
+    this.unheardAt = 0
+    if (this.q instanceof GeminiLive) this.q.hold(true, true)
+    this.fallbackCheck(ac, false, at)
     void this.d.speakFallback(clean, (pcm) => {
       if (this.ended || ac.signal.aborted || this.fallbackAc !== ac) return
       const now = this.now()
+      if (this.q instanceof GeminiLive) this.q.toldByFallback(clean)
       this.lastAudioAt = now
       this.flushed = false
       this.playsUntil = Math.max(this.playsUntil, now) + pcm.length / PCM_BYTES_PER_MS
       this.orb.send(pcm)
+      this.fallbackCheck(ac, false, now)
     }, ac.signal).catch((e: any) => {
       if (ac.signal.aborted) return
       this.d.log(`[voice-live] ${this.id} missed-cue fallback speech failed: ${e?.message ?? e}`)
-    }).finally(() => {
-      if (this.fallbackAc === ac) this.fallbackAc = null
-    })
+    }).finally(() => this.fallbackCheck(ac, true, 0))
   }
 
   /** The person said "stop" (#3476, live-25cfd3e1: guard-4 waited 2945 ms
@@ -1750,7 +1829,7 @@ export class LiveSession {
     this.stops++
     const wasFallback = !!this.fallbackAc
     this.abortFallback()
-    this.mutedUntil = 0
+    this.hearGemini()
     if (wasFallback && !this.flushed) { this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" }) }
     void this.d.held?.release("stop said", this.speechEndAt())
     const presses = this.d.instantQueue?.cancel() ?? []
@@ -2089,11 +2168,12 @@ export class LiveSession {
           else if (p.failed) this.q.sendText(content, p.task)
           else this.q.sendCommentary(content, p.task)
         }
-        // While the person has the floor Gemini holds it: not said yet.
-        for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
+        // While the person has the floor, or the fallback speaks, Gemini holds it: not said yet.
+        const holding = !!this.holdFrom || !!this.fallbackAc
+        for (const done of sent) if (done) { if (holding) this.heldDone.push(done); else done(true) }
         // Held is not told: the voice has not got it yet (#3666). The
         // answer of a call made after the hold began is not held.
-        if (!this.holdFrom || answered) this.told = true
+        if (!holding || answered) this.told = true
         this.partSentAt = this.now()
         if (!("ownsFloor" in this.q)) {
           this.armUnsaid(p.task, this.partSentAt)

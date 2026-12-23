@@ -136,6 +136,8 @@ const CUE_WORD_MS = 1_500
 export const STILL_RUNNING_NEWS = "Nothing new yet; the work is still running. Say nothing about it to the user, and call task_news again."
 /** A task_news answer while the person has the floor (#3510). */
 export const HELD_NEWS = "The user is talking: answer them first. The agent's updates are kept for your next task_news call."
+/** Before the answer the fallback already spoke, in a task_news answer (#3783). */
+export const TOLD_DIRECT = "That work is finished and the user already heard this answer. Do not repeat it or say it is still running: "
 /** Updates kept for the received tool (#3565), and how many it gives back. */
 const RECEIVED_KEPT = 200
 const RECEIVED_SHOWN = 40
@@ -236,6 +238,10 @@ export class GeminiLive {
   /** Calls open when the person started speaking: their results wait. A
    *  call made since is the voice's answer to the person, so it goes. */
   private heldCalls = new Set<string>()
+  /** Nobody hears Gemini now: results of every call wait, a call made since too (#3783). */
+  private heldAll = false
+  /** An answer the fallback spoke, for Gemini's next task_news call (#3783). */
+  private toldDirect = ""
 
   constructor(private cfg: GeminiLiveConfig, private on: GeminiLiveEvents = {}, private makeWs: WsFactory = defaultWs, private now: () => number = Date.now) {}
 
@@ -313,7 +319,7 @@ export class GeminiLive {
   sendResult(callId: string, content: string, sent?: () => void, task?: string): boolean {
     const id = task ?? callId
     if (!this.calls.has(callId)) { this.addNews(content, sent, task); return false }
-    if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content, sent }); return false }
+    if (this.held && (this.heldAll || this.heldCalls.has(callId))) { this.heldResults.push({ callId, content, sent }); return false }
     this.finishedTasks.add(id)
     this.dropSteps(id)
     this.calls.delete(callId)
@@ -371,6 +377,10 @@ export class GeminiLive {
     return false
   }
 
+  /** The person is hearing this answer from the fallback, not from Gemini:
+   *  its next task_news call says so (#3783). */
+  toldByFallback(answer: string): void { this.toldDirect = answer }
+
   /** Drops the steps not told yet of a task that ended or was stopped
    *  (#3476, live-25cfd3e1: 8, 14 and 18 held steps replayed up to 45 s
    *  late): its result or the stop says where it stands. Returns how many. */
@@ -384,11 +394,14 @@ export class GeminiLive {
    *  while held, no result or news reaches the voice, so it answers the
    *  person instead of the agent's steps. On release everything held goes
    *  at once, but of each task's steps only the newest: the older ones are
-   *  stale by then (#3476). The counts come back for the log. */
-  hold(on: boolean): { steps: number; other: number; dropped: number } {
+   *  stale by then (#3476). The counts come back for the log. `all`: the
+   *  missed-cue fallback speaks, so nothing at all goes to Gemini (#3783);
+   *  the person speaking over it makes it a hold for them. */
+  hold(on: boolean, all = false): { steps: number; other: number; dropped: number } {
     const counts = { steps: this.news.filter((n) => n.step).length, other: this.news.filter((n) => !n.step).length + this.heldResults.length, dropped: 0 }
-    if (on === this.held) return counts
+    if (on === this.held && (!on || all === this.heldAll)) return counts
     this.held = on
+    this.heldAll = on && all
     this.heldCalls = on ? new Set(this.calls) : new Set()
     // The person speaks over the cue: the rest of it is not said (#3476).
     if (on) { this.cueLeft = Buffer.alloc(0); return counts }
@@ -698,7 +711,10 @@ export class GeminiLive {
     const result = this.held
       ? HELD_NEWS
       : told.length ? newsText(told) : this.working() ? STILL_RUNNING_NEWS : "Nothing new yet."
-    this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
+    // Else Gemini goes on saying that work still runs (#3783).
+    const direct = !this.held && this.toldDirect ? `${TOLD_DIRECT}${this.toldDirect}\n` : ""
+    if (direct) this.toldDirect = ""
+    this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result: direct + result })
     // It asked: what is left of the cue is not needed.
     if (told.length) {
       this.cueLeft = Buffer.alloc(0)

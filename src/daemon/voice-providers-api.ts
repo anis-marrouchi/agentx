@@ -52,7 +52,7 @@ export function providersView(config: DaemonConfig, keyOf: KeyOf = (id) => provi
     label: p.label,
     jobs: [...p.jobs],
     /** The jobs it can do inside a live talk: hear (stt) or speak (tts) as it streams. */
-    inTalk: VOICE_JOBS.filter((j) => (j === "stt" && !!p.transcriber) || (j === "tts" && !!p.pcmSpeaker)),
+    inTalk: VOICE_JOBS.filter((j) => p.jobs.includes(j) && ((j === "stt" && !!p.transcriber) || (j === "tts" && !!p.pcmSpeaker))),
     ...(p.keyEnv ? { keyEnv: p.keyEnv, keySet: !!keyOf(p.id) } : {}),
   }))
 }
