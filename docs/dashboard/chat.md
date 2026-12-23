@@ -34,15 +34,15 @@ The Hub opens on three columns: the side menu with your agents on the left, the 
 
 ### Read a chat
 
-1. **Browser:** open `/hub`. On the left, each agent is listed once, in the group of what it is doing: **Needs you**, **Working**, **Done today** and, folded at the end, **Not working today**. See [See every agent at a glance](./hub.md#see-every-agent-at-a-glance).
-2. Select an agent. Its newest conversation opens in the centre. A **Working** agent opens its live run instead.
+1. **Browser:** open `/hub`. On the left, each agent is listed once, in the group of what it is doing: **Needs you**, **Working**, **Done today** and, folded at the end, **Off today**. See [See every agent at a glance](./hub.md#see-every-agent-at-a-glance).
+2. Select an agent. Its newest conversation opens in the centre. A **Working** agent opens its live run instead. If the top line says **read only**, that conversation was on another channel, such as Telegram: select **New Hub chat** at the bottom to write to the agent here.
 3. Type in the box at the bottom and press **Enter**. Your message and the agent's answer make one **turn**.
 4. While the agent works, it moves to **Working**, and its answer shows word by word under **Working…**. When the run ends, the saved answer takes its place, and the agent moves to **Done today**.
 5. When the agent needs your answer, it moves to **Needs you**. Select its row: its question shows above the chat, with **Yes**, **No** and **Later**. The chat itself folds behind **Whole chat**. See [Answer an agent's questions](./hub.md#answer-an-agents-questions).
 
 What the agent did on its way (the files it read and changed) is in the **Files** tab on the right, and its full log is on the run's [Task page](./hub.md#open-a-requests-task-page).
 
-**Check it worked:** select an agent under **Done today** or **Not working today** and send "What are you working on?". The agent moves to **Working**, words appear under **Working…**, and when the answer ends the agent shows under **Done today**.
+**Check it worked:** select an agent under **Done today** or **Off today** (then **New Hub chat**, if it shows) and send "What are you working on?". The agent moves to **Working**, words appear under **Working…**, and when the answer ends the agent shows under **Done today**.
 
 **If something is wrong:** if the box says **Not sent:** and a reason, the machine did not take the message; fix what it names and send again. If the whole answer lands at once at the end, the browser could not open the run's live output; the answer still shows when the run ends.
 
