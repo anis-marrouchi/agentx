@@ -1620,7 +1620,8 @@ window.sendTestMessage = function(e) {
   e.preventDefault();
   const inp = $('td-input-el');
   const text = inp.value.trim();
-  if (!text) return;
+  // While the agent answers, the words stay in the box to send after.
+  if (!text || __tdBusy) return;
   inp.value = '';
   dispatchTd(text);
 };
