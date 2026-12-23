@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.484.0](https://github.com/anis-marrouchi/agentx/compare/v0.483.1...v0.484.0) (2026-12-23)
+
+
+### Features
+
+* **agent-page:** test-drive chips ask for real work and keep one conversation ([#3673](https://github.com/anis-marrouchi/agentx/issues/3673)) ([#3764](https://github.com/anis-marrouchi/agentx/issues/3764)) ([8590419](https://github.com/anis-marrouchi/agentx/commit/85904193fddc05d8c39486fd12f9a33c3436de66))
+
+
+### Bug Fixes
+
+* **voice:** caption mode shows the bubble's short text, once ([#3765](https://github.com/anis-marrouchi/agentx/issues/3765)) ([#3766](https://github.com/anis-marrouchi/agentx/issues/3766)) ([d39d9c8](https://github.com/anis-marrouchi/agentx/commit/d39d9c8333c90c5e4e8c2475ee8c661b689f1350))
+* **voice:** the conversation comes first in a live talk ([#3767](https://github.com/anis-marrouchi/agentx/issues/3767)) ([#3768](https://github.com/anis-marrouchi/agentx/issues/3768)) ([522c792](https://github.com/anis-marrouchi/agentx/commit/522c792434e241acd38b592a0d79722ca80b2c9b))
+
 ## [0.483.1](https://github.com/anis-marrouchi/agentx/compare/v0.483.0...v0.483.1) (2026-12-23)
 
 
