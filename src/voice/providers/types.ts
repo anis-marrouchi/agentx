@@ -20,6 +20,11 @@ export interface VoiceOption {
   label: string
   /** A short second line: language, gender, "default". */
   detail?: string
+  /** On a voice: the only models that take it; absent when all do. */
+  models?: string[]
+  /** On a model: false when it refuses the agents' usual voices, so with none
+   *  picked its own default speaks. */
+  agentVoice?: false
 }
 
 /** What a provider call needs: its key (null when unset or not needed). */

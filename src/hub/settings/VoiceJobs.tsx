@@ -15,7 +15,7 @@ import { rowDef } from "./panes"
 export type VoiceJob = "live" | "stt" | "tts"
 export interface JobChoice { provider: string; model: string; voice?: string; set: boolean }
 export interface ProviderView { id: string; label: string; jobs: VoiceJob[]; inTalk: VoiceJob[]; keyEnv?: string; keySet?: boolean }
-interface VoiceOption { id: string; label: string; detail?: string }
+interface VoiceOption { id: string; label: string; detail?: string; models?: string[]; agentVoice?: false }
 interface Options { models: VoiceOption[]; voices: VoiceOption[]; defaults: { model: string | null; voice: string | null } }
 
 /** The rows each job draws: provider, model, voice. */
@@ -49,6 +49,10 @@ export function JobRows({ job, pick, providers, more = [], disabled, onSave }: {
   })
   const o = q.data
   const keep = { provider: pick.provider, model: pick.set ? pick.model : null, voice: pick.voice ?? null }
+  const model = (pick.set && pick.model) || o?.defaults.model || ""
+  const voices = voicesFor(o?.voices ?? [], model)
+  const voice = keptVoice(o?.voices ?? [], model, pick.voice) ?? ""
+  const noVoice = o?.models.find((m) => m.id === model)?.agentVoice === false ? "The model's default voice" : undefined
 
   return <>
     <Mark on={job === "live"} step={1} focus label={rowDef(PANE, rows.provider).label}>
@@ -62,14 +66,14 @@ export function JobRows({ job, pick, providers, more = [], disabled, onSave }: {
     {o && o.models.length > 1 && (
       <SettingsRow
         pane={PANE} row={rows.model}
-        control={<Choice label={rowDef(PANE, rows.model).label} value={pick.set ? pick.model : ""} options={choices(o.models, pick.set ? pick.model : "", o.defaults.model)} disabled={disabled} className="h-8 w-[220px]" onChange={(model) => onSave({ ...keep, model: model || null })} />}
+        control={<Choice label={rowDef(PANE, rows.model).label} value={pick.set ? pick.model : ""} options={choices(o.models, pick.set ? pick.model : "", o.defaults.model)} disabled={disabled} className="h-8 w-[220px]" onChange={(model) => onSave({ ...keep, model: model || null, voice: keptVoice(o.voices, model || o.defaults.model || "", pick.voice) })} />}
       />
     )}
-    {o && rows.voice && o.voices.length > 0 && (
+    {o && rows.voice && voices.length > 0 && (
       <Mark on={job === "live"} step={2} label={rowDef(PANE, rows.voice).label}>
         <SettingsRow
           pane={PANE} row={rows.voice}
-          control={<Choice label={rowDef(PANE, rows.voice).label} value={pick.voice ?? ""} options={choices(o.voices, pick.voice ?? "", job === "tts" ? null : o.defaults.voice)} disabled={disabled} className="h-8 w-[220px]" onChange={(voice) => onSave({ ...keep, voice: voice || null })} />}
+          control={<Choice label={rowDef(PANE, rows.voice).label} value={voice} options={choices(voices, voice, job === "tts" ? null : o.defaults.voice, noVoice)} disabled={disabled} className="h-8 w-[220px]" onChange={(voice) => onSave({ ...keep, voice: voice || null })} />}
         />
       </Mark>
     )}
@@ -82,12 +86,25 @@ export function providerLabel(p: ProviderView, job: VoiceJob): string {
   return job !== "live" && p.keyEnv && !p.keySet ? `${p.label} (needs a key)` : p.label
 }
 
+/** The voices a model takes. */
+export function voicesFor(voices: VoiceOption[], model: string): VoiceOption[] {
+  return voices.filter((v) => !v.models || v.models.includes(model))
+}
+
+/** The picked voice while the model takes it, else none: a voice it refuses
+ *  is never spoken. An id the list does not know is kept. */
+export function keptVoice(voices: VoiceOption[], model: string, voice?: string): string | null {
+  if (!voice) return null
+  const known = voices.find((v) => v.id === voice)
+  return known?.models && !known.models.includes(model) ? null : voice
+}
+
 /** "Default" first (naming what it is), then the list; a saved id the list
  *  no longer has stays, so the field never shows blank. With no default
- *  named (text to speech), empty is the agent's own voice. */
-export function choices(list: VoiceOption[], value: string, fallback: string | null) {
+ *  named, empty is `none`: the agent's own voice unless told otherwise. */
+export function choices(list: VoiceOption[], value: string, fallback: string | null, none = "The agent's own voice") {
   const named = fallback ? list.find((x) => x.id === fallback) : undefined
-  const first = fallback ? `Default (${named ? named.label : fallback})` : "The agent's own voice"
+  const first = fallback ? `Default (${named ? named.label : fallback})` : none
   return [
     { value: "", label: first },
     ...list.map((x) => ({ value: x.id, label: optionLabel(x) })),
