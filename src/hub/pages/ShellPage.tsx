@@ -21,9 +21,10 @@ import { apiGet, apiPost } from "../api"
 import { readBoot } from "../boot"
 import type { HubPageProps } from "../registry"
 import { navigate } from "../router"
-import { SHELL_PAGE, currentLayout, hubFeedHref } from "../shell"
+import { SHELL_PAGE, currentLayout, hubFeedHref, opensOnChat } from "../shell"
 import { SideMenu, SideRail, type SideMenuProps } from "../shell/SideMenu"
 import { Composer, sayAnswer, type ComposerSend } from "../shell/Composer"
+import { useCanRecord } from "../shell/Mic"
 import { FilesPanel } from "../shell/FilesPanel"
 import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQuestions"
 import { AnswerSendContext } from "../shell/answer-send"
@@ -245,12 +246,28 @@ const SUGGESTIONS = ["What are you working on?", "What did you get done today?",
 /** The same, when asking about a waiting item (#2499 part 1). */
 const ABOUT_SUGGESTIONS = ["What do you suggest, and why?", "What happens if I say no?", "What happens if I wait?"]
 
+/** What an empty chat says first: talk, when the browser can record, and how
+ *  many agents there are. A chat about a waiting item keeps its own title. */
+export function ChatGreeting({ name, count = 0, canTalk, about }: { name: string; count?: number; canTalk: boolean; about?: boolean }) {
+  if (about) return <h2 className="text-base font-semibold">{`Ask ${name} about this`}</h2>
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-base font-semibold">{canTalk ? `Tap the mic and talk to ${name}` : `Ask ${name} anything`}</h2>
+      <p className="text-sm text-muted-foreground">
+        {count ? `You have ${count} ${count === 1 ? "agent" : "agents"}. ` : ""}Talk here, or on Telegram and WhatsApp once you connect them.
+      </p>
+    </div>
+  )
+}
+
 /** The centre: the agent in view's newest conversation and the writing box.
  *  `agents` and `onSwitch`: the answer labels' agent picker (#2721). */
-export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker, sessions }: {
+export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker, sessions, agentCount }: {
   agent?: ShellAgent; agents?: ShellAgent[]; onSwitch?: (id: string) => void; asks?: HaAsk[]; phoneBar?: ReactNode; onThread?: (id: string | null) => void
   /** The coding sessions open on this Mac, in the title's switch list (#2109 S2). */
   sessions?: LocalRow[]
+  /** How many agents the side menu lists, on every connected machine: `agents` has only this one's. */
+  agentCount?: number
   /** Ask the agent about a waiting item (#2499 part 1): its key, sent as
    *  `about`; the conversation about it opens again. `pinned` shows above
    *  the turns, `headerEnd` at the end of the bar, `marker` under an answer. */
@@ -363,6 +380,8 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
   const rows = useMemo(() => mergeByTime(messages, said.items), [messages, said.items])
   // Hold Space in the empty box to talk (#2108 PR B); a turn shows in the spoken turns above.
   const spaceTalk = useMemo(() => (about ? undefined : { onTurn: () => { void client.invalidateQueries({ queryKey: ["hub-voice-thread"] }) } }), [about, client])
+  const canTalk = useCanRecord()
+  const micLit = !!agent && !about && showThread && latest.isSuccess && !thread.isLoading && rows.length === 0
   const nameOf = useCallback((id: string) => agents?.find((a) => a.id === id)?.name ?? id, [agents])
   // Who answers: the thread's own agent, so the label never names another
   // one (#2721); the agent in view until the thread is read.
@@ -405,7 +424,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
                 <AfSkeletonRows />
               ) : rows.length === 0 ? (
                 <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
-                  <h2 className="text-base font-semibold">{about ? `Ask ${agent.name} about this` : `Ask ${agent.name} anything`}</h2>
+                  <ChatGreeting name={agent.name} count={agentCount ?? agents?.length} canTalk={canTalk} about={!!about} />
                   <div className="flex flex-wrap justify-center gap-2">
                     {(about ? ABOUT_SUGGESTIONS : SUGGESTIONS).map((q) => (
                       <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
@@ -446,7 +465,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
         ) : null}
       </div>
       {/* The approved composer card (#2182), as on every other way into a chat (#2453). */}
-      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk}>
+      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk} micLit={micLit}>
         <p className="mt-1.5 flex items-center gap-1.5 px-1 text-xs text-muted-foreground" data-shell="machine">
           <Icon name="monitor" className="size-3.5" /> {machine}
         </p>
@@ -467,10 +486,12 @@ export function RightTabs({ threadId = null, inSheet = false }: { threadId?: str
 // --- The shell ---
 
 export interface SimpleShellProps extends SideMenuProps {
+  /** The Hub was opened on this chat (opensOnChat): it shows, not the agent's latest conversation. */
+  landed?: boolean
   /** The coding sessions open on this Mac (#2109), for the chat's switch list. */
   localRows?: LocalRow[]
   /** The agents of this Hub, for the chat (/api/agents). Without `model`,
-   *  the menu lists them as not working today. */
+   *  the menu lists them as off today. */
   agents?: ShellAgent[]
   /** The task opened in the Tasks pane, or the item in Waiting on you (`open=` in the hash). */
   openTask?: string | null
@@ -485,7 +506,7 @@ export interface SimpleShellProps extends SideMenuProps {
 
 /** The centre for this pane. An agent of another machine is in the menu
  *  but not in /api/agents: the chat still opens for it. */
-function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; bar: ReactNode; onThread: (id: string | null) => void; switched: string | null }) {
+function Centre({ props, bar, onThread, switched, landed }: { props: SimpleShellProps; bar: ReactNode; onThread: (id: string | null) => void; switched: string | null; landed: boolean }) {
   const row = props.model?.rows.find((r) => r.id === props.agent)
   const current = props.agents?.find((a) => a.id === props.agent) ?? (row ? { id: row.id, name: row.name } : undefined)
   switch (props.pane) {
@@ -506,8 +527,9 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
-        key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread}
-        agents={props.agents} onSwitch={props.onSwitch} chatFirst={!!current && switched === current.id} sessions={props.localRows}
+        // A pick of the agent the Hub opened on draws its pane anew, by the menu's rule.
+        key={(landed ? "landed:" : "") + (current?.id ?? "")} agent={current} row={row} phoneBar={bar} onThread={onThread}
+        agents={props.agents} onSwitch={props.onSwitch} chatFirst={landed || (!!current && switched === current.id)} sessions={props.localRows} agentCount={props.model?.rows.length}
       />
     )
   }
@@ -517,16 +539,17 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
  *  questions opens on its latest conversation, read only, until New Hub
  *  chat; the others open the Hub chat. A working agent never gets here: its
  *  row opens its live run (ShellPage onAgent). */
-function AgentPane({ agent, row, phoneBar, onThread, agents, onSwitch, chatFirst = false, sessions }: {
+function AgentPane({ agent, row, phoneBar, onThread, agents, onSwitch, chatFirst = false, sessions, agentCount }: {
   agent?: ShellAgent; row?: HaRow; phoneBar: ReactNode; onThread: (id: string | null) => void
-  agents?: ShellAgent[]; onSwitch?: (id: string) => void; sessions?: LocalRow[]
-  /** Picked from an answer's label: the next message goes to it, so the chat opens (#2721). */
+  agents?: ShellAgent[]; onSwitch?: (id: string) => void; sessions?: LocalRow[]; agentCount?: number
+  /** Picked from an answer's label: the next message goes to it, so the chat
+   *  opens (#2721). The page the Hub opened on is the chat too. */
   chatFirst?: boolean
 }) {
   const [hub, setHub] = useState(chatFirst)
   // Decided when the agent is picked: a refresh of the rows does not swap the pane.
   const [opens] = useState(() => rowOpens(row))
-  const chat = <ShellChat agent={agent} agents={agents} onSwitch={onSwitch} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} sessions={sessions} />
+  const chat = <ShellChat agent={agent} agents={agents} onSwitch={onSwitch} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} sessions={sessions} agentCount={agentCount} />
   if (!agent || !row || hub || opens !== "latest") return chat
   return (
     <LatestConversation
@@ -573,10 +596,13 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   // The agent last picked from an answer's label opens on its chat (#2721);
   // a pick in the side menu goes back to the menu's own rule.
   const [switched, setSwitched] = useState<string | null>(null)
+  // The first page is the default agent's chat, voice ready (Anis 12-21),
+  // whatever the agent did last: R26's latest conversation is for a pick.
+  const [landed, setLanded] = useState(!!props.landed)
   const onSwitch = props.onSwitch ?? props.onAgent
   const menu = {
     ...props, model,
-    onAgent: props.onAgent && ((id: string) => { setSwitched(null); props.onAgent!(id) }),
+    onAgent: props.onAgent && ((id: string) => { setSwitched(null); setLanded(false); props.onAgent!(id) }),
     onSwitch: onSwitch && ((id: string) => { setSwitched(id); onSwitch(id) }),
   }
   const rail = width === "rail" || (width === "wide" && folded)
@@ -662,7 +688,7 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
         </aside>
       )}
       <main className="min-h-0">
-        <Centre props={menu} bar={bar} onThread={setThreadId} switched={switched} />
+        <Centre props={menu} bar={bar} onThread={setThreadId} switched={switched} landed={landed} />
       </main>
       {right ? (
         <aside
@@ -714,10 +740,17 @@ function PhoneButton({ label, aria, icon, className, onClick, slot, disabled, ex
   )
 }
 
+/** Set once the shell has been shown. Coming back to it is a link inside the
+ *  Hub, such as an agent picked in the side menu on another page (#2593), and
+ *  keeps the menu's rule. */
+let shown = false
+
 /** The route: the boot's viewer, the layout now, the agents of this Hub,
  *  and what the hash puts in the centre (the chat, Tasks, Automations or
  *  Waiting on you). */
 export default function ShellPage({ params }: HubPageProps) {
+  const [landed] = useState(() => !shown && opensOnChat(window.AX_HUB_HASH ?? location.hash))
+  useEffect(() => { shown = true }, [])
   const boot = useMemo(() => readBoot(), [])
   // Re-read on each draw: coming back from Settings › Layout redraws the page.
   const view = currentLayout(boot)
@@ -765,7 +798,7 @@ export default function ShellPage({ params }: HubPageProps) {
   return (
     <SimpleShell
       view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local} localRows={localRows}
-      pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
+      landed={landed} pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )
 }

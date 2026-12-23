@@ -14,11 +14,12 @@ import {
 import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
-import { scrollChecked } from "@/computer-use/act"
+import { scrollChecked, scrollFront } from "@/computer-use/act"
+import { residentCall } from "@/computer-use/resident"
 import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
 import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
-import { isExcludedApp } from "@/voice/safety"
+import { isExcludedApp, riskyKey } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
 import type { LineModel } from "@/voice/talk-model"
 import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
@@ -74,6 +75,8 @@ export interface PresenceHostDeps {
   computer?: (agentId: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
+  /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
+  onStop?: (how: string) => void
 }
 
 export interface PresenceTurn extends PresenceDecision {
@@ -115,6 +118,9 @@ export async function helperFrontmostApp(): Promise<string | null> {
 export function forgetFrontmostApp(): void { frontCache = null }
 
 async function askFrontmostApp(): Promise<string | null> {
+  // The warm helper (#3633); an older one starts a process for `focused`.
+  const front = await residentCall(["front"])
+  if (!front.error && front.out.app) return String(front.out.app)
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
     const app = (JSON.parse(stdout).app as string) || null
@@ -186,8 +192,8 @@ export class PresenceHost {
    * nothing, so any agent may; keys, opening an app and minimizing,
    * closing or making full screen the window in front (#3476) only for an agent
    * allowed to act (`presence.allowActions`), and never a key that leaves
-   * the app or closes a window. Null when this agent may not: the turn
-   * goes on as usual.
+   * the app, closes a window, or sends or deletes (#3714: the turn asks for
+   * a yes first). Null when this agent may not: the turn goes on as usual.
    */
   async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
     // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
@@ -206,7 +212,7 @@ export class PresenceHost {
     if (cmd.kind === "panel") return null
     const look = presenceLook(agentId, this.agents()[agentId])
     if ((cmd.kind === "key" || cmd.kind === "app" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click") && !look.allowActions) return null
-    if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
+    if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys) || riskyKey(cmd.keys))) return null
     const t0 = Date.now()
     if (cmd.kind === "type" || cmd.kind === "click") {
       if (!this.deps.computer) return null
@@ -253,12 +259,13 @@ export class PresenceHost {
       this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
+    const scrollOlder = (text: string) => scrollChecked(text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) })
     const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
       // The app in front's own window, never the orb (#3488).
       : cmd.kind === "window" ? { error: await (this.deps.windowVerb ?? macWindowVerb)(front, cmd.verb) }
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
       // Over the front window, checked that it moved (#3410).
-      : cmd.kind === "scroll" ? { error: await scrollChecked(cmd.text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) }) }
+      : cmd.kind === "scroll" ? { error: await (this.deps.screen?.act ? scrollOlder(cmd.text) : scrollFront(cmd.text, residentCall, () => scrollOlder(cmd.text))) }
       : await act({ action: "open", target: cmd.target })
     const ms = Date.now() - t0
     this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
@@ -346,6 +353,14 @@ export class PresenceHost {
     return slot.presence
   }
 
+  /** Watch for Esc twice while this agent holds keys or a button (#3718);
+   *  after it, the lesson's own guard is back, or none. */
+  holding(agentId: string, on: boolean): void {
+    const lesson = this.lessons.get(agentId)?.guard
+    const presence = on ? this.pointer(agentId) : this.slots.get(agentId)?.presence
+    presence?.guard?.({ esc: on || !!lesson?.esc, mouse: !!lesson?.mouse })
+  }
+
   /** Fade the agent's overlay out; the helper process exits. */
   hide(agentId: string): void {
     const slot = this.slots.get(agentId)
@@ -385,6 +400,7 @@ export class PresenceHost {
     this.slots.set(agentId, slot)
     // One stop listener per overlay, passed to the lesson holding it now (#3382).
     presence.onStop?.((by) => {
+      this.deps.onStop?.(by === "esc" ? "Esc twice" : "the mouse")
       const fn = this.lessons.get(agentId)?.onStop
       if (!fn) return
       this.log(`[presence] ${agentId} stopped by ${by === "esc" ? "Esc twice" : "the mouse"}`)

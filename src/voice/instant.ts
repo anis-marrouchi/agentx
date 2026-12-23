@@ -56,8 +56,8 @@ function clean(text: string): string {
  *  minimize this window probably." (#3476, live-4713c99f). */
 const ACK = "so|okay|ok|fine|great|good|alright|all right|yes|yeah|well|perfect|nice|cool|beautiful|thanks|thank you|and|then|d'accord|bon|bien|parfait"
 const LEAD_IN = new RegExp(`^(?:(?:${ACK})\\s+)*(?:(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you|let's|let us|go ahead and)\\s+)?`, "u")
-/** A clause that only acknowledges ("Fine", "okay"): no command, nor a different one. */
-const ACK_ONLY = new RegExp(`^(?:(?:${ACK})\\s*)*$`, "u")
+/** A clause that only acknowledges ("Fine", "okay", "let's give it a try"): no command, nor a different one. */
+const ACK_ONLY = new RegExp(`^(?:(?:${ACK})\\s*)*(?:give (?:it|that|this) a (?:try|go)|try (?:it|that|this)(?: out)?)?$`, "u")
 const TAIL = /\s+(?:(?:that )?i(?:'ve| have)(?: got)? open(?: in front of me)?|in front of me|probably|maybe|perhaps|i think|i guess|then|too|as well|if you can|if you could|right away)$/u
 
 /** One whole request: any of the phrasings, nothing before or after. */
@@ -71,6 +71,10 @@ const ARROWS = [
   { dir: "right", words: ["appuie sur (la )?flèche (de )?droite"] },
 ]
 
+/** What a zoom may name: the page itself ("to the current page", "on this").
+ *  "Zoom in on the chart" names a part of it, so it is the planner's. */
+const ZOOMED = "(this|it|((the|this|my) )?(current )?(page|screen|window|tab))"
+
 /** Whole-request patterns, each with what it sends. */
 const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("(go )?back", "reviens", "retour", "retourne", "page précédente", "ارجع", "رجع", "إرجع", "ارجع للخلف"), keys: "cmd+[", what: "back" },
@@ -79,8 +83,11 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("(go to )?(the )?previous tab", "onglet précédent", "التبويب السابق", "التاب اللي قبل", "التاب اللي قبلو"), keys: "ctrl+shift+tab", what: "previous tab" },
   { re: whole("(open )?(a )?new tab", "(ouvre )?(un )?nouvel onglet", "(افتح )?(تبويب جديد|تاب جديد)"), keys: "cmd+t", what: "new tab" },
   { re: whole("(reload|refresh)( the page)?", "(actualise|recharge|rafraîchis)( la page)?", "حدث الصفحة", "عاود حمل", "ريفريش"), keys: "cmd+r", what: "reload" },
-  { re: whole("zoom in", "zoome", "agrandis", "zoom avant", "كبر", "كبّر", "زوم"), keys: "cmd+=", what: "zoom in" },
-  { re: whole("zoom out", "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
+  // "Switch tab to the very first one" (#3597, live-aa1894bc).
+  { re: whole("((go|switch|jump)( back)? to |open |show )?(the )?(very )?first tab", "(go|switch|jump|change)( the)? tabs?( back)? to (the )?(very )?first( one)?", "((va|aller) (au|sur le) )?premier onglet", "(التبويب|التاب) (الأول|الاول)", "(أول|اول) (تبويب|تاب)"), keys: "cmd+1", what: "first tab" },
+  { re: whole(`(do )?(a )?zoom in( (on|to|into))?( ${ZOOMED})?`, `zoom into ${ZOOMED}`, "zoome", "agrandis", "zoom avant", "كبر", "كبّر", "زوم"), keys: "cmd+=", what: "zoom in" },
+  { re: whole("reset( the)?( page)? zoom( level)?", "zoom reset", "((go )?back to )?(the )?(actual|normal|original|default) (size|zoom)", "zoom( back)? to (normal|100( ?%| percent)?)", "(réinitialise|remets)(r)? le zoom", "zoom normal", "taille réelle", "(رجع|عاود) الزوم", "الحجم (العادي|الأصلي)"), keys: "cmd+0", what: "reset the zoom" },
+  { re: whole(`(do )?(a )?zoom out( (on|of|from))?( ${ZOOMED})?`, "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
   // "scroll back on top" (#3476, live-25cfd3e1).
   { re: whole("(go to )?(the )?top( of the page)?", "((scroll|go) )?(back )?(up )?(on|to) (the )?top( of the page)?( back)?", "(go|scroll|jump)( all the way)?( (up|back))?( to)? (the )?very top( of the page)?", "(scroll|go) all the way up", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
   { re: whole("(go to )?(the )?bottom( of the page)?", "((scroll|go) )?(down )?(to|on) (the )?bottom( of the page)?", "(go|scroll|jump)( all the way)?( down)?( to)? (the )?very bottom( of the page)?", "(scroll|go) all the way down", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
@@ -105,8 +112,8 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
  *  window in front, so the page or app named is only heard. */
 const ON = "( on (the )?[\\p{L}\\d.-]+( page| app| window| site| tab)?)?"
 const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
-  { re: whole(`(scroll|page|move)${ON} down( \\d+)?( lines)?${ON}`, "scroll", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
-  { re: whole(`(scroll|page|move)${ON} (up|back( up)?)( \\d+)?( lines)?${ON}`, "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
+  { re: whole(`(scroll|page|move)${ON} down( \\d+)?( lines)?${ON}`, "scroll", `(keep( on)?|continue) scrolling( down)?${ON}`, "continue (de|à) défiler( vers le bas)?", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
+  { re: whole(`(scroll|page|move)${ON} (up|back( up)?)( \\d+)?( lines)?${ON}`, `(keep( on)?|continue) scrolling (up|back( up)?)${ON}`, "continue (de|à) défiler vers le haut", "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
 ]
 
 /** "Make it bigger" while a text panel is up (#3415). "Zoom in" and its
@@ -225,6 +232,8 @@ const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(
 export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
   const corrected = correction(text)
   if (corrected) return instantCommand(corrected, app)
+  const unnamed = text.replace(TAB_NAME, "$1")
+  if (unnamed !== text) return instantCommand(unnamed, app)
   const typed = typeCommand(text)
   if (typed) return { kind: "type", text: typed.text, what: `type "${typed.text}"` }
   const small = SMALL.test(text)
@@ -237,14 +246,22 @@ export function instantCommand(text: string, app: (name: string) => string | nul
   // or repeated it). Mixed commands ("scroll down, click Buy") are the planner's.
   const parts = [...new Set(text.split(/[.!?,;:،؟…]+(?=\s|$)/u).map((p) => p.trim()).filter((p) => { const c = clean(p); return c && !ACK_ONLY.test(c) }).map((p) => p.toLowerCase()))]
   if (parts.length < 1 || parts.length > MAX_CLAUSES) return null
+  // "Just zoom, reset the zoom" (#3597): a bare "zoom" is the start of the zoom command after it.
+  const zooms = (p: string) => { const c = oneCommand(p, app, small); return c?.kind === "key" && c.what.includes("zoom") }
   let last: InstantCommand | null = null
-  for (const p of parts) {
+  for (const [i, p] of parts.entries()) {
+    if (clean(p) === "zoom" && parts.slice(i + 1).some(zooms)) continue
     const c = oneCommand(p, app, small)
     if (!c || (last && !sameKind(last, c))) return null
     last = c
   }
   return last
 }
+
+/** The tab's name after its place ("the very first one, Google Analytics"): the
+ *  place already says which. Only a name written as one, so "first tab, please
+ *  summarize it" stays with the planner. */
+const TAB_NAME = /(\btab\b.*\bfirst one|\bfirst tab),(?:\s+\p{Lu}[\p{L}\d]*){1,3}[.!?]*$/u
 
 /** Most clauses one spoken command is read from. */
 const MAX_CLAUSES = 4
@@ -268,10 +285,11 @@ const NAMED_WINDOW = /^(minimi[sz]e|close|réduis|ferme)\s+(?:the |my |la fenêt
 
 function oneCommand(text: string, app: (name: string) => string | null, small: boolean): InstantCommand | null {
   const said = clean(text)
+  // These are whole phrases, so their length needs no limit ("do a zoom in to the current page").
+  for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
   if (QUEUE.test(said)) return { kind: "queue", what: "what's queued" }
-  for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   const combo = keyCombo(said)
   if (combo === false) return null
   if (combo) return { kind: "key", ...combo }

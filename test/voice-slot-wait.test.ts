@@ -160,7 +160,8 @@ describe("a spoken question in a phone conversation", () => {
 
   it("gets no phone prompt for quick replies and buttons", () => {
     const src = readFileSync(join(__dirname, "../src/agents/registry.ts"), "utf8")
-    expect(src).toContain('richReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel)')
+    expect(src).toContain('const surface = task.context?.via === "voice" ? "voice" : channel')
+    expect(src).toContain("richReplyPrompt(def.richMessages, surface)")
     expect(richReplyPrompt(undefined, "voice")).toBe("")
   })
 })

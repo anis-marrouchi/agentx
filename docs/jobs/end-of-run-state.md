@@ -44,6 +44,15 @@ A state given with the tool, or inferred, is added to the end of the answer as `
 
 A schedule that [reports only exceptions](./daily-report.md#report-only-when-something-is-wrong) stays quiet. If its answer is `NOTHING_TO_REPORT`, the job is **done** and AgentX asks nothing. Any `State:` line is taken off the answer, and no `[Job state]` line is added, so nothing is posted.
 
+## Agents that answer only in JSON
+
+An agent counts as JSON-only when its task or its config sets `responseFormat`, or its system prompt asks for JSON only. It does not get the reminder line, and no state line is ever added to its answer, so whatever parses the answer still can. Its state is read in this order:
+
+1. The state it gave with the tool, or on a `State:` line. The `State:` line is taken off the answer.
+2. The fields of its JSON answer, named as in the tool: `{"state": "waiting", "on": "devops review"}`, `{"state": "blocked", "why": "no access"}`.
+3. Any other JSON object or array means **done**: the JSON is what was asked for.
+4. An answer that is not JSON, or an unfinished state without its detail, goes to the small model as above. If that cannot tell, the job is **stalled**.
+
 ## What the asking agent is told
 
 When one agent handed the work to another, the state decides how the answer comes back. Only `done` is reported as finished.

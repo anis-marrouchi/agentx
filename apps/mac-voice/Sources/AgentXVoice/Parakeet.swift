@@ -56,6 +56,7 @@ final class Parakeet: @unchecked Sendable {
 
     init() throws {
         let store = ModelStore.parakeet
+        guard store.isSupported else { throw ModelStore.StoreError.needsMacOS(store.name, store.minMacOS) }
         guard store.isInstalled else { throw ParakeetError.notInstalled }
         func load(_ name: String, _ units: MLComputeUnits) throws -> MLModel {
             let config = MLModelConfiguration()

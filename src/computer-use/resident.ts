@@ -12,7 +12,12 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll"])
+export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll", "glide", "front", "held"])
+
+/** Verbs only `serve` has (#3633): no process of their own to fall back
+ *  to, so the caller hears NO_SERVE_VERB and takes its older path. */
+const SERVE_ONLY = new Set(["glide", "front", "held"])
+export const NO_SERVE_VERB = "this helper does not have that verb"
 
 /** How a serving helper refuses a verb it does not serve (Press.swift). */
 const NOT_SERVED = /^serve answers /
@@ -22,6 +27,9 @@ export const SERVE_IDLE_SECONDS = 600
 
 /** Longest one action may take before its caller is answered. */
 export const SERVE_TIMEOUT_MS = 15_000
+/** `held --do stop` is answered ahead of everything: a helper this slow is
+ *  stuck, and is ended so another can let go (#3718). */
+export const STOP_TIMEOUT_MS = 1_000
 
 type OneShot = (argv: string[], helper: string) => Promise<HelperReply>
 
@@ -36,23 +44,38 @@ export class ResidentHelper {
   private notServed = new Set<string>()
   private next = 1
   private pending = new Map<number, Pending>()
+  /** Ends the process that serves now, as if it had died. */
+  private end: ((why: string) => void) | null = null
+  /** What was held is up, or its helper is gone: said once each time (#3718). */
+  onLetGo: (why: string) => void = () => {}
 
   constructor(
     private helper = HELPER,
-    private oneShot: OneShot = helperCall,
+    private spawnOne: OneShot = helperCall,
     private spawnHelper = (path: string, argv: string[]) => spawn(path, argv) as ChildProcessWithoutNullStreams,
     private log: (line: string) => void = (l) => process.stderr.write(l + "\n"),
   ) {}
 
+  private oneShot(argv: string[], helper: string): Promise<HelperReply> {
+    return SERVE_ONLY.has(argv[0] ?? "") ? Promise.resolve({ error: NO_SERVE_VERB, out: {} }) : this.spawnOne(argv, helper)
+  }
+
   call(argv: string[]): Promise<HelperReply> {
     const verb = argv[0] ?? ""
+    // A new serve process may be a newer helper: it is asked again.
+    if (!this.child) this.notServed.clear()
     if (this.unsupported || !SERVED.has(verb) || this.notServed.has(verb)) return this.oneShot(argv, this.helper)
     const child = this.ensure()
     if (!child) return this.oneShot(argv, this.helper)
     const id = this.next++
     const t0 = Date.now()
+    const stop = verb === "held" && argv.includes("stop")
+    const limit = stop ? STOP_TIMEOUT_MS : SERVE_TIMEOUT_MS
     return new Promise<HelperReply>((resolve) => {
-      const timer = setTimeout(() => this.settle(id, { error: `the helper did not answer ${argv[0]} within ${SERVE_TIMEOUT_MS} ms`, out: {} }), SERVE_TIMEOUT_MS)
+      const timer = setTimeout(() => {
+        this.settle(id, { error: `the helper did not answer ${argv[0]} within ${limit} ms`, out: {} })
+        if (stop && this.ready && this.child === child) this.end?.("no answer to a stop")
+      }, limit)
       this.pending.set(id, {
         argv, timer,
         resolve: (r) => {
@@ -102,7 +125,11 @@ export class ResidentHelper {
         else { this.pending.delete(id); clearTimeout(p.timer); this.oneShot(p.argv, this.helper).then(p.resolve) }
       }
       this.log(`[helper] serve ${wasReady ? "stopped" : "unavailable, one process per action"}: ${why}`)
+      if (wasReady) this.onLetGo("the helper is gone")
     }
+    // Off the books first, so the next call starts a new helper; SIGKILL, as
+    // one that did not answer a stop may not hear a request to leave.
+    this.end = (why) => { gone(why); child.kill("SIGKILL") }
     child.on("error", (e) => gone(e.message))
     // close, not exit: stdout is read to the end first, so a ready line is seen.
     child.on("close", (code, signal) => gone(signal ? `signal ${signal}` : `exit ${code}`))
@@ -116,6 +143,7 @@ export class ResidentHelper {
         let o: Record<string, unknown>
         try { o = JSON.parse(line) } catch { continue }
         if (o.event === "ready") { this.ready = true; continue }
+        if (o.event === "released") { this.onLetGo(String(o.why ?? "the helper let go")); continue }
         if (typeof o.id !== "number") continue
         const { id, ...out } = o
         this.settle(id, { error: out.ok === false ? String(out.error ?? "refused") : null, out })
@@ -130,6 +158,11 @@ let shared: ResidentHelper | null = null
 /** helperCall through the one warm helper, on a Mac. */
 export function residentCall(argv: string[], helper = HELPER): Promise<HelperReply> {
   if (process.platform !== "darwin" || helper !== HELPER) return helperCall(argv, helper)
-  shared ??= new ResidentHelper(helper)
-  return shared.call(argv)
+  return resident().call(argv)
 }
+
+const resident = () => (shared ??= new ResidentHelper())
+
+/** Hear when the helper let go by itself (another app came forward) or
+ *  died with something held (#3718). */
+export function onHelperLetGo(fn: (why: string) => void): void { resident().onLetGo = fn }

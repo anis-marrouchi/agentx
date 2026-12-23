@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   allAgents, closeCall, closeConfirmText, closeNoteLabel, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
-  shortAgo, stateWord, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
+  cancelReason, shortAgo, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
   nextStepLine, statusLine, taskStages, taskTabs, taskThreadPath, taskTitle, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
 } from "../src/hub/task/task-data"
 
@@ -73,9 +73,10 @@ describe("where it stands", () => {
   it("ends Done, or with the closed state's word", () => {
     const done = taskStages(post({ state: "done", runs: 1, closedAt: NOW - 60_000 }), [], NOW)
     expect(done[done.length - 1]).toEqual({ name: "Done", detail: "1m ago", mark: "done" })
-    const dropped = taskStages(post({ state: "dropped" }), [], NOW)
-    expect(dropped[dropped.length - 1].name).toBe("Dropped")
-    expect(dropped[dropped.length - 1].mark).toBe("end")
+    for (const state of ["dropped", "declined"]) {
+      const s = taskStages(post({ state, closedAt: NOW - 60_000, closeReason: "the shop\nis closed" }), [], NOW)
+      expect(s[s.length - 1]).toEqual({ name: "Cancelled", detail: "1m ago · the shop is closed", mark: "end" })
+    }
     expect(waitReason(post({ state: "done", blocked: { who: "x", why: "y", since: 0 } }))).toBe("")
   })
   it("says why it waits: the owner's card first, then a forge that closed it", () => {
@@ -86,9 +87,13 @@ describe("where it stands", () => {
     expect(waitReason(post())).toBe("")
     expect([isOpen("needs_attention"), isOpen("done"), isOpen("dropped")]).toEqual([true, false, false])
   })
-  it("says states and times in words", () => {
-    expect(stateWord("waiting_owner")).toBe("Waiting on you")
-    expect(stateWord("on_hold")).toBe("On hold")
+  it("gives a reason only for a declined or dropped request that has one", () => {
+    expect(cancelReason(post({ state: "declined", closeReason: "out of scope" }))).toBe("out of scope")
+    expect(cancelReason(post({ state: "dropped" }))).toBe("")
+    expect(cancelReason(post({ state: "done", closeReason: "old" }))).toBe("")
+    expect(cancelReason(post({ closeReason: "old" }))).toBe("")
+  })
+  it("says times in words", () => {
     expect(hm(45)).toBe("45 min")
     expect(hm(120)).toBe("2 h")
     expect(shortAgo(NOW - 30_000, NOW)).toBe("now")
@@ -128,6 +133,8 @@ describe("facts, flags and links", () => {
       .toBe("GitHub says closed by dana, but this request is still open. Do not pick it up.")
     expect(taskFlags(post({ state: "done", forgeState: { provider: "gitlab", state: "opened", mismatch: "forge-open" } }))[0])
       .toBe("GitLab says open, but this request is done. Close it there or reopen it here.")
+    expect(taskFlags(post({ state: "dropped", forgeState: { provider: "gitlab", state: "opened", mismatch: "forge-open" } }))[0])
+      .toBe("GitLab says open, but this request is cancelled. Close it there or reopen it here.")
   })
   it("links home, proof and up to three web comments", () => {
     const l = taskLinks(post({
@@ -195,9 +202,15 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(dueWord(post(), NOW)).toBe("")
     expect(dueWord(post({ state: "done", loop: { dueAt: NOW - 3600_000 } }), NOW)).toBe("")
   })
-  it("one status line: state · due · owner, without the parts it lacks", () => {
-    expect(statusLine(due(NOW + 3600_000), "Coder", NOW)).toEqual(["Working", "due in 1h", "Coder"])
-    expect(statusLine(post({ state: "done" }), "Coder", NOW)).toEqual(["Done", "Coder"])
+  it("after the state: why it was cancelled · due · owner, without the parts it lacks", () => {
+    const words = (p: TaskPost) => statusLine(p, "Coder", NOW).map((x) => x.text)
+    expect(words(due(NOW + 3600_000))).toEqual(["due in 1h", "Coder"])
+    expect(words(post({ state: "done" }))).toEqual(["Coder"])
+    expect(words(post({ state: "dropped", closeReason: "the shop is closed" }))).toEqual(["the shop is closed", "Coder"])
+  })
+  it("marks only the due time as late, not a reason that ends in the word", () => {
+    expect(statusLine(due(NOW - 2 * 3600_000), "Coder", NOW)[0]).toEqual({ text: "2h late", late: true })
+    expect(statusLine(post({ state: "dropped", closeReason: "asked too late" }), "Coder", NOW).some((x) => x.late)).toBe(false)
   })
   it("titles with the headline, else an untitled line by the owner's name, never the id (#2557 W2, W6)", () => {
     expect(taskTitle(post(), "Coder")).toEqual({ text: "Relaunch the demo shop", untitled: false })
@@ -221,8 +234,8 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(taskTabs(r({}, [step()]), 0, 1)).toEqual({ tabs: ["plan", "facts", "links"], first: "plan" })
     expect(taskTabs(r({ result }, [step()]), 0, 0)).toEqual({ tabs: ["plan", "result", "facts"], first: "result" })
     // One run, the live one alone: Run is there and open (Anis 2026-11-30).
-    expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "plan", "facts"], first: "run" })
-    expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "plan", "result", "facts", "links"], first: "run" })
+    expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "flow", "plan", "facts"], first: "run" })
+    expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "flow", "plan", "result", "facts", "links"], first: "run" })
   })
 })
 

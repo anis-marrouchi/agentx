@@ -4,7 +4,7 @@
  * One row per (home, lane): `home` is the C1 key (`leaseHomeOfText`,
  * case-folded), `lane` is the agent id that does the work. Whoever owns
  * the row is the one writer of that agent on that home, whether it is a
- * local run (`enterHome`, work-lane.ts) or a guest acting as that agent
+ * local run (`homeWait`, work-lane.ts) or a guest acting as that agent
  * (the `claim` verb, guest-verbs.ts).
  *
  * - A local row has no expiry (`expires_at` NULL). It ends only by

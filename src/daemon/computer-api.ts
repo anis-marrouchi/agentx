@@ -16,6 +16,12 @@
 //           where the cursor is (dictation, #3457); key: `keys`
 //   hold    `keys` one key, or the mouse (`button`, `modifiers`) on
 //           `target`, held for `seconds` (#3457)
+//   down    `keys` (several, "w+d") or a mouse `button` at a point, left
+//           down until up or stop (#3718); up: those `keys`, the button, or
+//           with nothing named, all of it
+//   steer   the mouse keeps moving: `text` "left", "up and right 300",
+//           "faster", "straight", or `dx`, `dy` points a second (#3718)
+//   stop    every key and button up and all movement over, at once
 //   window  `app` (and `title`) to a `tile`, a `rect` or a `display` (#3412)
 //   layout  `items` [{app or url, tile, display?}]: several windows at once
 //           click with no target: at a bare `rect` or `x`, `y` (a canvas
@@ -46,6 +52,12 @@
 //           undid; refuses in another app (#3418)
 //   select  `target` words: select them and read them back; `edit`
 //           replace (with `text`) or delete them once read back
+//
+// After type and select's edit the field is read back (#3612): text that is
+// not there is not done. A press that did nothing names the dialog open in
+// the window. A click the helper refuses is tried once more on the words
+// read off the window, and the answer says which way worked.
+//
 //   show    `text` words or emoji in very large type on a dark card
 //           (#3415): `size` S, M, L (default), XL, XXL, or bigger / smaller
 //           of what is up (no text needed); `at` center (default), top,
@@ -78,10 +90,12 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
+import { diffBoard, parseBoard } from "@/computer-use/board"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, STOPPED, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
-import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
+import { heldKeys, normalizeKeys, nudge, parseModifiers, steering } from "@/computer-use/keys"
+import { heldInput, MAX_DOWN_MS } from "@/daemon/held-input"
 import type { ActResult, TeachDeps } from "@/voice/live-teach"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
@@ -92,10 +106,10 @@ import { isPanelSize, PANEL_ID, PANEL_SECONDS, stepSize, PANEL_SIZES, type Panel
 import { PANEL_PLACES, type PanelPlace } from "@/computer-use/annotate"
 import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { pageArgs, type PageDeps } from "@/computer-use/page-dom"
-import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
+import { MAX_ZOOM_STEPS, ZOOM_KEYS, editLanded, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "page"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "wait"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -104,8 +118,15 @@ export interface ComputerItem {
   words?: WordBox[]
   /** Accessibility: where the read's request words sit inside the text. */
   found?: Rect[]
+  /** Accessibility: what the control holds, to check typing into it
+   *  landed (#3612). Kept off the look's items: it can be long or private. */
+  value?: string
 }
-export interface ComputerScreen { app: string; window: string | null; items: ComputerItem[]; ocr: boolean }
+export interface ComputerScreen {
+  app: string; window: string | null; items: ComputerItem[]; ocr: boolean
+  /** The dialog or sheet open in it, by its title or first words (#3612). */
+  dialog?: string | null
+}
 
 export interface ComputerDeps {
   isRunningTurn(agentId: string, proof: CallerProof): boolean
@@ -150,8 +171,16 @@ export interface ComputerDeps {
   menu?(path: string[]): Promise<MenuResult>
   /** One step of a press in parts (#3457): down, move or up at a point. */
   mouse?(step: MouseStep, at: { x: number; y: number }, button: MouseButton, modifiers: string[]): Promise<{ error: string | null }>
-  /** A key with its modifiers down and left there, or up (#3457). */
+  /** Keys down together and left there, or up (#3457, #3718). */
   keyStep?(step: "down" | "up", keys: string): Promise<{ error: string | null }>
+  /** Keep the pointer moving, in points a second; 0, 0 stops it (#3718). */
+  steer?(dx: number, dy: number): Promise<{ error: string | null }>
+  /** Let go of everything held in one go; unset: key by key (#3718). */
+  releaseHeld?(keys: string[], button: string | null): Promise<{ error: string | null }>
+  /** End the timed holds, bursts and drags under way (#3718). */
+  stopRuns?(): Promise<void>
+  /** Something is held, or nothing any more: watch for Esc twice (#3718). */
+  holding?(agentId: string, on: boolean): void
   /** Page changes in the agent Chrome over CDP (#3027); unset: not here. */
   page?: PageDeps
 }
@@ -161,19 +190,11 @@ export const MOUSE_BUTTONS = ["left", "right", "middle", "back", "forward"] as c
 export type MouseButton = typeof MOUSE_BUTTONS[number]
 const isButton = (b: string): b is MouseButton => (MOUSE_BUTTONS as readonly string[]).includes(b)
 const BUTTON_HINT = `button: ${MOUSE_BUTTONS.join(", ")}`
-/** A button left down is let go by itself after this long (#3457). */
-export const MAX_DOWN_MS = 15_000
-/** The one mouse button an agent left down, so up, a time limit or the
- *  next down lets it go. */
-let held: { button: MouseButton; at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
-/** The one key chord an agent left down (#3457), let go the same ways. */
-let keysDown: { keys: string; timer: ReturnType<typeof setTimeout> } | null = null
-/** Modifiers of the chord left down, joined into every mouse action, so
- *  "hold shift, click, click, let go" selects the way a hand does. */
-const withHeld = (mods: string[]): string[] => {
-  const down = keysDown ? keysDown.keys.split("+").flatMap((k) => parseModifiers(k) ?? []) : []
-  return [...new Set([...mods, ...down])]
-}
+export { MAX_DOWN_MS }
+/** Modifiers left down, joined into every mouse action, so "hold shift,
+ *  click, click, let go" selects the way a hand does. */
+const withHeld = (mods: string[]): string[] => [...new Set([...mods, ...heldInput.modifiers])]
+const middleOf = (r: Rect) => ({ x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) })
 
 export interface AppDeps {
   /** Installed app names. */
@@ -189,6 +210,9 @@ export interface TextDeps {
   zoom(zoom: Zoom): Promise<{ via: string | null; error?: string }>
   /** The focused element's selected text; null when it cannot be read. */
   selected(): Promise<{ text: string | null; role: string }>
+  /** All the text of the focused field, to check an edit landed (#3612);
+   *  null when it cannot be read or is a password. */
+  field?(): Promise<string | null>
   /** Type into whatever has focus, the selection replaced. */
   typeHere(text: string): Promise<{ error: string | null }>
   /** What is under a point, by accessibility; null when it cannot be told. */
@@ -217,6 +241,9 @@ export interface ComputerState {
 export const OPEN_LOAD_MS = 10_000
 /** How long the marks overlay takes to show itself to capture. */
 export const SHARE_MS = 60
+/** `wait`: how long it waits unless told, and the most it may (#3612). */
+export const WAIT_SECONDS = 10
+export const MAX_WAIT_SECONDS = 30
 /** Between reads of a page that is still loading. */
 export const LOAD_POLL_MS = 750
 
@@ -351,11 +378,74 @@ function asPoints(v: unknown): Array<{ x: number; y: number }> | null {
 
 const center = (r: Rect) => `${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`
 
+/** Every call goes through here, so an agent whose step fails has nothing
+ *  left down (#3718): a refusal or an error lets go of all it held. A press
+ *  that was made and changed nothing is not one. */
 export async function handleComputer(
   deps: ComputerDeps,
   method: string,
   body: Record<string, unknown>,
   proof: CallerProof = {},
+): Promise<Reply> {
+  const letGo = async (why: string) =>
+    heldInput.active && heldInput.agent === String(body.agentId ?? "") ? (await heldInput.release(why)).released : []
+  try {
+    const r = await withBoard(deps, method, body, proof)
+    const out = r.body as { error?: string; effect?: string }
+    if (r.status < 400 || out.effect === "no change") return r
+    const released = await letGo(`${String(body.action)} failed`)
+    return released.length ? { ...r, body: { ...out, released, error: `${out.error} Let go of ${released.join(", ")}.` } } : r
+  } catch (e) {
+    await letGo(`${String(body.action)} failed`)
+    throw e
+  }
+}
+
+/** Acts that can carry a `board` (#3612 cases 3 and 4). */
+const BOARD_ACTIONS = new Set<ComputerAction>(["click", "key", "drag", "hold"])
+
+/** An act on a board with no words: read the colours before and after, and
+ *  say which cells changed and where. The grid goes through the screenshot
+ *  action, so a private window in the area refuses it as it does there. A
+ *  refused act is answered as it is; the second grid is the newest frame, and
+ *  `frameAgeMs` says how old it is when the answer leaves. */
+async function withBoard(deps: ComputerDeps, method: string, body: Record<string, unknown>, proof: CallerProof): Promise<Reply> {
+  const action = String(body.action ?? "") as ComputerAction
+  const spec = BOARD_ACTIONS.has(action) ? parseBoard(body.board, asRect) : null
+  if (!spec) return computer(deps, method, body, proof)
+  const bad = (error: string): Reply => ({ status: 400, body: { ok: false, action, error } })
+  if ("error" in spec) return bad(spec.error)
+  const now = deps.now ?? Date.now
+  const grid = async (): Promise<{ cells: string[][]; region: Rect | null; at: number } | string> => {
+    const g = await computer(deps, method, {
+      agentId: body.agentId, action: "screenshot", grid: { cols: spec.cols, rows: spec.rows },
+      ...(spec.rect ? { rect: spec.rect } : {}),
+    }, proof)
+    const out = g.body as { ok?: boolean; error?: string; cells?: string[][]; region?: Rect }
+    return out.ok === true && out.cells ? { cells: out.cells, region: out.region ?? spec.rect, at: now() } : (out.error ?? "no colours read")
+  }
+  const before = await grid()
+  if (typeof before === "string") return bad(`board: ${before} Nothing was pressed.`)
+  const { board: _drop, ...rest } = body
+  const r = await computer(deps, method, rest, proof)
+  if (r.status >= 400) return r
+  const after = await grid()
+  const out = r.body as Record<string, unknown>
+  if (typeof after === "string") {
+    return { ...r, body: { ...out, board: { error: after }, note: `The press was made, but the board could not be read after it: look before saying it is done.` } }
+  }
+  const diff = diffBoard(before.cells, after.cells, after.region)
+  if (!diff) return { ...r, body: { ...out, board: { error: "the grid changed shape between the reads" } } }
+  const board = { ...diff, cols: spec.cols, rows: spec.rows, after: after.cells, frameAgeMs: Math.max(0, now() - after.at) }
+  // The board is the effect on a canvas: a press that moved no cell is no change there.
+  return { ...r, body: { ...out, board, ...(diff.changed === 0 ? { note: "No cell of the board changed. If it should have, look before going on." } : {}) } }
+}
+
+async function computer(
+  deps: ComputerDeps,
+  method: string,
+  body: Record<string, unknown>,
+  proof: CallerProof,
 ): Promise<Reply> {
   if (method !== "POST") return { status: 405, body: { error: "POST" } }
   const now = deps.now ?? Date.now
@@ -367,6 +457,7 @@ export async function handleComputer(
   const target = typeof body.target === "string" ? body.target.trim().slice(0, 300) : ""
   const text = typeof body.text === "string" ? body.text.slice(0, 2000) : ""
   const confirmed = body.confirmed === true
+  const state = deps.state
   const refuse = (error: string, status = 409): Reply => {
     deps.log(`[computer] ${agentId} ${action} refused: ${error}`)
     return { status, body: { ok: false, action, error } }
@@ -375,11 +466,19 @@ export async function handleComputer(
   // caller said nothing should change (expectNoChange). Null: it changed,
   // or it could not be watched, which `effect` says.
   // `effect` marks that the press happened, so no caller presses again.
-  const noEffect = (changedFlag: boolean | null | undefined, what: string): Reply | null => {
+  const noEffect = async (changedFlag: boolean | null | undefined, what: string): Promise<Reply | null> => {
     if (changedFlag !== false || body.expectNoChange === true) return null
-    const r = refuse(`${what}, but nothing in the window changed, so it is not done. Something may be in the way, like a dialog, ` +
-      "or it missed: look before going on. When nothing is meant to change, pass expectNoChange: true.")
+    const dialog = await openDialog(deps, excluded)
+    const r = refuse(`${what}, but nothing in the window changed, so it is not done. ${dialog ? inTheWay(dialog)
+      : "Something may be in the way, like a dialog, or it missed: look before going on."} When nothing is meant to change, pass expectNoChange: true.`)
     return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
+  }
+  // An edit the field does not show is not done (#3612 case 5). What the
+  // field reads goes to the agent only, never to the log.
+  const notInField = (what: string, reads: string): Reply => {
+    const r = refuse(`${what}, but the field does not show the edit, so it is not done. Do not type it again: look, then correct it with select and edit, or undo.`)
+    const body = r.body as Record<string, unknown>
+    return { ...r, body: { ...body, error: `${body.error} The field reads "${reads.length > 200 ? `…${reads.slice(-200)}` : reads}".`, effect: "unknown" } }
   }
   // Where the target was found: a control in the accessibility tree, or
   // text read off the window (#3625).
@@ -402,12 +501,23 @@ export async function handleComputer(
     narrated = deps.speak?.(agentId, line) === true
   }
 
+  // Stop comes before every other check (#3718): nothing may keep a key
+  // down, whoever holds the floor and whatever is in front.
+  if (action === "stop") {
+    const { released, error } = await heldInput.release("stop", heldInput.saidAt(agentId))
+    if (error) return refuse(`Not everything was let go: ${error}`, 502)
+    return done({ released }, { stopMs: now() - t0 })
+  }
+  // A step read before a stop and reached after it presses nothing.
+  let asOf = heldInput.stops
+  const stopped = () => heldInput.stops !== asOf
+
   if (action !== "look" && action !== "screenshot" && action !== "clear") {
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
   const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select" || action === "menu" || action === "undo" || action === "hold" ||
-    action === "down" || action === "move" || action === "up"
+    action === "down" || action === "move" || action === "steer" || action === "up"
   if (action === "app" && !deps.allowActions(agentId)) {
     return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
       "Tell the person which app to open, or ask the owner to allow actions.", 403)
@@ -439,7 +549,6 @@ export async function handleComputer(
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
 
-  const state = deps.state
   let switched = false
   const changed = () => {
     if (!state) return
@@ -579,12 +688,41 @@ export async function handleComputer(
 
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
+
+  // A slow page or app (#3612 case 10): wait for the change, with a limit,
+  // and say it is slow. Nothing is pressed.
+  if (action === "wait") {
+    const seconds = body.seconds === undefined ? WAIT_SECONDS : Number(body.seconds)
+    if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_WAIT_SECONDS) return refuse(`seconds: 1 to ${MAX_WAIT_SECONDS}`, 400)
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    const until = t0 + seconds * 1000
+    let ready = false
+    while (!ready) {
+      if (target) {
+        const read = await deps.read({ ocr: true, request: target })
+        if (isExcludedApp(read.app, excluded)) return off(read.app)
+        ready = !!pick(target, read.items)
+      } else {
+        // No words: the screen has stopped changing. Not watched: not ready.
+        ready = (await deps.settle?.(0))?.stable === true
+      }
+      if (ready || now() >= until) break
+      await sleep(LOAD_POLL_MS)
+    }
+    const waitedMs = now() - t0
+    if (!ready) {
+      return refuse(`Still ${target ? `no "${target}" on screen` : "changing or not watchable"} after ${Math.round(waitedMs / 1000)} s: the page or app is slow. ` +
+        "Tell the person it is slow and ask whether to wait more; do not press anything on a screen that has not finished.")
+    }
+    if (state) { state.changedAt = null; state.settling = null }
+    return done({ waited: { ms: waitedMs, for: target || "the screen to stop changing" }, ready: true }, { waitMs: waitedMs })
+  }
   // Key, open and a point, scroll or drag that brings its own rects never
   // read the screen, so the front app is their only check: unknown is a no.
   const given = SPOT_ACTIONS.has(action) ? asSpot(body.rect) ?? asSpot({ x: body.x, y: body.y }) : asRect(body.rect)
   const unread = action === "key" || action === "open" || action === "zoom" || here || (action === "hold" && body.keys !== undefined) ||
     (action === "hover" && (given || !target)) || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
-    (action === "click" && given && !target) || action === "down" || action === "move" || action === "up" ||
+    (action === "click" && given && !target) || action === "down" || action === "move" || action === "steer" || action === "up" ||
     (action === "drag" && ((!!given && !!asSpot(body.toRect)) || body.points !== undefined))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
@@ -593,6 +731,15 @@ export async function handleComputer(
   switched = !!(state?.front && front && front !== state.front)
   if (state && front) state.front = front
   if (switched) drop()
+  // What is held was meant for the app it started in. Typed text is not
+  // meant for a held key either, nor one agent's keys for another's step.
+  const over = !heldInput.active ? null : switched ? "another app came to the front" : action === "type" ? "typing"
+    : (action === "down" || action === "steer") && heldInput.agent !== agentId ? `${agentId} took over` : null
+  if (over && !stopped()) {
+    const { error } = await heldInput.release(over)
+    if (error) return refuse(`Not everything was let go: ${error}`, 502)
+    asOf = heldInput.stops
+  }
 
   if (action === "zoom") {
     const zoom = parseZoom(body.zoom ?? text ?? target)
@@ -643,7 +790,7 @@ export async function handleComputer(
     }
     return done({ clicked: r.clicked, ...(app ? { app } : {}) }, {})
   }
-  if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, done, now, drop, changed, settle })
+  if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, notInField, done, now, drop, changed, settle })
 
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
@@ -723,12 +870,12 @@ export async function handleComputer(
     return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
-  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { target, text, confirmed, refuse, done, now, drop, changed })
+  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { agentId, target, text, confirmed, excluded, refuse, done, now, drop, changed })
 
   if (action === "key") {
     const keys = normalizeKeys(String(body.keys ?? text ?? ""))
     if (!keys) return refuse("keys: one key with modifiers (cmd, ctrl, alt, shift, fn), like cmd+l, pagedown, cmd+plus or shift+tab", 400)
-    const no = keyRefusal(keys, confirmed, target || text)
+    const no = keyRefusal(besideHeld(keys), confirmed, target || text)
     if (no) return refuse(no)
     drop()
     const r = await deps.press({ action: "key", keys, check: true })
@@ -744,15 +891,20 @@ export async function handleComputer(
   const hold = action === "hold" ? holdHow(body) : null
   if (hold && "error" in hold) return refuse(hold.error, 400)
   if (hold?.keys) {
-    const no = keyRefusal(hold.keys, confirmed, target || text)
+    const no = keyRefusal(besideHeld(hold.keys), confirmed, target || text)
     if (no) return refuse(no)
     drop()
-    const r = await deps.press({ action: "hold", keys: hold.keys, seconds: hold.seconds })
+    if (stopped()) return refuse(STOPPED)
+    const r = await heldInput.during(agentId, deps, { keys: hold.keys.split("+"), button: null },
+      () => deps.press({ action: "hold", keys: hold.keys!, seconds: hold.seconds }))
     if (r.error) return refuse(r.error, 502)
     changed()
     // As a key burst (#3410): a hold that moved nothing says so.
-    if (r.changed === false) return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
-      "Something may be in the way, like a dialog, or the key does nothing here: look before holding again.")
+    if (r.changed === false) {
+      const dialog = await openDialog(deps, excluded)
+      return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
+        (dialog ? inTheWay(dialog) : "Something may be in the way, like a dialog, or the key does nothing here: look before holding again."))
+    }
     return done({ held: { keys: hold.keys, seconds: hold.seconds }, effect: effectOf(r.changed) }, { holdMs: now() - t0 })
   }
   // The mouse is held on what target names, checked as a click is.
@@ -766,10 +918,15 @@ export async function handleComputer(
       return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
     }
     drop()
+    const before = await deps.text!.field?.() ?? null
+    const t1 = now()
     const r = await deps.text!.typeHere(text)
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ typed: { here: true, chars: text.length } }, { typeMs: now() - t0 })
+    const typeMs = now() - t1
+    const checked = await readBack(deps, text, before)
+    if (checked.landed === false) return notInField("Typed where the cursor is", checked.reads)
+    return done({ typed: { here: true, chars: text.length }, ...editEffect(checked.landed) }, { typeMs, readBackMs: now() - t1 - typeMs })
   }
 
   // The real pointer to a rect, or a small way from where it is.
@@ -803,48 +960,83 @@ export async function handleComputer(
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
-    const none = noEffect(r.changed, `Clicked at ${center(given)}`)
+    const none = await noEffect(r.changed, `Clicked at ${center(given)}`)
     if (none) return none
-    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed) }, { hitMs, actMs: now() - t2 })
+    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
   }
 
-  // A key held across other actions (#3457): down with keys presses it
-  // and leaves it, up lets it go (keys, or no point while a key is down).
-  if ((action === "down" && body.keys !== undefined) || (action === "up" && (body.keys !== undefined || (!given && keysDown)))) {
-    if (!deps.keyStep) return refuse("Holding a key down is not available on this computer.", 501)
-    if (action === "up") {
-      if (!keysDown) return refuse("No key is down.", 400)
-      clearTimeout(keysDown.timer)
-      const was = keysDown.keys
-      keysDown = null
-      const r = await deps.keyStep("up", was)
-      if (r.error) return refuse(r.error, 502)
-      drop(); changed()
-      return done({ keyStep: { step: "up", keys: was } }, { keyMs: now() - t0 })
-    }
-    const keys = normalizeKeys(String(body.keys))
-    if (!keys) return refuse("keys: the key to hold down, with modifiers, like shift, space or cmd+shift", 400)
-    const no = keyRefusal(keys, confirmed, target || text)
-    if (no) return refuse(no)
-    const keyStep = deps.keyStep
-    if (keysDown) { clearTimeout(keysDown.timer); const was = keysDown.keys; keysDown = null; await keyStep("up", was) }
-    const r = await keyStep("down", keys)
-    if (r.error) return refuse(r.error, 502)
-    keysDown = { keys, timer: setTimeout(() => { const was = keysDown; keysDown = null; if (was) void keyStep("up", was.keys) }, MAX_DOWN_MS) }
+  // Up with nothing named: all of it.
+  if (action === "up" && body.keys === undefined && body.button === undefined && !given && heldInput.active) {
+    const { released, error } = await heldInput.release("up", heldInput.saidAt(agentId))
+    if (error) return refuse(`Not everything was let go: ${error}`, 502)
     drop(); changed()
-    return done({ keyStep: { step: "down", keys }, note: `${keys} is down; it is joined to your clicks and drags. Call up to let go; it is let go by itself after ${MAX_DOWN_MS / 1000} s.` }, { keyMs: now() - t0 })
+    return done({ released }, { keyMs: now() - t0 })
+  }
+
+  // Keys held across other actions (#3457), several at a time and beside a
+  // mouse button (#3718): down adds to what is down, up takes those away.
+  if ((action === "down" || action === "up") && body.keys !== undefined) {
+    if (!deps.keyStep) return refuse("Holding a key down is not available on this computer.", 501)
+    const keys = heldKeys(String(body.keys))
+    if (!keys) return refuse("keys: the keys to hold down, joined with +, like shift, space or w+d", 400)
+    if (action === "up") {
+      const was = keys.filter((k) => heldInput.keys.includes(k))
+      if (!was.length) return refuse(`${keys.join("+")} is not down.`, 400)
+      const r = await deps.keyStep("up", was.join("+"))
+      if (r.error) return refuse(r.error, 502)
+      heldInput.keys = heldInput.keys.filter((k) => !was.includes(k))
+      heldInput.started(`let go of ${was.join("+")}`, t0)
+      heldInput.rest()
+      drop(); changed()
+      return done({ keyStep: { step: "up", keys: was.join("+") } }, { keyMs: now() - t0 })
+    }
+    const fresh = keys.filter((k) => !heldInput.keys.includes(k))
+    const no = heldRefusal(fresh, confirmed, target || text)
+    if (no) return refuse(no)
+    if (stopped()) return refuse(STOPPED)
+    heldInput.touch(agentId, deps)
+    if (fresh.length) {
+      heldInput.keys.push(...fresh)
+      const r = await deps.keyStep("down", fresh.join("+"))
+      if (stopped()) { await heldInput.letGo(deps, fresh, null); return refuse(STOPPED) }
+      if (r.error) return refuse(r.error, 502)
+      heldInput.started(`holds ${fresh.join("+")}`, t0)
+    }
+    drop(); changed()
+    return done({ keyStep: { step: "down", keys: keys.join("+") }, held: heldInput.names, note: HELD_NOTE }, { keyMs: now() - t0 })
+  }
+
+  // The mouse keeps moving until the next steer or a stop (#3718).
+  if (action === "steer") {
+    if (!deps.steer) return refuse("Steering the mouse is not available on this computer.", 501)
+    const by = body.dx !== undefined || body.dy !== undefined ? { dx: Number(body.dx ?? 0), dy: Number(body.dy ?? 0) } : steering(text, heldInput.velocity)
+    if (!by || !Number.isFinite(by.dx) || !Number.isFinite(by.dy)) {
+      return refuse("text: a direction and points a second, like left, up and right 300, faster, slower or straight; or dx and dy", 400)
+    }
+    if (stopped()) return refuse(STOPPED)
+    heldInput.touch(agentId, deps)
+    const still = !by.dx && !by.dy
+    if (!still) heldInput.velocity = by
+    const r = await deps.steer(by.dx, by.dy)
+    if (stopped()) { await heldInput.letGo(deps, [], null); return refuse(STOPPED) }
+    if (r.error) return refuse(r.error, 502)
+    if (still) heldInput.velocity = null
+    heldInput.started(still ? "steers straight" : `steers ${by.dx},${by.dy}`, t0)
+    heldInput.rest()
+    changed()
+    return done({ steering: by, held: heldInput.names, ...(still ? {} : { note: HELD_NOTE }) }, { steerMs: now() - t0 })
   }
 
   if (action === "down" || action === "move" || action === "up") {
     if (!deps.mouse) return refuse("Mouse down, move and up are not available on this computer.", 501)
-    if (!given) return refuse("x, y (or rect): the screen point, in screen points", 400)
     // Move and up go with the button that is down; down starts with left.
-    const button = String(body.button ?? (action === "down" ? "left" : held?.button ?? "left"))
+    const button = String(body.button ?? (action === "down" ? "left" : heldInput.button?.name ?? "left"))
     if (!isButton(button)) return refuse(BUTTON_HINT, 400)
+    const at = given ? middleOf(given) : action === "up" && heldInput.button?.name === button ? heldInput.button.at : null
+    if (!at) return refuse("x, y (or rect): the screen point, in screen points", 400)
     const said = parseModifiers(String(body.modifiers ?? ""))
     if (!said) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
     const modifiers = withHeld(said)
-    const at = { x: Math.round(given.x + given.width / 2), y: Math.round(given.y + given.height / 2) }
     let hitMs = 0
     if (action === "down") {
       const t1 = now()
@@ -855,23 +1047,32 @@ export async function handleComputer(
         return refuse(`At that point ${hit.app} shows ${hit.role} "${hit.label}", which commits something: ask the person, and call again with confirmed: true once they said yes.`)
       }
       // One button down at a time: let go of the last one first.
-      if (held) { clearTimeout(held.timer); const was = held; held = null; await deps.mouse("up", was.at, was.button, []) }
+      const was = heldInput.button
+      if (was) {
+        const r = await deps.mouse("up", was.at, was.name as MouseButton, [])
+        if (r.error) return refuse(r.error, 502)
+        heldInput.button = null
+      }
     }
-    deps.pointer(agentId).moveTo(given, { highlight: action !== "move" })
+    if (given) deps.pointer(agentId).moveTo(given, { highlight: action !== "move" })
     narrate()
     const t2 = now()
-    const r = await deps.mouse(action, at, button, modifiers)
-    if (r.error) return refuse(r.error, 502)
-    const mouse = deps.mouse
-    if (action === "down") {
-      held = { button, at, timer: setTimeout(() => { const was = held; held = null; if (was) void mouse("up", was.at, was.button, []) }, MAX_DOWN_MS) }
-    } else if (action === "move" && held) {
-      held.at = at
-    } else if (action === "up" && held) {
-      clearTimeout(held.timer); held = null
+    if (action !== "up") {
+      if (stopped()) return refuse(STOPPED)
+      if (action === "down" || heldInput.active) heldInput.touch(agentId, deps)
+      if (action === "down") heldInput.button = { name: button, at }
     }
-    if (action !== "move") { drop(); changed() }
-    const note = action === "down" ? { note: `The ${button} button is down; move, then up. It is let go by itself after ${MAX_DOWN_MS / 1000} s.` } : {}
+    const r = await deps.mouse(action, at, button, modifiers)
+    if (action !== "up" && stopped()) {
+      if (action === "down") await heldInput.letGo(deps, [], { name: button, at })
+      return refuse(STOPPED)
+    }
+    if (r.error) return refuse(r.error, 502)
+    if (action === "move" && heldInput.button) heldInput.button.at = at
+    if (action === "up" && heldInput.button?.name === button) heldInput.button = null
+    if (action !== "move") { heldInput.started(action === "down" ? `holds the ${button} button` : `let go of the ${button} button`, t0); drop(); changed() }
+    heldInput.rest()
+    const note = action === "down" ? { held: heldInput.names, note: HELD_NOTE } : {}
     return done({ mouse: { step: action, at: `${at.x},${at.y}`, button, ...(modifiers.length ? { modifiers } : {}) }, ...note }, { hitMs, actMs: now() - t2 })
   }
 
@@ -918,7 +1119,9 @@ export async function handleComputer(
       p.moveTo(from, { highlight: true })
       p.say(text || "Drawing")
       const t1 = now()
-      const r = await deps.desk!.path(points, modifiers, button)
+      if (stopped()) return refuse(STOPPED)
+      const r = await heldInput.during(agentId, deps, { keys: [], button: { name: button, at: middleOf(to) } },
+        () => deps.desk!.path!(points, modifiers, button))
       p.clear()
       changed()
       if (r.error) return refuse(r.error, 502)
@@ -947,7 +1150,9 @@ export async function handleComputer(
     p.moveTo(from, { highlight: true })
     p.say(text || `Dragging ${target || "this"} to ${toWords || "here"}`)
     const t1 = now()
-    const r = await deps.desk!.drag(from, to, modifiers, button)
+    if (stopped()) return refuse(STOPPED)
+    const r = await heldInput.during(agentId, deps, { keys: [], button: { name: button, at: middleOf(to) } },
+      () => deps.desk!.drag(from!, to!, modifiers, button))
     // Dragged or not, what was under either end may have moved.
     p.moveTo(to, { highlight: true })
     p.clear()
@@ -962,7 +1167,7 @@ export async function handleComputer(
   const readMs = now() - tRead
   if (isExcludedApp(screen.app, excluded)) return off(screen.app)
   if (action === "look") {
-    const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, ...i }) => i)
+    const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, value: _v, ...i }) => i)
     // With target: every place its words are written, each its own rect.
     const matches = target ? matchesOf(target, screen.items) : null
     return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}) }, { ...waited, readMs })
@@ -1004,7 +1209,7 @@ export async function handleComputer(
     if (chosen && "ambiguous" in chosen) {
       const list = chosen.ambiguous.slice(0, 5).map((c) => `"${nameOf(c)}" at ${JSON.stringify(c.rect)}`).join("; ")
       return refuse(`${chosen.ambiguous.length} things in ${screen.app} read "${target}": ${list}. ` +
-        "Call again with rect: the one you mean (from a look), or with more of its words.")
+        `Do not pick one: ask the person one short question, which of these they mean. Then call again with rect: the one they chose (from a look), or with more of its words.`)
     }
     if (given) {
       // A rect names one place: press what is there or nothing, never a
@@ -1060,7 +1265,9 @@ export async function handleComputer(
     }
     deps.pointer(agentId).moveTo(rect, { highlight: true })
     const t3 = now()
-    const r = await deps.press({ action: "hold", rect, button: hold.button, seconds: hold.seconds, modifiers: hold.modifiers })
+    if (stopped()) return refuse(STOPPED)
+    const r = await heldInput.during(agentId, deps, { keys: [], button: { name: hold.button ?? "left", at: middleOf(rect) } },
+      () => deps.press({ action: "hold", rect, button: hold.button, seconds: hold.seconds, modifiers: hold.modifiers }))
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
@@ -1086,17 +1293,103 @@ export async function handleComputer(
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
   const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  const r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
+  let r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
+  let pressedAt = rect
+  // The helper refused before pressing anything (#3612 case 8): try the
+  // words on the window once, unless they are where it was just refused.
+  // A press that happened is never repeated, nor one with a dialog open.
+  if (action === "click" && r.error && NOT_PRESSED.test(r.error)) {
+    const words = found.role === "OCRText" ? null : await wordsAt(deps, target, rect, given, excluded)
+    if (stopped()) { drop(); changed(); return refuse(STOPPED) }
+    const dialog = words ? words.dialog : await openDialog(deps, excluded)
+    const at = words?.at
+    // The words may name more than the control did: same checks again.
+    const gated = at && (closeBlocked(at.item, target) || (riskyClick(at.item.label, at.item.role) && !confirmed))
+    if (dialog || !at || gated) {
+      drop(); changed()
+      return refuse(`${r.error}. Nothing was pressed. ${dialog ? inTheWay(dialog)
+        : `${words ? "The words on the window gave no other safe place to click. " : ""}Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`}`, 502)
+    }
+    deps.log(`[computer] ${agentId} click refused by the control; trying the words on the window`)
+    deps.pointer(agentId).moveTo(at.rect, { highlight: true })
+    const first = r.error
+    r = await deps.press({ action, rect: at.rect, label: wordsOf(at.item.label, target), role: "OCRText", ...how })
+    if (r.error) {
+      drop(); changed()
+      return refuse(`${first}. Then the words on the window were tried: ${r.error}. Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`, 502)
+    }
+    pressedAt = at.rect
+    source = "ocr"
+  }
   // Pressed or not, the press may have changed the screen.
   drop()
   changed()
   if (r.error) return refuse(r.error, 502)
+  if (action === "type") {
+    const typeMs = now() - t3
+    // What the field held before is known from the tree only; without it
+    // the words may have been there already.
+    const checked = await readBack(deps, text, found.value ?? null)
+    if (checked.landed === false) return notInField(`Typed into "${name}"`, checked.reads)
+    return done({ typed: { label: name, rect }, ...editEffect(checked.landed) }, { ...timings, actMs: typeMs, readBackMs: now() - t3 - typeMs })
+  }
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
-  const none = action === "click" ? noEffect(r.changed, `Clicked "${name}"`) : null
+  const none = await noEffect(r.changed, `Clicked "${name}"`)
   if (none) return none
-  const effect = action === "click" ? { effect: effectOf(r.changed) } : {}
-  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how, ...effect }, { ...timings, actMs: now() - t3 })
+  return done({ clicked: { label: name, rect: pressedAt }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { ...timings, actMs: now() - t3 })
 }
+
+/** The helper's own check refused the click, so nothing was pressed. Any
+ *  other error (a timeout) may have come after the press. */
+const NOT_PRESSED = /^refusing to click\b/
+
+/** The dialog open in the front window, if any, read after a press that did
+ *  nothing (#3612 case 7). Null when there is none or it cannot be read. */
+async function openDialog(deps: ComputerDeps, excluded: string[]): Promise<string | null> {
+  try {
+    const s = await deps.read({ ocr: false })
+    return isExcludedApp(s.app, excluded) ? null : s.dialog ?? null
+  } catch (e) {
+    deps.log(`[computer] could not read the window for a dialog: ${(e as Error).message}`)
+    return null
+  }
+}
+const inTheWay = (dialog: string) =>
+  `A dialog is open: "${dialog}". Tell the person, and deal with it or ask them before trying again.`
+
+/** Where the target's words are written on the window, when that is one
+ *  place and not the one just refused; and the dialog open there. */
+async function wordsAt(deps: ComputerDeps, target: string, refused: Rect, near: Rect | null, excluded: string[]):
+  Promise<{ dialog: string | null; at: { item: ComputerItem; rect: Rect } | null }> {
+  const s = await deps.read({ ocr: true, request: target })
+  if (isExcludedApp(s.app, excluded)) return { dialog: null, at: null }
+  const dialog = s.dialog ?? null
+  const chosen = pickTarget(target, s.items.filter((i) => i.role === "OCRText" && i.rect), near)
+  if (!chosen || "ambiguous" in chosen || !coversMost(target, chosen.found)) return { dialog, at: null }
+  const rect = tight(target, chosen.found as ComputerItem & { rect: Rect })
+  const a = middleOf(rect), b = middleOf(refused)
+  return { dialog, at: Math.hypot(a.x - b.x, a.y - b.y) < SAME_PLACE_PX ? null : { item: chosen.found, rect } }
+}
+/** Closer than this, a second click lands where the first was refused. */
+const SAME_PLACE_PX = 4
+
+/** Slow fields show typed text a moment later: one more read after this. */
+const FIELD_RETRY_MS = 150
+
+/** Read the focused field after an edit and say if it landed (#3612 case 5).
+ *  A new line may have sent the text and emptied the field: not told. */
+async function readBack(deps: ComputerDeps, words: string, before: string | null, gone = false): Promise<{ landed: boolean | null; reads: string }> {
+  const field = deps.text?.field
+  if (!field || (!gone && /[\r\n]/.test(words))) return { landed: null, reads: "" }
+  let reads = await field()
+  if (editLanded(words, before, reads, gone) === false) {
+    await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(FIELD_RETRY_MS)
+    reads = await field()
+  }
+  return { landed: editLanded(words, before, reads, gone), reads: reads ?? "" }
+}
+const editEffect = (landed: boolean | null) => landed ? { effect: "changed" }
+  : { effect: "unknown", note: "The field could not be checked: look before you say it is done." }
 
 /** Longest list of keys one burst takes, how long it may repeat, and
  *  the wait between presses (Skydive 2048 run, 12-17: 60 ms played well). */
@@ -1108,7 +1401,7 @@ export const BURST_DELAY_MS = 60
  *  `forSeconds` when given. Each key passes the same checks as one key.
  *  A burst that changed nothing on the window says so, not "pressed". */
 async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
-  target: string; text: string; confirmed: boolean
+  agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
   refuse: (e: string, s?: number) => Reply; done: (o: Record<string, unknown>, t: Record<string, number>) => Reply
   now: () => number; drop: () => void; changed: () => void
 }): Promise<Reply> {
@@ -1121,7 +1414,7 @@ async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
   for (const k of listed) {
     const key = normalizeKeys(k)
     if (!key) return refuse(`sequence: "${k}" is not a key`, 400)
-    const no = keyRefusal(key, c.confirmed, c.target || c.text)
+    const no = keyRefusal(besideHeld(key), c.confirmed, c.target || c.text)
     if (no) return refuse(no)
     keys.push(key)
   }
@@ -1131,14 +1424,16 @@ async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_BURST_SECONDS) return refuse(`forSeconds: up to ${MAX_BURST_SECONDS}`, 400)
   c.drop()
   const t0 = now()
-  const r = await deps.press({ action: "keys", keys, delayMs: delay, ...(seconds ? { forMs: seconds * 1000 } : {}) })
+  const r = await heldInput.during(c.agentId, deps, { keys: [...new Set(keys.flatMap((k) => k.split("+")))], button: null },
+    () => deps.press({ action: "keys", keys, delayMs: delay, ...(seconds ? { forMs: seconds * 1000 } : {}) }))
   if (r.error) return refuse(r.error, 502)
   c.changed()
   const pressed = r.pressed ?? keys.length
   if (r.changed === false || r.stopped) {
     const what = r.changed === false ? "keys had no effect: nothing in the window changed" : "keys stopped having an effect: the window stopped changing, so the burst stopped"
+    const dialog = await openDialog(deps, c.excluded)
     return refuse(`${what} after ${pressed} keys. ` +
-      "Something may be in the way, like a dialog: look before sending more.")
+      (dialog ? inTheWay(dialog) : "Something may be in the way, like a dialog: look before sending more."))
   }
   return c.done({ pressed, keys, changed: r.changed ?? null, effect: effectOf(r.changed) }, { keyMs: now() - t0 })
 }
@@ -1154,6 +1449,7 @@ export function effectOf(changed: boolean | null | undefined): "changed" | "no c
 async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: {
   agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
   refuse: (e: string, s?: number) => Reply; off: (app: string) => Reply
+  notInField: (what: string, reads: string) => Reply
   done: (o: Record<string, unknown>, t: Record<string, number>) => Reply; now: () => number
   drop: () => void; changed: () => void; settle: () => Promise<Record<string, number>>
 }): Promise<Reply> {
@@ -1180,7 +1476,7 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
   const chosen = pickTarget(target, lines, given)
   if (chosen && "ambiguous" in chosen) {
     const list = chosen.ambiguous.slice(0, 5).map((x) => `"${x.label}" at ${JSON.stringify(x.rect)}`).join("; ")
-    return refuse(`${chosen.ambiguous.length} lines in ${screen.app} read "${target}": ${list}. Call again with rect: the one you mean, or with more of its words.`)
+    return refuse(`${chosen.ambiguous.length} lines in ${screen.app} read "${target}": ${list}. Do not pick one: ask the person one short question, which of these they mean. Then call again with rect: the one they chose, or with more of its words.`)
   }
   const found = chosen?.found
   if (!found?.rect || !coversMost(target, found)) {
@@ -1223,11 +1519,15 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
     return refuse(`Selected "${sel.text.slice(0, 200)}" in ${screen.app}, not "${target}", so nothing is changed. Try again with the words as they read, or with rect.`)
   }
   if (!edit) return c.done({ selected: sel.text, app: screen.app, rect: shown }, timings)
+  const before = await deps.text!.field?.() ?? null
   const t4 = now()
   const e = edit === "delete" ? await deps.press({ action: "key", keys: "delete" }) : await deps.text!.typeHere(text)
   if (e.error) return refuse(`"${sel.text}" is selected but was not ${edit === "delete" ? "deleted" : "replaced"}: ${e.error}`, 502)
-  return c.done({ selected: sel.text, app: screen.app, rect: shown, [edit === "delete" ? "deleted" : "replaced"]: edit === "delete" ? sel.text : text },
-    { ...timings, editMs: now() - t4 })
+  const editMs = now() - t4
+  const checked = edit === "delete" ? await readBack(deps, sel.text, before, true) : await readBack(deps, text, before)
+  if (checked.landed === false) return c.notInField(`${edit === "delete" ? "Deleted" : "Replaced"} "${sel.text}"`, checked.reads)
+  return c.done({ selected: sel.text, app: screen.app, rect: shown, [edit === "delete" ? "deleted" : "replaced"]: edit === "delete" ? sel.text : text, ...editEffect(checked.landed) },
+    { ...timings, editMs, checkMs: now() - t4 - editMs })
 }
 
 /** Most scrolls one `until` takes. */
@@ -1274,6 +1574,30 @@ function keyRefusal(keys: string, confirmed: boolean, words: string): string | n
   const risk = riskyKey(keys)
   return risk && !confirmed ? `${keys} may ${risk}: ${yes}` : null
 }
+
+/** A press as the app gets it while modifiers are held: with cmd down, "q"
+ *  is cmd+q (#3718). */
+const besideHeld = (keys: string): string => {
+  const parts = keys.split("+"), key = parts.pop() ?? ""
+  return [...new Set([...parts, ...heldInput.modifiers].filter((m) => m !== key)), key].join("+")
+}
+
+/** Why these may not go down beside what is held (#3718), else null: each
+ *  chord they make is checked as if it were pressed on its own. */
+function heldRefusal(fresh: string[], confirmed: boolean, words: string): string | null {
+  const mods = fresh.filter((k) => parseModifiers(k)), plain = fresh.filter((k) => !mods.includes(k))
+  // A new modifier also changes the keys that are down already.
+  if (mods.length) plain.push(...heldInput.keys.filter((k) => !parseModifiers(k)))
+  const all = [...new Set([...heldInput.modifiers, ...mods])]
+  const chords = plain.length ? plain.map((k) => [...all, k].join("+")) : [all.join("+")]
+  for (const c of chords) {
+    const no = keyRefusal(c, confirmed, words)
+    if (no) return no
+  }
+  return null
+}
+
+const HELD_NOTE = `It stays until up or stop, and is let go by itself after ${MAX_DOWN_MS / 1000} s with no new held command.`
 
 /** Longest press and hold. */
 export const MAX_HOLD_SECONDS = 10
@@ -1557,13 +1881,19 @@ export function describeComputer(data: any, status: number): string {
   // Where the target was found, so the agent knows a text match from a
   // declared control (#3625).
   const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"] : []
+  if (data.action === "click" && data.via) via.push(data.via === "accessibility" ? "pressed through Accessibility" : "clicked with the pointer")
   const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
   const ms = parts.length ? ` (${parts.join(", ")})` : ""
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`
   // A press's effect (#3612) on its own line: the agent reads it, while
   // the first line, the one a voice talk says, stays as it was.
-  const effect = data.effect ? `\nEffect: ${data.effect}.${data.note ? ` ${data.note}` : ""}` : ""
+  const board = data.board && !data.board.error
+    ? `\nBoard: ${data.board.changed} of ${data.board.total} cells changed${data.board.region ? ` in ${r(data.board.region)}` : ""} (frame ${data.board.frameAgeMs} ms old).` +
+      (data.board.cells.length ? ` ${data.board.cells.map((c: { col: number; row: number; was: string; now: string }) => `col ${c.col} row ${c.row} ${c.was} to ${c.now}`).join("; ")}.` : "")
+    : data.board?.error ? `\nBoard: not read (${data.board.error}).` : ""
+  const effect = (data.effect ? `\nEffect: ${data.effect}.${data.note ? ` ${data.note}` : ""}` : data.board && data.note ? `\n${data.note}` : "") + board
   switch (data.action) {
+    case "wait": return `Ready: ${data.waited.for} showed after ${data.waited.ms} ms${ms}.`
     case "look": {
       const items = (data.items ?? []) as ComputerItem[]
       return [`${data.app}${data.window ? ` — "${data.window}"` : ""}: ${items.length} items${data.ocr ? " (with text read off the window)" : ""}${ms}`,
@@ -1588,12 +1918,18 @@ export function describeComputer(data: any, status: number): string {
     case "hover": return data.hovered?.by
       ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`
       : `Mouse over ${data.hovered?.label ? `"${data.hovered.label}"` : r(data.hovered.rect)}${ms}.`
-    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.` : `Typed into "${data.typed?.label}"${ms}.`
+    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.${effect}` : `Typed into "${data.typed?.label}"${ms}.${effect}`
     case "hold": return `Held ${data.held?.keys ?? (data.held?.label ? `the mouse on "${data.held.label}"` : "the mouse")} for ${data.held?.seconds} s${ms}.${effect}`
     case "key": return `Pressed ${data.pressed}${typeof data.pressed === "number" ? " keys" : ""}${ms}.${effect}`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
-    case "down": case "move": case "up": if (data.keyStep) return `${data.keyStep.step === "down" ? "Holding" : "Let go of"} ${data.keyStep.keys}${ms}.`
+    case "stop": return data.released.length ? `Stopped: let go of ${data.released.join(", ")}${ms}.` : `Stopped; nothing was held${ms}.`
+    case "steer": return !data.steering.dx && !data.steering.dy ? `The mouse stopped moving${ms}.`
+      : `Steering ${data.steering.dx},${data.steering.dy} points a second${ms}. ${data.note}`
+    case "down": case "move": case "up":
+      if (data.released) return `Let go of ${data.released.join(", ")}${ms}.`
+      if (data.keyStep?.step === "down") return `Holding ${data.keyStep.keys}${ms}. Down now: ${data.held.join(", ")}. ${data.note}`
+      if (data.keyStep) return `Let go of ${data.keyStep.keys}${ms}.`
       return `${data.mouse.step === "down" ? "Pressed" : data.mouse.step === "up" ? "Let go of" : "Moved"} ${data.mouse.step === "move" ? "the mouse" : `the ${data.mouse.button} button`} at ${data.mouse.at}${ms}.`
     case "show": return data.closed !== undefined
       ? (data.closed ? `Closed the panel${ms}.` : `No panel was up${ms}.`)
@@ -1608,8 +1944,8 @@ export function describeComputer(data: any, status: number): string {
       const what = pg.do === "carry" ? `Carrying "${pg.label}" from ${r(pg.from)} to ${r(pg.to)}` : `Outlined "${pg.label}" at ${r(pg.from)}`
       return `${what} on ${pg.url}${ms}. Only this tab's view changed; it is undone after ${pg.seconds} s, by do: restore, or by a reload.`
     }
-    case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.`
-      : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.`
+    case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.${effect}`
+      : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.${effect}`
       : `Selected "${data.selected}" in ${data.app}${ms}.`
     default: return JSON.stringify(data)
   }

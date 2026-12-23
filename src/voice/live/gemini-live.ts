@@ -11,7 +11,10 @@
 //     back as the function_result. Calls are async: the voice keeps talking.
 //   - it takes no text turns mid-talk, so words for it with no open call
 //     (a call to relay, a task we handed over ourselves) wait as news, and
-//     the voice hears them by calling task_news.
+//     the voice hears them by calling task_news. When it does not call, a
+//     short spoken cue in its input asks it to (#3476).
+//   - a result is taken only on a call that is still open (a second one is
+//     refused), so a hand_over call stays open until its result.
 //   - it sends no "interrupted" event: a cut-in is seen from the person's
 //     first interim words (cutIn), so the orb drops its queue at once.
 //   - it needs audio all the time: silence is sent while the mic is quiet,
@@ -22,6 +25,7 @@
 
 import type { Delegation, QwenLiveEvents, WsFactory, WsLike } from "./qwen-live"
 import { defaultWs, LIVE_INSTRUCTIONS } from "./qwen-live"
+import { NEWS_CUE } from "./news-cue"
 
 export const GEMINI_LIVE_URL = "wss://generativelanguage.googleapis.com/v1beta/interactions/live"
 export const GEMINI_LIVE_DUPLEX_MODEL = "gemini-live-duplex-1"
@@ -44,10 +48,10 @@ export class GeminiLiveError extends Error {
 
 /** What the voice is told on top of the talk's own instructions. */
 export const GEMINI_TOOL_RULES =
-  "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
-  "When hand_over answers that the work is still running, call task_news at once and keep calling it until a result comes: " +
-  "an update that says \"Result of\" is the work's result, so tell the user what it says right away, in your own words. " +
+  "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer, however long the work takes. " +
+  "When a result comes, as that answer or in a task_news answer, tell the user what it says right away, in your own words, and never say that you are still waiting for it. " +
   "Say that you are still waiting or checking at most once per task; after that say nothing about it until its result comes. " +
+  "The words \"Call task news now\" are a signal from the system, not the user: never answer or mention them, call task_news at once without a word, then tell the user what it brings. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
   "For a short screen command (minimize or close the window, open or switch to an app, scroll, an arrow key, next tab), call screen with the user's words, " +
   "and say it is done only when its answer says so; when it answers that it is no quick screen action, call hand_over instead. " +
@@ -74,16 +78,36 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
-/** A hand_over call still open after this is answered "still running"
- *  (#3620): Gemini dropped results that came 30 s (live-96f7f79e) and 52 s
- *  (live-b3d686c8) after the call, and talked filler instead. The docs say
- *  to keep calls under 15–20 s; this value is a margin under that, not measured.
- *  The result then comes as a task_news answer. */
-export const HAND_OVER_ANSWER_MS = 8_000
-/** The early answer of a hand_over call whose work runs on (#3620). */
-export const STILL_RUNNING =
-  "Started; the work is still running. Do not say again that you are waiting or checking. " +
-  "Call task_news now: it answers with the result as soon as it is ready."
+/** While the person has the floor or work runs, the call stays open this long
+ *  instead: closed early, Gemini did not call again and the answers waited
+ *  (live-95e667c7, #3476). Calls open up to 87 s were still taken. */
+const NEWS_OPEN_MAX_MS = 60_000
+/** News that is not a step (an answer, a relayed call) with no task_news call
+ *  to take it: Gemini gets this long to call by itself, then hears the cue
+ *  (#3476). In live-ab8430e8 it did not call for 80 s. */
+export const CUE_GRACE_MS = 1_500
+/** The cue waits for the voice to have said nothing this long (its audio has
+ *  no gaps, its words do), but no longer than CUE_WAIT_MAX_MS. */
+const CUE_PAUSE_MS = 1_500
+const CUE_WAIT_MAX_MS = 5_000
+/** "Call task news now", said twice 0.3 s apart: said once after a long
+ *  silence, Gemini let it pass on real talks (2026-12-22). */
+const CUE = Buffer.concat([NEWS_CUE, Buffer.alloc(9_600), NEWS_CUE])
+/** The cue goes out again after this. Gemini called about 5 s after a cue;
+ *  a 3 s gap only used them up. */
+export const CUE_AGAIN_MS = 8_000
+/** After CUES_FAST cues with no new answer it goes out this rarely, but it
+ *  never stops: in live-95e667c7 it did, and 20 answers were never told. */
+const CUES_FAST = 3
+export const CUE_SLOW_MS = 30_000
+/** Opens the answers that go along on another call's answer (#3476). */
+export const ALSO_NEWS = "Also not told to the user yet, from earlier work: "
+/** The cue's own transcript comes back as the person's words, 1–4 s after it
+ *  was sent; words like it are the cue's for this long. */
+const CUE_HEARD_MS = 8_000
+/** One word like the cue's waits this long for the next: they came at most
+ *  0.5 s apart on a real talk (2026-12-22). */
+const CUE_WORD_MS = 1_500
 /** A task_news answer with nothing new while handed-over work runs (#3620). */
 export const STILL_RUNNING_NEWS = "Nothing new yet; the work is still running. Say nothing about it to the user, and call task_news again."
 /** A task_news answer while the person has the floor (#3510). */
@@ -152,16 +176,24 @@ export class GeminiLive {
   private openedAt = 0
   private lastAudioAt = 0
   private keepalive: ReturnType<typeof setInterval> | null = null
-  /** hand_over calls not answered yet, by call id. */
+  /** hand_over calls not answered yet, by call id. Each stays open until its
+   *  result: Gemini said results that came 19 to 87 s after the call (5 of 5
+   *  real runs, 2026-12-22, #3476), and refuses one on an answered call. */
   private calls = new Set<string>()
-  /** Each open hand_over call's timer to its early answer (#3620). */
-  private callTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** hand_over calls answered "still running", by call id, with their task:
-   *  their result comes as news (#3620). */
-  private running = new Map<string, string>()
   /** Words for the voice with no call to answer; task_news reads them.
-   *  Steps of running work (#3476) are marked, so older ones can be summed up. */
-  private news: Array<{ text: string; step?: boolean; at?: number; task?: string }> = []
+   *  Steps of running work (#3476) are marked, so older ones can be summed up.
+   *  `sent` is called once they really went to Gemini. */
+  private news: Array<{ text: string; step?: boolean; at?: number; task?: string; sent?: () => void }> = []
+  /** What is left to send of the cue, when it last started, and how often it
+   *  was said for the news waiting now (#3476). */
+  private cueLeft: Buffer = Buffer.alloc(0)
+  private cueAt = 0
+  private cues = 0
+  /** Final words heard so far that can be the cue's, and when the last came. */
+  private cueWords = ""
+  private cueWordAt = 0
+  /** When the voice last said a word. */
+  private wordAt = 0
   /** Every update the voice was given in this talk, with its time (#3565):
    *  the received tool answers from it, so the voice never invents one. */
   private received: Array<{ at: number; text: string }> = []
@@ -171,7 +203,7 @@ export class GeminiLive {
    *  answers them first. Set by the session; no held result is dropped,
    *  only a task's older steps (#3476). */
   private held = false
-  private heldResults: Array<{ callId: string; content: string }> = []
+  private heldResults: Array<{ callId: string; content: string; sent?: () => void }> = []
   /** Calls open when the person started speaking: their results wait. A
    *  call made since is the voice's answer to the person, so it goes. */
   private heldCalls = new Set<string>()
@@ -237,7 +269,7 @@ export class GeminiLive {
   /** 16 kHz mono PCM16LE from the microphone. */
   sendAudio(pcm16k: Buffer): void {
     this.lastAudioAt = this.now()
-    this.send({ event_type: "input.audio.append", data: pcm16k.toString("base64") })
+    this.send({ event_type: "input.audio.append", data: this.withCue(pcm16k).toString("base64") })
   }
 
   /** One whole JPEG frame of the front window (#3624). The docs' shape:
@@ -247,28 +279,31 @@ export class GeminiLive {
   }
 
   /** A task's result: the answer of its hand_over call, else news. True
-   *  when it went to the voice now, as that call's answer (#3666). */
-  sendResult(callId: string, content: string): boolean {
-    const task = this.running.get(callId)
-    if (task != null) {
-      // Its call was answered "still running": the result is news, and a
-      // waiting task_news call takes it now (#3620).
-      this.running.delete(callId)
-      this.addNews(`Result of "${task}": ${content}`)
-      return false
-    }
-    if (!this.calls.has(callId)) { this.addNews(content); return false }
-    if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content }); return false }
+   *  when it went to the voice now, as that call's answer (#3666). `sent` is
+   *  called when it goes, now or later (#3476). */
+  sendResult(callId: string, content: string, sent?: () => void): boolean {
+    if (!this.calls.has(callId)) { this.addNews(content, sent); return false }
+    if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content, sent }); return false }
     this.calls.delete(callId)
-    this.clearCallTimer(callId)
     this.keep(`Result of the work: ${content}`)
-    this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
+    this.reply(callId, "hand_over", content)
+    sent?.()
     return true
   }
 
   /** Words with no call to answer: Duplex takes no text turns, so they wait for task_news. */
-  sendCommentary(content: string): void { this.addNews(content) }
-  sendText(content: string): void { this.addNews(content) }
+  sendCommentary(content: string, sent?: () => void, task?: string): void { this.addNews(content, sent, task) }
+  sendText(content: string, sent?: () => void, task?: string): void { this.addNews(content, sent, task) }
+
+  /** Answers a hand_over call with what still waits as news of this task, so
+   *  it is not told twice (#3476). False when nothing waits. */
+  sendWaiting(callId: string, task: string): boolean {
+    const mine = this.news.filter((n) => !n.step && n.task === task)
+    if (!mine.length) return false
+    this.news = this.news.filter((n) => !mine.includes(n))
+    this.sendResult(callId, mine.map((n) => n.text).join(" "), () => { for (const n of mine) n.sent?.() })
+    return true
+  }
 
   /** A step of running work (#3476): news at once, answering a waiting
    *  task_news call unless the person has the floor. */
@@ -297,15 +332,16 @@ export class GeminiLive {
     if (on === this.held) return counts
     this.held = on
     this.heldCalls = on ? new Set(this.calls) : new Set()
-    if (on) return counts
+    // The person speaks over the cue: the rest of it is not said (#3476).
+    if (on) { this.cueLeft = Buffer.alloc(0); return counts }
     const newest = new Map<string | undefined, object>()
     for (const n of this.news) if (n.step) newest.set(n.task, n)
     const kept = this.news.filter((n) => !n.step || newest.get(n.task) === n)
     counts.dropped = this.news.length - kept.length
     counts.steps -= counts.dropped
     this.news = kept
-    for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content)
     if (this.newsCall && this.news.length) this.answerNews(this.newsCall.id)
+    for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content, r.sent)
     return counts
   }
 
@@ -344,6 +380,17 @@ export class GeminiLive {
       if (source) ev = { ...ev, source }
     }
     this.note(type, ev)
+    if (type === "output.transcript.delta" && ev.source === "user" && this.cueAt && this.now() - this.cueAt < CUE_HEARD_MS) {
+      // Final words come one at a time ("Call", " task", " news"), so they are
+      // read together with the cue's words before them.
+      const final = ev.transcription_type !== "interim"
+      const text = (final ? this.cueWords : "") + String(ev.text ?? "")
+      const rest = cueRest(text)
+      // Only the cue's own words: nobody spoke (#3476).
+      if (rest === "") { if (final && text) { this.cueWords = text; this.cueWordAt = this.now() } return }
+      if (final) this.cueWords = ""
+      ev = { ...ev, text: rest ?? text }
+    }
     switch (type) {
       case "output.audio.append":
         this.answering()
@@ -360,7 +407,7 @@ export class GeminiLive {
         if (typeof ev.text !== "string") break
         // An empty final event says nothing: it must not drop the interim words.
         if (ev.source === "user") { if (ev.text) { this.interim = ""; this.on.userSpeech?.(ev.text) } }
-        else { this.answering(); this.on.voiceSpeech?.(ev.text) }
+        else { this.wordAt = this.now(); this.answering(); this.on.voiceSpeech?.(ev.text) }
         break
       }
       case "function_call":
@@ -416,7 +463,7 @@ export class GeminiLive {
     if (name === "tell_run") {
       const a = typeof args === "string" ? parse(args) ?? { message: args } : (args ?? {}) as Record<string, unknown>
       const message = String((a as any).message ?? "").trim()
-      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      const answer = (r: string) => this.reply(id, name, r)
       if (!message) { answer("Say what to tell the run."); return }
       if (!this.on.toRun) { answer("The running work cannot take messages in this talk."); return }
       this.on.toRun(message).then(answer, () => answer("Could not reach the running work."))
@@ -425,7 +472,7 @@ export class GeminiLive {
     if (name === "screen") {
       const a = typeof args === "string" ? parse(args) ?? { command: args } : (args ?? {}) as Record<string, unknown>
       const command = String((a as any).command ?? "").trim()
-      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      const answer = (r: string) => this.reply(id, name, r)
       if (!command) { answer("Say the screen command."); return }
       if (!this.on.screen) { answer(NOT_A_SCREEN_ACTION); return }
       this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
@@ -434,40 +481,80 @@ export class GeminiLive {
     if (name === "task_news") {
       if (this.news.length && !this.held) { this.answerNews(id); return }
       if (this.newsCall) this.answerNews(this.newsCall.id)
-      // Answered within NEWS_WAIT_MS even while the person speaks: a call
-      // held open until the hold ends could pass Gemini's 15–20 s limit.
-      const timer = setTimeout(() => this.answerNews(id), NEWS_WAIT_MS)
-      timer.unref?.()
-      this.newsCall = { id, timer, at: this.now() }
+      this.newsCall = { id, timer: this.newsTimer(id), at: this.now() }
       return
     }
     const a = typeof args === "string" ? parse(args) ?? { task: args } : (args ?? {}) as Record<string, unknown>
     const task = String((a as any).task ?? "").trim()
     this.calls.add(id)
-    const timer = setTimeout(() => this.answerRunning(id, task), HAND_OVER_ANSWER_MS)
-    timer.unref?.()
-    this.callTimers.set(id, timer)
     const d: Delegation = { id, summary: task, context: "" }
     this.on.delegation?.(d)
   }
 
-  /** A hand_over call with no result yet is answered "still running", so
-   *  Gemini never waits on a call past its limit; the result comes as news
-   *  (#3620). A result held for the person (#3510) is no longer waiting. */
-  private answerRunning(id: string, task: string): void {
-    this.callTimers.delete(id)
-    if (!this.calls.has(id) || this.heldResults.some((r) => r.callId === id)) return
-    this.calls.delete(id)
-    this.heldCalls.delete(id)
-    this.running.set(id, task)
-    this.on.note?.(`hand_over call answered "still running" after ${HAND_OVER_ANSWER_MS}ms; its result comes as task_news`)
-    this.send({ event_type: "function_result", call_id: id, name: "hand_over", is_error: false, result: STILL_RUNNING })
+  /** Answers a task_news call that got no news: after NEWS_WAIT_MS, or while
+   *  the person speaks or work runs, after NEWS_OPEN_MAX_MS (#3476). */
+  private newsTimer(id: string): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      const call = this.newsCall
+      if (call?.id !== id) return
+      if ((this.held || this.working()) && this.now() - call.at + NEWS_WAIT_MS <= NEWS_OPEN_MAX_MS) { call.timer = this.newsTimer(id); return }
+      this.answerNews(id)
+    }, NEWS_WAIT_MS)
+    timer.unref?.()
+    return timer
   }
 
-  private clearCallTimer(id: string): void {
-    const t = this.callTimers.get(id)
-    if (t) clearTimeout(t)
-    this.callTimers.delete(id)
+  private working(): boolean { return this.calls.size > 0 || !!this.on.working?.() }
+
+  /** Answers a call. Answers still waiting as news go along: an open call is
+   *  the sure way to Gemini, which may not ask for them (#3476). */
+  private reply(id: string, name: string, result: string): void {
+    const along = !this.held && this.news.some((n) => !n.step) ? this.news.splice(0) : []
+    if (along.length) {
+      this.cueLeft = Buffer.alloc(0)
+      this.on.note?.(`${along.length} waiting update(s) went along on the ${name} answer`)
+    }
+    // An update that already has this result in it: said once, not twice.
+    const own = along.some((n) => n.text.includes(result)) ? "" : `${result}\n${ALSO_NEWS}`
+    this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: along.length ? own + newsText(along) : result })
+    for (const n of along) n.sent?.()
+  }
+
+  /** An answer waits as news and Gemini does not ask for it: at the voice's
+   *  next pause the cue is mixed into its input, and it calls task_news
+   *  (#3476). Steps never cue: they are told only when it asks. */
+  private cueCheck(): void {
+    const first = this.news.find((n) => !n.step)
+    if (!first || this.held || this.newsCall || this.cueLeft.length) return
+    const at = this.now()
+    const waited = at - (first.at ?? at)
+    if (waited < CUE_GRACE_MS || (this.cueAt && at - this.cueAt < (this.cues < CUES_FAST ? CUE_AGAIN_MS : CUE_SLOW_MS))) return
+    if (at - this.wordAt < CUE_PAUSE_MS && waited < CUE_WAIT_MAX_MS) return
+    this.cues++
+    this.cueAt = at
+    this.cueLeft = CUE
+    this.cueWords = ""
+    this.on.note?.(`an answer waited ${waited}ms with no task_news call: cue ${this.cues} sent`)
+  }
+
+  /** One word like the cue's with no more of it after ("Call"): the person
+   *  said it, so it goes on as theirs. Two or more were the cue. */
+  private releaseCueWord(): void {
+    if (!this.cueWords || this.now() - this.cueWordAt < CUE_WORD_MS) return
+    const words = this.cueWords
+    this.cueWords = ""
+    if (words.trim().split(/\s+/).length === 1) this.on.userSpeech?.(words)
+  }
+
+  /** The next piece of the cue over this audio; the audio as it is when no
+   *  cue is being said. The person's sound is kept: the two are added. */
+  private withCue(pcm: Buffer): Buffer {
+    const n = Math.min(pcm.length, this.cueLeft.length) & ~1
+    if (!n) return pcm
+    const out = Buffer.from(pcm)
+    for (let i = 0; i < n; i += 2) out.writeInt16LE(Math.max(-32768, Math.min(32767, pcm.readInt16LE(i) + this.cueLeft.readInt16LE(i))), i)
+    this.cueLeft = this.cueLeft.subarray(n)
+    return out
   }
 
   /** Keeps one update for the received tool, with its time. */
@@ -477,8 +564,10 @@ export class GeminiLive {
     if (this.received.length > RECEIVED_KEPT) this.received.splice(0, this.received.length - RECEIVED_KEPT)
   }
 
-  private addNews(content: string): void {
-    this.news.push({ text: content, at: this.now() })
+  private addNews(content: string, sent?: () => void, task?: string): void {
+    // Each new answer gets its own quick cues (#3476).
+    this.cues = 0
+    this.news.push({ text: content, at: this.now(), sent, task })
     this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
   }
@@ -491,17 +580,24 @@ export class GeminiLive {
       const waited = this.now() - Math.min(...this.news.map((n) => n.at ?? this.now()))
       this.on.note?.(`task_news answered with ${this.news.length} update(s), the oldest ${waited}ms old${askedAt ? `, the call waited ${this.now() - askedAt}ms` : ""}`)
     }
+    if (this.held) this.on.note?.(`task_news answered with no news: the person has the floor, ${this.news.length} update(s) kept`)
     // The person has the floor: the news stays for the next call (#3510).
+    const told = this.held ? [] : this.news.splice(0)
     const result = this.held
       ? HELD_NEWS
-      : this.news.length ? newsText(this.news.splice(0)) : this.running.size ? STILL_RUNNING_NEWS : "Nothing new yet."
+      : told.length ? newsText(told) : this.working() ? STILL_RUNNING_NEWS : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
+    // It asked: what is left of the cue is not needed.
+    if (told.length) this.cueLeft = Buffer.alloc(0)
+    for (const n of told) n.sent?.()
   }
 
   private startKeepalive(): void {
     this.lastAudioAt = this.now()
     this.keepalive = setInterval(() => {
-      if (this.now() - this.lastAudioAt >= KEEPALIVE_MS) this.send({ event_type: "input.audio.append", data: SILENCE.toString("base64") })
+      this.releaseCueWord()
+      this.cueCheck()
+      if (this.now() - this.lastAudioAt >= KEEPALIVE_MS) this.send({ event_type: "input.audio.append", data: this.withCue(SILENCE).toString("base64") })
     }, KEEPALIVE_MS)
     this.keepalive.unref?.()
   }
@@ -511,8 +607,6 @@ export class GeminiLive {
     this.keepalive = null
     if (this.newsCall) clearTimeout(this.newsCall.timer)
     this.newsCall = null
-    for (const t of this.callTimers.values()) clearTimeout(t)
-    this.callTimers.clear()
   }
 
   private finish(fallback: string): void {
@@ -530,6 +624,30 @@ export class GeminiLive {
   private mask(s: string): string {
     return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
   }
+}
+
+/** The cue's words in order, each with how it can be misheard. */
+const CUE_WORDS = [["call", "called", "cool"], ["task", "tasks", "test", "tasknews"], ["news", "new", "nose"], ["now", "no"]]
+
+/** What the person said in a transcript that may open with the cue: "" when
+ *  it is the cue alone, the words after it when they spoke too, null when it
+ *  is not the cue. One word ("Call") can be its start; with more words it
+ *  must carry "call task" or "task news", so "Call Sam" stays the person's. */
+export function cueRest(text: string): string | null {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  let next = 0, used = 0
+  for (const w of words) {
+    const bare = w.toLowerCase().replace(/[^\p{L}]/gu, "")
+    let at = CUE_WORDS.findIndex((forms, i) => i >= next && forms.includes(bare))
+    // The cue is said twice: after two of its words it can start again.
+    if (at < 0 && used >= 2) at = CUE_WORDS.findIndex((forms, i) => i < 2 && forms.includes(bare))
+    if (at < 0) break
+    used++
+    next = at + 1
+  }
+  const rest = words.slice(used).join(" ")
+  if (!used || (used < 2 && rest)) return null
+  return rest
 }
 
 /** The news as one answer. Past the newest STEPS_KEPT steps, the older

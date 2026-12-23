@@ -26,11 +26,18 @@ export function retiredOrbApp(app: string, now: Date, taken: (path: string) => b
 export function orbSettingsFile(home: string): string {
   return join(home, 'Library/Application Support/AgentX/settings.json')
 }
-/** electron-builder arguments: an unpacked arm64 app, no dmg, nothing published. */
-export const ORB_BUILD_ARGS = ['electron-builder', '--mac', 'dir', '--arm64', '--publish', 'never']
+/** The last Electron line that runs on macOS 12; 44 needs macOS 13 (#3673). */
+export const MACOS_12_ELECTRON = '43.10.1'
+/** electron-builder arguments: an unpacked app for this Mac's chip, no dmg,
+ *  nothing published. `release` is the Darwin version: macOS 12 (21) gets
+ *  MACOS_12_ELECTRON, every newer macOS the version in apps/desktop. */
+export function orbBuildArgs(chip: 'arm64' | 'x64', release: string): string[] {
+  const macos12 = Number(release.split('.')[0]) < 22
+  return ['electron-builder', '--mac', 'dir', `--${chip}`, '--publish', 'never', ...(macos12 ? [`-c.electronVersion=${MACOS_12_ELECTRON}`] : [])]
+}
 /** Where electron-builder leaves that app inside the staged apps/desktop. */
-export function builtOrbApp(stage: string): string {
-  return join(stage, 'release', 'mac-arm64', ORB_APP)
+export function builtOrbApp(stage: string, chip: 'arm64' | 'x64'): string {
+  return join(stage, 'release', chip === 'arm64' ? 'mac-arm64' : 'mac', ORB_APP)
 }
 /** The app's settings after the switch: it starts at login with the orb
  *  shown and no window; every other choice the owner made is kept. */

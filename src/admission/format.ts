@@ -16,6 +16,22 @@ function where(x: { channel: string; chatId: string | null }): string {
   return x.chatId ? `${x.channel}:${x.chatId}` : x.channel
 }
 
+/** A time in the reader's own zone: "14:05", with the day when not today. */
+function clock(iso: string, now: number): string {
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`
+}
+
+/** When a waiting run may start and when it gives up (#3288). "~" marks a
+ *  guess. Empty from a daemon too old to say. */
+export function startWords(w: { estimate?: string | null; dropAt?: string | null }, now: number): string {
+  const parts: string[] = []
+  if (w.estimate !== undefined) parts.push(w.estimate ? `starts ~${clock(w.estimate, now)}` : "no estimate yet")
+  if (w.dropAt) parts.push(`dropped if not started by ${clock(w.dropAt, now)}`)
+  return parts.join("; ")
+}
+
 export function formatQueue(s: AdmissionSnapshot, now = Date.now()): string {
   const out: string[] = []
   const mode = !s.enabled ? "off (nothing is held)" : s.mode === "observe" ? "observe (logs only, nothing is held)" : "on"
@@ -53,8 +69,20 @@ export function formatQueue(s: AdmissionSnapshot, now = Date.now()): string {
   for (const w of s.waiting) {
     out.push(`  ${w.position}. ${w.agentId}  ${w.priority}${w.class ? ` [${w.class}]` : ""}${heavy(w)}  ${where(w)}  waiting ${ago(w.waitingSeconds)}${w.reserve && w.label ? `  ${w.label}` : ""}`)
     if (w.blockedBy.length) out.push(`     held by: ${w.blockedBy.join("; ")}`)
+    const start = startWords(w, now)
+    if (start) out.push(`     ${start}`)
+  }
+  if (s.messages?.length) {
+    out.push("")
+    out.push(`Chat messages held for the running turn (${s.messages.reduce((n, m) => n + m.pending, 0)})`)
+    for (const m of s.messages) out.push(`  ${m.agentId}  ${m.pending} in ${where(m)}  waiting ${ago(m.waitingSeconds)}`)
   }
   out.push("")
   out.push(s.next ? `Next: ${s.next.agentId} (${s.next.priority}, ${where(s.next)})` : "Next: nothing waiting")
+  if (s.agents?.length) {
+    out.push("")
+    out.push("Agents")
+    for (const a of s.agents) out.push(`  ${a.agentId}: ${a.line}`)
+  }
   return out.join("\n")
 }

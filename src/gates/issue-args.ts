@@ -31,8 +31,8 @@ export interface IssueCreateReading {
   unchecked: string[]
 }
 
-interface Word { text: string; dynamic: boolean }
-interface Cmd {
+export interface Word { text: string; dynamic: boolean }
+export interface Cmd {
   words: Word[]
   /** A heredoc fed to the command's stdin. */
   stdin: string | null
@@ -40,7 +40,7 @@ interface Cmd {
   stdinOpaque: boolean
 }
 
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 /** Could this command create an issue at all? Cheap pre-check. */
 const CANDIDATE = /\b(?:glab|curl)\b[\s\S]*\bissues?\b/
@@ -71,7 +71,9 @@ export function readIssueCreates(command: string): IssueCreateReading {
 
 const HEREDOC_SUBST = /^\$\(\s*cat\s*<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|([A-Za-z_][\w.-]*))[ \t]*\n/
 
-function tokenize(src: string): Cmd[] {
+/** The commands of a shell line, each as its words. Also read by the publish
+ *  stop (src/publish-stop/command.ts). Throws Unreadable. */
+export function tokenize(src: string): Cmd[] {
   const cmds: Cmd[] = []
   let cur: Cmd = { words: [], stdin: null, stdinOpaque: false }
   let word: Word | null = null
@@ -296,7 +298,7 @@ function readCmd(cmd: Cmd): IssueCreateArgs | null {
   return null
 }
 
-function flagValue(args: Word[], index: number, flag: string): [Word, number] {
+export function flagValue(args: Word[], index: number, flag: string): [Word, number] {
   const arg = args[index].text
   const eq = arg.startsWith("--") ? arg.indexOf("=") : -1
   if (eq > 0) return [{ text: arg.slice(eq + 1), dynamic: args[index].dynamic }, index]
@@ -307,7 +309,7 @@ function flagValue(args: Word[], index: number, flag: string): [Word, number] {
   return [value, index + 1]
 }
 
-const flagOf = (arg: string) => (arg.startsWith("--") ? arg.split("=")[0] : arg.slice(0, 2))
+export const flagOf = (arg: string) => (arg.startsWith("--") ? arg.split("=")[0] : arg.slice(0, 2))
 
 const GLAB_ISSUE_VALUE = new Set([
   "-t", "--title", "-a", "--assignee", "-l", "--label", "-R", "--repo",

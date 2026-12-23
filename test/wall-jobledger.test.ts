@@ -98,6 +98,7 @@ describe("the rows", () => {
   it("names a job with no headline from its kin or its text in whole words (#2852, W2)", () => {
     expect(jlTitle(job({ headline: null, kin: "Merge and release PR 2863" }))).toBe("Merge and release PR 2863")
     expect(jlTitle(job({ headline: "Own one", kin: "Kin" }))).toBe("Own one")
+    expect(jlTitle(job({ headline: "Handle task:completed from pm-agent" }), { "pm-agent": "Hakim" })).toBe("Handle task:completed from Hakim")
     expect(jlTitle(job({ headline: null, text: "[Event] A subscription of yours matched:\n2026-12-02 04:31 task:completed coder-agent@MacBook-Local: failed after 819ms" }), { "coder-agent": "Coder" })).toBe("Event: task:completed from Coder")
     expect(jlTitle(job({ headline: null, text: "[GitHub PR #2900 CI FAILED] anis/agentx: workflow \"CI\" failed" }))).toBe("GitHub PR #2900 CI FAILED")
     expect(jlTitle(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")

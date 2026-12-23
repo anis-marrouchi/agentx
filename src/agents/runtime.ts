@@ -6,6 +6,7 @@ import { codexProcessPool, CodexUnavailable } from "./codex-process"
 import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, agyQuotaError, agyRetryAt, buildAgyArgs } from "./antigravity-cli"
 import { agyModelProblem } from "./antigravity-guard"
 import { redactSecrets } from "./memory-trust"
+import type { HomeWait, RequestWait } from "./work-lane"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
 import { mkdtempSync, readFileSync, rmSync } from "fs"
@@ -38,7 +39,7 @@ import type { AgentDef } from "@/daemon/config"
 import { noteCallUsage, type CallUsage } from "@/daemon/token-tracker"
 import type { SeededMessage } from "@/channels/types"
 import { getProcessRegistry } from "./process-registry-instance"
-import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, withAutoCompactWindow,type ClaudeEffort, type ProcessHandle, type ProcessKey } from "./process-registry"
+import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, withAutoCompactWindow,type ClaudeEffort, type ProcessHandle, type ProcessKey, type SpawnOptions } from "./process-registry"
 import { TurnDeadlineExceeded, TurnInterrupted } from "./claude-process-factory"
 import { effectiveMcpConfig } from "./codegraph-bootstrap"
 import { resolveHttpHeaders, type McpPolicyFields } from "@/agent/mcp-policy"
@@ -122,6 +123,10 @@ export interface AgentTask {
   /** What the person typed, when `message` wraps it in a prompt of the
    *  caller's own. The requests record keeps this text (#401). */
   requestText?: string
+  /** The words the person typed or said in this turn, alone, kept so an
+   *  answer they gave can be proved later (#3727). Set only where a person
+   *  writes or speaks: a run with none proves nothing. */
+  ownerWords?: string
   /** Cacheable text delivered to Claude via --append-system-prompt. Typically
    *  agent.systemPrompt + SOUL/IDENTITY/AGENTS.md. Passing stable content
    *  here (instead of in the user-message body) keeps it inside Claude's
@@ -243,6 +248,10 @@ export interface AgentTask {
    *  before the lane. `onFollowUp` gets the due-time ask that runs after
    *  the answer, so the lease is kept until it ends. Internal. */
   leaseHome?: string
+  /** Its place on that home: taken in the admission queue, with the slot. */
+  homeWait?: HomeWait
+  /** Its place behind another run on the same request, taken the same way. */
+  requestWait?: RequestWait
   leaseDeadline?: number
   admitted?: boolean
   onFollowUp?: (p: Promise<unknown>) => void
@@ -364,6 +373,9 @@ export interface AgentTask {
     /** The issue or merge request the work is about, when the delegating
      *  agent named it (#1100). */
     home?: string
+    /** What the Queue page should say about this run, when the code that
+     *  starts it knows better than its message does (#3267). Display only. */
+    queueCard?: import("../admission/card").QueueCardHint
     /** The run that started this one (#2145): the caller's running task,
      *  its agent and node. Forwarded across mesh peers with the context, so
      *  the Hub shows the run under its parent. Display only. */
@@ -384,6 +396,10 @@ export interface AgentResponse {
   /** The message was read by the run already going in its chat, which
    *  answers it; no turn of its own ran (mid-turn.ts). */
   midTurnDelivered?: boolean
+  /** The node queue closed for a restart before the run started (#2436):
+   *  nothing ran. `parked`: it was stored and starts on the next daemon. */
+  queueClosed?: boolean
+  parked?: boolean
   content: string
   /** The job's state the run stated when it ended, or "stalled" when it
    *  stated none, even asked once (run-state.ts, #1861). Unset: not an
@@ -2404,6 +2420,54 @@ async function settleAfterResult(proc: PromiseLike<any>, resultSeen: Promise<voi
   return { exitCode: 0, stdout: "", stderr: "", detachedAfterResult: true }
 }
 
+/** What the warm process of this chat is started with. */
+function warmSpawnOptions(agent: AgentDef, task: AgentTask, resumeSessionId?: string): SpawnOptions {
+  return {
+    agentId: task.agentId,
+    ...warmProcessChat(task.context),
+    workspace: agent.workspace,
+    model: task.model || agent.model,
+    permissionMode: agent.permissionMode,
+    billing: agent.billing,
+    systemPromptAppend: task.systemPromptAppend,
+    callerAppend: task.callerAppend,
+    resumeSessionId,
+    extraArgs: task.claudeArgs,
+    ownClaudeMd: task.ownClaudeMd,
+    subagentModel: task.subagentModel,
+    autoCompactWindow: agent.autoCompactWindow,
+  }
+}
+
+/** Start the chat's process before its first turn and keep it until the
+ *  returned let-go is called (#3410): a live talk opens seconds before the
+ *  person's first words end. Null when the pool has no room or is off; the
+ *  turn then starts its own, as before. */
+export function holdWarmProcess(agent: AgentDef, task: AgentTask, resumeSessionId?: string): (() => void) | null {
+  const registry = getProcessRegistry()
+  if (!registry) return null
+  const key: ProcessKey = { agentId: task.agentId, ...warmProcessChat(task.context) }
+  const had = registry.hasLive(key)
+  try {
+    registry.acquire(key, warmSpawnOptions(agent, task, resumeSessionId))
+  } catch (e: any) {
+    if (e instanceof RegistryCapExceeded) return null
+    throw e
+  }
+  if (!had) logClaudeSpawn(task.agentId, agent, task.model, resumeSessionId, "persistent")
+  return registry.hold(key)
+}
+
+/** Does this run use the chat's warm process? An agent with
+ *  `persistentProcess` always; any other in a live talk (#3410), and for a
+ *  run in a chat whose process is still up, so one session never runs in two
+ *  processes. Not with a folder of its own: the process runs in the workspace. */
+function usesWarmProcess(agent: AgentDef, task: AgentTask): boolean {
+  if (agent.persistentProcess) return true
+  if (task.cwd) return false
+  return !!task.liveTalk || !!getProcessRegistry()?.hasLive({ agentId: task.agentId, ...warmProcessChat(task.context) })
+}
+
 async function executeClaudeCodePersistent(
   agent: AgentDef,
   task: AgentTask,
@@ -2433,22 +2497,7 @@ async function executeClaudeCodePersistent(
   let wasFreshSpawn = false
   try {
     const before = registry.list().length
-    handle = registry.acquire(key, {
-      agentId: task.agentId,
-      channel,
-      chatId,
-      workspace: agent.workspace,
-      model: task.model || agent.model,
-      permissionMode: agent.permissionMode,
-      billing: agent.billing,
-      systemPromptAppend: task.systemPromptAppend,
-      callerAppend: task.callerAppend,
-      resumeSessionId,
-      extraArgs: task.claudeArgs,
-      ownClaudeMd: task.ownClaudeMd,
-      subagentModel: task.subagentModel,
-      autoCompactWindow: agent.autoCompactWindow,
-    })
+    handle = registry.acquire(key, warmSpawnOptions(agent, task, resumeSessionId))
     wasFreshSpawn = registry.list().length > before
   } catch (e: any) {
     if (e instanceof RegistryCapExceeded) return null
@@ -2725,7 +2774,7 @@ export async function executeTask(
       // Returns null when the registry isn't available or can't allocate
       // a slot — we fall through to the legacy spawn-per-task path so
       // a registry-only failure can never block dispatch.
-      if (agent.persistentProcess) {
+      if (usesWarmProcess(agent, task)) {
         const persistent = await executeClaudeCodePersistent(agent, task, historyContext, resumeSessionId, onEvent, abortSignal, onDelta)
         if (persistent !== null) return persistent
       }

@@ -203,6 +203,20 @@ describe("applyVoiceSettings", () => {
     expect(raw.voice).toEqual({ orbTextAlways: true })
   })
 
+  it("shares the screen with Gemini only when switched on (#3693)", () => {
+    const base = { node: { id: "n", name: "n" } }
+    expect(voiceSettingsView(daemonConfigSchema.parse(base), []).general.liveScreen).toBe(false)
+    expect(checkVoiceSettings({ general: { liveScreen: true } }, config())).toEqual([])
+    expect(checkVoiceSettings({ general: { liveScreen: "yes" } } as never, config()))
+      .toEqual([{ path: "general.liveScreen", message: "Share my screen with Gemini must be on or off" }])
+    const raw: any = { ...base, voice: { live: { engine: "gemini" } } }
+    applyVoiceSettings(raw, { general: { liveScreen: true } })
+    expect(raw.voice.live).toEqual({ engine: "gemini", screen: true })
+    expect(voiceSettingsView(daemonConfigSchema.parse(raw), []).general.liveScreen).toBe(true)
+    applyVoiceSettings(raw, { general: { liveScreen: false } })
+    expect(raw.voice.live.screen).toBe(false)
+  })
+
   it("plays a soft sound the person picks from the Mac's own (#1455)", () => {
     const view = voiceSettingsView(config(), []).general
     expect(view.readySound).toBe("Pop")
@@ -298,7 +312,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, liveScreen: false, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 

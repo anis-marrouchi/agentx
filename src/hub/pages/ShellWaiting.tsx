@@ -5,7 +5,7 @@
 // known, what yes and no do and when it must be answered, in the same pane,
 // and answers it there (NeedsWizard.tsx AnswerBar). "Go through them" opens
 // the wizard: one at a time, most urgent first (#2499 part 2).
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
@@ -15,16 +15,18 @@ import { countsBy, itemsBy, shortAgo } from "../tasks"
 import { AgentFilter } from "./AgentFilter"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
-  WAITING_URL, answerBadge, answerByWord, collapseSame, notFinished, requestsSummary, topicCount, waitingHref, waitingKind, waitingList, waitingSoon,
-  waitingTopics, waitingWhy, type WaitingEntry, type WaitingItem, type WaitingList, type WaitingReply,
+  SUPERSEDED, WAITING_URL, answerBadge, answerByWord, collapseSame, notFinished, requestsSummary, topicCount, waitingChipOf, waitingChips,
+  waitingFilter, waitingFind, waitingHref, waitingKind, waitingList, waitingSoon, waitingTopics, waitingWhy,
+  type SentAnswer, type WaitingEntry, type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
 import { navigate } from "../router"
-import { AnswerBar, NeedsWizard } from "./NeedsWizard"
+import { AnswerBar, NeedsWizard, send } from "./NeedsWizard"
 import { AskPanel } from "./AskPanel"
 import {
   Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger,
   buttonVariants, cn,
 } from "../ui"
+import { helperRows, type HelperRow } from "../helper-plans"
 
 /** An agent's display name by its id, from the live snapshot the shell
  *  keeps under LIVE_KEY. It opens no stream of its own, so it works where
@@ -129,7 +131,7 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk, copies =
         </ol>
       ) : null}
       <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-border py-3 text-[13px]">
-        <Field label="Why you">{waitingWhy({ kind: item.kind, agent: item.agent ? nameOf(item.agent) : undefined })}</Field>
+        <Field label="Why you">{waitingWhy({ kind: item.kind, ask: item.ask, agent: item.agent ? nameOf(item.agent) : undefined })}</Field>
         {copies.length ? <Field label="Asked">{copies.length + 1} times. Your answer goes to each.</Field> : null}
         {item.recommend ? <Field label="Suggested">{item.recommend}</Field> : null}
         {item.said ? <Field label="You said">{item.said}</Field> : null}
@@ -148,6 +150,74 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk, copies =
   )
 }
 
+/** Search, then the chips by kind with their counts (#3092). */
+function WaitingTools({ items, chip, onChip, search, onSearch }: {
+  items: WaitingItem[]; chip: string; onChip: (c: string) => void; search: string; onSearch: (s: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2" data-waiting="tools">
+      <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-3 shadow-xs focus-within:ring-2 focus-within:ring-ring">
+        <Icon name="search" className="text-muted-foreground" />
+        <input
+          type="search" value={search} onChange={(e) => onSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && search) { e.preventDefault(); onSearch("") } }}
+          placeholder="Search what waits" aria-label="Search what waits" autoComplete="off" data-waiting="search"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+        />
+      </label>
+      <div role="group" aria-label="Kind" className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]" data-waiting="chips">
+        {waitingChips(items).map((c) => (
+          <button
+            key={c.id} type="button" aria-pressed={chip === c.id} data-chip={c.id || "all"} onClick={() => onChip(c.id)}
+            className={cn("flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              chip === c.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground can-hover:hover:text-foreground")}
+          >
+            {c.label}<span className="tabular-nums opacity-70">{c.n}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Agree with every request shown that was closed as superseded, after one
+ *  confirm that says how many are closed (#3092). */
+export function BulkAgree({ items, onDone }: { items: WaitingItem[]; onDone?: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [done, setDone] = useState<number | null>(null)
+  const [failed, setFailed] = useState<SentAnswer[]>([])
+  const qc = useQueryClient()
+  if (!items.length) return null
+  const run = async () => {
+    const out: SentAnswer[] = []
+    setDone(0)
+    for (const i of items) { out.push(await send(i, "no", null)); setDone(out.length) }
+    setFailed(out.filter((a) => a.error))
+    setDone(null); setConfirm(false)
+    void qc.invalidateQueries({ queryKey: ["shell-waiting"] })
+    onDone?.()
+  }
+  const n = items.length, word = n === 1 ? "request" : "requests"
+  return (
+    <div data-waiting="bulk" className="flex flex-col gap-2 rounded-md border border-border px-3 py-2 text-[13px]">
+      {confirm ? (
+        <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1"><b className="font-medium">Close {n} {word} as superseded.</b> {n === 1 ? "Its agent is" : "Their agents are"} not asked again. It cannot be taken back.</p>
+          <span className="inline-flex gap-2">
+            <Button variant="ghost" size="sm" disabled={done !== null} onClick={() => setConfirm(false)}>Back</Button>
+            <Button size="sm" disabled={done !== null} onClick={() => void run()} data-waiting="bulk-go">{done !== null ? `Closing ${done} of ${n}…` : `Close ${n}`}</Button>
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1">{n} {word} shown {n === 1 ? "was" : "were"} closed by {n === 1 ? "its agent" : "their agents"} as superseded.</p>
+          <Button variant="outline" size="sm" onClick={() => setConfirm(true)} data-waiting="bulk-agree">{n === 1 ? "Agree" : `Agree with all ${n}`}</Button>
+        </div>
+      )}
+      {failed.length ? <p role="alert" className="text-xs text-err-ink">Not closed: {failed.map((a) => `${a.title} (${a.error})`).join("; ")}</p> : null}
+    </div>
+  )
+}
+
 export interface WaitingBodyProps {
   list?: WaitingList
   error?: string | null
@@ -155,10 +225,16 @@ export interface WaitingBodyProps {
   now?: number
   /** The agent picked in the filter (#3189): an empty list says so. */
   by?: string | null
+  /** The chip and search it opens with (tests). */
+  chip?: string
+  search?: string
 }
 
 /** Loading, error, empty, or the items, with what could not be read said above. */
-export function WaitingBody({ list, error, onRetry, now, by = null }: WaitingBodyProps) {
+export function WaitingBody({ list, error, onRetry, now, by = null, chip: chip0 = "", search: search0 = "" }: WaitingBodyProps) {
+  const [chip, setChip] = useState(chip0)
+  const [search, setSearch] = useState(search0)
+  const nameOf = useAgentNameOf()
   if (error) {
     return (
       <EmptyState title="Could not read what waits on you" action={<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}>
@@ -167,6 +243,7 @@ export function WaitingBody({ list, error, onRetry, now, by = null }: WaitingBod
     )
   }
   if (!list) return <div className="flex flex-col gap-2"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-2/3" /></div>
+  const shown = waitingFilter(list.items, chip, search, nameOf)
   return (
     <div className="flex flex-col gap-3">
       {list.errors.map((e, n) => <p key={n} role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn-ink">{e}</p>)}
@@ -178,7 +255,17 @@ export function WaitingBody({ list, error, onRetry, now, by = null }: WaitingBod
         <EmptyState title="Nothing waits for you" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href="#page=home&pane=tasks">See the tasks</a>}>
           When an agent asks you to decide or approve something, it shows here.
         </EmptyState>
-      ) : <WaitingTopicsView items={list.items} now={now} />}
+      ) : (
+        <>
+          <WaitingTools items={list.items} chip={chip} onChip={setChip} search={search} onSearch={setSearch} />
+          <BulkAgree items={shown.filter((i) => waitingChipOf(i) === SUPERSEDED)} />
+          {shown.length ? <WaitingTopicsView items={shown} now={now} found={!!(chip || search.trim())} /> : (
+            <EmptyState title="Nothing matches" action={<Button size="sm" variant="outline" onClick={() => { setChip(""); setSearch("") }}>Show all</Button>}>
+              Nothing waiting matches this search or kind.
+            </EmptyState>
+          )}
+        </>
+      )}
       {list.toAgents ? (
         <p data-waiting="to-agents" className="px-1 text-xs text-muted-foreground">
           {list.toAgents} one-time {list.toAgents === 1 ? "job" : "jobs"} whose time passed went back to the agents that asked.
@@ -200,8 +287,9 @@ function TopicHeading({ label, count }: { label: string; count: number }) {
 
 /** Waiting on you by topic (#3275): items on one topic under one header,
  *  each asked once, then the items alone, then the "Not finished" requests
- *  as one block that says what they are. */
-export function WaitingTopicsView({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+ *  as one block that says what they are. `found`: a search or a chip picked
+ *  these, so that block opens and hides none of them (#3092). */
+export function WaitingTopicsView({ items, now = Date.now(), found = false }: { items: WaitingItem[]; now?: number; found?: boolean }) {
   const requests = items.filter(notFinished)
   const topics = waitingTopics(collapseSame(items.filter((i) => !notFinished(i))))
   const shared = topics.filter((t) => t.entries.length > 1)
@@ -221,7 +309,7 @@ export function WaitingTopicsView({ items, now = Date.now() }: { items: WaitingI
           <WaitingRows entries={alone} now={now} />
         </section>
       ) : null}
-      {requests.length ? <RequestsBlock items={requests} now={now} /> : null}
+      {requests.length ? <RequestsBlock key={found ? "found" : "all"} items={requests} now={now} open={found} /> : null}
     </div>
   )
 }
@@ -246,13 +334,13 @@ function AgentRequests({ agent, entries, count, now }: { agent: string; entries:
 /** The "Not finished" requests (#3275): how many, why they stopped, how
  *  old, per agent; opens into the list by agent, copies once. Nothing in
  *  it closes by itself. */
-export function RequestsBlock({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+export function RequestsBlock({ items, now = Date.now(), open = false }: { items: WaitingItem[]; now?: number; open?: boolean }) {
   const sum = useMemo(() => requestsSummary(items, now), [items, now])
   const nameOf = useAgentNameOf()
   const why = sum.byReason.slice(0, 3).map((r) => `${r.reason.toLowerCase()} ${r.count}`).join(", ")
   const who = sum.byAgent.slice(0, 3).map((a) => `${a.agent ? nameOf(a.agent) : "no agent"} ${a.count}`).join(", ")
   return (
-    <Collapsible data-waiting="requests">
+    <Collapsible data-waiting="requests" defaultOpen={open}>
       <TopicHeading label="Not finished" count={sum.count} />
       <div className="rounded-md border border-border">
         <CollapsibleTrigger className="group flex w-full items-start gap-3 px-3 py-2.5 text-left can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -273,6 +361,39 @@ export function RequestsBlock({ items, now = Date.now() }: { items: WaitingItem[
   )
 }
 
+/** What the decision helper would do today, folded under the list (#2499
+ *  part 4, M5). Shadow only: it says so, and nothing here acts. */
+export function WouldDecide({ rows, defaultOpen = false }: { rows: HelperRow[]; defaultOpen?: boolean }) {
+  const nameOf = useAgentNameOf()
+  if (!rows.length) return null
+  return (
+    <Collapsible defaultOpen={defaultOpen} data-waiting="would-decide" className="flex flex-col gap-2">
+      <CollapsibleTrigger className="group flex items-center gap-2 rounded-md px-1 py-1 text-left text-[13px] font-medium can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Icon name="chevron-right" className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90 reduce-effects:transition-none" />
+        <span>Would decide</span>
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">{rows.length}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-2">
+        <p className="px-1 text-xs text-muted-foreground">The decision helper is trying this out. Nothing was answered or changed: this is what it would do.</p>
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <a href={waitingHref(r.key)} data-would-item={r.key} className="flex items-start gap-3 px-3 py-2.5 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-[13px]">{r.title}</span>
+                  <span className="text-xs text-foreground">{r.would}</span>
+                  {r.why ? <span className="text-xs text-muted-foreground">{r.why}</span> : null}
+                </span>
+                <span className="hidden max-w-[120px] truncate pt-px text-xs text-muted-foreground sm:block">{r.agent ? nameOf(r.agent) : ""}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 /** A waiting item's agent, the filter's key. */
 const agentOf = (i: WaitingItem) => i.agent
 
@@ -283,9 +404,10 @@ export function WaitingPane({ open, by = null, phoneBar }: { open: string | null
   const q = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
   const all = q.data ? waitingList(q.data) : undefined
   const nameOf = useAgentNameOf()
-  // An opened item is found in the whole list; the rows and the walk are
-  // the picked agent's only (#3189).
-  const item = open ? all?.items.find((i) => i.key === open) : undefined
+  // An opened item is found in the whole list, by its key or by the
+  // request's own id from /hub#page=requests&id= (#3092); the rows and the
+  // walk are the picked agent's only (#3189).
+  const item = all ? waitingFind(all.items, open) : undefined
   // The same item asked again: answered with it (#3275).
   const copies = useMemo(() => {
     if (!item || !all) return []
@@ -334,7 +456,10 @@ export function WaitingPane({ open, by = null, phoneBar }: { open: string | null
             : !item ? <EmptyState title="No longer waiting" action={<a className="text-sm text-link hover:underline" href={waitingHref()}>Waiting on you</a>}>It was answered, put off for later, or it expired.</EmptyState>
             : <WaitingDetail item={item} copies={copies} onAsk={setAsking} />
         ) : (
-          <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+          <div className="flex flex-col gap-4">
+            <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+            {list && !q.isError ? <WouldDecide rows={helperRows(q.data?.helper, live)} /> : null}
+          </div>
         )}
       </div>
     </section>

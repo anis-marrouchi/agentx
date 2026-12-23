@@ -1,16 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { createServer, type Server } from "http"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
-import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { FAILED_PREFIX, GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { Echoes } from "../src/voice/live/side-ear"
+import { instantCommand } from "../src/voice/instant"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
-import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
+import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, sideEar, testLive } from "../src/daemon/voice-live-wiring"
 import { claimOnly, liveInstructions, personaOf, withoutClaims, withoutFiller, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { AssistantStore } from "../src/daemon/assistant-store"
@@ -68,7 +70,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -78,8 +80,12 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     ask: opts.ask ?? (async () => "Three issues are open."),
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
+    unsaidMs: opts.unsaidMs,
+    ...(opts.claimEarlyMs ? { claimEarlyMs: opts.claimEarlyMs } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
+    ...(opts.held ? { held: opts.held } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
@@ -117,6 +123,33 @@ describe("Qwen Live client (Live reference, client mode)", () => {
     const e = await new QwenLive(QCFG, {}, (u, h) => new FakeQwen(u, h, "rate")).open().catch((x) => x)
     expect(e.kind).toBe("rate")
     expect(e.message).toMatch(/request limit/)
+  })
+})
+
+describe("held keys in a live talk (#3718)", () => {
+  const held = () => {
+    const letGo: string[] = []
+    return { letGo, deps: { active: true, heard() {}, release: async (why: string) => { letGo.push(why); return { released: ["w"], error: null } } } as LiveSessionDeps["held"] }
+  }
+
+  it("lets go when stop is heard, before the talk ends", async () => {
+    const h = held()
+    const t = session({ held: h.deps })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
+    expect(h.letGo[0]).toBe("stop said")
+    t.s.stop("close_requested")
+  })
+
+  it("lets go when the talk ends, and when the connection is lost", async () => {
+    for (const end of ["close", "lost"] as const) {
+      const h = held()
+      const t = session({ held: h.deps })
+      await t.s.start()
+      if (end === "close") t.s.stop("close_requested")
+      else t.qwen.drop()
+      expect(h.letGo, end).toContain("the talk ended")
+    }
   })
 })
 
@@ -475,7 +508,204 @@ describe("a live talk", () => {
     expect(logs.some((l) => /task d1 voiced/.test(l))).toBe(false)
     now += 1_000
     s.stop("test")
-    expect(logs.some((l) => /task d1 never voiced: sent 1500ms before the end/.test(l))).toBe(true)
+    expect(logs.some((l) => /task d1 never voiced: sent 1500ms before the end \(the voice spoke after it, in other words\)/.test(l))).toBe(true)
+  })
+
+  describe("#3740: a part Qwen stays silent on, and the next request (live-6d67478f)", () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const messages = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.item.create").map((e) => e.item.content[0].text)
+    const talk = async (unsaidMs: number, claim = "") => {
+      const asked: string[] = []
+      const t = session({ unsaidMs, ask: async (_a, m) => { asked.push(m); return "The base is drawn on the canvas." } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the base" })
+      if (claim) t.qwen.emit({ type: "session.output_transcript.delta", delta: claim })
+      await wait(20)
+      return { t, asked }
+    }
+
+    it.each(["", "On it."])("hands the second request over while the first answer is still unsaid (voice said \"%s\")", async (claim) => {
+      const { t, asked } = await talk(5_000, claim)
+      t.qwen.emit({ type: "session.input_transcript.delta", delta: "Nice. Now put a big dome on top." })
+      t.qwen.emit({ type: "session.output_transcript.delta", delta: "I'm adding the dome on top now." })
+      await wait(100)
+      expect(asked).toEqual(["Draw the base", "Nice. Now put a big dome on top."])
+      t.s.stop("test")
+      const log = t.logs.join("\n")
+      // With nothing said in between, the log counts both requests as one turn.
+      expect(log).toContain(`said "I'm adding the dome on top now.", ${claim ? 1 : 2} handed over`)
+      expect(log).toMatch(/task d1 never voiced: .*\(the person spoke before the voice said it\)/)
+    })
+
+    it("sends the part once more as a message, and says so in the log", async () => {
+      const { t } = await talk(50)
+      await wait(200)
+      expect(messages(t)).toEqual([UNSAID_PREFIX + "The base is drawn on the canvas."])
+      expect(t.logs.join("\n")).toMatch(/task d1: the voice said nothing \d+ms after its part was sent: 1 part\(s\) sent again/)
+      t.s.stop("test")
+      expect(t.logs.join("\n")).toMatch(/task d1 never voiced: .*\(sent twice\)/)
+    })
+
+    it("does not repeat it once the voice makes a sound, or the person speaks", async () => {
+      for (const ev of [{ type: "session.output_audio.delta", delta: "AAAA" }, { type: "session.input_transcript.delta", delta: "thanks" }]) {
+        const { t } = await talk(100)
+        t.qwen.emit(ev)
+        await wait(200)
+        expect(messages(t), ev.type).toEqual([])
+        t.s.stop("test")
+      }
+    })
+  })
+
+  // The old Mac re-test of 12-22: the order of events in each of its three talks.
+  describe("#3740: one request, one run, and no false \"done\"", () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const LOUD = Buffer.alloc(640, Buffer.from([0x00, 0x40]))
+    const DOME = "Nice. Now put a big dome on top."
+    const messages = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.item.create").map((e) => e.item.content[0].text)
+    /** A talk whose first request is done and told; the clock can jump. */
+    const talk = async (o: { mic: boolean; answer?: (m: string) => string }) => {
+      let skew = 0
+      const asked: string[] = []
+      const t = session({ now: () => Date.now() + skew, unsaidMs: 60_000, claimGuardMs: 60, claimEarlyMs: 30, ask: async (_a, m) => { asked.push(m); return o.answer?.(m) ?? "The base is drawn on the canvas." } })
+      await t.s.start()
+      const x = {
+        t, asked,
+        pass: (ms: number) => { skew += ms },
+        /** Everything sent and run; then a moment more, for a second run. */
+        settle: async (runs: number) => {
+          for (let i = 0; i < 80 && asked.length < runs; i++) await wait(50)
+          await wait(900); skew += 5_000; await wait(100)
+        },
+        speaks: () => { skew += 1_500; if (o.mic) t.orb.say(LOUD, true); skew += 400 },
+        heard: (w: string) => t.qwen.emit({ type: "session.input_transcript.delta", delta: w }),
+        said: (w: string) => t.qwen.emit({ type: "session.output_transcript.delta", delta: w }),
+        hands: (id: string, summary: string) => t.qwen.emit({ type: "session.delegation.created", delegation_id: id, summary }),
+      }
+      x.speaks(); x.heard("Draw a white base in the middle."); x.hands("d1", "Draw a white base")
+      await x.settle(1)
+      return x
+    }
+
+    it.each([true, false])("run 1: Qwen hands over before the words are heard: it runs once (microphone heard: %s)", async (mic) => {
+      const x = await talk({ mic })
+      x.said("The base is drawn on the canvas.")
+      x.speaks()
+      x.hands("d2", "Put a big dome on top"); x.said("Adding the big dome on top now.")
+      x.pass(700); x.heard(DOME)
+      await x.settle(2)
+      expect(x.asked).toEqual(["Draw a white base", "Put a big dome on top"])
+      // The next request, only claimed, still goes to the agent.
+      x.speaks(); x.heard("Now add two small windows."); x.said("Adding the windows now.")
+      await x.settle(3)
+      expect(x.asked.slice(2)).toEqual(["Now add two small windows."])
+      x.t.s.stop("test")
+    })
+
+    it.each([true, false])("run 2: a claim said before the words are heard counts for them (microphone heard: %s)", async (mic) => {
+      const x = await talk({ mic })
+      x.said("The base is drawn. Shall I color it, or the dome first?")
+      x.speaks()
+      x.said("Adding the big dome on top now."); x.pass(700); x.heard(DOME)
+      await x.settle(2)
+      expect(x.asked).toEqual(["Draw a white base", DOME])
+      // Qwen's own hand-over of the same words, later, does not run again.
+      x.hands("d2", "Put a big dome on top")
+      await x.settle(2)
+      expect(x.asked).toHaveLength(2)
+      x.t.s.stop("test")
+    })
+
+    it("a real answer said before the words are heard is no claim: nothing is handed over", async () => {
+      const x = await talk({ mic: true })
+      x.said("The base is drawn.")
+      x.speaks()
+      x.said("I'm well, thanks for asking."); x.pass(700); x.heard("How are you today?")
+      await wait(200)
+      expect(x.asked).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("a new request Qwen hands over before its words are heard runs, though the session took the one before", async () => {
+      const x = await talk({ mic: true })
+      x.said("The base is drawn on the canvas.")
+      x.speaks(); x.heard(DOME); x.said("Adding the big dome on top now.")
+      await x.settle(2)
+      expect(x.asked).toHaveLength(2)
+      x.speaks(); x.hands("d3", "Add two small windows"); x.pass(700); x.heard("Now add two small windows.")
+      await x.settle(3)
+      expect(x.asked).toEqual(["Draw a white base", DOME, "Add two small windows"])
+      x.t.s.stop("test")
+    })
+
+    it("run 3: what AgentX sent never comes back as the person's words", async () => {
+      const x = await talk({ mic: true })
+      x.t.s.relay("[Pointer] The pointer moved to the canvas."); await x.settle(1)
+      const own = x.t.qwen.sent.map((e) => e.content ?? e.item?.content[0].text).filter(Boolean)
+      expect(own).toHaveLength(2)
+      x.t.qwen.emit({
+        type: "session.delegation.created", delegation_id: "d2", summary: "Put a big dome on top",
+        context: { messages: [
+          { role: "user", content: "Draw a white base in the middle." },
+          { role: "user", content: own[0].replace(" ", "\n") },
+          { role: "user", content: `${own[1]} ${DOME}` },
+        ] },
+      })
+      await x.settle(2)
+      expect(x.asked[1]).toBe(`Put a big dome on top\n\nThe user said: Draw a white base in the middle. ${DOME}`)
+      x.t.s.stop("test")
+    })
+
+    const REFUSED = "API Error: Opus 5.5's safeguards flagged this message. Try another wording. "
+    it("run 3: a refused run's error text is not sent as its result, a plain failure is", async () => {
+      const t = session({ askStream: async (_a, _m, on) => { on.onText(REFUSED); throw new Error(REFUSED) } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(20)
+      const sent = t.qwen.sent.filter((e) => e.type === "session.commentary.append")
+      expect(sent).toHaveLength(1)
+      expect(sent[0]).toMatchObject({ delegation_id: "d1" })
+      expect(sent[0].content).toMatch(/run failed .*Tell the user it did not work/)
+      expect(JSON.stringify(t.qwen.sent)).not.toMatch(/API Error|safeguards/)
+      t.s.stop("test")
+    })
+
+    it("error text returned as an answer is a failure too; an answer that only quotes one is told", async () => {
+      for (const [answer, failed] of [[REFUSED, true], ["The log says API Error: 429, a rate limit.", false]] as const) {
+        const t = session({ askStream: async (_a, _m, on) => { on.onText(answer); return answer } })
+        await t.s.start()
+        t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Check" })
+        await wait(20)
+        expect(/run failed/.test(t.qwen.sent.at(-1).content), answer).toBe(failed)
+        if (!failed) expect(t.qwen.sent.at(-1).content).toBe(answer)
+        t.s.stop("test")
+      }
+    })
+
+    it("a failure after a first part goes as a message, which Qwen answers", async () => {
+      let fail!: () => void
+      const t = session({ askStream: async (_a, _m, on) => { on.onText("I found the canvas. "); await new Promise<void>((r) => (fail = r)); throw new Error("agent busy") } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(20)
+      t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+      fail()
+      await wait(100)
+      expect(messages(t).join()).toMatch(/run failed \(agent busy\)/)
+      t.s.stop("test")
+    })
+
+    it.each([["I've added a big white dome.", 1], ["Sorry, that did not work.", 0], ["Désolé, ça n'a pas marché.", 0]])("the voice says \"%s\" on a failure: told again %i time(s)", async (line, times) => {
+      const t = session({ claimGuardMs: 40, ask: async () => { throw new Error("agent busy") } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Draw the dome" })
+      await wait(10)
+      t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+      t.qwen.emit({ type: "session.output_transcript.delta", delta: line })
+      await wait(250)
+      expect(messages(t).filter((m) => m.startsWith(FAILED_PREFIX))).toHaveLength(times)
+      t.s.stop("test")
+    })
   })
 
   it("a long answer is cut for the voice", async () => {
@@ -753,6 +983,18 @@ describe("a live talk", () => {
       u.s.stop("close_requested")
     })
 
+    it("a careful command whose words come late counts its second from the microphone's quiet", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      await sleep(950)
+      t.said("click send")
+      await sleep(200) // 1,150 ms of quiet, but the rest of the words may still come
+      expect(t.seen).toEqual([])
+      await sleep(180)
+      expect(t.seen).toEqual([["click send"]])
+      t.s.stop("close_requested")
+    })
+
     it("speech right after an early command logs a false start", async () => {
       const t = await talk()
       t.orb.say(t.loud, true)
@@ -763,6 +1005,165 @@ describe("a live talk", () => {
       expect(t.logs.find((l) => l.startsWith("[voice-false-start]"))).toMatch(/^\[voice-false-start\] qwen \S+ scroll "scroll down": done \d+ ms after the last loud mic audio \(short quiet\); speech again \d+ ms after the action$/)
       t.s.stop("close_requested")
     })
+  })
+
+  describe("#3615: the side ear does a clear command before the provider's words", () => {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const talk = async (stt: string[], o: { ear?: boolean; sttMs?: number; ask?: () => Promise<string> } = {}) => {
+      let qwen!: FakeQwen
+      const logs: string[] = [], seen: string[][] = [], asked: string[] = []
+      let heardClips = 0
+      const orb = new FakeOrb()
+      const s = new LiveSession(orb, {
+        qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l),
+        ask: async (_a, m) => { asked.push(m); return o.ask ? o.ask() : "x" },
+        instant: async (w) => { seen.push(w); return "Done: scroll down." },
+        ...(o.ear === false ? {} : { ear: { quickPauseMs: 100, transcribe: async (_w: Buffer, signal: AbortSignal) => {
+          heardClips++
+          const words = stt.shift() ?? ""
+          await sleep(o.sttMs ?? 0)
+          if (signal.aborted) throw new Error("stopped")
+          return words
+        } } }),
+        earTellMs: 80,
+        ws: (url, headers) => (qwen = new FakeQwen(url, headers)),
+      })
+      expect(await s.start()).toBe(true)
+      const pcm = (ms: number, level: number) => {
+        const b = Buffer.alloc(ms * 32)
+        for (let i = 0; i < b.length / 2; i++) b.writeInt16LE(i % 2 ? level : -level, i * 2)
+        return b
+      }
+      // 400 ms of speech, then quiet: the endpointer counts audio, not wall time.
+      const speak = (quietMs = 120) => { orb.say(pcm(400, 8000), true); if (quietMs) orb.say(pcm(quietMs, 0), true) }
+      return { s, orb, logs, seen, asked, speak, clips: () => heardClips, qwen: () => qwen, said: (delta: string) => qwen.emit({ type: "session.input_transcript.delta", delta }) }
+    }
+    const stop = (t: { s: LiveSession }) => t.s.stop("close_requested")
+
+    it("acts before the provider's words, which are then not a second command", async () => {
+      const t = await talk(["Scroll down."])
+      t.speak()
+      await sleep(10)
+      expect(t.seen).toEqual([["Scroll down."]])
+      t.said("Scroll"); t.said(" down.")
+      await sleep(650)
+      expect(t.seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      expect(t.logs.some((l) => l.includes("side ear heard"))).toBe(true)
+      stop(t)
+    })
+
+    it("without it nothing is transcribed and the provider's words are waited for", async () => {
+      const t = await talk(["Scroll down."], { ear: false })
+      t.speak()
+      await sleep(50)
+      expect([t.clips(), t.seen.length]).toEqual([0, 0])
+      stop(t)
+    })
+
+    it("leaves a click, and words that are no command, to the provider's words", async () => {
+      const t = await talk(["Click send.", "What time is it?"])
+      t.speak(); await sleep(10)
+      t.speak(); await sleep(10)
+      expect(t.clips()).toBe(2)
+      expect(t.seen).toEqual([])
+      stop(t)
+    })
+
+    it("drops what it heard when the person goes on", async () => {
+      const t = await talk(["Scroll down.", "Scroll down to the prices."], { sttMs: 40 })
+      t.speak()
+      await sleep(5)
+      t.speak()
+      await sleep(100)
+      expect(t.seen).toEqual([])
+      stop(t)
+    })
+
+    it("does nothing when the provider's words came first", async () => {
+      const t = await talk(["Scroll down."], { sttMs: 60 })
+      t.speak()
+      await sleep(10)
+      t.said("Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(1)
+      expect(t.logs.some((l) => l.includes("side ear heard"))).toBe(false)
+      stop(t)
+    })
+
+    it("the same command said twice is done twice", async () => {
+      const t = await talk(["Scroll down.", "Scroll down."])
+      t.speak(); await sleep(10)
+      t.speak(); await sleep(10)
+      t.said("Scroll down."); t.said(" Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(2)
+      stop(t)
+    })
+
+    it("a hand-over of the same words is answered from it, and the result is not told again", async () => {
+      const t = await talk(["Scroll down."])
+      t.speak(); await sleep(10)
+      t.said("Scroll down.")
+      t.qwen().emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Scroll down" })
+      await sleep(200)
+      expect(t.seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      stop(t)
+    })
+
+    it("a failed transcription leaves the command to the provider", async () => {
+      const t = await talk([])
+      ;(t.s as any).ear.o.transcribe = async () => { throw new Error("no key") }
+      t.speak(); await sleep(10)
+      t.said("Scroll down.")
+      await sleep(600)
+      expect(t.seen).toHaveLength(1)
+      expect(t.logs.some((l) => l.includes("side ear failed"))).toBe(true)
+      stop(t)
+    })
+  })
+})
+
+describe("sideEar wiring (#3615)", () => {
+  const cfg = (quickPauseMs?: number) => daemonConfigSchema.parse({
+    node: { id: "n", name: "n", defaultAgent: "coder" }, agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp" } },
+    voice: { jobs: { stt: { provider: "elevenlabs" } }, live: { quickPauseMs } },
+  })
+  it("is off by default, on with quickPauseMs, and says why when it cannot hear", () => {
+    const logs: string[] = [], log = (l: string) => { logs.push(l) }
+    expect(sideEar(cfg(), () => KEY, log, "Gemini Live")).toEqual({})
+    expect(sideEar(cfg(150), () => KEY, log, "Gemini Live").ear?.quickPauseMs).toBe(150)
+    expect(logs).toEqual([])
+    expect(sideEar(cfg(150), () => null, log, "Gemini Live")).toEqual({})
+    expect(logs[0]).toContain("quick pause is not used: Gemini Live needs the ElevenLabs key")
+  })
+})
+
+describe("Echoes (#3615)", () => {
+  const down = instantCommand("scroll down")!
+  const make = () => { let t = 1_000; const e = new Echoes(() => t); e.did("Scroll down.", down); return { e, pass: (ms: number) => { t += ms } } }
+
+  it("takes the words whole, in parts or misheard, once", () => {
+    let { e } = make()
+    expect(e.rest(" scroll down", 900)).toBe("")
+    expect(e.rest(" scroll down", 900)).toBe(" scroll down")
+    ;({ e } = make())
+    expect([e.rest("Scroll", 900), e.rest(" down", 900), e.rest(" down", 900)]).toEqual(["", "", " down"])
+    expect(make().e.rest("Stroll town.", 900)).toBe("")
+  })
+
+  it("keeps what was said besides it", () => {
+    expect(make().e.rest("What time is it? Scroll down.", 900)).toBe("What time is it?")
+    expect(make().e.rest("Scroll down. Next tab.", 900)).toBe("Next tab.")
+    expect(make().e.rest("Scroll down to the prices", 900)).toBe("Scroll down to the prices")
+  })
+
+  it("does not take another command, words said since, or late ones", () => {
+    expect(make().e.rest("Next tab.", 900)).toBe("Next tab.")
+    expect(make().e.rest("Thank you.", 1_100)).toBe("Thank you.")
+    const m = make(); m.pass(5_000)
+    expect(m.e.rest("Scroll down.", 900)).toBe("Scroll down.")
   })
 })
 
@@ -1205,7 +1606,44 @@ describe("who the live voice is and what it already heard", () => {
     expect(text).toContain(`turn 1: heard "How many open issues on KSI?", said "On it.", 1 handed over`)
     // The person never spoke again: the end of the talk writes the turn.
     expect(text).toContain(`turn 2: heard "And on agentx?", said "Checking the count now.", 0 handed over`)
-    expect(text).toContain("Qwen Live error: Qwen Live refused the settings: bad state")
+    expect(text).toContain("Qwen Live error: Qwen Live refused a message: bad state")
+  })
+})
+
+describe("a message Qwen refuses while it makes up its reply (#3597)", () => {
+  const items = (q: FakeQwen) => q.sent.filter((e) => e.type === "session.item.create")
+  const refuse = (q: FakeQwen) => q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "bad", event_id: items(q).at(-1).event_id } })
+  const talk = async () => {
+    let q!: FakeQwen
+    const errors: string[] = []
+    const l = new QwenLive(QCFG, { error: (m) => errors.push(m) }, (u, h) => (q = new FakeQwen(u, h)))
+    await l.open()
+    vi.useFakeTimers()
+    l.sendText("Done: zoom in.")
+    return { l, q, errors }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it("sends it again, and says so only when it is refused each time", async () => {
+    const { q, errors } = await talk()
+    for (let n = 2; n <= 4; n++) {
+      refuse(q)
+      vi.advanceTimersByTime(700)
+      expect(items(q).map((e) => e.item.content[0].text)).toEqual(Array(n).fill("Done: zoom in."))
+    }
+    expect(errors).toEqual([])
+    refuse(q)
+    vi.advanceTimersByTime(5_000)
+    expect(items(q)).toHaveLength(4)
+    expect(errors).toEqual(["Qwen Live refused a message: bad"])
+  })
+
+  it("sends nothing after the talk closed", async () => {
+    const { l, q } = await talk()
+    refuse(q)
+    l.close()
+    vi.advanceTimersByTime(5_000)
+    expect(items(q)).toHaveLength(1)
   })
 })
 

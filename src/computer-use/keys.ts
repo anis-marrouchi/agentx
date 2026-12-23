@@ -46,6 +46,46 @@ export function normalizeKeys(raw: string): string | null {
   return [...mods, ALIASES[key] ?? key].join("+")
 }
 
+/** Keys to hold together (#3718), as single names, modifiers first:
+ *  "w+d", "w, shift" or "cmd+a". Null when one is empty or not a key. */
+export function heldKeys(raw: string): string[] | null {
+  const text = raw.trim()
+  // A comma between keys parts them; "," alone or "cmd+," is the key.
+  const parts = /[^+\s]\s*,\s*[^\s]/.test(text) ? text.split(",") : [text]
+  const keys = parts.flatMap((p) => {
+    const one = normalizeKeys(p)
+    // "cmd++" ends in a plus of its own, which normalizeKeys reads.
+    return one ? one.split("+") : p.split("+").map((k) => normalizeKeys(k))
+  })
+  if (!keys.every((k): k is string => !!k)) return null
+  const mod = (k: string) => parseModifiers(k)?.[0]
+  return [...new Set(keys.map((k) => mod(k) ?? k))].sort((a, b) => (mod(a) ? 0 : 1) - (mod(b) ? 0 : 1))
+}
+
+/** How fast steering moves the pointer when no speed is said, in points a
+ *  second (#3718). */
+export const STEER = 400
+const MAX_STEER = 4000
+
+/** Steady pointer movement from words (#3718): "left", "up and right 300",
+ *  "faster", "slower", "straight". `now` is the movement under way, whose
+ *  speed a new direction keeps. Null when nothing is said to change. */
+export function steering(text: string, now: { dx: number; dy: number } | null): { dx: number; dy: number } | null {
+  const t = text.toLowerCase()
+  const pace = /\bfaster\b/.test(t) ? 1.5 : /\bslower\b/.test(t) ? 1 / 1.5 : 1
+  const by = nudge(t)
+  if (!by && /\b(straight|still|centre|center|stop)\b/.test(t)) return { dx: 0, dy: 0 }
+  if (!by && (!now || (pace === 1 && !/\d/.test(t)))) return null
+  const toward = by ?? now!
+  const length = Math.hypot(toward.dx, toward.dy)
+  const said = /\d+/.exec(t)?.[0]
+  // A number with each direction is that direction's own speed.
+  const speed = by && (t.match(/\d+/g) ?? []).length > 1 ? length
+    : said ? Number(said) : (now ? Math.hypot(now.dx, now.dy) : STEER) * pace
+  const k = Math.min(MAX_STEER, speed) / length
+  return { dx: Math.round(toward.dx * k), dy: Math.round(toward.dy * k) }
+}
+
 /** A small move, when none is said. */
 export const NUDGE = 20
 const MAX_NUDGE = 2000

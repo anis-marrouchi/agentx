@@ -27,6 +27,7 @@ import { isPhoneLink } from "@/notify/phone-link"
 import { situationsConfigSchema } from "@/situations/config"
 import { sensorProblems, sensorsConfigSchema } from "@/sensors/config"
 import { allowedHostJobsSchema } from "@/crons/host-jobs"
+import { neverMatches } from "@/publish-stop/command"
 
 /**
  * Load .env file into process.env (simple, no dependency).
@@ -229,6 +230,11 @@ const voiceJobSchema = z.object({
  *  or one per language, picked by the language of each line:
  *  { "en": "Samantha", "fr": "Thomas", "ar": "Majed" }. */
 const systemVoiceSchema = z.union([z.string(), z.record(z.string(), z.string())])
+
+/** Notes that the owner wrote voice.live.turnPauseMs: after the parse a
+ *  value they chose and the default look the same. */
+const markTurnPauseSet = (live: unknown): unknown =>
+  live && typeof live === "object" && (live as { turnPauseMs?: unknown }).turnPauseMs !== undefined ? { ...live, turnPauseSet: true } : live
 
 /** A keyboard shortcut for AgentX Voice, e.g. "opt+space" or
  *  "ctrl+opt+1". See src/voice/hotkey.ts. */
@@ -548,6 +554,7 @@ export const agentConfigSchema = z.object({
    *  --ignore-user-config path: review additional MCP servers before enabling.
    *  Codex and OpenCode each use an 8-process cap and 5-minute idle eviction; processPool
    *  settings apply to Claude only. Default false for gradual rollout.
+   *  A live talk with a claude-code agent reuses its process either way (#3410).
    *  See docs/architecture/persistent-codex-process.md and
    *  docs/architecture/persistent-claude-process.md and
    *  docs/architecture/persistent-opencode-process.md for details. */
@@ -1995,6 +2002,10 @@ export const mergeReadyConfigSchema = z.object({
    *  "Approve" review on GitHub from a person counts. */
   reviewers: z.array(z.string().min(1)).default([]),
 }).default({})
+const publishProject = z.string().regex(/^[\w.-]+(?:\/[\w.-]+)+$/, "write a project as group/project")
+const deployCommand = z.string().trim().min(1).refine((d) => !neverMatches(d), (d) => ({
+  message: `"${d}" would never match a command. Write only the tool and its words, such as "npm run deploy": no "cd", "sudo" or NAME=value in front, no "&&", no quotes, no "--dry-run"`,
+}))
 /** Precedent cards (#2619, src/precedents). Inert until `repos` names a
  *  repository: request cards are written either way while enabled. */
 export const precedentsConfigSchema = z.object({
@@ -2006,6 +2017,17 @@ export const precedentsConfigSchema = z.object({
   seedDays: z.number().int().min(1).max(365).default(30),
   /** Give fresh runs the cards of the areas their brief touches. */
   briefs: z.boolean().default(true),
+  /** Start a hand-off or issue work with where that work stands: what was
+   *  shown, merged and left open (src/resume, #3727). */
+  resume: z.boolean().default(true),
+  /** Projects (`group/project`) where a merge or push to the live branch
+   *  waits for the owner's yes to that version (src/publish-stop, #3727).
+   *  As `{ project, deploy }`, the commands in `deploy` (such as
+   *  `vercel --prod`) wait too (#3749). Empty: off. */
+  publishStop: z.array(z.union([
+    publishProject,
+    z.object({ project: publishProject, deploy: z.array(deployCommand).default([]) }).strict(),
+  ])).default([]),
 }).default({})
 
 /** The Approvals inbox (src/approvals). Decision cards agents raise, and
@@ -2563,6 +2585,20 @@ export const approvalsConfigSchema = z.object({
     /** How long an agent may take to write one card, counted from the start
      *  of its turn. The turn is stopped at the limit. */
     composeTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
+    /** The decision helper (src/approvals/helper.ts, #2499), one step of
+     *  each pass. Shadow only: it records what it would decide, park or
+     *  discard, and changes nothing. */
+    helper: z.object({
+      enabled: z.boolean().default(false),
+      /** A card waiting longer than this, or expiring within it, is looked at. */
+      staleHours: z.number().positive().max(24 * 30).default(24),
+      /** Earlier owner answers of the same kind, all the same, needed to decide. */
+      minMatches: z.number().int().min(2).max(20).default(2),
+      /** Least probability of the desk-triage seat for the card's class. */
+      minConfidence: z.number().min(0.5).max(1).default(0.9),
+      /** Most cards one pass looks at. */
+      maxPerPass: z.number().int().min(1).max(200).default(20),
+    }).default({}),
   }).default({}),
 }).default({})
 
@@ -3384,17 +3420,26 @@ export const daemonConfigSchema = z.object({
      *  speaks. "qwen" is Qwen Live, full duplex: it listens while it
      *  speaks and hands work to the agent in the background; `provider`
      *  still speaks everything said outside the orb (narration, calls). */
-    live: z.object({
+    live: z.preprocess(markTurnPauseSet, z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
       /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
       turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
-      /** Claude voice: a short command is written down after this much quiet
-       *  and done at once, before the normal pause (#3615). 0 = off. */
+      /** Not a setting: true when agentx.json itself has turnPauseMs, so
+       *  caption mode waits for it instead of acting sooner (#3668). */
+      turnPauseSet: z.boolean().optional(),
+      /** A short command is written down after this much quiet and done at
+       *  once, before the normal pause (#3615). On Gemini and Qwen Live short
+       *  speech then also goes to the speech-to-text job's provider. 0 = off. */
       quickPauseMs: z.number().int().min(0).max(400).default(0),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
-       *  Messages, Mail and excludedApps are never sent. Off: no picture. */
-      screen: z.boolean().default(true),
+       *  Messages, Mail and excludedApps are never sent. Off by default:
+       *  the pictures use more paid tokens (#3693). */
+      screen: z.boolean().default(false),
+      /** How hard the agent thinks when it does the work of a live talk.
+       *  Left out: low while it answers in the talk, its own default for
+       *  handed-over work. A lighter talk model always stays at low. */
+      workEffort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),
@@ -3403,7 +3448,7 @@ export const daemonConfigSchema = z.object({
         region: z.enum(QWEN_LIVE_REGIONS).default("ap-southeast-1"),
         model: z.string().min(1).max(80).default(QWEN_LIVE_DEFAULT_MODEL),
       }).default({}),
-    }).default({}),
+    })).default({}),
     /** Which provider, model and voice each voice job uses (#2859; see
      *  src/voice/providers/jobs.ts). A job left out keeps the settings
      *  above, so a node that never set these runs as before. */

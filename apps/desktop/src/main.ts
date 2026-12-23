@@ -16,7 +16,7 @@ import { orbAgentItems, type TrayActions, type TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
-import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
+import { followHub, hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { orbTextAlwaysOf } from "./orb-flow.js"
@@ -113,6 +113,7 @@ function createWindow(): BrowserWindow {
   })
   w.on("show", refreshTray)
   w.on("hide", refreshTray)
+  followHub(() => win, w) // #1000: the orb stays off the Hub's content
 
   // Other sites open in the browser; the window stays on the dashboard.
   w.webContents.setWindowOpenHandler(({ url }) => {

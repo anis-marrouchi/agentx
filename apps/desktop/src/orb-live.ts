@@ -13,7 +13,7 @@
 // on turn by turn as before.
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
-import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveEngine, type LiveStart } from "./orb-live-flow.js"
+import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveNeeds, liveText, liveTitle, liveUrlOf, type LiveEngine, type LiveStart } from "./orb-live-flow.js"
 import { chosenAgent, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
 
 /** An agent's call as a live talk, for orb-calls. */
@@ -192,7 +192,13 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     return r
   })
 
+  // Counts the page's stops: one that comes while a press still reads its
+  // settings finds no talk on the link yet, and must still keep it shut.
+  let stops = 0
+
   async function press(e: IpcMainInvokeEvent, call: CallTalk | null): Promise<LiveStart> {
+    const at = Date.now()
+    const before = stops
     o.log(call ? `orb live: call ${call.id}` : "orb live: press")
     if (!o.isOrb(e)) {
       o.log("orb live: not used (the press did not come from the orb window)")
@@ -207,24 +213,32 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       if (callTalk?.started) callOver(false)
     }
     try {
-      const w = await wanted()
-      if (!w.on) return { ok: false, note: w.note }
-      newTurn()
-      title = engineTitle
-      showView({ state: "listening", title, text: "Connecting…" })
-      // No dashboard.token on this daemon: the Hub page has none, and the
-      // daemon lets this machine open the talk without one.
-      const token = await ownerToken()
-      // An answered call talks with the calling agent, on its opener.
-      let url: string
-      if (call) url = liveUrlOf(o.daemonUrl, call.agentId, call.id)
-      else {
-        const who = await chosenAgent()
-        if (who) title = `${who.name} · ${engineTitle}`
-        url = liveUrlOf(o.daemonUrl, who?.id || "")
+      const needs = await liveNeeds({
+        wanted,
+        // No dashboard.token on this daemon: the Hub page has none, and the
+        // daemon lets this machine open the talk without one.
+        token: ownerToken,
+        // An answered call talks with the calling agent, on its opener.
+        agent: async () => (call ? null : chosenAgent()),
+        stopped: () => stops !== before,
+        opening: () => {
+          newTurn()
+          title = engineTitle
+          showView({ state: "listening", title, text: "Connecting…" })
+        },
+      })
+      if (!("token" in needs)) {
+        if (stops !== before) o.log("orb live: stopped before the talk opened")
+        return needs
       }
-      const r = await link.start(url, token)
-      if (r.ok) showView({ state: "listening", title, text: liveText(0) })
+      const who = needs.agent
+      if (who) title = `${who.name} · ${engineTitle}`
+      const url = call ? liveUrlOf(o.daemonUrl, call.agentId, call.id) : liveUrlOf(o.daemonUrl, who?.id || "")
+      const r = await link.start(url, needs.token)
+      if (r.ok) {
+        o.log(`orb live: open ${Date.now() - at} ms after the press`)
+        showView({ state: "listening", title, text: liveText(0) })
+      }
       return r
     } catch (err) {
       o.log("orb live: did not start (an error); talking turn by turn", err)
@@ -237,6 +251,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   })
   ipcMain.on("orb:live-stop", (e) => {
     if (!o.isOrb(e)) return
+    stops++
     link.stop()
     stopVoice()
     showView({ state: "idle" })

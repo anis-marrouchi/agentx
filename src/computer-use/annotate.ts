@@ -353,7 +353,8 @@ export class AnnotateOverlay implements Annotator {
       for (const id of [...this.waiting.keys()]) this.answer(id, reason)
     }
     child.on("error", (e) => gone(e.message))
-    child.on("exit", (code, signal) => gone(signal ? `signal ${signal}` : `exit ${code}`))
+    // close, not exit: stdout is read to the end first, so a drawn mark counts as shown.
+    child.on("close", (code, signal) => gone(signal ? `signal ${signal}` : `exit ${code}`))
     child.stdin.on("error", () => {})
     // {"event":"shown"|"refused","id":…}: the mark is on screen, or was not drawn.
     let pending = ""

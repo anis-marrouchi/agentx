@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { release, tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { appVerdict, bundleId, copyAppBundle, desktopSourceHash, isOurOrbApp, installedBuildInfo, orbAppPlaces, readBuildInfo, stagedBuildInfo, type DesktopBuildInfo } from './app-build'
 import { isMacOS } from '@/native/macos/platform'
-import { ORB_BUILD_ARGS, builtOrbApp } from './orb-switch'
+import { macChip } from './install'
+import { builtOrbApp, orbBuildArgs } from './orb-switch'
 
 export { bundleId }
 
@@ -25,14 +26,18 @@ export function buildOrbApp(root: string, stamp: Omit<DesktopBuildInfo, 'sourceH
   const stage = mkdtempSync(join(tmpdir(), 'agentx-orb-'))
   try {
     cpSync(join(root, 'apps/desktop'), stage, { recursive: true, filter: source => !/\/(node_modules|release|dist)(\/|$)/.test(source.slice(root.length)) })
+    const chip = macChip()
     const opts = { cwd: stage, stdio, timeout: BUILD_LIMIT_MS } as const
     execFileSync('npm', ['ci', '--no-audit', '--no-fund'], opts)
     execFileSync('npx', ['--no-install', 'tsc', '-p', 'tsconfig.json'], opts)
     const info: DesktopBuildInfo = { ...stamp, builtAt: new Date().toISOString(), sourceHash }
     writeFileSync(stagedBuildInfo(stage), JSON.stringify(info, null, 2) + '\n')
-    execFileSync('npx', ['--no-install', ...ORB_BUILD_ARGS], opts)
-    const built = builtOrbApp(stage)
+    execFileSync('npx', ['--no-install', ...orbBuildArgs(chip, release())], opts)
+    const built = builtOrbApp(stage, chip)
     if (!existsSync(built)) throw new Error(`The build left no app at ${built}.`)
+    // Electron for Apple Silicon comes signed ad hoc; the Intel one has no
+    // signature at all, and macOS ties the microphone permission to one.
+    if (chip === 'x64') execFileSync('codesign', ['--force', '--deep', '--sign', '-', built], opts)
     return { stage, built }
   } catch (e) {
     rmSync(stage, { recursive: true, force: true })

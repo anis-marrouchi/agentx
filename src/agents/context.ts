@@ -151,6 +151,8 @@ export interface ContextInput {
   ownerDecisions?: string            // from buildOwnerDecisions() — fresh sessions only
   /** Precedent cards of the areas the brief touches (#2619). Fresh sessions only. */
   precedents?: string
+  /** Where the work of this hand-off or issue really stands (src/resume, #3727). */
+  resumeBrief?: string
   /** The Rules Registry rows that fit this run (rules-registry.ts, #809).
    *  Already fitted to its own budget by the builder. */
   rulesBlock?: string
@@ -536,6 +538,18 @@ function buildLayers(input: ContextInput, config: ContextConfig): ContextLayer[]
       maxTokens: budget("owner-decisions", 1500),
       content: input.ownerDecisions,
       tags: ["owner", "decisions", "wiki"],
+    })
+  }
+
+  // 2.75 The resume brief — what was shown, merged and left open on this
+  //      piece of work, read when it starts (src/resume, #3727).
+  if (input.resumeBrief) {
+    layers.push({
+      name: "resume-brief",
+      priority: 2.75,
+      maxTokens: budget("resume-brief", 2000),
+      content: input.resumeBrief,
+      tags: ["resume", "history"],
     })
   }
 

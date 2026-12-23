@@ -4,6 +4,7 @@
 // which engine and key a talk opens with, which agent its tasks go to,
 // and the Settings › Voice test (open a session, then close it).
 
+import type { ClaudeEffort } from "../agents/process-registry"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
 import type { IncomingMessage } from "http"
@@ -26,6 +27,7 @@ import { providerKey } from "@/voice/providers/keys"
 import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
+import type { HeldVoice } from "@/daemon/held-input"
 import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
@@ -40,7 +42,7 @@ export type LiveTalk = LiveSession | ClaudeVoiceSession | CaptionSession
 export type CaptionRuns = Pick<CaptionDeps, "lesson" | "warm" | "show">
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
-export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
+export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | "work">
 
 /** A Gemini talk's hand-over as the agent's work run (#3524): its own chat,
  *  every step streamed, stopped with the talk. The whole answer comes back
@@ -252,6 +254,8 @@ export function liveSessionFactory(o: {
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   /** A short screen command done at once, with no agent run (#3410). */
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  /** Keys and mouse held on this screen (#3718), let go on "stop" and at a talk's end. */
+  held?: HeldVoice
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
   memory?: (agent: string, query: string) => string
   /** The voice's words for the agent's running hand-over (#3565). */
@@ -290,14 +294,14 @@ export function liveSessionFactory(o: {
       ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
       : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
-    // Gemini sees the front window (#3624), unless voice.live.screen is off.
-    const screenFeed = gemini && cfg.voice.live.screen !== false ? o.screenFeed : undefined
+    // Gemini sees the front window (#3624) only with voice.live.screen on (#3693).
+    const screenFeed = gemini && cfg.voice.live.screen ? o.screenFeed : undefined
     return new LiveSession(socket, {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
-      name, ...(o.records ? { records: o.records } : {}),
+      name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -313,6 +317,7 @@ export function liveSessionFactory(o: {
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
+      ...(o.instant ? sideEar(cfg, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log, gemini ? "Gemini Live" : "Qwen Live") : {}),
       ...(o.instant ? (() => {
         // One at a time, in the order said (#3612).
         const queue = new InstantQueue({ onLimit: limitLog(o.log, agent) })
@@ -364,13 +369,16 @@ export function talkModelOf(cfg: DaemonConfig): string | undefined {
   return job.provider === "claude" && job.set && job.model && job.model !== AGENT_MODEL ? job.model : undefined
 }
 
-/** How hard a Claude voice turn thinks before it speaks (#2839). */
+/** How hard a Claude voice turn thinks before it speaks (#2839), unless
+ *  voice.live.workEffort says otherwise. */
 export const CLAUDE_VOICE_EFFORT = "low"
 
 /** What claudeVoiceRuns needs from the agent registry. */
 export interface VoiceRunner {
   execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string; usage?: { inputTokens: number; cacheReadTokens: number; cacheCreateTokens: number } }>
   cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
+  /** Starts the chat's process before its first turn; returns the let-go (#3410). */
+  warmChat?(task: any): () => void
 }
 
 /**
@@ -382,6 +390,7 @@ export interface VoiceRunner {
  * the default, an open question thought for 19–22 s before its first word;
  * at low, 2.9 s at most), and a cut-in stops the turn with Claude's own
  * interrupt, so the warm process serves the next turn instead of a new one.
+ * That process starts when the talk opens (`warm`, #3410) and stays for it.
  */
 export function claudeVoiceRuns(o: {
   registry: VoiceRunner
@@ -389,23 +398,34 @@ export function claudeVoiceRuns(o: {
   /** Marks the run as the owner's turn (operatorContext). */
   owner: <T extends Record<string, unknown>>(ctx: T) => T
   isQueued: (error: string | undefined) => boolean
+  /** voice.live.workEffort, read per run so a config reload applies. */
+  workEffort?: () => ClaudeEffort | undefined
 }): ClaudeVoiceRuns {
+  // What the talk's process is started with: the same for the early start
+  // and for every turn, or the turn could not use it.
+  const start = (agent: string, opts?: { model?: string; rule?: string }) => ({
+    agentId: agent,
+    // A talk model talks and hands real work over (#2902).
+    // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
+    systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
+    // It only talks and hands over (#3410): no built-in tools, only the
+    // screen tool, and a small session, so a turn reads far less.
+    ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
+    context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
+    // A talk model only talks: it stays quick whatever the work's effort is.
+    effort: (opts?.model ? undefined : o.workEffort?.()) ?? CLAUDE_VOICE_EFFORT,
+  })
   return {
+    warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
       // Its steps as they land, for a Gemini talk's hand-over (#3476).
       const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
       const r = await o.registry.execute({
-        agentId: agent, message,
-        // A talk model talks and hands real work over (#2902).
-        // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
-        systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
-        // It only talks and hands over (#3410): no built-in tools, only the
-        // screen tool, and a small session, so a turn reads far less.
-        ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
-        context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
+        ...start(agent, opts),
+        message,
+        ownerWords: opts?.words,
         callerSignal: signal,
-        effort: CLAUDE_VOICE_EFFORT,
         keepProcessOnCancel: true,
         // The person is waiting on a live talk: its own lane, no wait for
         // the agent's other runs nor the work it handed over (#2902 step 5:
@@ -441,6 +461,7 @@ export function claudeVoiceRuns(o: {
         systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
+        ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
         ...(signal ? { callerSignal: signal } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
         started = true
@@ -573,11 +594,24 @@ export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) =>
   }
 }
 
+/** Gemini Live's or Qwen Live's own ears for short commands (#3615), with
+ *  voice.live.quickPauseMs on. Without usable ears the talk opens anyway:
+ *  commands then wait for the provider's words. */
+export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => void, engine: string): Pick<LiveSessionDeps, "ear"> {
+  const { quickPauseMs } = cfg.voice.live
+  if (!quickPauseMs) return {}
+  const ears = liveEars(cfg, keyOf, log, engine)
+  if ("refuse" in ears) { log(`[voice-live] quick pause is not used: ${ears.refuse}`); return {} }
+  const hear = hearOf(cfg)
+  return { ear: { quickPauseMs, transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe } }
+}
+
 /** Caption mode (#3668): no talking model; speech goes to the act loop and
  *  its lines to the text panel. Needs only ears and the daemon's loop. */
 function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
   log: (line: string) => void; keyOf?: KeyOf
   caption?: CaptionRuns
+  held?: HeldVoice
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }): CaptionSession | { refuse: string } {
   if (!o.caption) return { refuse: "Caption mode is not available on this daemon." }
@@ -585,10 +619,11 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   if ("refuse" in ears) return ears
   const hear = hearOf(cfg)
   return new CaptionSession(socket, {
-    agent, ...o.caption,
+    agent, ...o.caption, ...(o.held ? { held: o.held } : {}),
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
     endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
+    ...(cfg.voice.live.turnPauseSet ? { fullPause: true } : {}),
     // One at a time, in the order said (#3612), as the other engines.
     ...(o.instant ? { instant: queuedCaptionInstant(o.instant, agent, o.log) } : {}),
   })
@@ -603,6 +638,7 @@ const queuedCaptionInstant = (instant: NonNullable<CaptionDeps["instant"]>, agen
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   records?: TalkRecordStore
+  held?: HeldVoice
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
@@ -616,7 +652,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const hear = hearOf(cfg)
   const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io, transcribe,
+    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     // "Invite Nadia" said in the talk (#2979): agents of this node only.

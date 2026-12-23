@@ -57,6 +57,12 @@ export interface PersonRef {
 /** The owner's id on an install that lists no owner. */
 export const IMPLICIT_OWNER = "owner"
 
+/** The ids an owner's turns are stored under. */
+export function ownerIds(people: readonly Person[]): string[] {
+  const listed = people.filter((p) => p.role === "owner").map((p) => p.id)
+  return listed.length ? listed : [IMPLICIT_OWNER]
+}
+
 /** The name shown for a stored person id: the listed name, "Owner" for the
  *  built-in owner, else the id (a person removed from the list since). */
 export function personName(people: Person[], id: string): string {

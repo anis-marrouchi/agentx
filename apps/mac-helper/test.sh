@@ -3,6 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out="$(mktemp -d)/capture-tests"
-swiftc -O -o "$out" Sources/AgentXHelper/Watch.swift Sources/AgentXHelper/Ring.swift Sources/AgentXHelper/ClickGuard.swift Sources/AgentXHelper/Target.swift Sources/AgentXHelper/StopRule.swift Sources/AgentXHelper/Burst.swift Sources/AgentXHelper/PrivateApps.swift Sources/AgentXHelper/HandPose.swift Tests/Capture/main.swift \
+swiftc -O -o "$out" Sources/AgentXHelper/Watch.swift Sources/AgentXHelper/Ring.swift Sources/AgentXHelper/ClickGuard.swift Sources/AgentXHelper/Target.swift Sources/AgentXHelper/StopRule.swift Sources/AgentXHelper/Burst.swift Sources/AgentXHelper/PrivateApps.swift Sources/AgentXHelper/HandPose.swift Sources/AgentXHelper/Held.swift Sources/AgentXHelper/KeyLayout.swift Tests/Capture/main.swift \
   -target arm64-apple-macosx14.0
 "$out"

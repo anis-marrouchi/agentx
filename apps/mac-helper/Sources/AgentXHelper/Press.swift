@@ -257,17 +257,66 @@ enum Press {
         return ["ok": true, "scrolled": true]
     }
 
+    /// The wheel of a `glide` still turning after its answer.
+    private static let gliding = DispatchGroup()
+
+    /// The voice's scroll of the front window (#3633), in one call: the
+    /// pointer to its middle (--lower: lower in the same column), then the
+    /// wheel. Answers when the window first moves, not when the glide ends,
+    /// and says `changed` false when nothing moved within --settle. Only
+    /// that window is watched, so the orb moving on top of it is no scroll.
+    static func glide(_ a: Argv) throws -> [String: Any] {
+        let dx = Int32(a.flag("dx") ?? "0") ?? 0, dy = Int32(a.flag("dy") ?? "0") ?? 0
+        guard let win = Target.resolve(), let element = win.window, let frame = Target.frame(element) else {
+            throw Refusal(message: "no window in front to scroll")
+        }
+        let id = Target.number(pid: win.app.processIdentifier, frame: frame)
+        Pointer.move(x: frame.minX, y: frame.minY, width: frame.width,
+                     height: a.has("lower") ? frame.height * 1.5 : frame.height, instant: true)
+        let sample = { Vision.quickGrid(frame, window: id) }
+        let first = sample()
+        DispatchQueue.global(qos: .userInteractive).async(group: gliding) { Typer.scroll(dx: dx, dy: dy) }
+        // No Screen Recording: scrolled, and not known whether it moved.
+        guard first != nil else { return ["ok": true, "scrolled": true, "changed": NSNull()] }
+        let changed = watch(settle: Double(a.flag("settle") ?? "") ?? 1.2, first: first, sample: sample)
+        return ["ok": true, "scrolled": true, "changed": changed as Any]
+    }
+
+    /// The app in front, and with --skip the app of the first window that
+    /// is not that one's (the app behind AgentX's orb, #3476).
+    static func front(_ a: Argv) throws -> [String: Any] {
+        guard let app = NSWorkspace.shared.frontmostApplication?.localizedName else { throw Refusal(message: "no app in front") }
+        var reply: [String: Any] = ["ok": true, "app": app]
+        if let skip = a.flag("skip") { reply["behind"] = Target.behind(Target.onScreen(), skip: skip) ?? "" }
+        return reply
+    }
+
     /// The resident helper (#3626): one process for every key, click and
     /// point. A line in, {"id", "argv"}; a line out, the verb's own answer
     /// with the same id. Started fresh, a helper spends ~0.8 s per checked
     /// key on its first chip and fixed waits; warm, the press is the cost.
-    /// Leaves when stdin closes, its parent goes, or after `idle` seconds.
+    /// Leaves when stdin closes, its parent goes, or after `idle` seconds,
+    /// and lets go of everything held first (#3718).
     static func serve(parent: pid_t?, idle: TimeInterval) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        HeldInput.leaveOnSignals()
         var last = Date()
         let out = FileHandle.standardOutput
         let write = DispatchQueue(label: "tn.acme.agentx.serve.out")
+        func say(_ line: [String: Any]) {
+            let d = (try? JSONSerialization.data(withJSONObject: line)) ?? Data()
+            write.sync { try? out.write(contentsOf: d + Data([0x0A])) }
+        }
+        func answer(_ reply: [String: Any], _ id: Any) {
+            var reply = reply
+            reply["id"] = id
+            say(reply)
+        }
+        HeldInput.onLetGo = { say(["event": "released", "why": $0]) }
+        // Verbs run here, one at a time and in order. The reader stays free,
+        // so a stop never waits behind the verb that is running.
+        let verbs = DispatchQueue(label: "tn.acme.agentx.serve.verbs", qos: .userInteractive)
         DispatchQueue(label: "tn.acme.agentx.serve.stdin", qos: .userInteractive).async {
             while let line = readLine(strippingNewline: true) {
                 guard let data = line.data(using: .utf8),
@@ -275,35 +324,47 @@ enum Press {
                 let id = obj["id"] ?? NSNull()
                 let argv = Argv(list: (obj["argv"] as? [String]) ?? [])
                 DispatchQueue.main.async { last = Date() }
-                var reply: [String: Any]
-                do {
-                    switch argv.list.first ?? "" {
-                    case "key": reply = try key(argv, resident: true)
-                    case "click": reply = try click(argv, resident: true)
-                    case "point": reply = try point(argv, resident: true)
-                    case "window": reply = try Window.run(argv)
-                    case "read": reply = try read(argv)
-                    case "press": reply = try press(argv, resident: true)
-                    case "scroll": reply = try scroll(argv, resident: true)
-                    case "ping": reply = ["ok": true]
-                    default: throw Refusal(message: "serve answers key, click, press, point, window, read and scroll; run \"\(argv.list.first ?? "")\" on its own")
-                    }
-                } catch let r as Refusal {
-                    reply = ["ok": false, "error": r.message]
-                } catch {
-                    reply = ["ok": false, "error": "\(error)"]
-                }
-                reply["id"] = id
-                let d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
-                write.sync { out.write(d + Data([0x0A])) }
+                if HeldInput.isStop(argv) { answer(HeldInput.stop(argv), id); continue }
+                let asOf = HeldInput.held.stops
+                verbs.async { answer(run(argv, asOf: asOf), id) }
             }
-            DispatchQueue.main.async { exit(0) }
+            // The daemon is gone: let go now, finish what was read, leave.
+            HeldInput.held.releaseAll()
+            verbs.async { HeldInput.leave() }
         }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             let orphaned = getppid() == 1 || (parent.map { kill($0, 0) != 0 && errno == ESRCH } ?? false)
-            if orphaned || (idle > 0 && Date().timeIntervalSince(last) > idle) { exit(0) }
+            if orphaned || (idle > 0 && Date().timeIntervalSince(last) > idle) { HeldInput.leave() }
         }
-        write.sync { out.write(Data(#"{"event":"ready"}"#.utf8) + Data([0x0A])) }
+        say(["event": "ready"])
         app.run()
+    }
+
+    /// One line of `serve`.
+    private static func run(_ argv: Argv, asOf: Int) -> [String: Any] {
+        // The wheel goes where the pointer is: nothing else acts
+        // before the last glide is over (at most ~160 ms).
+        if argv.list.first != "front" { gliding.wait() }
+        do {
+            switch argv.list.first ?? "" {
+            case "key": return try key(argv, resident: true)
+            case "click": return try click(argv, resident: true)
+            case "point": return try point(argv, resident: true)
+            case "window": return try Window.run(argv)
+            case "read": return try read(argv)
+            case "press": return try press(argv, resident: true)
+            case "scroll": return try scroll(argv, resident: true)
+            case "glide": return try glide(argv)
+            case "front": return try front(argv)
+            case "held": return try HeldInput.act(argv, asOf: asOf)
+            case "ping": return ["ok": true]
+            default: throw Refusal(message: "serve answers key, click, press, point, window, read, scroll, glide, front and held; run \"\(argv.list.first ?? "")\" on its own")
+            }
+        } catch {
+            // Something went wrong while input is held (#3718): let go. Not
+            // for a plain "nothing there" from a verb that only looks.
+            if argv.list.first == "held" { HeldInput.held.releaseAll() }
+            return ["ok": false, "error": (error as? Refusal)?.message ?? "\(error)"]
+        }
     }
 }

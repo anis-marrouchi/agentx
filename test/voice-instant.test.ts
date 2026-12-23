@@ -21,6 +21,20 @@ describe("instantCommand (#3382)", () => {
     ["new tab", { kind: "key", keys: "cmd+t" }],
     ["refresh the page", { kind: "key", keys: "cmd+r" }],
     ["zoom in", { kind: "key", keys: "cmd+=" }],
+    // #3597, live-aa1894bc: these ran as whole agent tasks.
+    ["Zoom into this.", { kind: "key", keys: "cmd+=" }],
+    ["Okay, let's give it a try. Zoom in.", { kind: "key", keys: "cmd+=" }],
+    ["do a zoom in to the current page", { kind: "key", keys: "cmd+=" }],
+    ["zoom out of this page", { kind: "key", keys: "cmd+-" }],
+    ["Reset the zoom.", { kind: "key", keys: "cmd+0" }],
+    ["Okay, just zoom, reset the zoom.", { kind: "key", keys: "cmd+0" }],
+    ["back to normal size", { kind: "key", keys: "cmd+0" }],
+    ["réinitialise le zoom", { kind: "key", keys: "cmd+0" }],
+    ["First tab.", { kind: "key", keys: "cmd+1" }],
+    ["go to the first tab", { kind: "key", keys: "cmd+1" }],
+    ["Okay, switch tab to the very first one.", { kind: "key", keys: "cmd+1" }],
+    ["Switch tab to the very first one, Google Analytics.", { kind: "key", keys: "cmd+1" }],
+    ["premier onglet", { kind: "key", keys: "cmd+1" }],
     ["press left", { kind: "key", keys: "left" }],
     ["Press the up arrow key.", { kind: "key", keys: "up" }],
     ["swipe down", { kind: "key", keys: "down" }],
@@ -76,6 +90,10 @@ describe("instantCommand (#3382)", () => {
     ["press Sign in", { kind: "click", target: "sign in" }],
     ["clique sur Envoyer", { kind: "click", target: "envoyer" }],
     // #3597: page steps, maximize, keys by name, editing.
+    ["Keep scrolling.", { kind: "scroll", text: "down 8" }],
+    ["keep on scrolling down", { kind: "scroll", text: "down 8" }],
+    ["continue scrolling up please", { kind: "scroll", text: "up 8" }],
+    ["continue à défiler", { kind: "scroll", text: "down 8" }],
     ["scroll down slowly", { kind: "scroll", text: "down 3" }],
     ["Scroll up a bit, please.", { kind: "scroll", text: "up 3" }],
     ["scroll down a page", { kind: "scroll", text: "down 25" }],
@@ -124,6 +142,14 @@ describe("instantCommand (#3382)", () => {
     "press command delete",
     "copy the file to my desktop",
     "Select all, copy.",
+    "zoom in on the chart",
+    "zoom in, then reset the zoom",
+    "zoom",
+    "reset the password",
+    "let's give it a try",
+    "close the first tab",
+    "first tab, please summarize it",
+    "open the first tab and read it to me",
     "click the second link and then scroll down",
     // #3476: clauses of different commands, or an app that is not installed.
     "scroll down, click Buy",
@@ -311,6 +337,17 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(await on.h.instant("a", { kind: "key", keys: "cmd+q", what: "quit" })).toBeNull()
     expect(await on.h.instant("a", { kind: "key", keys: "cmd+w", what: "close" })).toBeNull()
     expect(on.done).toEqual([])
+  })
+
+  it("a spoken send shortcut is not pressed at once; harmless keys are (#3714)", async () => {
+    const on = await host(true, "Mail")
+    const say = (words: string) => on.h.instant("a", instantCommand(words, () => null) as any)
+    expect(await say("press command shift D")).toBeNull()
+    expect(await say("press shift command D")).toBeNull()
+    expect(on.done).toEqual([])
+    expect(await say("press command shift 4")).toMatchObject({ error: null })
+    expect(await say("press left")).toMatchObject({ error: null })
+    expect(on.done).toEqual(["key cmd+shift+4", "key left"])
   })
 
   it("sizes and closes an up text panel for any agent, zoom words included (#3415)", async () => {

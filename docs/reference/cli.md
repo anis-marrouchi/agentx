@@ -16,7 +16,7 @@ The npm package is `agentix-cli`; the executable is `agentx`. Run `agentx <comma
 | Leads, opt-outs and competitor watch for the sales team | `agentx sales leads`, `agentx sales opt-out <name>`, `agentx sales watch` ([sales](../jobs/sales.md)) |
 | Attach an editor session | `agentx attach <agent>` |
 | Open terminal UI | `agentx tui` |
-| Inspect usage | `agentx usage today`, `agentx usage plan`, `agentx usage report`, `agentx usage surfaces` ([understand costs](../help/costs.md)) |
+| Inspect usage | `agentx usage today`, `agentx usage plan`, `agentx usage report`, `agentx usage surfaces`, `agentx usage side-calls` ([understand costs](../help/costs.md)) |
 | Validate configuration | `agentx config check` |
 | Create a starter `agentx.json` without the browser | `agentx init` |
 | Issue API tokens for peers and integrations | `agentx token create`, `agentx token list`, `agentx token revoke` |
@@ -81,7 +81,9 @@ agentx desktop stop
 agentx desktop start
 ```
 
-`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. It needs macOS 12.3 or newer (Apple Silicon or Intel) and Apple's command-line tools, and builds for this Mac's chip only. On an Intel Mac, speech to text uses ElevenLabs or the on-device Parakeet model. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
+`install` builds and installs both native apps and sets up login startup. `--dry-run` shows its plan without changes. It needs macOS 12.3 or newer (Apple Silicon or Intel) and Apple's command-line tools, and builds for this Mac's chip only. On an Intel Mac, speech to text uses ElevenLabs or, on macOS 14 or newer, the on-device Parakeet model. [Desktop setup](../dashboard/voice.md) covers speech and permissions.
+
+`agentx desktop orb` replaces the AgentX Voice pill with the desktop app and its orb. It needs macOS 14 or newer on Apple Silicon, or macOS 12.3 or newer on an Intel Mac. `--dry-run` shows its plan, `--undo` goes back. See [Switch a Mac to the orb](../guides/desktop-app.md#switch-a-mac-from-agentx-voice-to-the-orb).
 
 ## Daemon and configuration
 

@@ -2,9 +2,10 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { resolve } from "path"
 import { recordAnswered } from "./answered"
 import { answerLines, buildChoices, draftFor, isNoChoice, resolveAnswer, type CardChoices } from "./choices"
-import { cronGoalLines, isRetroOrigin, numberLines, sourceConsentLines, originLines, RETRO_NONE, retroApproved, retroCheckLines, retroLines, type CardOrigin } from "./origin"
+import { cronGoalLines, isRetroOrigin, numberLines, sourceConsentLines, originLines, publishStopLines, RETRO_NONE, retroApproved, retroCheckLines, retroLines, type CardOrigin } from "./origin"
 import { cardRuleBreak, FOLLOWUP_KINDS, followupBudgetRefusal, plainCardBreak, type FollowupKind } from "./screen-gate"
 import { countPlainRefusal } from "./plain-count"
+import { parseVersion, type VersionRef } from "@/precedents/version-ref"
 import { logger } from "@/utils/logger"
 
 // --- Decision cards: what an agent asks the operator ---
@@ -102,6 +103,9 @@ export interface DecisionCard extends CardChoices {
   decision?: CardDecision
   /** The one client a "client" card is about. */
   client?: string
+  /** The exact version of the work the question is about (#3727): the
+   *  answer is recorded on it (precedents/card-versions.ts). */
+  version?: VersionRef
 }
 
 export type CardDecision = "client" | "internal"
@@ -260,6 +264,7 @@ export interface CardInput {
   followup?: unknown
   decision?: unknown
   client?: unknown
+  version?: unknown
 }
 
 /** A card carries one decision (#3275): one client, never a list. */
@@ -283,6 +288,17 @@ function decisionFields(input: CardInput): { ok: true; value: { decision?: CardD
   if (client.length > CARD_LIMITS.client) return { ok: false, error: `client is longer than ${CARD_LIMITS.client} characters` }
   if (MANY_CLIENTS.test(client)) return { ok: false, error: `client "${client}" looks like more than one client: a card carries one decision, so raise one card per client` }
   return { ok: true, value: { decision: "client", client } }
+}
+
+/** The version a yes would approve. Only the owner's own yes or no counts
+ *  for one, so not a standing approval, and not a pick between answers. */
+function versionField(input: CardInput): { ok: true; value: { version?: VersionRef } } | { ok: false; error: string } {
+  if (input.version === undefined || input.version === null) return { ok: true, value: {} }
+  const named = parseVersion(input.version)
+  if (!named.ok) return { ok: false, error: `version: ${named.error}` }
+  if (Array.isArray(input.choices) && input.choices.length) return { ok: false, error: "a card that names a version asks yes or no: leave choices out, or raise one card per version" }
+  if (oneLine(input.decision).toLowerCase() === "internal") return { ok: false, error: "a card that names a version needs the owner's own answer: leave decision \"internal\" out" }
+  return { ok: true, value: { version: named.value } }
 }
 
 /** Validate what an agent sent and build a pending card. Never saves. */
@@ -321,7 +337,9 @@ export function buildCard(
   }
   const expiry = resolveExpiry(input.expires, now, settings)
   if (!expiry.ok) return expiry
-  const source = oneLine(input.source)
+  const versioned = versionField(input)
+  if (!versioned.ok) return versioned
+  const source = oneLine(input.source) || (versioned.value.version?.link ?? "")
   if (source.length > CARD_LIMITS.source) return { ok: false, error: `source is longer than ${CARD_LIMITS.source} characters` }
   if (source && /^[a-z][a-z0-9+.-]*:/i.test(source) && !/^https?:\/\//i.test(source)) {
     return { ok: false, error: "source must be an http(s) link or a plain reference" }
@@ -359,6 +377,7 @@ export function buildCard(
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(followup ? { followup: followup as FollowupKind } : {}),
       ...decided.value,
+      ...versioned.value,
       ...(opts.popupOnly ? { popup_only: true as const } : {}),
       status: "pending",
     },
@@ -608,6 +627,7 @@ export function verdictMessage(card: DecisionCard): string {
   if (card.origin?.kind === "reminder") lines.push(...originLines(card.origin, card.status === "decided" && card.verdict === "yes"))
   if (card.origin?.kind === "number") lines.push(...numberLines(card.origin, card))
   if (card.origin?.kind === "source-consent") lines.push(...sourceConsentLines(card.origin, card))
+  if (card.origin?.kind === "publish-stop") lines.push(...publishStopLines(card.origin, card))
   if (retro || check) {
     // Compare ignoring whitespace so a dashboard that only reflows the draft
     // does not resend the whole draft as the operator's note.

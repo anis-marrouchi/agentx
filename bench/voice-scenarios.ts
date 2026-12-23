@@ -28,7 +28,10 @@
  *   pnpm voice:bench --soak 300 --audio    # Agent voice on recorded audio + Whisper
  *   pnpm voice:bench --engines claude --json
  *   pnpm voice:bench --engines claude --quick-pause 150   # voice.live.quickPauseMs (#3615)
- *   pnpm voice:bench --parity              # one row per #3457 parity item instead of the seven
+ *   pnpm voice:bench --engines gemini --words-ms 950 --quick-pause 150
+ *                                         # from the last microphone sound: the provider's words come
+ *                                         # --words-ms later, the side ear (#3615) after --stt-ms
+ *   pnpm voice:bench --parity             # one row per #3457 parity item instead of the seven
  *   pnpm voice:bench --hold              # how long an aborted turn holds Whisper
  */
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
@@ -244,7 +247,31 @@ interface Driver {
   listeners(): number
 }
 
-interface ClaudeOpts { sttMs: number; /** voice.live.quickPauseMs (#3615). */ quickPauseMs?: number; worker?: WhisperWorker | null; audioDir?: string; onAbort?: () => void }
+/** A microphone: a frame goes out every 20 ms of wall time, speech or quiet.
+ *  `play` resolves as the last frame of speech goes out. */
+function openMic(orb: Orb) {
+  const out: Array<{ frame: Buffer; last?: () => void }> = []
+  const quietFrame = Buffer.alloc(FRAME_BYTES)
+  let on = true
+  const t0 = Date.now()
+  let sent = 0
+  void (async () => {
+    while (on) {
+      const next = out.shift()
+      orb.mic(next?.frame ?? quietFrame)
+      next?.last?.()
+      sent++
+      await sleep(Math.max(0, t0 + sent * FRAME_MS - Date.now()))
+    }
+  })()
+  return {
+    play: (frames: Buffer[]) => new Promise<void>((resolve) => frames.forEach((frame, i) => out.push(i === frames.length - 1 ? { frame, last: resolve } : { frame }))),
+    quiet: async (ms: number) => { while (out.length) await sleep(FRAME_MS); await sleep(ms) },
+    stop: () => { on = false },
+  }
+}
+
+interface ClaudeOpts { /** Gemini and Qwen: the provider's delay before its words, with microphone audio; absent: words only. */ wordsMs?: number; sttMs: number; /** voice.live.quickPauseMs (#3615). */ quickPauseMs?: number; worker?: WhisperWorker | null; audioDir?: string; onAbort?: () => void }
 
 async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
   const screen = new Screen()
@@ -279,22 +306,7 @@ async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
   }
   const s = new ClaudeVoiceSession(orb, deps)
   await s.start()
-  // Frames go out every 20 ms of wall time, speech or quiet, as a microphone's do.
-  const out: Array<{ frame: Buffer; last?: () => void }> = []
-  const quietFrame = Buffer.alloc(FRAME_BYTES)
-  let on = true
-  const t0 = Date.now()
-  let sent = 0
-  const pump = (async () => {
-    while (on) {
-      const next = out.shift()
-      orb.mic(next?.frame ?? quietFrame)
-      next?.last?.()
-      sent++
-      await sleep(Math.max(0, t0 + sent * FRAME_MS - Date.now()))
-    }
-  })()
-  const quiet = async (ms: number) => { while (out.length) await sleep(FRAME_MS); await sleep(ms) }
+  const { play, quiet, stop: micOff } = openMic(orb)
   return {
     engine: "claude",
     screen,
@@ -306,12 +318,11 @@ async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
         frames = clips.get(line) ?? recorded(line, o.audioDir)
         clips.set(line, frames)
       } else frames = toneFrames(id)
-      return new Promise<Said>((resolve) => {
-        frames.forEach((frame, i) => out.push(i === frames.length - 1 ? { frame, last: () => resolve(screen.heard(id, line, Date.now())) } : { frame }))
-      })
+      await play(frames)
+      return screen.heard(id, line, Date.now())
     },
     quiet,
-    stop() { on = false; void pump; s.stop("close_requested"); rmSync(dir, { recursive: true, force: true }) },
+    stop() { micOff(); s.stop("close_requested"); rmSync(dir, { recursive: true, force: true }) },
     sizes: () => ({ ...sizesOf(s), "bench lines": 0 }),
     listeners: () => orb.listeners,
   }
@@ -343,7 +354,8 @@ class FakeProvider implements WsLike {
   }
 }
 
-async function liveDriver(engine: "gemini" | "qwen"): Promise<Driver> {
+async function liveDriver(engine: "gemini" | "qwen", o: ClaudeOpts): Promise<Driver> {
+  const lines: string[] = []
   const screen = new Screen()
   const orb = new Orb()
   let ws!: FakeProvider
@@ -358,9 +370,16 @@ async function liveDriver(engine: "gemini" | "qwen"): Promise<Driver> {
     ask: async (_a, m) => { screen.agentTook(m); return "Done." },
     instant: async (words) => { const r = await screen.instant(words); return r ? (r.error ? null : `Done: ${r.what}.`) : null },
     instantQueue: screen.queue,
+    ...(o.wordsMs !== undefined && o.quickPauseMs ? {
+      ear: {
+        quickPauseMs: o.quickPauseMs,
+        transcribe: async (wav: Buffer) => { await sleep(o.sttMs); return linesIn(wav).map((i) => lines[i] ?? "").join(" ") },
+      },
+    } : {}),
     ws: () => (ws = new FakeProvider(engine)),
   })
   if (!(await s.start())) throw new Error(`${engine}: the bench talk did not open`)
+  const mic = o.wordsMs === undefined ? null : openMic(orb)
   return {
     engine,
     screen,
@@ -368,12 +387,19 @@ async function liveDriver(engine: "gemini" | "qwen"): Promise<Driver> {
       // Words come as deltas; a later line starts with a space.
       const text = first ? line : ` ${line}`
       first = false
+      if (mic) {
+        const id = lines.push(line) - 1
+        await mic.play(toneFrames(id))
+        const said = screen.heard(id, line, Date.now())
+        setTimeout(() => { if (ws.readyState === 1) ws.words(text) }, o.wordsMs)
+        return said
+      }
       const id = screen.pending.length
       ws.words(text)
       return screen.heard(id, line, Date.now())
     },
-    quiet: (ms) => sleep(ms),
-    stop() { s.stop("close_requested") },
+    quiet: (ms) => mic ? mic.quiet(ms) : sleep(ms),
+    stop() { mic?.stop(); s.stop("close_requested") },
     sizes: () => sizesOf(s),
     listeners: () => orb.listeners,
   }
@@ -392,7 +418,7 @@ export function sizesOf(o: object, prefix = "", depth = 0): Record<string, numbe
 }
 
 export async function driver(engine: Engine, o: ClaudeOpts = { sttMs: 150 }): Promise<Driver> {
-  return engine === "claude" ? claudeDriver(o) : liveDriver(engine)
+  return engine === "claude" ? claudeDriver(o) : liveDriver(engine, o)
 }
 
 /** Time to let the last line's action finish before the talk ends. */
@@ -532,6 +558,7 @@ async function main(): Promise<void> {
   const runs = Number(opt("--runs") ?? 3)
   const sttMs = Number(opt("--stt-ms") ?? 150)
   const quickPauseMs = Number(opt("--quick-pause") ?? 0)
+  const wordsMs = opt("--words-ms") === undefined ? undefined : Number(opt("--words-ms"))
   const soakN = Number(opt("--soak") ?? 0)
   const engines = (opt("--engines")?.split(",") ?? ENGINES) as Engine[]
   const json = args.includes("--json")
@@ -541,7 +568,7 @@ async function main(): Promise<void> {
   const real = audio || args.includes("--hold") ? realWorker(model) : null
   if ((audio || args.includes("--hold")) && !real) { console.error("No mlx-whisper script or ffmpeg here: --audio and --hold need them."); process.exit(2) }
   const dir = mkdtempSync(join(tmpdir(), "voice-bench-audio-"))
-  const claudeOpts: ClaudeOpts = real && audio ? { sttMs: 0, quickPauseMs, worker: real, audioDir: dir } : { sttMs, quickPauseMs }
+  const claudeOpts: ClaudeOpts = real && audio ? { sttMs: 0, quickPauseMs, worker: real, audioDir: dir } : { sttMs, quickPauseMs, wordsMs }
   if (real) { const t = Date.now(); await real.start(); log(`Whisper ${model} loaded in ${Date.now() - t} ms`) }
   try {
     if (args.includes("--hold") && real) {

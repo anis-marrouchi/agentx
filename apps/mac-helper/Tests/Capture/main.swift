@@ -1,3 +1,5 @@
+import Carbon
+import CoreGraphics
 import Foundation
 
 // Wait-for-change, wait-for-stable and the in-memory ring, on a fake clock:
@@ -226,6 +228,10 @@ do {
           "skips an untitled orb by its frame")
     check(Target.underOrb([orb, menuBar], orbFrame: orbFrame) == nil,
           "nothing under the orb gives nil, not the orb")
+    // #3633: the app a window command acts on when AgentX is in front.
+    check(Target.behind([menuBar, orb, agentx, tooltip, chrome], skip: "AgentX") == "Google Chrome",
+          "the app behind AgentX is the first normal window of another app")
+    check(Target.behind([orb, agentx, tooltip], skip: "AgentX") == nil, "a tooltip is no app behind")
 }
 
 // #3382: Esc twice or the person's hand on the mouse stops the agent.
@@ -275,6 +281,27 @@ do {
     for _ in 0..<10 { Burst.wait(0.025) }
     let took = Date().timeIntervalSince(t0)
     check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
+}
+
+// Typing: the pace, and whole characters whatever the script or layout.
+do {
+    check(TypePace.wpm(nil) == TypePace.task && TypePace.wpm("fast") == TypePace.task && TypePace.wpm("nan") == TypePace.task,
+          "no number: the task pace")
+    check(TypePace.wpm("260") == 260, "a lesson keeps its own pace")
+    check(TypePace.wpm("0") == 60 && TypePace.wpm("-5") == 60 && TypePace.wpm("99999") == 2400, "kept within limits")
+
+    let text = "Écris à Zoë, ça va ? \u{0645}\u{064E}\u{0631}\u{062D}\u{0628}\u{0627} ß ñ e\u{0301} 👩‍💻 €"
+    check(text.flatMap(TypePace.units) == Array(text.utf16), "every unit is sent, in order")
+    check(TypePace.units("e\u{0301}").count == 2, "an accent stays with its letter")
+    check(TypePace.units("\u{0645}\u{064E}").count == 2, "a vowel sign stays with its letter")
+
+    let line = String(repeating: "type this ", count: 10)
+    func seconds(_ wpm: Double, _ jitter: Double) -> Double {
+        line.reduce(0) { $0 + TypePace.delay(after: $1, wpm: wpm, jitter: jitter) }
+    }
+    check(seconds(TypePace.task, 1.05) < 1.3, "100 characters are asked for in under 1.3 s")
+    check(seconds(TypePace.task, TypePace.jitter.lowerBound) > 0.6, "still key by key, not a paste")
+    check(TypePace.delay(after: " ", wpm: 1200, jitter: 1) > TypePace.delay(after: "a", wpm: 1200, jitter: 1), "longer after a space")
 }
 
 // Private apps (#3458): the stream refuses them, the same rule as the daemon.
@@ -333,6 +360,109 @@ do {
     partial["ringTip"] = nil
     check(HandPose.read(partial).move == .unsure, "a hand with a joint missing is unsure")
     check(HandPose.read([:]).move == .unsure, "no hand is unsure")
+}
+
+// Held keys, buttons and steering (#3718). Events go to a list: nothing is
+// pressed and no pointer moves.
+final class Hands {
+    var t: TimeInterval = 100
+    var front: pid_t = 7
+    var log: [String] = []
+    var moved = (x: 0.0, y: 0.0)
+    lazy var held = Held(
+        post: { [unowned self] i, down, mods, _ in log.append("\(down ? "down" : "up") \(i.name)\(mods.isEmpty ? "" : " [\(mods.joined(separator: "+"))]")\(i.pid.map { " @\($0)" } ?? "")") },
+        move: { [unowned self] _, dx, dy, button, _ in moved.x += dx; moved.y += dy; if let button { log.append("drag \(button)") } },
+        front: { [unowned self] in front }, now: { [unowned self] in t })
+    var said: [String] = []
+    func run(_ seconds: TimeInterval) { for _ in 0..<Int((seconds / 0.008).rounded()) { t += 0.008; if let why = held.tick() { said.append(why) } } }
+    func take() -> [String] { defer { log = [] }; return log }
+}
+
+do {
+    let h = Hands()
+    check(h.held.down([.key("w", pid: 7), .key("Option", pid: 7)], asOf: h.held.stops), "two keys go down")
+    check(h.held.down([.button("right")], asOf: h.held.stops), "a mouse button beside them")
+    check(h.take() == ["down w @7", "down alt [alt] @7", "down right [alt]"], "all three are down at once: \(h.log)")
+    check(h.held.down([.key("w", pid: 7)], asOf: h.held.stops) && h.take() == [], "a key already down is not pressed again")
+    h.held.up([.key("w")])
+    check(h.take() == ["up w [alt] @7"] && h.held.names == ["alt", "right"], "one key comes up, in its own app; the rest stay")
+    check(h.held.releaseAll() == ["alt", "right"] && h.take() == ["up right [alt]", "up alt @7"], "stop lets go of all, last down first")
+    check(!h.held.active && h.held.releaseAll() == [] && h.take() == [], "a second stop does nothing")
+}
+
+do {
+    let h = Hands()
+    check(h.held.steer(dx: 300, dy: 0, asOf: h.held.stops), "steer right")
+    h.run(1)
+    check(abs(h.moved.x - 300) <= 3 && h.moved.y == 0, "300 points a second for one second: \(h.moved)")
+    h.moved = (0, 0)
+    check(h.held.steer(dx: -50, dy: 100, asOf: h.held.stops), "changed while it moves")
+    h.run(1)
+    check(abs(h.moved.x + 50) <= 3 && abs(h.moved.y - 100) <= 3, "the new speed and direction: \(h.moved)")
+    h.held.releaseAll(); h.moved = (0, 0); h.run(1)
+    check(h.moved == (0, 0), "nothing moves after a stop")
+    _ = h.held.steer(dx: 90_000, dy: 0, asOf: h.held.stops); h.run(1)
+    check(h.moved.x <= Held.maxSpeed + 40, "speed has a limit: \(h.moved)")
+}
+
+do {
+    // A command read before the stop and run after it presses nothing.
+    let h = Hands()
+    let before = h.held.stops
+    h.held.releaseAll()
+    check(!h.held.down([.key("w")], asOf: before) && !h.held.steer(dx: 9, dy: 9, asOf: before)
+          && !h.held.step(to: .zero, from: .zero, asOf: before) && h.take() == [], "a late command is refused")
+    // The process is leaving.
+    _ = h.held.down([.key("w")], asOf: h.held.stops); h.held.close()
+    check(h.take() == ["down w", "up w"], "leaving lets go")
+    check(!h.held.down([.key("w")], asOf: h.held.stops) && h.take() == [], "nothing goes down while leaving")
+}
+
+do {
+    let h = Hands()
+    _ = h.held.down([.key("w"), .button("left")], asOf: h.held.stops); _ = h.take()
+    h.run(14); check(h.held.active, "still held within the limit")
+    _ = h.held.steer(dx: 0, dy: 0, asOf: h.held.stops)
+    h.run(14); check(h.held.active, "a new command starts the limit again")
+    h.run(1.1); check(h.take() == ["up left", "up w"], "let go at the limit by itself")
+    _ = h.held.down([.key("w")], asOf: h.held.stops); _ = h.take()
+    h.front = 8; h.run(0.1)
+    check(h.take() == ["up w"], "another app in front: let go")
+    check(h.said == ["the time limit", "another app came to the front"], "each is told to the daemon, once: \(h.said)")
+    check(h.held.releaseAll(also: [.key("d"), .button("left")]) == ["d", "left"] && h.take() == ["up left", "up d"],
+          "what an earlier helper left down comes up too")
+}
+
+do {
+    // Shortcuts on real layouts (#3752); every Mac has these installed.
+    func layout(_ id: String) -> [KeyLayout] {
+        let want = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(id)"] as CFDictionary
+        let found = TISCreateInputSourceList(want, true)?.takeRetainedValue() as? [TISInputSource]
+        return [KeyLayout(found?.first)].compactMap { $0 }
+    }
+    let us = layout("US"), french = layout("French"), arabic = layout("Arabic")
+    check(us.count == 1 && french.count == 1 && arabic.count == 1, "the layouts are there")
+    func hits(_ name: Character, _ mods: CGEventFlags, _ on: [KeyLayout], _ code: CGKeyCode, _ all: CGEventFlags, line: Int = #line) {
+        let k = KeyLayout.press(name, mods: mods, in: on)
+        check(k?.code == code && k?.mods == all, "\(name): \(String(describing: k))", line: line)
+    }
+    let cmd = CGEventFlags.maskCommand, shift = CGEventFlags.maskShift
+    for (name, onUS, onFrench) in [("z", 6, 13), ("a", 0, 12), ("w", 13, 6), ("q", 12, 0), ("=", 24, 44), ("-", 27, 24)] as [(Character, CGKeyCode, CGKeyCode)] {
+        hits(name, cmd, us, onUS, cmd)
+        hits(name, cmd, french, onFrench, cmd)
+        hits(name, cmd, arabic + us, onUS, cmd)
+    }
+    hits("+", cmd, us, 24, [cmd, shift])
+    hits("+", cmd, french, 44, [cmd, shift])
+    hits("1", cmd, french, 18, cmd)
+    hits("1", [], french, 18, shift)
+    hits("a", [], arabic + us, 0, [])
+    check(KeyLayout.press("漢", mods: [], in: french) == nil, "a character no key has is refused, not guessed")
+    var codes: [UInt16?] = []
+    let held = Held(post: { i, _, _, _ in codes.append(i.code) }, move: { _, _, _, _, _ in }, front: { nil }, now: { 0 })
+    var a = Held.Input.key("a"); a.code = 12
+    _ = held.down([a], asOf: held.stops); held.up([.key("a")])
+    check(codes == [12, 12], "a held key comes up on the key it went down on")
 }
 
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }

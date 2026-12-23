@@ -55,7 +55,7 @@ export async function setOwnPicture(file: string | null, target: string | undefi
     const res = await (deps.fetch ?? fetch)(url, {
       method: body ? "PUT" : "DELETE",
       headers: { ...proof, ...(body ? { "Content-Type": "application/octet-stream" } : {}) },
-      body,
+      body: body as Uint8Array<ArrayBuffer> | undefined,
       signal: AbortSignal.timeout(30_000),
     })
     const data = await res.json().catch(() => ({})) as any

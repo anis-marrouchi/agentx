@@ -4,7 +4,7 @@ Every agent reply starts a *session*: a program that runs the agent's model and 
 
 AgentX checks first. Before any session starts (a chat message, a scheduled job, a message from another agent), it waits in one **queue** until the machine has room. The work waits and starts on its own once there is room. Work that waits longer than an hour (`admission.maxWaitMinutes`) is refused with a plain message saying why.
 
-Only agents that start a program on this machine wait in the queue (the `claude-code`, `codex-cli`, `opencode` and `antigravity-cli` tiers, set in `admission.tiers`).
+Only agents that start a program on this machine are held by the checks below (the `claude-code`, `codex-cli`, `opencode` and `antigravity-cli` tiers, set in `admission.tiers`). A run of any agent also waits in this queue while another run holds something it needs. See [Why a run waits](#why-a-run-waits).
 
 A session starts only when all of these hold:
 
@@ -25,6 +25,24 @@ Two things can start while these checks say no, on purpose:
 - Owner work, and critical work such as an alert, is not held by the swap or load checks. Critical work is held by the disk check only when less than 500 MB is free. See [Alerts that must not wait](#alerts-that-must-not-wait).
 
 When a running agent hands part of its work to a helper agent, the helper may go two sessions over the limit (`admission.delegationHeadroom`). The first agent keeps its place while it waits for the helper, so without this room a full machine would wait on itself.
+
+## Why a run waits
+
+Every run that waits is in this one queue, with its place and its reason:
+
+| Reason | What it waits for |
+|---|---|
+| `memory`, `swap`, `disk`, `load`, `session cap` | Room on the machine (the table above) |
+| `agent busy` | Its agent already runs as many sessions as it may, or answers in the same chat |
+| `another run is on the same request` | The other run on that request. After its limit, this run starts anyway |
+| `home … busy` | The run that works on the same issue, pull request or folder |
+| the agent's rate limit | Room under the agent's limit on runs per minute, hour or day |
+
+A chat message that comes while its chat is being answered does not become a run of its own. It is listed under **Chat messages held**, and is answered when the running turn ends.
+
+**When it starts.** The queue shows a time with `~`, such as `starts ~14:05`. It is a guess from how long the agent's last runs of the same kind took, and it changes as runs finish. With fewer than five such runs, or while the machine itself holds the run, it shows `no estimate yet`.
+
+**When it gives up.** A run that waits for its busy agent has a limit, shown as `dropped if not started by 14:30`. A run close to its limit goes first in its agent's line. When a run is dropped, whoever asked for it is told.
 
 ## Who goes first
 
@@ -63,7 +81,7 @@ Use it for alerts only. Any other value of `priority` is ignored, and a message 
 
 For the first five minutes after AgentX starts, at most two sessions start every 30 seconds (`admission.boot`). Any two starts are also at least 10 seconds apart (`admission.minStartGapSeconds`), so the machine's memory reading includes the last session before the next one starts. Owner work skips both.
 
-When AgentX stops, chat messages still waiting are not lost: they run again after the restart, through the queue. Other waiting work (a scheduled job, a message from another agent) is answered as interrupted, so the job's run is recorded and the other agent hears back.
+When AgentX stops, waiting work is not lost. Chat messages run again after the restart, through the queue. A message from another agent, or one another machine forwarded, is kept and runs once after the restart; the answer goes back to that agent or machine, and the log says `[parked] … started`. A workflow step that had not started pauses and runs again after the restart. A scheduled job's run that had not started is caught up once after the restart. A kept run that waited longer than `admission.maxWaitMinutes` (24 hours when that is 0) is logged and not run.
 
 ## Tell the person their message is waiting
 
@@ -91,6 +109,7 @@ These sessions are never closed this way:
 - a session writing a reply, with a background task open, or writing a reply nobody asked for
 - a session quiet for less than 60 seconds (`admission.closeIdle.minQuietSeconds`)
 - a session whose chat has work waiting or running
+- the session of an open live voice talk
 
 Nothing is lost when a session closes. The next message in that chat continues the same conversation, and only starts a little slower.
 
@@ -148,10 +167,40 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 ## Check it worked
 
 1. Run this in a terminal: `agentx queue`
-2. Read the output. It shows when the machine was checked, its memory, swap, disk and load, whether the gate is open, the limits, what is running, what is waiting in order and why, and what runs next.
+2. Read the output. It shows when the machine was checked, its memory, swap, disk and load, whether the gate is open, the limits, what is running, what is waiting in order and why, about when each run starts, and what runs next. The last part has one line per agent: `working on … (+2 waiting)`, `waiting for …, position 3` or `idle`.
 3. For the same data as JSON, run `agentx queue --json`, or open `/api/queue` on the daemon (by default `http://localhost:18800/api/queue`).
 4. To see idle sessions making room, look in the daemon log for `[process-registry] closed idle`. There is one line for each session closed, with the reason.
-5. To see a critical message go past a swap hold, look in the daemon log for `[admission] started <agent> (critical) past the gate (swap: …)`.
+5. To see a critical message go past a swap hold, look in the daemon log for `started <agent> (critical) past the gate (swap: …)`.
+6. To count waits by reason, look in the daemon log for `waiting→`. Each run that waited has one line when it leaves the queue, such as `[admission] writer adm-12 waiting→started after 42s (reasons: slot, home)`. The other endings are `dropped`, `delivered`, `cancelled` and `gone` (its caller went away). The reasons are `slot`, `chat`, `request` and `home` for other runs, `class` for a class limit, `node` for the machine and `hold` for a start hold.
+
+## See it in the Hub
+
+Select **Queue** in the Hub's side menu. The page shows what holds new work, then what is **Waiting**, the chat **Messages held**, what is **Running now** and one line per agent under **Agents**, and reads again every 15 seconds. A waiting run also shows why it waits, about when it starts and when it gives up.
+
+Each run is one row:
+
+- **A headline** that says what the run is doing: the headline given with a hand-off, the title of the job it continues, or the first words of the request.
+- **Under it,** the agent, who asked, the issue or pull request (select it to open it) and the step the run is on. A part that is not known is left out.
+- **On the right,** how long it has run or waited, and since when, in your own time.
+
+Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.
+
+![Queue showing why each run waits and about when it starts, the chat messages held, what runs now and one line per agent](/screenshots/queue/light-1180.png)
+
+<details>
+<summary>See the Queue on other screens and in dark mode</summary>
+
+![Queue in light mode at 1440 pixels](/screenshots/queue/light-1440.png)
+
+![Queue in dark mode at 1440 pixels](/screenshots/queue/dark-1440.png)
+
+![Queue in dark mode at 1180 pixels](/screenshots/queue/dark-1180.png)
+
+![Queue in light mode at 390 pixels](/screenshots/queue/light-390.png)
+
+![Queue in dark mode at 390 pixels](/screenshots/queue/dark-390.png)
+
+</details>
 
 ## If something is wrong
 

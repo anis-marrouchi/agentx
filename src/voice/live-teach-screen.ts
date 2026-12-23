@@ -7,8 +7,8 @@ import { openOnScreen, scrollArgv, type HelperReply } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
+import { dialogIn } from "@/computer-use/candidates"
 import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
-
 
 export async function readScreenView(): Promise<ScreenView> {
   // A drawing app with a shape selected shows ~75 controls (colour, fill,
@@ -19,6 +19,8 @@ export async function readScreenView(): Promise<ScreenView> {
     window: s.window,
     candidates: s.candidates.map((c) => ({ id: c.id, role: c.role, label: c.label, shown: c.shown, value: c.value, ...(c.closes ? { closes: c.closes } : {}) })),
     rectOf: (id) => rectFor(s, id),
+    dialog: dialogIn(s.elements),
+    texts: s.elements.flatMap((e) => [e.label, e.value ?? ""]).filter(Boolean),
   }
 }
 
@@ -97,7 +99,7 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   if (quick && action === "click" && named && role?.startsWith("AX") && !button &&!(clicks && clicks > 1) && !modifiers?.length) {
     const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2))]
     const pressed = replyOf(await call(["press", ...at, "--settle", "0.1", "--expect", expect]))
-    if (!pressed.error) return { error: null, changed: changedOf(pressed.out) }
+    if (!pressed.error) return { error: null, changed: changedOf(pressed.out), via: "accessibility" }
     log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking with the pointer`)
   }
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]
@@ -111,7 +113,8 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
     ...(modifiers?.length ? ["--mod", modifiers.join("+")] : []),
   ]
   const clicked = replyOf(await call(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how]))
-  if (clicked.error || action === "click") return { error: clicked.error, changed: changedOf(clicked.out) }
+  if (clicked.error) return { error: clicked.error, changed: changedOf(clicked.out) }
+  if (action === "click") return { error: null, changed: changedOf(clicked.out), via: "pointer" }
   return { error: await run(["type", "--text", text ?? ""]) }
 }
 

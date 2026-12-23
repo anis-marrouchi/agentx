@@ -190,7 +190,7 @@ export async function openaiTranscribe(file: string, mime: string, key: string, 
 
 /** Gemini hears the recording as it is and is asked for the words only. */
 export async function geminiTranscribe(file: string, mime: string, key: string, signal?: AbortSignal): Promise<string> {
-  const model = process.env.AGENTX_GEMINI_STT_MODEL || "gemini-2.5-flash"
+  const model = process.env.AGENTX_GEMINI_STT_MODEL || "gemini-3.5-flash-lite"
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": key, "Content-Type": "application/json" },

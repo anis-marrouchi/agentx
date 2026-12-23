@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_SCREEN_RULE, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HAND_OVER_ANSWER_MS, HELD_NEWS, NOT_A_SCREEN_ACTION, STILL_RUNNING, STILL_RUNNING_NEWS } from "../src/voice/live/gemini-live"
-import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, GUARD_RESULT_PREFIX, LiveSession, onlyClaims, smallTalk, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_SCREEN_RULE, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HELD_NEWS, NOT_A_SCREEN_ACTION, STILL_RUNNING_NEWS } from "../src/voice/live/gemini-live"
+import { ALREADY_ANSWERED, answersUnchecked, GUARD_RESULT_PREFIX, LiveSession, onlyClaims, smallTalk, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -195,7 +195,7 @@ describe("Gemini Live client", () => {
     g.close()
   })
 
-  it("#3510: while the person speaks, task_news is still answered within 12 s and the news is kept", async () => {
+  it("#3510, #3476: a task_news call made while the person speaks stays open and gets the news on release", async () => {
     vi.useFakeTimers()
     try {
       let made!: FakeGemini
@@ -208,34 +208,37 @@ describe("Gemini Live client", () => {
       // A second call while held: the first gets the "talking" answer, not the news.
       made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
       expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", result: HELD_NEWS })
-      // Its 12 s are up while still held: answered, not left open until release.
-      vi.advanceTimersByTime(12_000)
-      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: HELD_NEWS })
-      // After release the kept news goes to the next call.
+      // 12 s in, still held: closed now, Gemini would not call again (live-95e667c7).
+      vi.advanceTimersByTime(20_000)
+      expect(made.of("function_result").some((e) => e.call_id === "n2")).toBe(false)
       g.hold(false)
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: expect.stringContaining("Step 1: opened the page.") })
+      // A hold that never ends does not keep a call open forever.
+      g.hold(true)
       made.emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
-      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n3", result: expect.stringContaining("Step 1: opened the page.") })
+      vi.advanceTimersByTime(60_000)
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n3", result: HELD_NEWS })
       g.close()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  describe("#3620: a slow hand_over is answered early and its result comes as task_news", () => {
+  describe("#3620, #3476: a slow hand_over stays open and its result is its answer", () => {
     const opened = async () => {
       let made!: FakeGemini
-      const notes: string[] = []
-      const g = new GeminiLive(GCFG, { note: (n) => notes.push(n) }, (u, h) => (made = new FakeGemini(u, h)))
+      const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
       await g.open()
-      return { g, made: () => made, notes }
+      return { g, made: () => made }
     }
 
-    it("a result within the limit is still the call's own answer, and no early answer follows", async () => {
+    it("a result 87 s later is the call's one answer: nothing is sent on it before or after", async () => {
       vi.useFakeTimers()
       try {
         const { g, made } = await opened()
         made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "what version is deployed" } })
-        vi.advanceTimersByTime(HAND_OVER_ANSWER_MS - 1)
+        vi.advanceTimersByTime(87_000)
+        expect(made().of("function_result")).toHaveLength(0)
         g.sendResult("c1", "0.466.0 is deployed.")
         vi.advanceTimersByTime(60_000)
         const answers = made().of("function_result").filter((e) => e.call_id === "c1")
@@ -246,19 +249,16 @@ describe("Gemini Live client", () => {
       }
     })
 
-    it("replays live-96f7f79e: the result 30 s later, held for the person, reaches a waiting task_news as soon as they stop", async () => {
+    it("replays live-96f7f79e: the result 30 s later, held for the person, goes on the open call as soon as they stop", async () => {
       vi.useFakeTimers()
       try {
-        const { g, made, notes } = await opened()
+        const { g, made } = await opened()
         made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "what version is deployed" } })
-        expect(made().of("function_result")).toHaveLength(0)
-        // At the limit the call is answered, so Gemini never waits on it.
-        vi.advanceTimersByTime(HAND_OVER_ANSWER_MS)
-        expect(made().of("function_result").at(-1)).toEqual({ event_type: "function_result", call_id: "c1", name: "hand_over", is_error: false, result: STILL_RUNNING })
-        expect(notes.some((n) => n.includes("answered \"still running\""))).toBe(true)
         // It calls task_news; with nothing yet the answer says to stay quiet and ask again.
         made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
-        vi.advanceTimersByTime(12_000)
+        vi.advanceTimersByTime(59_000)
+        expect(made().of("function_result")).toHaveLength(0)
+        vi.advanceTimersByTime(1_000)
         expect(made().of("function_result").at(-1)).toMatchObject({ call_id: "n1", result: STILL_RUNNING_NEWS })
         made().emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
         // The person speaks as the result lands (the log: held, then released 0.6 s later).
@@ -267,11 +267,7 @@ describe("Gemini Live client", () => {
         g.sendResult("c1", "AgentX 0.466.0 is deployed on the Mac.")
         expect(made().of("function_result").some((e) => e.result?.includes?.("0.466.0"))).toBe(false)
         g.hold(false)
-        const last = made().of("function_result").at(-1)
-        expect(last).toMatchObject({ call_id: "n2", name: "task_news" })
-        expect(last.result).toContain('Result of "what version is deployed": AgentX 0.466.0 is deployed on the Mac.')
-        // Nothing is sent on the old hand_over call a second time.
-        expect(made().of("function_result").filter((e) => e.call_id === "c1")).toHaveLength(1)
+        expect(made().of("function_result").filter((e) => e.call_id === "c1").map((e) => e.result)).toEqual(["AgentX 0.466.0 is deployed on the Mac."])
         // With the work done, an empty task_news is a plain "nothing new".
         made().emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
         vi.advanceTimersByTime(12_000)
@@ -282,14 +278,14 @@ describe("Gemini Live client", () => {
       }
     })
 
-    it("a result held for the person at the limit is not answered early: it goes as the call's answer on release", async () => {
+    it("a result held for the person goes as the call's answer on release", async () => {
       vi.useFakeTimers()
       try {
         const { g, made } = await opened()
         made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "open PRs?" } })
         g.hold(true)
         g.sendResult("c1", "Two PRs are open.")
-        vi.advanceTimersByTime(HAND_OVER_ANSWER_MS)
+        vi.advanceTimersByTime(8_000)
         expect(made().of("function_result")).toHaveLength(0)
         g.hold(false)
         expect(made().of("function_result")).toEqual([{ event_type: "function_result", call_id: "c1", name: "hand_over", is_error: false, result: "Two PRs are open." }])
@@ -299,10 +295,10 @@ describe("Gemini Live client", () => {
       }
     })
 
-    it("tells the voice to chain task_news after an early answer and to say it is waiting at most once", () => {
-      expect(GEMINI_TOOL_RULES).toContain("call task_news at once and keep calling it until a result comes")
+    it("tells the voice to say it is waiting at most once, and never once the result is there", () => {
       expect(GEMINI_TOOL_RULES).toContain("at most once per task")
-      expect(STILL_RUNNING).toMatch(/Do not say again that you are waiting or checking/)
+      expect(GEMINI_TOOL_RULES).toContain("never say that you are still waiting for it")
+      expect(GEMINI_TOOL_RULES).toContain("\"Call task news now\" are a signal from the system")
     })
   })
 
@@ -356,7 +352,8 @@ describe("a Gemini live talk", () => {
       feeds.push(f)
       return { start: () => { f.started = true }, stop: () => { f.stopped = true } }
     }
-    const make = liveSessionFactory({ config: () => onGemini, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed })
+    const shared = cfg({ jobs: { live: { provider: "gemini" } }, live: { screen: true } })
+    const make = liveSessionFactory({ config: () => shared, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed })
     const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
     expect(await s.start()).toBe(true)
     expect(made.sent[0].system_instruction).toContain(GEMINI_SCREEN_RULE)
@@ -371,17 +368,22 @@ describe("a Gemini live talk", () => {
     expect(made.of("input.video.append")).toHaveLength(1)
   })
 
-  it("#3624: voice.live.screen off means no feed and no screen line", async () => {
+  it("#3693: with no setting the screen is not sent, and screen commands still run", async () => {
     let made!: FakeGemini
     let feeds = 0
-    const off = cfg({ jobs: { live: { provider: "gemini" } }, live: { screen: false } })
-    expect(off.voice.live.screen).toBe(false)
-    expect(onGemini.voice.live.screen).toBe(true)
-    const make = liveSessionFactory({ config: () => off, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed: () => { feeds++; return { start() {}, stop() {} } } })
+    expect(onGemini.voice.live.screen).toBe(false)
+    const ran: string[][] = []
+    const instant = async (_agent: string, words: string[]) => { ran.push(words); return { what: "minimize the window", error: null } }
+    const make = liveSessionFactory({ config: () => onGemini, instant, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed: () => { feeds++; return { start() {}, stop() {} } } })
     const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
     expect(await s.start()).toBe(true)
     expect(made.sent[0].system_instruction).not.toContain(GEMINI_SCREEN_RULE)
     expect(feeds).toBe(0)
+    made.emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize the window" } })
+    await wait(10)
+    expect(ran).toEqual([["minimize the window"]])
+    expect(made.of("function_result").find((e) => e.call_id === "s1")?.result).toBe("Done: minimize the window.")
+    expect(made.of("input.video.append")).toEqual([])
     s.stop("close_requested")
   })
 
@@ -550,13 +552,17 @@ describe("a Gemini live talk", () => {
       t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Look up the five most recent commits on the agentx main branch" } })
       await wait(20)
       expect(t.asked).toEqual([ASK])
-      expect(result(t.made, "c1")).toBe(ALREADY_ANSWERED + "Two releases and three features.")
+      // The answer still waited as news: the call takes it, so it is not told twice (#3476).
+      expect(result(t.made, "c1")).toBe(GUARD_RESULT_PREFIX + "Two releases and three features.")
+      t.made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "five latest commits" } })
+      await wait(20)
+      expect(result(t.made, "c2")).toBe(ALREADY_ANSWERED + "Two releases and three features.")
       expect(t.logs.some((l) => /task c1 not run: task guard-1 already took the same words \(answered\)/.test(l))).toBe(true)
       t.s.stop("close_requested")
       expect(t.logs.join("\n")).toMatch(/turn 1: .*1 handed over/)
     })
 
-    it("still running: the call is told it runs, no second run", async () => {
+    it("still running: the call stays open for the answer, no second run", async () => {
       let finish!: (v: string) => void
       const t = talk(() => new Promise((r) => { finish = r }))
       expect(await t.s.start()).toBe(true)
@@ -566,11 +572,11 @@ describe("a Gemini live talk", () => {
       t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "five latest commits" } })
       await wait(20)
       expect(t.asked).toEqual([ASK])
-      expect(result(t.made, "c1")).toBe(ALREADY_RUNNING)
-      expect(ALREADY_RUNNING).toMatch(/already handed over/)
+      expect(result(t.made, "c1")).toBeUndefined()
       // Tasks run one after another: a second run would start once guard-1 ends.
       finish("Done.")
       await wait(20)
+      expect(result(t.made, "c1")).toBe("Done.")
       expect(t.asked).toEqual([ASK])
       t.s.stop("close_requested")
     })
@@ -841,7 +847,8 @@ describe("a Gemini live talk", () => {
       expect(seen).toHaveLength(1)
       t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize this window" } })
       await wait(10)
-      expect(t.result("s1")?.result).toBe("Done: minimize the window.")
+      // The waiting update is that same result: told once.
+      expect(t.result("s1")?.result.split("Done: minimize the window.")).toHaveLength(2)
       expect(seen).toHaveLength(1)
       t.s.stop("close_requested")
     })
@@ -882,14 +889,13 @@ describe("a Gemini live talk", () => {
       await wait(650)
       expect(t.aborted).toEqual(["Scroll slowly through the feed"])
       expect(t.asked).toHaveLength(1)
-      expect(t.result("c1")?.result).toBe(STOPPED_RESULT)
-      expect(t.result("c2")?.result).toBe(STOPPED_RESULT)
+      expect(t.result("c1")?.result).toContain(STOPPED_RESULT)
+      expect(t.result("c2")?.result).toContain(STOPPED_RESULT)
       expect(t.orb.events).toContainEqual({ type: "flush" })
       expect(t.logs.join("\n")).toMatch(/stop heard: task guard-\d+ by the short path stopped 2 task\(s\) \(c1, c2\) \d+ms after the last words/)
       expect(t.logs.join("\n")).toMatch(/task c1 stopped by the person after \d+ms/)
-      t.made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
-      await wait(10)
-      expect(t.result("n1")?.result).toContain(STOPPED_SAID)
+      // "Stopped" goes along on an open call, once: no task_news needed.
+      expect(`${t.result("c1")?.result}${t.result("c2")?.result}`.split(STOPPED_SAID)).toHaveLength(2)
       t.s.stop("close_requested")
     })
 
@@ -1050,9 +1056,10 @@ describe("#3666: the person's words go to the agent as Gemini's voice starts ans
     // #3568: Gemini's own hand_over for the same turn runs nothing more.
     t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
     await wait(20)
-    expect(result(t.made, "c1")).toBe(ALREADY_RUNNING)
+    expect(result(t.made, "c1")).toBeUndefined()
     finish("The hand-over waited for the claim guard.")
     await wait(20)
+    expect(result(t.made, "c1")).toBe("The hand-over waited for the claim guard.")
     expect(t.asked).toEqual([ASK])
     t.made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
     await wait(20)

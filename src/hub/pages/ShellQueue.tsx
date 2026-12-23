@@ -9,7 +9,7 @@ import type { ReactNode } from "react"
 import { apiGet } from "../api"
 import { stamp } from "../feed/model"
 import {
-  INCIDENTS_URL, QUEUE_URL, heldWords, incidentOwnerWords, incidentsInOrder, queueHolds, runTitle, waitedWords,
+  INCIDENTS_URL, QUEUE_URL, agentLines, heldMessagesWords, incidentOwnerWords, incidentsInOrder, queueHolds, rowHref, runTitle, shortHome, sinceWords, waitedWords, waitingWords,
   type IncidentsReply, type QueueIncident, type QueueReply, type QueueRunning, type QueueWaiting,
 } from "../queue"
 import { useAgentNameOf } from "./ShellWaiting"
@@ -93,37 +93,116 @@ function Incidents({ incidents, error, onRetry, nameOf, now }: { incidents?: Inc
   )
 }
 
-function WaitingRow({ w, nameOf }: { w: QueueWaiting; nameOf: (id: string) => string }) {
-  const why = w.blockedBy.length ? w.blockedBy.map(heldWords).join("; ") : "Waiting its turn"
+/** The headline as the row's link: it covers the whole row, so a click or
+ *  a tap anywhere opens it, and Enter does from the keyboard. */
+function RowLink({ r, when }: { r: QueueWaiting | QueueRunning; when: string }) {
+  const at = Date.parse(when)
   return (
-    <li data-queue-item={w.id} className="flex items-start gap-3 px-3 py-2.5">
+    <a href={rowHref(r)} data-slot="queue-open" title={Number.isFinite(at) ? `${runTitle(r)}\n${stamp(at)}` : runTitle(r)} className="truncate text-[13px] after:absolute after:inset-0 focus-visible:shadow-none focus-visible:outline-none focus-visible:after:ring-[3px] focus-visible:after:ring-inset focus-visible:after:ring-ring/50">
+      {runTitle(r)}
+    </a>
+  )
+}
+
+/** Second line: whose it is, who asked, the issue or PR, the step. */
+function RowFacts({ r, nameOf }: { r: QueueWaiting | QueueRunning; nameOf: (id: string) => string }) {
+  return (
+    <span data-slot="queue-facts" className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+      <span>{nameOf(r.agentId)}</span>
+      {r.requester && r.requester !== r.agentId ? <span>· asked by {nameOf(r.requester)}</span> : null}
+      {r.home ? (
+        <span>· {r.home.url ? (
+          // Above the row's link, so it opens the issue and not the run.
+          <a href={r.home.url} target="_blank" rel="noreferrer" title={r.home.ref} className="relative z-10 rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{shortHome(r.home.ref)}</a>
+        ) : shortHome(r.home.ref)}</span>
+      ) : null}
+      {r.step ? <span className="min-w-0 truncate">· {r.step}</span> : null}
+    </span>
+  )
+}
+
+/** How long, and since when, both in plain view. */
+function RowTime({ at, now }: { at: number; now: number }) {
+  if (!Number.isFinite(at)) return null
+  return (
+    <time dateTime={new Date(at).toISOString()} className="flex shrink-0 flex-col items-end gap-0.5 pt-px text-xs tabular-nums text-muted-foreground">
+      <span>{waitedWords((now - at) / 1000)}</span>
+      <span>{sinceWords(at, now)}</span>
+    </time>
+  )
+}
+
+const ROW = "relative flex items-start gap-3 px-3 py-2.5 first:rounded-t-md last:rounded-b-md hover:bg-muted/50"
+
+function WaitingRow({ w, nameOf, now }: { w: QueueWaiting; nameOf: (id: string) => string; now: number }) {
+  const why = waitingWords(w, now)
+  return (
+    <li data-queue-item={w.id} className={ROW}>
       <span className="mt-px w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{w.position}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[13px]">{runTitle(w)}</span>
-        <span className="truncate text-xs text-muted-foreground">{why}</span>
+        <RowLink r={w} when={w.queuedAt} />
+        <RowFacts r={w} nameOf={nameOf} />
+        <span data-slot="queue-why" className="text-xs text-muted-foreground">{why}</span>
       </span>
       {w.priority !== "normal" ? <Badge variant="outline" className="shrink-0 text-[11px] font-normal">{w.priority}</Badge> : null}
-      <span className="hidden max-w-[120px] shrink-0 truncate pt-px text-xs text-muted-foreground sm:block">{nameOf(w.agentId)}</span>
-      <span className="w-[92px] shrink-0 pt-px text-right text-xs tabular-nums text-muted-foreground">{waitedWords(w.waitingSeconds)}</span>
+      <RowTime at={Date.parse(w.queuedAt)} now={now} />
     </li>
   )
 }
 
 function RunningRow({ r, nameOf, now }: { r: QueueRunning; nameOf: (id: string) => string; now: number }) {
-  const started = Date.parse(r.startedAt)
   return (
-    <li data-queue-running={r.id} className="flex items-center gap-3 px-3 py-2">
-      <span className="min-w-0 flex-1 truncate text-[13px]">{runTitle(r)}</span>
-      <span className="hidden max-w-[120px] shrink-0 truncate text-xs text-muted-foreground sm:block">{nameOf(r.agentId)}</span>
-      {Number.isFinite(started) ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <time dateTime={r.startedAt} className="w-[92px] shrink-0 text-right text-xs tabular-nums text-muted-foreground">{waitedWords((now - started) / 1000)}</time>
-          </TooltipTrigger>
-          <TooltipContent>Started {stamp(started)}</TooltipContent>
-        </Tooltip>
-      ) : null}
+    <li data-queue-running={r.id} className={ROW}>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <RowLink r={r} when={r.startedAt} />
+        <RowFacts r={r} nameOf={nameOf} />
+      </span>
+      <RowTime at={Date.parse(r.startedAt)} now={now} />
     </li>
+  )
+}
+
+/** Chat messages that wait for the turn running in their chat; none, no section. */
+function HeldMessages({ q, nameOf, now }: { q: QueueReply; nameOf: (id: string) => string; now: number }) {
+  const held = q.messages ?? []
+  if (!held.length) return null
+  return (
+    <Section title="Messages held" count={held.reduce((n, m) => n + m.pending, 0)} name="messages">
+      <ul className="divide-y divide-border rounded-md border border-border">
+        {held.map((m) => (
+          <li key={`${m.agentId}:${m.channel}:${m.chatId}`} className={ROW}>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[13px]">{heldMessagesWords(m.pending)}</span>
+              <span className="truncate text-xs text-muted-foreground">{nameOf(m.agentId)} · {m.channel}</span>
+            </span>
+            <RowTime at={Date.parse(m.queuedAt)} now={now} />
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+/** One status line per agent; the idle ones fold into one row. */
+function Agents({ q, nameOf }: { q: QueueReply; nameOf: (id: string) => string }) {
+  const { active, idle } = agentLines(q)
+  if (!active.length && !idle.length) return null
+  const line = (a: (typeof active)[number]) => (
+    <li key={a.agentId} data-queue-agent={a.agentId} data-state={a.state} className="flex flex-col gap-0.5 px-3 py-2">
+      <span className="truncate text-[13px]">{nameOf(a.agentId)}</span>
+      <span className="text-xs text-muted-foreground">{a.line}</span>
+    </li>
+  )
+  return (
+    <Section title="Agents" count={active.length + idle.length} name="agents">
+      {active.length ? <ul className="divide-y divide-border rounded-md border border-border">{active.map(line)}</ul> : null}
+      {idle.length ? (
+        <details>
+          <summary className="cursor-pointer rounded-sm px-1 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{idle.length} idle</summary>
+          <ul className="mt-2 divide-y divide-border rounded-md border border-border">{idle.map(line)}</ul>
+        </details>
+      ) : null}
+    </Section>
   )
 }
 
@@ -149,12 +228,13 @@ export function QueueBody({ q, error, onRetry, incidents, incidentsError, onRetr
       <Section title="Waiting" count={q.waiting.length} name="waiting">
         {q.waiting.length ? (
           <ul className="divide-y divide-border rounded-md border border-border">
-            {q.waiting.map((w) => <WaitingRow key={w.id} w={w} nameOf={nameOf} />)}
+            {q.waiting.map((w) => <WaitingRow key={w.id} w={w} nameOf={nameOf} now={now} />)}
           </ul>
         ) : (
           <p className="px-1 text-sm text-muted-foreground">Nothing waits. New work starts as soon as it arrives.</p>
         )}
       </Section>
+      <HeldMessages q={q} nameOf={nameOf} now={now} />
       <Section title="Running now" count={q.running.length} name="running">
         {q.running.length ? (
           <ul className="divide-y divide-border rounded-md border border-border">
@@ -162,6 +242,7 @@ export function QueueBody({ q, error, onRetry, incidents, incidentsError, onRetr
           </ul>
         ) : <p className="px-1 text-sm text-muted-foreground">Nothing runs right now.</p>}
       </Section>
+      <Agents q={q} nameOf={nameOf} />
       {Number.isFinite(checked) ? (
         <p data-queue="checked" className="px-1 text-xs text-muted-foreground">
           Memory and disk read <Tooltip><TooltipTrigger asChild><time dateTime={q.checkedAt!}>{waitedWords((now - checked) / 1000)} ago</time></TooltipTrigger><TooltipContent>{stamp(checked)}</TooltipContent></Tooltip>

@@ -69,6 +69,9 @@ enum Speech {
                 catch { Log.warn("\(name) STT failed (\(error.localizedDescription)); trying the next engine") }
             }
         }
+        guard ModelStore.parakeet.isSupported else {
+            throw VoiceError.api("speech to text on an Intel Mac before macOS \(ModelStore.parakeet.minMacOS) needs a cloud key (ElevenLabs, OpenAI or Gemini)")
+        }
         if let text = await LocalSTT.parakeet(wav: wav) { return text }
         throw VoiceError.api("speech to text on an Intel Mac needs a cloud key (ElevenLabs, OpenAI or Gemini) or the Parakeet download; mlx-whisper runs on Apple Silicon only")
         #else
@@ -124,7 +127,7 @@ enum Speech {
     private static func geminiSTT(wav: Data, key: String) async throws -> String {
         let prompt = "Transcribe this recording word for word, in the language spoken (Arabic, French or English). Reply with the transcript only. If there is no speech, reply with nothing."
         let json = try await postJSON(
-            "https://generativelanguage.googleapis.com/v1beta/models/\(env("AGENTX_GEMINI_STT_MODEL") ?? "gemini-2.5-flash"):generateContent",
+            "https://generativelanguage.googleapis.com/v1beta/models/\(env("AGENTX_GEMINI_STT_MODEL") ?? "gemini-3.5-flash-lite"):generateContent",
             key: key,
             body: ["contents": [["parts": [["text": prompt], ["inlineData": ["mimeType": "audio/wav", "data": wav.base64EncodedString()]]]]]])
         let parts = ((json["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []

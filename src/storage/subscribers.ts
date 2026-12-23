@@ -143,6 +143,7 @@ export function attachSqliteSubscribers(db: Database.Database, model = "claude-o
           resumedFrom: p.resumedFrom ?? null,
           person: p.person?.id ?? null,
           sender: p.sender?.name ?? p.sender?.id ?? p.sender?.username ?? "",
+          ownerWords: p.ownerWords ?? null,
         },
         p.taskId,
       )
@@ -173,6 +174,7 @@ export function attachSqliteSubscribers(db: Database.Database, model = "claude-o
       try {
         recordTraceEnd(db, traceTaskId, {
           status,
+          finalSessionId: p.finalSessionId ?? null,
           inputTokens: p.inputTokens ?? null,
           outputTokens: p.outputTokens ?? null,
           cacheReadTokens: p.cacheReadTokens ?? null,

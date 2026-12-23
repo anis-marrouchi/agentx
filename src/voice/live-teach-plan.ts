@@ -131,6 +131,43 @@ export function screenSignature(s: ScreenView): string {
   return [s.app, s.window ?? "", ...s.candidates.map((c) => `${c.role}|${c.label}|${c.value ?? ""}`)].join("\n")
 }
 
+/** What a step did (#3612): the screen moved, it certainly did not, or it
+ *  could not be told. */
+export type StepEffect = "changed" | "no change" | "unknown"
+
+/** Keys that work without anything to see: a copy, a save, a focus ring. */
+const QUIET_KEYS = /^((cmd|command|⌘)\+[cs]|(shift\+)?tab)$/i
+
+/** `pressed` is the helper's before/after compare of the window (null or
+ *  undefined: it could not tell), `read` whether a later read differed. */
+export function stepEffect(pressed: boolean | null | undefined, read: boolean, keys: string | null): StepEffect {
+  if (pressed || read) return "changed"
+  return pressed === false && !QUIET_KEYS.test((keys ?? "").replace(/\s/g, "")) ? "no change" : "unknown"
+}
+
+/** A game's own last words, in English, French and Arabic. */
+const GAME_OVER = /(?<!\p{L})(game over|you (lose|lost|died)|no more moves|out of lives|partie terminée|vous avez perdu|انتهت اللعبة|لقد خسرت)(?!\p{L})/iu
+
+/** The line that says the game is over, or null. Short lines only: an
+ *  article or a page's rules may mention it too (#3612). */
+export function gameOver(s: ScreenView): string | null {
+  const lines = [s.window ?? "", s.dialog ?? "", ...s.candidates.flatMap((c) => [c.shown ?? "", c.label, c.value ?? ""]), ...(s.texts ?? [])]
+  return lines.find((l) => l.length <= 60 && GAME_OVER.test(l)) ?? null
+}
+
+/** What reads differently after a step, for the planner: "now: Score 24;
+ *  gone: Score 20". Empty when nothing readable differs. */
+export function screenDiff(before: ScreenView, after: ScreenView, max = 6): string {
+  const lines = (s: ScreenView) => new Set([
+    ...(s.window ? [`window ${s.window}`] : []),
+    ...s.candidates.map((c) => `${c.shown ?? c.label}${c.value ? ` = ${c.value}` : ""}`.trim()).filter(Boolean),
+  ])
+  const was = lines(before), now = lines(after)
+  const list = (from: Set<string>, not: Set<string>) => [...from].filter((l) => !not.has(l)).slice(0, max).map((l) => `"${short(l, 60)}"`).join(", ")
+  const came = list(now, was), gone = list(was, now)
+  return [came && `now: ${came}`, gone && `gone: ${gone}`].filter(Boolean).join("; ")
+}
+
 /**
  * Control `id` of an earlier read, found again in a fresh one, or null
  * when it is gone. Ids are per read, so the match is by role and label;

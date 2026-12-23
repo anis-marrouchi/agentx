@@ -9,6 +9,7 @@
 //
 // Plain data and pure functions, so the tests check them without a browser
 // (test/hub-task-data.test.ts).
+import { fdState, fdStates } from "../../daemon/ui/pages/wall-feed-model"
 import { HubApiError, apiFetch } from "../api"
 import { TASK_PAGE, taskHash } from "./old-links"
 import { currentStep, stepStage } from "../tasks"
@@ -86,6 +87,10 @@ export interface TaskPost {
   updatedAt?: number
   closedAt?: number | null
   evidence?: string | null
+  /** Why it was declined or dropped. */
+  closeReason?: string | null
+  /** The last ended run, when it failed. */
+  lastFailure?: { taskId: string; agentId: string | null; error: string; at: number } | null
   blocked?: { who: string; why: string; since: number } | null
   estimateMinutes?: number | null
   runMs?: number
@@ -101,6 +106,8 @@ export interface TaskPost {
   awaitingQa?: boolean
   loop?: { promise?: boolean; owedTo?: string | null; dueAt?: number | null; check?: string | null; verifyState?: string | null; verifyDetail?: string | null } | null
   standing?: string | null
+  /** The last version the owner approved, or was shown (#3727). */
+  resumedFrom?: { text: string; versions: { text: string; link: string }[] } | null
   node?: TaskNode | null
 }
 
@@ -189,22 +196,22 @@ export function taskStages(p: TaskPost, plan: TaskPlanStep[], now = Date.now()):
     },
   ]
   if (waits) stages.push({ name: "Waits", detail: "on " + waitsOn(p, plan) + (p.blocked ? " for " + shortAgo(p.blocked.since, now) : ""), mark: "wait" })
-  const end = open || p.state === "done" ? "Done" : stateWord(p.state)
   stages.push({
-    name: end,
-    detail: p.closedAt ? ago(p.closedAt) : p.estimateMinutes ? "estimate " + hm(p.estimateMinutes) : "",
+    name: open ? "Done" : closedWord(p),
+    detail: [p.closedAt ? ago(p.closedAt) : p.estimateMinutes ? "estimate " + hm(p.estimateMinutes) : "", cancelReason(p)].filter(Boolean).join(" · "),
     mark: open ? "todo" : p.state === "done" ? "done" : "end",
   })
   return stages
 }
 
-/** A state in words: "waiting_owner" → "Waiting on you". */
-export function stateWord(state: string): string {
-  const words: Record<string, string> = {
-    in_progress: "Working", waiting_owner: "Waiting on you", waiting_other: "Waiting", needs_attention: "Needs attention",
-    done: "Done", declined: "Declined", dropped: "Dropped",
-  }
-  return words[state] ?? state.charAt(0).toUpperCase() + state.slice(1).replace(/_/g, " ")
+/** How a closed request ended, in the feed's words: "Done" or "Cancelled"
+ *  (declined and dropped alike, #2557). */
+const closedWord = (p: TaskPost) => fdStates()[fdState(p, false)].word
+
+/** Why a declined or dropped request was cancelled, on one line; "" when it
+ *  was not, or nobody said. */
+export function cancelReason(p: TaskPost): string {
+  return isOpen(p.state) || p.state === "done" ? "" : (p.closeReason || "").replace(/\s+/g, " ").trim()
 }
 
 /** One amber line under the strip: why it waits. Empty: it does not. */
@@ -229,10 +236,12 @@ export function dueWord(p: TaskPost, now = Date.now()): string {
   return at > now ? "due in " + shortAgo(now, at) : shortAgo(at, now) + " late"
 }
 
-/** The one status line under the title (#2101 R18): state · due · owner,
- *  the owner by display name only (#2557 W5). */
-export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): string[] {
-  return [stateWord(p.state), dueWord(p, now), ownerName].filter(Boolean)
+/** What follows the state on the status line under the title (#2101 R18):
+ *  why it was cancelled · due · owner, the owner by display name only
+ *  (#2557 W5). The state itself is the feed's StateLabel. */
+export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): { text: string; late?: boolean }[] {
+  const due = dueWord(p, now)
+  return [{ text: cancelReason(p) }, { text: due, late: due.endsWith("late") }, { text: ownerName }].filter((x) => x.text)
 }
 
 /** The title: the written headline, else "Untitled request from <owner>",
@@ -257,7 +266,7 @@ export function nextStepLine(p: TaskPost, plan: TaskPlanStep[], nameOf: (id: str
 
 // --- The side panel's tabs (#2101 R18: R17's right column, a sheet on the phone) ---
 
-export type TaskTab = "run" | "plan" | "result" | "facts" | "links"
+export type TaskTab = "run" | "flow" | "plan" | "result" | "facts" | "links"
 
 /** The tabs that have something, in order, and the one open first. Run
  *  (the run's artifacts, then the request's other runs) comes first and
@@ -267,7 +276,8 @@ export type TaskTab = "run" | "plan" | "result" | "facts" | "links"
  *  always there. `runs` counts every run of the request, the live one too. */
 export function taskTabs(read: Pick<TaskRead, "post" | "plan">, runs: number, links: number): { tabs: TaskTab[]; first: TaskTab } {
   const tabs: TaskTab[] = []
-  if (runs) tabs.push("run")
+  // Flow: how the run in view spent its tokens, time and cost (#3138).
+  if (runs) tabs.push("run", "flow")
   if (read.plan.length) tabs.push("plan")
   if (read.post.result) tabs.push("result")
   tabs.push("facts")
@@ -321,7 +331,7 @@ export function taskFlags(p: TaskPost): string[] {
   if (p.timeFlag) out.push("Time: " + p.timeFlag)
   const f = p.forgeState
   if (f?.mismatch === "forge-closed") out.push(forgeName(f.provider) + " says " + f.state + (f.closedBy ? " by " + f.closedBy : "") + ", but this request is still open. Do not pick it up.")
-  if (f?.mismatch === "forge-open") out.push(forgeName(f.provider) + " says open, but this request is " + stateWord(p.state).toLowerCase() + ". Close it there or reopen it here.")
+  if (f?.mismatch === "forge-open") out.push(forgeName(f.provider) + " says open, but this request is " + closedWord(p).toLowerCase() + ". Close it there or reopen it here.")
   return out
 }
 

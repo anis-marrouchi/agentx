@@ -101,6 +101,9 @@ const groups = [
     { text: "Send coding tasks to Claude cloud sessions", link: "/jobs/cloud-sessions" },
     { text: "Have a second agent review pull requests", link: "/jobs/review-gate" },
     { text: "Show agents what was already decided", link: "/jobs/precedent-cards" },
+    { text: "Start work from where it really stands", link: "/jobs/resume-brief" },
+    { text: "Record which version you approved", link: "/jobs/work-versions" },
+    { text: "Stop an unapproved version from going live", link: "/jobs/publish-stop" },
     { text: "Let agents merge only edge changes", link: "/jobs/merge-policy" },
     { text: "Have a second agent write tests from the issue", link: "/jobs/spec-tests" },
     { text: "Give each coding task its own worktree", link: "/jobs/task-worktrees" },
@@ -135,6 +138,7 @@ const groups = [
     { text: "Run a health check", link: "/help/doctor" },
     { text: "Stop a mistake from coming back", link: "/jobs/retro" },
     { text: "See what keeps going wrong", link: "/jobs/failure-signals" },
+    { text: "See where a run spends its tokens", link: "/jobs/run-flow" },
     { text: "Understand costs", link: "/help/costs" },
   ] },
   { text: "Go deeper", collapsed: true, items: [

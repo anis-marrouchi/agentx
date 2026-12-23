@@ -2,12 +2,14 @@
 // agentx_computer tool and `agentx point` share (#2955). The helper's own
 // verbs do the work; this file decides what may be asked of them.
 
-import { execFile } from "child_process"
+import { AsyncLocalStorage } from "async_hooks"
+import { execFile, type ChildProcess } from "child_process"
 import { existsSync, realpathSync, rmSync, statSync } from "fs"
 import { homedir } from "os"
 import { extname, resolve } from "path"
 import { promisify } from "util"
 import { captureShot } from "./capture"
+import { dialogIn } from "./candidates"
 import { DEFAULT_SCREEN, type ScreenSettings } from "./capture-settings"
 import { HELPER, readScreen, rectFor } from "./screen"
 import { wheelTurned } from "./wheel"
@@ -24,9 +26,33 @@ export async function helperVerb(argv: string[], helper = HELPER): Promise<strin
 /** What the helper said back: its error, else its whole reply. */
 export interface HelperReply { error: string | null; out: Record<string, unknown> }
 
+/** Verbs that keep a key or button down for seconds in a process of their
+ *  own: a stop ends that process (#3718). */
+const LONG = new Set(["hold", "keys", "drag"])
+const longRuns = new Map<ChildProcess, Promise<unknown>>()
+
+/** The daemon's timed run a helper call belongs to: once stopped, its hold
+ *  or drag does not start, even when a glide or a check came first. */
+export const runScope = new AsyncLocalStorage<{ stopped?: boolean }>()
+export const STOPPED = "stopped: everything held was let go"
+
+/** End every timed hold, key burst and drag now. Resolves once they are
+ *  gone, so what they had down can be let go with nothing pressed after. */
+export async function stopHelperRuns(): Promise<void> {
+  const over = [...longRuns].map(([child, done]) => { child.kill("SIGKILL"); return done })
+  await Promise.all(over)
+}
+
 export async function helperCall(argv: string[], helper = HELPER): Promise<HelperReply> {
+  const long = LONG.has(argv[0] ?? "")
+  if (long && runScope.getStore()?.stopped) return { error: STOPPED, out: {} }
   try {
-    const { stdout } = await run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
+    const started = run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
+    if (long) {
+      const { child } = started
+      longRuns.set(child, started.catch(() => {}).then(() => longRuns.delete(child)))
+    }
+    const { stdout } = await started
     const parsed = JSON.parse(stdout || "{}")
     return { error: parsed.ok === false ? String(parsed.error ?? "refused") : null, out: parsed }
   } catch (e: any) {
@@ -81,6 +107,35 @@ export function scrollArgv(text: string, quiet = false): string[] | string {
 
 /** How long a scroll has to show on screen before it counts as not done. */
 export const SCROLL_CHECK_MS = 1_200
+
+const nothingMoved = (text: string) => `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
+
+/** A spoken scroll of the front window (#3633): the warm helper finds the
+ *  window, turns the wheel and answers at its first movement, with no
+ *  capture process. Same check and same second try lower down as
+ *  scrollChecked, which `older` runs when the helper cannot do this. */
+export async function scrollFront(
+  text: string,
+  call: (argv: string[]) => Promise<HelperReply>,
+  older: () => Promise<string | null>,
+): Promise<string | null> {
+  const d = scrollDelta(text)
+  if (!d) return `no direction in "${text}": say up, down, left or right`
+  const argv = ["glide", "--dx", String(d.dx), "--dy", String(d.dy), "--settle", String(SCROLL_CHECK_MS / 1000)]
+  let r = await call(argv)
+  // It refuses before the wheel turns, so the older way does not scroll twice.
+  // No answer at all is another matter: the wheel may have turned.
+  if (r.error && r.out.ok !== false && !SCROLL_NOT_TRIED.test(r.error)) return r.error
+  if (r.error) return older()
+  wheelTurned()
+  if (r.out.changed === false) {
+    r = await call([...argv, "--lower"])
+    if (r.error) return r.error
+  }
+  return r.out.changed === false ? nothingMoved(text) : null
+}
+/** resident.ts's answer for a helper without the verb. */
+const SCROLL_NOT_TRIED = /does not have that verb/
 
 /**
  * Scroll over `rect`, or over the middle of the front window when none is
@@ -152,7 +207,7 @@ export async function scrollChecked(
     r = await turn(box, { x: box.x + box.width / 4, y: box.y + box.height * 0.6, width: box.width / 2, height: box.height * 0.3 })
   }
   if (r.err) return r.err
-  if (!r.moved) return `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
+  if (!r.moved) return nothingMoved(text)
   return null
 }
 
@@ -427,18 +482,19 @@ export function coversMost(request: string, c: { label: string; shown?: string }
 
 /** Controls and text in the front window, each with its rect (#2955). */
 export async function readFront(opts: { ocr: boolean; request?: string }): Promise<{
-  app: string; window: string | null; ocr: boolean
-  items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[] }>
+  app: string; window: string | null; ocr: boolean; dialog: string | null
+  items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[]; value?: string }>
 }> {
   const s = await readScreen({ max: 120, request: opts.request, ...(opts.ocr ? { ocr: "always" as const } : {}) })
   const byId = new Map(s.elements.map((e) => [e.id, e]))
   return {
-    app: s.app, window: s.window, ocr: s.usedOCR,
+    app: s.app, window: s.window, ocr: s.usedOCR, dialog: dialogIn(s.elements),
     items: s.candidates.map((c) => {
       const words = s.ocrWords.get(c.id), found = byId.get(c.id)?.found
       return {
         id: c.id, role: c.role, label: c.label, ...(c.shown ? { shown: c.shown } : {}), rect: rectFor(s, c.id), ...(c.closes ? { closes: c.closes } : {}),
         ...(words ? { words } : {}), ...(found?.length ? { found } : {}),
+        ...(c.value !== null && c.role.startsWith("AX") ? { value: c.value } : {}),
       }
     }),
   }

@@ -32,6 +32,9 @@ import { sleep } from "@/utils/sleep"
 
 const run = promisify(execFile)
 
+/** A lesson's typing is there to be read, so it goes slower than a task's. */
+const LESSON_WPM = "260"
+
 // --- `agentx teach <lesson>` — talk and point, at the same time ---
 //
 // The difference between this and `agentx point` is when the talking
@@ -62,7 +65,7 @@ export const teach = new Command()
   .option("--mode <mode>", "with --live: teach (you do each step), watch (you drive, it coaches) act (it does it, if allowed) or draw (plans a tldraw offline illustration in one model turn and draws it)")
   .option("--app <name>", "with --live: open this app first")
   .option("-c, --config <path>", "with --live: agentx.json to read the agent from")
-  .option("--steps <n>", "with --live: most steps before it stops (default 12)")
+  .option("--steps <n>", "with --live: most steps before it stops (default 12; 40 with --mode act)")
   .option("--model <id>", "with --mode draw: the planning model (default claude-sonnet-5)")
   .option("--out <dir>", "with --mode draw: where the .tldraw file and the picture go (default ~/Documents)")
   .action(async (lessonId: string | undefined, opts) => {
@@ -246,7 +249,7 @@ export const teach = new Command()
       if (step.type) {
         await requireReady(step.before!)
         setState(`Step ${i + 1} of ${lesson.steps.length}`, step.type, "typing")
-        const { error: err } = await act(["type", "--text", step.type])
+        const { error: err } = await act(["type", "--text", step.type, "--wpm", LESSON_WPM])
         if (err) {
           console.log(chalk.red(`      ✗ ${err}`))
           setState("Blocked", err, "waiting")

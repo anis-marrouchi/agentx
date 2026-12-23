@@ -153,6 +153,8 @@ export interface AgentXEvents {
     /** What the person typed, when the message wraps it in a prompt of
      *  the caller's own (the dashboard's Ask an agent, #401). */
     requestText?: string
+    /** What the person typed or said, alone (AgentTask.ownerWords, #3727). */
+    ownerWords?: string
     at: string
     taskId?: string
     /** The workflow a workflow step belongs to (its run id is in the
@@ -263,6 +265,10 @@ export interface AgentXEvents {
      *  planner), so it can only be reported here. */
     resumed?: boolean
     resumeSessionId?: string
+    /** The provider session the turn wrote to (Claude Code, Codex, OpenCode,
+     *  Antigravity), so its log can be found again (task_traces
+     *  .final_session_id; the run's flow, #3138). */
+    finalSessionId?: string
     /** Request-gate experiment arm when the gate was active. */
     jevArm?: "treatment" | "holdout"
     /** Runtime-reported turn count, when the runtime reports one. */

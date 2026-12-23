@@ -21,6 +21,20 @@ enum Target {
         let title: String?
         let layer: Int
         let bounds: CGRect
+        var number: UInt32 = 0
+    }
+
+    /// The app of the front-most normal window that is not `skip`'s. Pure.
+    static func behind(_ windows: [Win], skip: String) -> String? {
+        windows.first { w in
+            w.layer == 0 && !w.owner.isEmpty && w.owner != skip
+                && w.bounds.width >= 100 && w.bounds.height >= 100
+        }?.owner
+    }
+
+    /// The window server's number for an app's window, by its frame.
+    static func number(pid: pid_t, frame: CGRect) -> UInt32? {
+        onScreen().first { $0.pid == pid && near($0.bounds, frame) }?.number
     }
 
     /// The window to read when the front window is the orb: the first
@@ -95,7 +109,7 @@ enum Target {
 
     /// On-screen windows, front to back. Both CG and AX use top-left
     /// global coordinates, so bounds compare directly.
-    private static func onScreen() -> [Win] {
+    static func onScreen() -> [Win] {
         let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { d in
@@ -108,7 +122,8 @@ enum Target {
                        owner: d[kCGWindowOwnerName as String] as? String ?? "",
                        title: d[kCGWindowName as String] as? String,
                        layer: d[kCGWindowLayer as String] as? Int ?? 0,
-                       bounds: rect)
+                       bounds: rect,
+                       number: d[kCGWindowNumber as String] as? UInt32 ?? 0)
         }
     }
 

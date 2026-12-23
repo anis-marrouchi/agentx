@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import { resolveHubLayout, showHubLayoutNow, HUB_SHOW_IDS } from "../src/hub/layout"
-import { IN_AGENT_LIST, PAGE_SHELL, SHELL_MAIN, SHELL_MORE, SHELL_PAGE, currentLayout, hubFeedHref, shellItemFor, shellLandingHash, shellNav, type ShellMenu } from "../src/hub/shell"
+import { IN_AGENT_LIST, PAGE_SHELL, SHELL_MAIN, SHELL_MORE, SHELL_PAGE, currentLayout, hubFeedHref, opensOnChat, shellItemFor, shellLandingHash, shellNav, type ShellMenu } from "../src/hub/shell"
 import { wantsMenuFrame } from "../src/hub/shell/menu-frame"
 import { SideMenu, SideRail } from "../src/hub/shell/SideMenu"
 import { hubMenuCatalog } from "../src/daemon/ui/pages/wall"
@@ -132,6 +132,22 @@ describe("agents for the menu", () => {
   })
 })
 
+describe("the first page (Anis 12-21)", () => {
+  it("is the chat for an empty address and the one `agentx start` opens, not for another pane or page", () => {
+    for (const h of ["", "#", "#page=home", "#page=home&agent=ada"]) expect(opensOnChat(h)).toBe(true)
+    for (const h of ["#page=home&pane=tasks", "#page=task&agent=ada", "#status=open"]) expect(opensOnChat(h)).toBe(false)
+  })
+  const row = { id: "ada", name: "Ada", node: "", nodeUrl: "http://127.0.0.1:18800", color: null, face: "A", state: "done", line: "", ageMs: 0, at: 0, unread: 0, taskId: "t1", runs: 1, today: 1 }
+  const model = { rows: [row, { ...row, id: "bob", name: "Bob" }, { ...row, id: "cy", name: "Cy" }], counts: { all: 3, working: 0, needs: 0, failed: 0, done: 3, idle: 0 } } as never
+  it("opens the chat of an agent with a past conversation; a pick opens that conversation (R26)", () => {
+    expect(draw({ model, landed: true })).toContain('data-shell="composer"')
+    expect(draw({ model })).not.toContain('data-shell="composer"')
+  })
+  it("counts the agents of every machine, as the side menu does", () => {
+    expect(draw({ model, landed: true })).toContain("You have 3 agents.")
+  })
+})
+
 function draw(p: Partial<SimpleShellProps> = {}): string {
   const props: SimpleShellProps = { view: simple, owner: true, agents: [{ id: "ada", name: "Ada", model: "model-x" }], agent: "ada", ...p }
   const client = new QueryClient()
@@ -179,9 +195,9 @@ describe("the shell draws three columns", () => {
     expect(html).toContain('href="#page=home&amp;pane=workflows"')
     expect(html).not.toContain('data-shell-item="mobile"')
   })
-  it("without the grouped rows, lists the agents as not working today, folded", () => {
+  it("without the grouped rows, lists the agents as off today, folded", () => {
     const html = draw()
-    expect(html).toMatch(/data-shell-group="idle"[\s\S]*?aria-expanded="false"[\s\S]*?Not working today[\s\S]*?>1</)
+    expect(html).toMatch(/data-shell-group="idle"[\s\S]*?aria-expanded="false"[\s\S]*?Off today[\s\S]*?>1</)
     expect(html).not.toContain('data-shell-agent="ada"')
   })
   it("lists the agents and chats with the one in view", () => {

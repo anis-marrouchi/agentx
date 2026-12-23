@@ -52,6 +52,7 @@ import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
+import type { HeldVoice } from "@/daemon/held-input"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
@@ -192,8 +193,12 @@ export interface ClaudeVoiceDeps {
    *  as it is written, `onTool` each tool call, with what it is doing in
    *  plain words when known (#2838), `onRead` the tokens the run read
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
-   *  is complete (#3410). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string }) => Promise<string>
+   *  is complete (#3410). `words`: what the owner said in this turn, for
+   *  the record (#3727). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string; rule?: string; words?: string }) => Promise<string>
+  /** Starts the agent's process when the talk opens and keeps it for the
+   *  talk, so no turn waits for a start (#3410). Returns the let-go. */
+  warm?: (agent: string, opts?: { model?: string }) => () => void
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's
@@ -251,6 +256,8 @@ export interface ClaudeVoiceDeps {
   instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
+  /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
+  held?: HeldVoice
 }
 
 /** Words written down on a pause, before the turn ends (#3590: and a
@@ -352,6 +359,8 @@ export class ClaudeVoiceSession {
    *  running, its answer delivered (#3076). */
   private kept: Turn | null = null
   private idleTimer: ReturnType<typeof setInterval> | null = null
+  /** Lets the agent's warm process go, at the end of the talk (#3410). */
+  private letGo: (() => void) | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
   /** The line being said now: the next waits for it, so two never overlap. */
@@ -387,6 +396,7 @@ export class ClaudeVoiceSession {
   async start(): Promise<boolean> {
     this.text({ type: "ready" })
     this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice${this.d.opener ? ", answering a call" : ""})`)
+    if (!this.ended) this.letGo = this.d.warm?.(this.d.agent, this.d.talkModel ? { model: this.d.talkModel } : undefined) ?? null
     this.watchIdle()
     if (this.d.opener) void this.speakFirst(this.d.opener)
     return true
@@ -482,7 +492,10 @@ export class ClaudeVoiceSession {
   stop(reason: string): void {
     if (this.ended) return
     this.ended = true
+    // First: nobody is left to say stop (#3718).
+    void this.d.held?.release("the talk ended")
     if (this.idleTimer) clearInterval(this.idleTimer)
+    this.letGo?.()
     this.unOtherRuns?.()
     for (const m of this.tells) { m.un?.(); if (!m.offer.taken()) m.offer.withdraw() }
     this.tells = []
@@ -702,6 +715,7 @@ export class ClaudeVoiceSession {
    *  talk leave it to the turn, as before. */
   private instantOnPause(early: Early, words: string): void {
     const said = words.trim()
+    this.letGoOn(said, early.wordsAt)
     if (!this.d.instant || this.ended || early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
     const cmd = instantCommand(said)
     // "Stop" (#3597): the work stops on the pause; the turn says so.
@@ -740,6 +754,13 @@ export class ClaudeVoiceSession {
     this.early = null
     this.d.log(`[voice-live] ${this.id} screen command at the pause: turn ended after ${quiet} ms of silence, not ${this.ep.endMs}`)
     void this.run(end.audio, end.level, early, quiet)
+  }
+
+  /** "Stop" with keys or the mouse held (#3718): all of it up, whatever else
+   *  the turn does. Any other words: held commands are timed from their end. */
+  private letGoOn(words: string, speechEnd: number): void {
+    if (instantCommand(words)?.kind === "stop") void this.d.held?.release("stop said", speechEnd)
+    else this.d.held?.heard(this.d.agent, speechEnd)
   }
 
   /** "Stop" (#3597): every handed-over job of this talk is cancelled at
@@ -836,6 +857,7 @@ export class ClaudeVoiceSession {
     this.droppedRun = 0
     // Words from the owner: the near gate learns how loud they speak.
     if (!failed) {
+      if (early?.fired?.words !== heard.trim()) this.letGoOn(heard, t.speechEnd ?? endAt)
       this.ep.learnOwner(level)
       this.talk.add(TALK_OWNER, "You", heard, endAt)
     }
@@ -1063,7 +1085,8 @@ export class ClaudeVoiceSession {
     ]
     this.otherNews = []
     this.tellNotes = []
-    const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
+    const said = t.words
+    const message = notes.length ? `${notes.join("\n")}\n${said}` : said
     const handWork = (): void => {
       if (!tap?.work || t.handed) return
       t.handed = true
@@ -1092,12 +1115,14 @@ export class ClaudeVoiceSession {
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
           if (working && (!doing || doing === doingSent)) return
+          // End of speech to the first action, on the timings line (#3410).
+          if (!working) mark("first tool call")
           working = true
           if (doing) doingSent = doing
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
           if (doing) sayFiller(doing)
         },
-      }, t.ac.signal, this.d.talkModel ? { model: this.d.talkModel } : undefined)
+      }, t.ac.signal, { ...(this.d.talkModel ? { model: this.d.talkModel } : {}), words: t.opener ? "" : said })
       t.asking = false
       // The person's "never mind" stands even when the answer was cut.
       for (const c of tap?.cancels ?? []) this.cancelLate(t, c)

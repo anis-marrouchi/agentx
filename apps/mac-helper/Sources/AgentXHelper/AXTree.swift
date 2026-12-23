@@ -138,6 +138,8 @@ enum AXTree {
     /// anchor even though it carries no label of its own.
     private static func worthKeeping(_ e: Element) -> Bool {
         if e.role == "AXWebArea" { return true }
+        // A web page's dialog is a group, often with no label (#3612).
+        if e.subrole == "AXApplicationDialog" || e.subrole == "AXApplicationAlertDialog" { return true }
         let isContainer = e.role == "AXGroup" || e.role == "AXUnknown"
             || e.role == "AXSplitGroup" || e.role == "AXScrollArea"
         if !isContainer { return true }

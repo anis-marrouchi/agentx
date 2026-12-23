@@ -27,7 +27,14 @@ The app does not run your agents. The AgentX **daemon** runs them: it is the bac
 | Windows | Windows 10 or 11, 64-bit (x64). |
 | Ubuntu | 64-bit (x64). |
 
-[Switch a Mac from AgentX Voice to the orb](#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) needs more: Apple silicon and macOS 14 (Sonoma) or newer.
+[Switch a Mac from AgentX Voice to the orb](#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) builds the app on your Mac, for its own chip, so its limits differ:
+
+| Your Mac | `agentx desktop orb` needs |
+|---|---|
+| Apple silicon | macOS 14 (Sonoma) or newer |
+| Intel | macOS 12.3 (Monterey) or newer |
+
+On macOS 12 the command builds the app with Electron 43 (Electron is the toolkit the app is made with), because newer Electron versions need macOS 13. The orb looks and works the same. The `.dmg` does not open on macOS 12: use the command there.
 
 ## Install
 
@@ -111,9 +118,10 @@ Start, Stop and Restart act on this computer only. When the app points at a daem
 
 ### The orb
 
-A small round orb floats above your other windows, on every desktop, also over full-screen apps on macOS. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
+A small round orb floats above your other windows, on every desktop, also over full-screen apps on macOS. It stays beside the Hub window, not on top of it. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
 
 - To move the orb, drag the thin ring around it (it shows as a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag the orb itself. Moving never starts a recording. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
+- **Beside the Hub:** when the orb or its pill would cover the Hub window, the orb moves to the nearest free spot next to the Hub, on any screen. If the Hub leaves no free spot, the Hub window gets a little narrower and the orb sits on its right. The orb can still cover the Hub when the Hub is full screen, or when the screen is too small for both. On Ubuntu, moving or resizing the Hub by hand does not move the orb: it moves the next time its pill grows or you drag it.
 - **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words, **Mute** and **End** show while you point at the orb, and the orb window shrinks back to the orb when you move away, so it does not take clicks meant for the app beneath. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the pill opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
 - Hold the orb (or the talk key) to talk. Your words show under the orb as you speak. Let go to send. Once sent, the pill shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
 - The words go to the agent named in the icon's menu under **Orb talks to** (until you pick one: the node's default agent, else its first). They join one Hub conversation, so you can read it in the Hub later.
@@ -237,7 +245,8 @@ To read it on a Mac:
 - The icon's menu shows **Daemon: running**. If launchd or systemd runs your daemon, it says **(kept by launchd)** or **(kept by systemd)**, and **Stop** is off.
 - After you allow the microphone, the Hub's microphone button records.
 - On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
-- The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
+- The orb floats at the bottom right of the screen. Drag it to a spot outside the Hub window, quit the app and start it again: it is where you left it.
+- Drop the orb on the Hub window: it moves to a free spot beside the Hub.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
@@ -254,7 +263,8 @@ To read it on a Mac:
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
 - **macOS says the app is damaged, cannot be opened, or could not be checked for malware**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
 - **`agentx desktop orb` says "apps/desktop is missing from this installation"**: your AgentX release is older than this fix. Run `agentx daemon upgrade`, then try again.
-- **`agentx desktop orb` says "The desktop app with the orb needs Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, run `agentx desktop install` for AgentX Voice instead, or install the `.dmg` (see [Install](#install)).
+- **`agentx desktop orb` says "The desktop app with the orb needs macOS 14 or newer on Apple Silicon, or macOS 12.3 or newer on an Intel Mac."**: this Mac's macOS is too old for the switch. Update macOS, or run `agentx desktop install` for AgentX Voice, which needs macOS 12.3 or newer. On Apple silicon with macOS 13 you can also install the `.dmg` (see [Install](#install)).
+- **After an upgrade on an Intel Mac, AgentX does not open**: an older AgentX rebuilt the app for Apple silicon only. Run `agentx desktop orb` once after the upgrade: it builds the app for your chip.
 - **Start is off and says "kept by launchd …" or "kept by systemd …"**: the service runs the daemon and starts it again by itself. Wait a minute, or check it with `agentx daemon status` in a terminal.
 - **Start is off and says "set AGENTX_CONFIG"**: set `AGENTX_CONFIG` to your `agentx.json` before you start the app, or start the daemon in a terminal.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.

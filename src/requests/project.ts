@@ -80,13 +80,17 @@ export function projectOf(input: { channel: string; chatId: string; text: string
     const p = input.chatId.split(":")[0]
     if (p && p.includes("/") && p.length <= PROJECT_MAX) return p
   }
-  const refs = refsIn(input.text)
-  if (refs.size === 1) {
-    const p = [...refs][0]
-    // A known key in another case is the same project.
-    return projects.find((k) => k.project.toLowerCase() === p.toLowerCase())?.project ?? (p.length <= PROJECT_MAX ? p : null)
-  }
-  if (refs.size > 1) return null
-  const named = knownIn(input.text, projects)
-  return named.size === 1 ? [...named][0] : null
+  const named = projectsNamed(input.text, projects)
+  return named.length === 1 ? named[0] : null
+}
+
+/** Every project a text names: those of its forge references and addresses,
+ *  else the known projects whose key or name it holds. More than one means
+ *  the text alone does not say which project it is about. */
+export function projectsNamed(text: string, projects: readonly KnownProject[] = known()): string[] {
+  const refs = refsIn(text)
+  if (!refs.size) return [...knownIn(text, projects)]
+  // A known key in another case is the same project.
+  const byKey = new Map([...refs].filter((p) => p.length <= PROJECT_MAX).map((p) => [p.toLowerCase(), p]))
+  return [...byKey].map(([key, p]) => projects.find((k) => k.project.toLowerCase() === key)?.project ?? p)
 }

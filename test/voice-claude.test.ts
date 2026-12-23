@@ -356,6 +356,24 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
+  it("starts the agent's process when the talk opens and lets it go at the end (#3410)", async () => {
+    const seen: unknown[] = []
+    const { s } = session({ talkModel: "claude-haiku-5-5", warm: (a, o) => { seen.push([a, o]); return () => seen.push("let go") } })
+    await s.start()
+    expect(seen).toEqual([["pm-agent", { model: "claude-haiku-5-5" }]])
+    s.stop()
+    s.stop()
+    expect(seen.slice(1)).toEqual(["let go"])
+  })
+
+  it("puts the time to the first tool call on the timings line, once (#3410)", async () => {
+    const { s, orb, logs } = session({ ask: async (_a, _m, on) => { on.onTool("Drawing"); on.onTool("Drawing more"); on.onText("Done."); return "Done." } })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => l.includes("timings")))
+    expect(logs.find((l) => l.includes("timings"))!.match(/first tool call \d+ ms/g)).toHaveLength(1)
+  })
+
   it("sends each line's words just before its first audio, never a filler's (#2950)", async () => {
     const { s, orb, said } = session({ ask: async (_a, _m, on) => { on.onTool("Checking GitLab"); on.onText("Two issues are open."); return "" } })
     await s.start()
@@ -665,6 +683,23 @@ describe("ClaudeVoiceSession", () => {
       await tick(); await tick()
       expect(pressed).toEqual([["Next tab."]])
       expect(heard()).toBe(1)
+    })
+
+    it("stop lets go of held keys at the quick pause, and so does the end of the talk (#3718)", async () => {
+      const letGo: unknown[][] = []
+      const held = { active: true, heard() {}, release: async (...a: unknown[]) => { letGo.push(a); return { released: ["w"], error: null } } }
+      const { s, orb } = session({
+        endpointer: { endMs: 2_000, quickPauseMs: 100 }, transcribe: async () => "Stop.", instant: async () => null,
+        held: held as ClaudeVoiceDeps["held"],
+      })
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
+      await until(() => letGo.length > 0)
+      // The full pause has not passed: it did not wait for the turn's end.
+      expect(letGo[0][0]).toBe("stop said")
+      expect(letGo[0][1]).toBeTypeOf("number")
+      s.stop("close_requested")
+      expect(letGo.at(-1)).toEqual(["the talk ended"])
     })
 
     it("typing waits for the normal pause, and uses the quick pause's words", async () => {
@@ -2100,7 +2135,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     await s.start()
     talk(orb)
     await until(() => said.length === 1)
-    expect(opts).toEqual([undefined])
+    expect(opts).toEqual([{ words: "what is on my list" }])
     expect(work).toEqual([])
   })
 
@@ -2129,6 +2164,22 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, extraSlot: true })
     expect(seen[1].model).toBeUndefined()
     expect(seen[1].effort).toBeUndefined()
+  })
+
+  it("voice.live.workEffort sets the agent's effort in the talk and for handed-over work, not a talk model's", async () => {
+    const seen: any[] = []
+    let effort: "max" | undefined = "max"
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "ok" } }, cancelChatTasks: () => 0 },
+      append: () => "", owner: (ctx) => ctx, isQueued: () => false, workEffort: () => effort,
+    })
+    const ask = (opts?: { model: string }) => r.ask("ops", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, opts)
+    await ask()
+    await r.work!("ops", "do it")
+    await ask({ model: "claude-haiku-5-5" })
+    effort = undefined
+    await ask()
+    expect(seen.map((t) => t.effort)).toEqual(["max", "max", "low", "low"])
   })
 
   it("work passes its steps on, in plain words, while it runs", async () => {

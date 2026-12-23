@@ -241,7 +241,7 @@ describe("install leads to the wizard", () => {
   it("agentx start opens /setup on a first run or with no model, else the chat", () => {
     expect(startOpenUrl(cfg, "assistant", { created: true, ready: true })).toBe("http://127.0.0.1:4202/setup")
     expect(startOpenUrl(cfg, "assistant", { created: false, ready: false })).toBe("http://127.0.0.1:4202/setup")
-    expect(startOpenUrl(cfg, "assistant", { created: false, ready: true })).toBe("http://127.0.0.1:4202/admin/agents/assistant#chat")
+    expect(startOpenUrl(cfg, "assistant", { created: false, ready: true })).toBe("http://127.0.0.1:4202/hub#page=home&agent=assistant")
   })
 
   it("the page shows the four steps, no hand edits, and no skip while there is no agent", () => {

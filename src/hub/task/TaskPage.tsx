@@ -26,6 +26,8 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { HUB_NAME } from "../../daemon/ui/hub-name"
 import { apiGet, apiPost } from "../api"
 import { readBoot } from "../boot"
+import { feedState } from "../feed/model"
+import { StateLabel } from "../feed/parts"
 import { useLiveSnapshot } from "../live-react"
 import type { HubPageProps } from "../registry"
 import {
@@ -38,7 +40,7 @@ import { Composer, type ComposerPause, type ComposerSend } from "../shell/Compos
 import { RequestProjectPicker } from "../pages/ShellTasks"
 import { INPUT } from "../settings/parts"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
-import { Ago, FactList, LinkRow, Prose, TaskSkeleton, Thread } from "./parts"
+import { Ago, FactList, LinkRow, Prose, ResumedFrom, TaskSkeleton, Thread } from "./parts"
 import {
   allAgents, closeCall, closeConfirmText, closeNoteLabel, isOpen, mentionText, mentionedAgents, nextStepLine, nodeAgents, statusLine, taskTitle,
   taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
@@ -51,14 +53,7 @@ import {
 
 const TaskRuns = lazy(() => import("./TaskRuns"))
 const RunSide = lazy(() => import("./RunSide"))
-
-const STATE_ICON: Record<string, { icon: string; tone: string }> = {
-  in_progress: { icon: "loader-circle", tone: "text-primary" },
-  waiting_owner: { icon: "clock", tone: "text-warn-ink" },
-  waiting_other: { icon: "clock", tone: "text-muted-foreground" },
-  needs_attention: { icon: "circle-alert", tone: "text-err-ink" },
-  done: { icon: "circle-check", tone: "text-ok-ink" },
-}
+const RunFlow = lazy(() => import("./RunFlow"))
 
 function leave() {
   if (history.length > 1) { history.back(); return }
@@ -125,13 +120,12 @@ const usePanelWide = () => useSyncExternalStore(
   () => true,
 )
 
-const TAB_WORD: Record<TaskTab, string> = { run: "Run", plan: "Plan", result: "Result", facts: "Facts", links: "Links" }
+const TAB_WORD: Record<TaskTab, string> = { run: "Run", flow: "Flow", plan: "Plan", result: "Result", facts: "Facts", links: "Links" }
 
 function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null }) {
   const { post: p, plan, events } = read
   const names = useMemo(() => Object.fromEntries(allAgents(live).map((a) => [a.id, a.name || a.id])), [live])
   const nameOf = (id: string) => names[id] || id
-  const st = STATE_ICON[p.state] ?? { icon: "ban", tone: "text-muted-foreground" }
   const why = waitReason(p)
   const flags = taskFlags(p)
   const runs = useMemo(() => requestRuns(events), [events])
@@ -171,10 +165,10 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
             )}
           </div>
           <p data-slot="task-status" role="status" className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-            <Icon name={st.icon} className={cn("size-3.5", st.tone, p.state === "in_progress" && "animate-spin [animation-duration:2s] motion-reduce:animate-none")} />
-            {line.map((w, i) => (
-              <span key={w} className={cn(i === 0 && cn("font-medium", st.tone), /late$/.test(w) && "text-err-ink")} data-state={i === 0 ? p.state : undefined}>
-                {i > 0 && <span aria-hidden="true" className="mr-1.5">·</span>}{w}
+            <StateLabel state={feedState(p, live)} className="text-xs font-medium" />
+            {line.map((x, i) => (
+              <span key={i} className={cn("min-w-0 [overflow-wrap:anywhere]", x.late && "text-err-ink")}>
+                <span aria-hidden="true" className="mr-1.5">·</span>{x.text}
               </span>
             ))}
             <span aria-hidden="true" className="ml-0.5">·</span>
@@ -182,6 +176,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
           </p>
           {why && <p className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
           {next && <p data-slot="task-next" className="flex items-start gap-1.5 text-[13px] text-muted-foreground"><Icon name="arrow-right" className="mt-0.5 size-3.5 shrink-0" />{next}</p>}
+          {p.resumedFrom && <ResumedFrom from={p.resumedFrom} />}
           {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}
         </header>
 
@@ -248,6 +243,11 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
         <TabsContent value="run">
           <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-24 w-full rounded-xl" />}>
             <RunSide runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} watched={watched} onWatch={onWatch} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="flow">
+          <Suspense fallback={<Skeleton aria-label="Loading the flow" className="h-24 w-full rounded-xl" />}>
+            <RunFlow runs={runs} taskNode={p.node} live={live} run={run} watched={watched} />
           </Suspense>
         </TabsContent>
         <TabsContent value="plan"><AgentPlan steps={steps} /></TabsContent>

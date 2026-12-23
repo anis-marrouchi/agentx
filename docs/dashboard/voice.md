@@ -869,8 +869,8 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | Setting | What it does | Saved as |
 |---|---|---|
 | **Speech to text** | **Automatic**: ElevenLabs when a key is set, the engine on this Mac otherwise. **ElevenLabs**: the same, and the app log says so when no key is set. **On this Mac**: your voice never leaves the Mac | `voice.stt` |
-| **On-this-Mac engine** | **Whisper**: mlx-whisper, every language. **Parakeet**: faster, no Arabic, downloads 483 MB the first time. See [Speech to text on this Mac](#speech-to-text-on-this-mac) | `voice.localStt` |
-| **End of a hands-free turn** | **Voice detection**: the turn ends when you stop talking. **Volume**: the older check, which ends it when the room goes quiet. See [When a hands-free turn ends](#when-a-hands-free-turn-ends) | `voice.endOfTurn` |
+| **On-this-Mac engine** | **Whisper**: mlx-whisper, every language. **Parakeet**: faster, no Arabic, needs macOS 14 or newer, downloads 483 MB the first time. See [Speech to text on this Mac](#speech-to-text-on-this-mac) | `voice.localStt` |
+| **End of a hands-free turn** | **Voice detection**: the turn ends when you stop talking. **Volume**: the older check, which ends it when the room goes quiet. An Intel Mac before macOS 26 always uses **Volume**. See [When a hands-free turn ends](#when-a-hands-free-turn-ends) | `voice.endOfTurn` |
 | **Default voice provider** | The voice provider for agents set to **Default** | `voice.provider` |
 
 **Command–Option–V** is smart paste: it reshapes the clipboard for wherever you are typing. It runs the `agentx paste` command, so that command must work. The helper also powers [pointing, screen checks, and guided lessons](../tutorials/record-vscode.md).
@@ -888,6 +888,8 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper`, the local transcription executable |
 | `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo`; when set, it wins over the model picked in Settings |
 | `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
+| `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
+| `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
@@ -902,6 +904,8 @@ After an answer, the microphone opens again by itself for a follow-up, and click
 By default the app listens with *voice detection*: a small model (Silero VAD, 0.9 MB) that tells a voice apart from a fan, a keyboard, or a busy café. Background noise then neither ends your turn early nor keeps the microphone open after you have finished. The older way, **Volume**, treats any sound louder than a fixed level as talking, so in a loud room it can keep listening long after you have finished.
 
 The model is downloaded the first time the microphone opens, into `~/.agentx/models/silero-vad-coreml` (about 1 MB, checked against a fixed checksum). Until it has arrived, and whenever it can't be loaded, the app uses the volume check instead.
+
+**On an Intel Mac, voice detection needs macOS 26 or newer.** On an older macOS the model fails, and on macOS 12 it closed the app. There the app doesn't download or load it: it uses **Volume**, and the **Speech** tab shows that. Macs with Apple Silicon keep voice detection.
 
 To change it:
 
@@ -919,6 +923,7 @@ When the app can't use ElevenLabs (no key, no network, or **Speech to text** set
 | | Whisper (default) | Parakeet |
 |---|---|---|
 | Program | `mlx_whisper`, a Python tool you install (see [local Whisper](../requirements.md#option-b-local-whisper)) | Built into the app; nothing to install |
+| Mac | Apple Silicon | Apple Silicon or Intel, macOS 14 or newer |
 | Languages | All Whisper languages, including Arabic | 25 European languages, including English and French. **No Arabic** |
 | Download | About 1.5 GB, by `mlx_whisper` the first time | 483 MB, by the app the first time |
 | Speed | Several seconds per question | A fraction of a second per question |
@@ -940,7 +945,7 @@ To download the models ahead of time instead:
    ~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local fetch all
    ```
    It prints its progress and `parakeet: installed in …` when done.
-2. **Terminal:** run the same program with `status`. Both models show `installed`.
+2. **Terminal:** run the same program with `status`. It loads each model to check it, so the first run can take about 30 seconds. Both models show `installed`. On macOS 12 or 13, `parakeet` shows `not available` and `fetch` does not download it. On an Intel Mac before macOS 26, the same is true of `vad`.
 
 In `agentx.json` the engine is `voice.localStt`: `"mlx-whisper"` (default) or `"parakeet"`.
 
@@ -1441,7 +1446,18 @@ Say “stop” or press × to end
 
 The first line names the control of the current step ("this control" when it has no name), the second what you asked for. Between steps the pointer keeps the last two lines.
 
-A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit.
+A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit, or after 40 when the agent does the steps itself (`act`).
+
+In `act` mode, one instruction can take many steps ("fill in this form", "play the game"). The agent looks at the screen, does one step, checks what that step changed, and only then goes on, until the goal is reached or you say "stop":
+
+- A step that changed nothing is not repeated: the rest of that plan is dropped and the agent looks for another way.
+- When it cannot tell whether a step changed anything, it also drops the rest of that plan, looks again and plans from there.
+- When a dialog comes up, it presses nothing more and asks "Shall I go on?". Say "yes" to let it continue. With no answer it stops after 45 seconds. This includes a page's own dialogs, such as a cookie notice.
+- When a game says it is over ("Game over", "You lose"), it says so and stops. Words drawn as a picture inside the game may not be readable, and then it does not notice.
+- After three tries in a row that failed or changed nothing, it says so and stops.
+- When it reaches the step limit first, it says the task is not finished.
+
+Each step leaves one line in the daemon log, for example `[teach] 2026-01-05T10:00:00.000Z 3. effect: changed`. The other answers are `no change` and `unknown` (the screen could not be compared, or the key is one with nothing to see, such as ⌘C). A moving advert in the same window also counts as a change.
 
 A lesson also ends by itself when you have not done two steps in a row: the screen did not change and you said nothing. The agent says "I'll leave it there. Ask me to show you again whenever you like." and its pointer goes.
 
@@ -1468,7 +1484,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `scroll` | Scrolls up, down, left or right: a little, a number of lines, a page, or all the way to the top or bottom. With no control named, your mouse moves to the middle of the window in front first. The agent then checks the page moved. If it did not, the agent tries once more lower down in the middle, never over a side list such as the Settings menu, and says so when the page still did not move. It can also scroll a step at a time until some words show, up to 12 steps, and stops when the page stops moving | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
 | `click` | Clicks a control: a single, double or triple click, with the left, right, middle, back or forward mouse button, or a click with ⌘, ⇧ or ⌥ held. The agent's pointer glides to it, and your mouse jumps straight there. It can also click an exact spot that has no words, such as a drawing area in a CAD app, a game or a map. If the spot is a send, pay or delete button, it needs your yes | Yes |
-| `type` | Types into a field, or, with no field named, where your cursor is, as dictation. A field that cannot be typed in, or one that looks like a message or post about to be sent, is refused. A new line needs your yes | Yes |
+| `type` | Types into a field, or, with no field named, where your cursor is, as dictation. A field that cannot be typed in, or one that looks like a message or post about to be sent, is refused. It types about 100 characters in a little over a second. A new line needs your yes | Yes |
 | `key` | Presses a key or shortcut, including Page Up and Down, Home, End, Forward Delete, F1 to F20, Caps Lock, a lone ⌘, ⇧, ⌥ or ⌃, the number pad, the media keys (volume, mute, brightness, play or pause, next and previous track) and punctuation such as ⌘+, ⌘− and ⌘[ | Yes |
 | `hover` | Puts your mouse over a control, or moves it a short way, such as "a bit left", without clicking | Yes |
 | `hold` | Holds a key down, or holds the mouse button down on a control (with ⌘, ⇧, ⌥ or ⌃ held too if asked), for up to 10 seconds. A key is checked as `key` is, the mouse as `click` is | Yes |
@@ -1477,7 +1493,9 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse, with ⌘, ⇧, ⌥ or ⌃ held the whole way if asked (⌥ to copy, for example). It can also draw a stroke: the button goes down at the first point, moves through up to 200 points, and comes up at the last. The left button is used unless the right or middle one is asked for | Yes, and your yes each time |
-| `down`, `move`, `up` | Presses a mouse button (any of the five) at a spot, moves it, and lets it go, as three separate steps. `down` and `up` with a key instead hold that key (⇧, for example) across the clicks and drags in between; it lets go by itself after 15 seconds | Yes |
+| `down`, `move`, `up` | Presses a mouse button (any of the five) at a spot, moves it, and lets it go, as three separate steps. `down` and `up` with keys instead hold those keys (⇧, or W and D together) across the steps in between; they let go by themselves after 15 seconds | Yes |
+| `steer` | Keeps the mouse moving in a direction, for a game, and changes speed or direction while it moves | Yes |
+| `stop` | Lets go of every held key and button and ends the movement, at once. Saying "stop", pressing **Esc** twice or ending the talk does the same: [how held keys work](../reference/desktop-helper.md) | Always |
 | `draw` | Draws lines, arrows, boxes, circles, highlights, freehand lines and words over your screen, to show you something. See [The agent draws on your screen](#the-agent-draws-on-your-screen) | No |
 | `show` | Shows a short text, emoji included, in a big card on your screen, so you can read it from across the room. See [Big text on your screen](#big-text-on-your-screen) | No |
 | `clear` | Removes what the agent drew: everything (the point square too, and the big text card), one mark, or one group of marks | No |
@@ -1499,7 +1517,7 @@ Some rules always apply:
 - Selected words are read back before they change. If the selection is not the words asked for, or cannot be read, nothing is replaced or deleted.
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
 - A shortcut that leaves the app in front happens only after you said yes: switching apps (⌘Tab), Spotlight (⌘Space), hide (⌘H), minimise (⌘M), quit (⌘Q), Force Quit, Mission Control, Show Desktop, Spaces (Control with an arrow) and Globe (fn) with a letter. Live lessons never press these. A hover also stays off the screen corners, so it cannot set off a hot corner.
-- Keys are written for a US or ABC keyboard layout. With another layout, such as French, some letters and punctuation press a different key.
+- Shortcuts follow the keyboard layout in use, so ⌘Z is undo on a French keyboard too. Keys held down with `down` go by their place on a US keyboard, because games read W, A, S and D that way.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - When several things on screen have the same words, for example **See more** under each post of a feed, the agent does not guess which one to click or type into. It looks again and names the one it means by its place on the screen.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
@@ -1614,11 +1632,11 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 
 | Say | What happens | Needs `allowActions` |
 |---|---|---|
-| "back", "forward", "next tab", "previous tab", "new tab", "reload", "zoom in", "zoom out", "go to top", "go to bottom" | Presses the matching shortcut in the app in front | Yes |
+| "back", "forward", "next tab", "previous tab", "first tab", "new tab", "reload", "zoom in", "zoom out", "reset the zoom", "go to top", "go to bottom" | Presses the matching shortcut in the app in front. "First tab" presses Command–1 and "reset the zoom" presses Command–0, as browsers use them; another app may use those keys for something else | Yes |
 | "press left", "move right", "up arrow", "swipe down" | Presses that arrow key in the app in front, for example to play a game. "move up" and "move down" scroll instead | Yes |
-| "press command shift 4", "hit control c", "press escape", "press page down" | Presses the keys you name, in the app in front. A combination needs a modifier (command, shift, option, control). A combination with Enter or Delete, and a shortcut that leaves or closes the app, go to the agent instead | Yes |
+| "press command shift 4", "hit control c", "press escape", "press page down" | Presses the keys you name, in the app in front. A combination needs a modifier (command, shift, option, control). A combination with Enter or Delete, and a shortcut that leaves or closes the app, go to the agent instead. So does Mail's Send shortcut (command shift D): the agent asks for your yes first | Yes |
 | "select all", "copy", "cut", "paste", "undo", "redo" | Presses the matching shortcut in the app in front. "Select all, copy" (two different shortcuts) goes to the agent | Yes |
-| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
+| "scroll down", "scroll up 3", "scroll back", "scroll down a little bit", "scroll down a page", "keep scrolling" | Moves your mouse to the middle of the window in front and scrolls it. "A little", "a bit", "slowly" or "gently" scrolls a smaller step; "a page" or "one screen" a bigger one. "Scroll all the way down" goes to the bottom. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
 | "minimize this window", "close this window", "full screen", "maximize the window", "minimize the Notes window" | Minimizes, closes, maximizes (fills the screen but keeps the menu bar and Dock) or makes full screen the window of the app in front, or of the app you name. "Close" needs the word "window". If the AgentX orb is in front, the window behind it is used, never the orb's own. A window with unsaved work asks to save first, and you hear that. In a live talk, closing waits for 1 second of quiet after your last word, so a short pause mid-sentence does not close it | Yes |
@@ -1647,7 +1665,9 @@ French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safar
 
 It gives two times. **Mic to action** runs from the last loud sound the microphone sent to the action done, the same on every engine: this is the one held to the bar. **Word to action** runs from when the words were known: on Agent voice that is the same moment; on Gemini Live and Qwen Live it is when their transcript came, so the difference (`mic quiet to words`) is the engine's own wait for silence. The orb sends the microphone in 64 ms pieces, so your real last word can be up to 64 ms earlier still. The bar is 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
 
-On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window still wait a full second, because the next word could change them. If the microphone sent nothing, the half second stays.
+On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window wait for a full second of quiet, because the next word could change them. If the microphone sent nothing, the half second stays.
+
+These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#voice-providers-for-each-job): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
 
 **When a command ran too early.** If you start speaking again within 1.5 seconds of a command that ran on a short pause, the log writes one line, so you can see whether the pause is too short:
 
@@ -1655,11 +1675,11 @@ On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web p
 [voice-false-start] qwen live-1a2b scroll "scroll down": done 310 ms after the last loud mic audio (short quiet); speech again 420 ms after the action
 ```
 
-On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
+On Agent voice it says `(quick pause)` or `(pause)` instead of `(short quiet)`; on Gemini Live and Qwen Live it says `(side ear)` when AgentX's own writing-down was first. Many of these lines with `voice.live.quickPauseMs` on mean the quick pause is too short for you.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
-Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`.
+Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`. A scroll counts as done when the page starts to move. If scrolls stay slow after an update, the desktop helper on your Mac may be older than AgentX: open Terminal and run `agentx desktop install`.
 
 In `act` mode, the agent now does each step first and says it while it moves on, so its voice never holds up the clicks. With [presence mode](#presence-mode) on, the fast model is also started while the seat decides, so the first step comes sooner.
 
@@ -1804,7 +1824,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 22. **Mac:** choose one agent from the **Agent** menu at the top of the window. Only that agent's questions are listed.
 23. **Mac:** select a question and choose **Replay**. The answer is spoken again, after anything already speaking.
 24. **Terminal:** run `curl -s 'http://127.0.0.1:18800/voice/history?limit=3'`. It prints your last three questions, each with an `answerPreview` and not the whole answer.
-25. **Terminal:** to check the on-device models, run `~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local status`. `vad: installed` appears once the microphone has been used; `parakeet: installed` once Parakeet has been chosen and downloaded.
+25. **Terminal:** to check the on-device models, run `~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local status`. `vad: installed` appears once the microphone has been used; `parakeet: installed` once Parakeet has been chosen and downloaded, and loads on this Mac. On macOS 12 or 13 it shows `parakeet: not available`, and on an Intel Mac before macOS 26 `vad: not available`.
 26. **Mac:** click the pill so the microphone opens without a key, say a sentence with a short pause in the middle, then stop. The question is sent about a second after your last word, not during the pause.
 27. **Mac:** ask "Give me three links about macOS design.", then pick its answer in the open-requests list. The pill grows into the answer, with no second window. Once it has been spoken and you move the pointer away, it shrinks back after the time set in **Keep the answer open**.
 28. **Mac:** while that answer is open, move the pointer over it and click **Listen again**. It is spoken again from the start, and the button shows a stop square. Click it again: the voice stops.
@@ -1849,8 +1869,9 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **No recording:** check the microphone permission in System Settings › Privacy & Security › Microphone, and hold the shortcut while speaking.
 - **A permission is switched on in System Settings but the app still asks, after an update:** the switch belongs to an older build. **Terminal:** run `tccutil reset ScreenCapture tn.acme.agentx.voice` (or `Microphone` instead of `ScreenCapture`), switch the permission on again, then quit AgentX Voice from its menu and open it again. For the helper that `agentx desktop install` sets up, run `tccutil reset Accessibility tn.acme.agentx.helper` and `tccutil reset ScreenCapture tn.acme.agentx.helper`, then switch both on again. To stop this after every update, see [Keep permissions after an update](#keep-permissions-after-an-update).
 - **"Sorry, I didn't hear that":** transcription failed and nothing was sent. Check your ElevenLabs key, or the local Whisper program and model.
-- **A hands-free turn is sent in the middle of a sentence, or never ends:** **Terminal:** run `agentx-voice-local status` (see [Check it worked](#check-it-worked)). If `vad` is `not installed`, the app is still using the volume check: run `agentx-voice-local fetch vad`. The app log (`~/Library/Logs/agentx-voice.log`) says `Silero VAD would not load` when the model is there but broken; delete `~/.agentx/models/silero-vad-coreml` and fetch it again. To go back to the old behaviour, set **End of a hands-free turn** to **Volume**.
-- **Parakeet is chosen but Whisper still answers:** the app log says why. `Parakeet is not downloaded yet` means the 483 MB download is still running or failed (`could not be downloaded: …`); run `agentx-voice-local fetch parakeet` in Terminal to see the error. `still loading` means the first load on this Mac is under way; ask again in a minute.
+- **A hands-free turn is sent in the middle of a sentence, or never ends:** **Terminal:** run `agentx-voice-local status` (see [Check it worked](#check-it-worked)). If `vad` is `not installed`, the app is still using the volume check: run `agentx-voice-local fetch vad`. If it is `not available`, this Mac can only use the volume check: hold the talk key in a loud room. The app log (`~/Library/Logs/agentx-voice.log`) says `Silero VAD would not load` when the model is there but broken; delete `~/.agentx/models/silero-vad-coreml` and fetch it again. To go back to the old behaviour, set **End of a hands-free turn** to **Volume**.
+- **The orb closes and comes back when you click it, on an Intel Mac:** voice detection crashed on macOS 12 in version 0.477.0. Update AgentX and run `agentx desktop install` again. Until then, set **End of a hands-free turn** to **Volume**.
+- **Parakeet is chosen but Whisper still answers:** the app log says why. `Parakeet needs macOS 14 or newer` means this Mac cannot load it. `Parakeet is not downloaded yet` means the 483 MB download is still running or failed (`could not be downloaded: …`); run `agentx-voice-local fetch parakeet` in Terminal to see the error. `still loading` means the first load on this Mac is under way; ask again in a minute.
 - **Parakeet answers an Arabic question in Latin letters, or with nonsense:** Parakeet has no Arabic. Set **On-this-Mac engine** back to **Whisper**, or use ElevenLabs.
 - **A model download fails with `did not match its checksum`:** the file arrived damaged or changed upstream, and was deleted. Run the fetch again; if it keeps failing, the app needs an update.
 - **Local Whisper fails:** **Terminal:** run `agentx doctor`. If it reports `ffmpeg not reachable by the desktop app`, install FFmpeg (for example `brew install ffmpeg`) and run `agentx desktop install` again.
