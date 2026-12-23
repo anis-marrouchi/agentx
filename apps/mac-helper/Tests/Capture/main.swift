@@ -499,5 +499,28 @@ do {
     check(abs(p2.x - (1440 + 960 - 70.5)) < 0.5 && p2.y == 1055 - 12 - 30, "bar centered on second display: \(p2)")
 }
 
+// #3778: window app lookup matches spoken lowercase, and AgentX main window wins over the orb.
+do {
+    let running: [(localized: String?, bundle: String?)] = [
+        ("AgentX", "AgentX"),
+        ("WhatsApp", "WhatsApp"),
+        ("Google Chrome", "Google Chrome"),
+    ]
+    check(WindowRules.matchApp("AgentX", in: running) == 0, "exact AgentX matches")
+    check(WindowRules.matchApp("agentx", in: running) == 0, "lowercase agentx matches AgentX")
+    check(WindowRules.matchApp("whatsapp", in: running) == 1, "lowercase whatsapp matches WhatsApp")
+    check(WindowRules.matchApp("NoSuchApp", in: running) == nil, "unknown app returns nil")
+
+    let orb = WindowRules.Candidate(subrole: "AXStandardWindow", shown: true, canMinimize: false, title: "AgentX orb")
+    let hub = WindowRules.Candidate(subrole: "AXStandardWindow", shown: true, canMinimize: true, title: "AgentX · Hub")
+    for verb in ["minimize", "maximize", "fullscreen", "close"] {
+        check(WindowRules.pickDocumentWindow([orb, hub], verb: verb) == 1, "\(verb) picks Hub main window over orb")
+    }
+    check(WindowRules.pickDocumentWindow([orb], verb: "minimize") == 0, "minimize with only orb hits cannot-be-minimized refusal")
+    for verb in ["maximize", "fullscreen", "close"] {
+        check(WindowRules.pickDocumentWindow([orb], verb: verb) == nil, "\(verb) never targets the orb when Hub is closed")
+    }
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

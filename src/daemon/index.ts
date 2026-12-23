@@ -6212,7 +6212,7 @@ export class AgentXDaemon {
             const cmd = instantCommand(w)
             if (!cmd || cmd.kind === "stop" || cmd.kind === "queue") continue
             const done = await this.voiceTalk.presence.instant(agent, cmd)
-            return done ? { what: done.what ?? cmd.what, error: done.error } : null
+            return done ? { what: done.what ?? cmd.what, error: done.error, ...(done.ask ? { ask: done.ask } : {}) } : null
           }
           return null
         },
@@ -11911,7 +11911,7 @@ export class AgentXDaemon {
               const done = await this.voiceTalk.presence.instant(agentId, instant)
               if (done) {
                 const what = done.what ?? instant.what
-                const text = done.error ? `I couldn't ${what}.` : `${what[0].toUpperCase()}${what.slice(1)}.`
+                const text = done.ask ?? (done.error ? `I couldn't ${what}.` : `${what[0].toUpperCase()}${what.slice(1)}.`)
                 this.voiceIntros.spoke(session, agentId)
                 reply(200, { agentId, voice: voiceForText(voice, text), presence: null, text, full: done.error ? `${text} ${done.error}` : text, ui: null, instant: { what, ms: done.ms, error: done.error } })
                 break

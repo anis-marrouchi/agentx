@@ -259,7 +259,7 @@ export interface ClaudeVoiceDeps {
   idleEndMs?: number
   /** "Scroll down", "next tab" (#3410): pressed on this screen with no
    *  model. Null when this agent may not: the turn goes on as usual. */
-  instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
+  instant?: (words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
@@ -1001,7 +1001,7 @@ export class ClaudeVoiceSession {
     let wheelAt = onPause?.wheelAt() ?? 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     const early = !onPause && (cmd.kind === "scroll" || cmd.kind === "open") ? this.say(t, line(cmd.what), first) : null
-    let r: { what: string; error: string | null } | null = null
+    let r: { what: string; error: string | null; ask?: string } | null = null
     const t0 = this.now()
     try { r = await (onPause ? onPause.result : this.d.instant([words])) } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.what} failed: ${String(e?.message ?? e).slice(0, 160)}`)
@@ -1011,7 +1011,7 @@ export class ClaudeVoiceSession {
     if (!r) return false
     mark(r.error ? "refused" : "pressed")
     // A command the person cancelled was not done, and that is no failure (#3613 review).
-    if (r.error) { if (r.error !== DROPPED) await this.say(t, `I couldn't ${r.what}.`, first) }
+    if (r.error) { if (r.error !== DROPPED) await this.say(t, r.ask ?? `I couldn't ${r.what}.`, first) }
     else if (!early) await this.say(t, line(r.what), first)
     this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
     t.words = ""
@@ -1027,14 +1027,14 @@ export class ClaudeVoiceSession {
     const onPause = fired?.words === words ? fired : undefined
     if (!onPause) this.newestWins(words, "words over an answer")
     const t0 = this.now()
-    let r: { what: string; error: string | null } | null = null
+    let r: { what: string; error: string | null; ask?: string } | null = null
     try { r = await (onPause ? onPause.result : this.d.instant!([words])) } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.kind} failed: ${String(e?.message ?? e).slice(0, 160)}`)
     }
     if (!r || this.ended || t.ac.signal.aborted) return !!r
     if (!onPause) this.d.log(timingLine("claude", this.id, cmd, this.now() - (t.speechEnd ?? t0), `over an answer, action ${this.now() - t0} ms`))
     this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done over turn ${this.turn?.n ?? "?"}'s answer, which goes on`)
-    if (r.error && r.error !== DROPPED) await this.say(t, `I couldn't ${r.what}.`)
+    if (r.error && r.error !== DROPPED) await this.say(t, r.ask ?? `I couldn't ${r.what}.`)
     return true
   }
 

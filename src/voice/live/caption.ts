@@ -53,7 +53,7 @@ export interface CaptionDeps {
   /** Writes a turn's WAV down; "" when nothing was said. */
   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
   /** A short screen command done with no model, or null when it is not one. */
-  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
   /** A live-teach loop in act mode for `goal`; `bubble` takes its bubble's text. */
   lesson: (agent: string, goal: string, speech: CaptionSpeech, bubble: (text: string) => void) => CaptionLesson
   /** Starts the planner early, while the person still speaks. */
@@ -206,10 +206,10 @@ export class CaptionSession {
     }
     // "Stop" with nothing running starts nothing.
     if (isStop(words)) { this.show(holding ? "Stopped." : "Nothing is running."); return }
-    const r = await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: words, error: String(e?.message ?? e) })) ?? null
+    const r = await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: words, error: String(e?.message ?? e), ask: undefined as string | undefined })) ?? null
     if (r) {
       const ms = this.now() - saidAt
-      this.show(r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}`)
+      this.show(r.ask ? r.ask : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}`)
       this.d.log(captionTiming(this.id, "instant", words, { heard: heardMs, first: ms, done: ms }, r.error ? `failed: ${r.error.slice(0, 80)}` : "done"))
       return
     }

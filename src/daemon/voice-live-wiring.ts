@@ -259,7 +259,7 @@ export function liveSessionFactory(o: {
   /** Work's answer to the agent's chat and as a push (#3076); `only`: one of the two (#3346). */
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   /** A short screen command done at once, with no agent run (#3410). */
-  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
   /** Keys and mouse held on this screen (#3718), let go on "stop" and at a talk's end. */
   held?: HeldVoice
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
@@ -349,7 +349,7 @@ export function liveSessionFactory(o: {
           instantQueue: queue,
           instant: async (words: string[]) => {
             const r = await run(words)
-            return r && (r.error === DROPPED ? `Cancelled: ${r.what}.` : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
+            return r && (r.error === DROPPED ? `Cancelled: ${r.what}.` : r.ask ? r.ask : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
           },
         }
       })() : {}),
@@ -359,8 +359,8 @@ export function liveSessionFactory(o: {
 
 /** A talk's screen commands through its queue (#3612): each waits for the
  *  one before it; one dropped by "cancel all" or a correction is not done. */
-export function queuedInstant(queue: InstantQueue, instant: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>, agent: string) {
-  return async (words: string[]): Promise<{ what: string; error: string | null } | null> => {
+export function queuedInstant(queue: InstantQueue, instant: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>, agent: string) {
+  return async (words: string[]): Promise<{ what: string; error: string | null; ask?: string } | null> => {
     const cmd = words.map((w) => instantCommand(w)).find((c) => c && c.kind !== "stop" && c.kind !== "queue")
     if (!cmd || cmd.kind === "stop" || cmd.kind === "queue") return null
     const r = await queue.run(cmd.kind === "type" ? "typing" : cmd.what, () => instant(agent, words))

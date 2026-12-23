@@ -17,8 +17,8 @@ import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, 
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked, scrollFront } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
-import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
-import type { InstantCommand, WindowVerb } from "@/voice/instant"
+import { macAppBehind, macInstalledApps, macWindowVerb } from "@/computer-use/apps"
+import { resolveNamedApp, windowWhat, type InstantCommand, type WindowVerb } from "@/voice/instant"
 import type { Annotator } from "@/computer-use/annotate"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp, riskyKey } from "@/voice/safety"
@@ -79,6 +79,8 @@ export interface PresenceHostDeps {
   panel?: () => PanelHost | undefined
   /** On-screen marks (#3414/#3776): "close it", "hide it" or "clear the screen" clears them too. */
   annotate?: () => Annotator | undefined
+  /** Installed app names for resolving named window commands (#3778). */
+  installedApps?: () => string[]
   /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
   onStop?: (how: string) => void
 }
@@ -199,7 +201,7 @@ export class PresenceHost {
    * the app, closes a window, or sends or deletes (#3714: the turn asks for
    * a yes first). Null when this agent may not: the turn goes on as usual.
    */
-  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
+  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string; ask?: string } | null> {
     // A text panel (#3415) or drawn marks (#3776) are up: "close it", "hide it"
     // or "clear the screen" dismisses both with no model; "bigger"/"smaller"
     // (and zoom words) resize a shown panel. It touches no app, so any agent may.
@@ -271,11 +273,26 @@ export class PresenceHost {
     const quietAct = this.deps.screen?.act ?? actWith(undefined, true)
     const excluded = this.deps.voiceSettings?.().excludedApps
     let front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
-    // A window command acts on the app named, else the one in front; with
-    // AgentX itself in front (the orb took the focus), the app behind it.
+    let what: string | undefined
+    // A window command acts on the app named (resolved against installed apps
+    // first so spoken case matches the real bundle name, #3778), else the one
+    // in front; with AgentX itself in front (the orb took the focus), the app
+    // behind it.
     if (cmd.kind === "window") {
-      if (cmd.app) front = cmd.app
-      else if (front && AGENTX_APP.test(front)) {
+      if (cmd.app) {
+        const found = resolveNamedApp(cmd.app, (this.deps.installedApps ?? macInstalledApps)())
+        if ("near" in found) {
+          const ask = found.near.length > 1
+            ? `Which app did you mean: ${found.near.slice(0, -1).join(", ")} or ${found.near[found.near.length - 1]}?`
+            : found.near.length === 1
+              ? `Which app did you mean — did you mean ${found.near[0]}?`
+              : `Which app did you mean? No installed app matches "${cmd.app}".`
+          this.log(`[presence] ${agentId} instant ${cmd.what} unclear: ${ask}`)
+          return { error: ask, ask, ms: Date.now() - t0 }
+        }
+        front = found.app
+        what = windowWhat(cmd.verb, found.app)
+      } else if (front && AGENTX_APP.test(front)) {
         const behind = await (this.deps.appBehind ?? macAppBehind)(front)
         this.log(`[presence] ${agentId} instant ${cmd.what}: ${front} is in front, so the app behind it (${behind ?? "none found"})`)
         if (!behind) return { error: "no window behind the AgentX orb was found", ms: Date.now() - t0 }
@@ -285,12 +302,12 @@ export class PresenceHost {
     // No instant command reads the screen, so the front app is its only
     // check: unknown is a no, as in the computer API.
     if (front === null) {
-      this.log(`[presence] ${agentId} instant ${cmd.what} refused: the app in front could not be read`)
+      this.log(`[presence] ${agentId} instant ${what ?? cmd.what} refused: the app in front could not be read`)
       return { error: "the app in front could not be read", ms: Date.now() - t0 }
     }
     const off =[front, cmd.kind === "app" ? cmd.name : null].find((a) => isExcludedApp(a, excluded))
     if (off) {
-      this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
+      this.log(`[presence] ${agentId} instant ${what ?? cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
     const scrollOlder = (text: string) => scrollChecked(text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) })
@@ -302,8 +319,8 @@ export class PresenceHost {
       : cmd.kind === "scroll" ? { error: await (this.deps.screen?.act ? scrollOlder(cmd.text) : scrollFront(cmd.text, residentCall, () => scrollOlder(cmd.text))) }
       : await act({ action: "open", target: cmd.target })
     const ms = Date.now() - t0
-    this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
-    return { error: r.error, ms }
+    this.log(`[presence] ${agentId} instant ${what ?? cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
+    return { error: r.error, ms, ...(what ? { what } : {}) }
   }
 
   /** Whether a voice turn may become a lesson at all: the seat is active. */
