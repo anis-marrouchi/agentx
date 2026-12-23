@@ -296,6 +296,20 @@ describe("agent page chat through the dashboard (#1163)", () => {
     expect(res.body).toEqual({ content: "hello" })
   })
 
+  it("keeps one conversation per page visit, so the answer to a scenario's question reaches the run that asked (#3673)", async () => {
+    const contexts: any[] = []
+    const f = async (_url: string, init: any) => {
+      contexts.push(JSON.parse(init.body).context)
+      return new Response(JSON.stringify({ content: "ok" }), { status: 200 })
+    }
+    await call({ agent: "a", message: "Plan my week", chatId: " td-abc " }, f)
+    await call({ agent: "a", message: "hi" }, f)
+    expect(contexts[0]).toEqual({ channel: "test-drive", sender: "admin-ui", chatId: "td-abc" })
+    expect(contexts[1]).toEqual({ channel: "test-drive", sender: "admin-ui" })
+    const page = readFileSync(new URL("../src/daemon/ui/pages/agent.ts", import.meta.url), "utf-8")
+    expect(page).toContain("message: text, chatId: __tdConvId }")
+  })
+
   it("passes on the agent's error, and says when the daemon is down", async () => {
     let r = await call({ agent: "a", message: "x" }, async () => new Response(JSON.stringify({ content: "", error: "No API key" }), { status: 200 }))
     expect(r.res.status).toBe(502)

@@ -149,6 +149,36 @@ describe("a live talk turn has its own lane (#2902 step 5)", () => {
   })
 })
 
+describe("work asked for in a live talk has its own lane too (#3767)", () => {
+  const work = (r: AgentRegistry, chatId: string) => {
+    let onStart!: (taskId: string) => void
+    const started = new Promise<string>((resolve) => { onStart = resolve })
+    return { started, run: r.execute({ message: "hello", agentId: "ops", context: { channel: "voice", chatId }, onStart, voiceWork: true }) }
+  }
+
+  it("starts at the cap, several at once, and takes no slot from the agent's other runs", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const first = work(r, "voice-work:ops")
+    const firstId = await Promise.race([first.started, pending()])
+    expect(firstId).not.toBe("pending")
+    // The agent's one slot is still free for an ordinary run.
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await Promise.race([busy.started, pending()])
+    expect(busyId).not.toBe("pending")
+    const second = work(r, "voice-work:ops#2")
+    const secondId = await Promise.race([second.started, pending()])
+    expect(secondId).not.toBe("pending")
+    // An ordinary run still waits for the cap.
+    const plain = start(r, "api", "api:other")
+    expect(await Promise.race([plain.started, pending()])).toBe("pending")
+
+    for (const id of [firstId, secondId, busyId]) r.cancelRunningTask(id as string, "done")
+    await Promise.all([first.run, second.run, busy.run])
+    r.cancelRunningTask(await plain.started, "done")
+    await plain.run
+  })
+})
+
 describe("a live talk turn is not held by a voice run still waiting for a slot (#3410)", () => {
   // 12-18 talk live-c7573a10 turn 10: a delegation's answer to the voice
   // chat took the chat's claim, then waited 196 s for the agent's one slot

@@ -2,7 +2,10 @@ import type { IncomingMessage, ServerResponse } from "http"
 
 // --- The agent page's chat, through the dashboard (#1163) ---
 //
-//   POST /api/admin/agent-chat {agent, message} → {content} or {error}
+//   POST /api/admin/agent-chat {agent, message, chatId?} → {content} or {error}
+//
+// chatId is the page's own conversation, so an answer to the agent's
+// question reaches the run that asked it, and no other visit's (#3673).
 //
 // The agent page (/admin/agents/<id>#chat, where `agentx start` lands)
 // is served by the dashboard, but its chat posted to /chat and /task on
@@ -31,6 +34,7 @@ export async function handleAgentChatApi(req: IncomingMessage, res: ServerRespon
   const body = (await deps.readBody(req).catch(() => null)) || {}
   const agent = typeof body.agent === "string" ? body.agent : ""
   const message = typeof body.message === "string" ? body.message.trim() : ""
+  const chatId = typeof body.chatId === "string" ? body.chatId.trim().slice(0, 64) : ""
   if (!agent || !message) return send(res, 400, { error: "agent and message are required" })
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (deps.token) headers["Authorization"] = `Bearer ${deps.token}`
@@ -38,7 +42,7 @@ export async function handleAgentChatApi(req: IncomingMessage, res: ServerRespon
     const r = await (deps.fetch ?? fetch)(deps.daemonUrl.replace(/\/+$/, "") + "/task", {
       method: "POST",
       headers,
-      body: JSON.stringify({ agent, message, context: { channel: "test-drive", sender: "admin-ui" } }),
+      body: JSON.stringify({ agent, message, context: { channel: "test-drive", sender: "admin-ui", ...(chatId ? { chatId } : {}) } }),
       // A first reply from a CLI engine can take a minute or more.
       signal: AbortSignal.timeout(10 * 60_000),
     })

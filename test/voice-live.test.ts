@@ -113,6 +113,14 @@ describe("Qwen Live client (Live reference, client mode)", () => {
     expect(qwenLiveUrl({ ...QCFG, region: "cn-beijing" })).toContain(".cn-beijing.maas.aliyuncs.com/")
   })
 
+  it("asks for the turn mode the voice model takes: duplex for the 4.0 preview (#3767, live-ec26754c)", async () => {
+    let made!: FakeQwen
+    const q = new QwenLive({ ...QCFG, voiceModel: "qwen-audio-4.0-realtime-preview" }, {}, (url, h) => (made = new FakeQwen(url, h)))
+    await q.open()
+    expect(made.sent[0].session).toMatchObject({ model: "qwen-audio-4.0-realtime-preview", turn_detection: { type: "duplex" } })
+    q.close()
+  })
+
   it("a refused key is said in words, without the key", async () => {
     const q = new QwenLive(QCFG, {}, (u, h) => new FakeQwen(u, h, "refuse-key"))
     const e = await q.open().catch((x) => x)
@@ -298,7 +306,6 @@ describe("a live talk", () => {
       said(t, "There are sixty-five open issues.")
       await wait(60)
       heard(t, "and how many merge requests are open"); said(t, "Checking that now.")
-      // Tasks run one after another: the second starts once the first's answer went.
       for (let i = 0; i < 40 && asked.length < 2; i++) await wait(50)
       expect(asked).toEqual(["Count KSIANT open issues", "and how many merge requests are open"])
     })
@@ -453,7 +460,7 @@ describe("a live talk", () => {
     expect(commentaries(t).at(-1).content).toBe(MORE_PREFIX + "Second.")
   }, 6000)
 
-  it("tasks run one after another: they share the agent's voice chat", async () => {
+  it("tasks run side by side: the second never waits for the first (#3767)", async () => {
     const order: string[] = []
     let release!: () => void
     const t = session({
@@ -468,11 +475,11 @@ describe("a live talk", () => {
     t.qwen.emit({ type: "session.delegation.created", delegation_id: "a", summary: "one" })
     t.qwen.emit({ type: "session.delegation.created", delegation_id: "b", summary: "two" })
     await tick(); await tick()
-    expect(order).toEqual(["start one"])
-    expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 2])
+    expect(order).toEqual(["start one", "start two", "end two"])
+    expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks).slice(0, 2)).toEqual([1, 2])
     release()
     await new Promise((r) => setTimeout(r, 20))
-    expect(order).toEqual(["start one", "end one", "start two", "end two"])
+    expect(order).toEqual(["start one", "start two", "end two", "end one"])
   })
 
   it("logs how long the person waited for the voice, for a direct reply and for a task's result", async () => {

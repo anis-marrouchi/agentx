@@ -975,11 +975,15 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
   }
 }
 
+/** A live talk's turn, or the work asked for in one: no slot holds it. */
+const ownLane = (task: Pick<AgentTask, "liveTalk" | "voiceWork">): boolean => !!(task.liveTalk || task.voiceWork)
+
 interface AgentState {
   id: string
   def: AgentDef
   activeTasks: number
-  /** Live talk turns among activeTasks: they run in their own lane (#2902). */
+  /** Live talk turns (#2902) and the work asked for in a talk (#3767) among
+   *  activeTasks: they run in their own lane. */
   liveTalks: number
   totalTasks: number
   lastActive?: Date
@@ -1690,12 +1694,12 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk">): boolean {
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork">): boolean {
     if (state.activeTasks > 0 && this.pendingTiers.has(state.id)) return true
     // A live talk turn has its own lane (#2902): it never waits for the
     // agent's other runs, nor for work it handed over, and takes no slot
-    // from them.
-    if (task?.liveTalk) return false
+    // from them. Work asked for in the talk has one too (#3767).
+    if (task && ownLane(task)) return false
     return state.activeTasks - state.liveTalks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
   }
 
@@ -3801,7 +3805,7 @@ export class AgentRegistry {
         owner: person?.role === "owner",
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
-        live: !!(task.extraSlot || task.liveTalk),
+        live: !!task.extraSlot || ownLane(task),
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
@@ -3846,10 +3850,10 @@ export class AgentRegistry {
               : null,
             claim: () => {
               state.activeTasks++
-              if (task.liveTalk) state.liveTalks++
+              if (ownLane(task)) state.liveTalks++
               return () => {
                 state.activeTasks--
-                if (task.liveTalk) state.liveTalks--
+                if (ownLane(task)) state.liveTalks--
                 this.applyPendingTier(state)
               }
             },

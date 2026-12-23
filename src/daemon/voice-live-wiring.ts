@@ -28,7 +28,9 @@ import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
 import type { HeldVoice } from "@/daemon/held-input"
-import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
+import { ProgressFeed, WAITING_STEP_MS, type WorkProgress } from "@/voice/live/work-progress"
+import { runLines, type AgentRuns } from "@/voice/live/running"
+import { plainWaitReason } from "@/admission/wait-notice"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
@@ -49,8 +51,12 @@ export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | 
  *  at the end, as Gemini takes it. */
 export function workAsStream(work: NonNullable<ClaudeVoiceRuns["work"]>): NonNullable<LiveSessionDeps["askStream"]> {
   // Gemini hears what each step acted on and found (#3565).
-  return (agent, message, on, signal, opts) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true, opts?.rule)
+  return (agent, message, on, signal, opts) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true, opts?.rule, on.onChat)
 }
+
+/** A Qwen talk's hand-over: the quick streamed run, in a lane of its own (#3767). */
+const inLane = (ask: ClaudeVoiceRuns["ask"]): NonNullable<LiveSessionDeps["askStream"]> =>
+  (agent, message, on, signal, opts) => ask(agent, message, on, signal, { ...opts, lane: true })
 
 /** What another run's end is called in a talk (#3565), by its channel. */
 const RUN_KINDS: Record<string, string> = {
@@ -262,6 +268,8 @@ export function liveSessionFactory(o: {
   tellRun?: LiveSessionDeps["tellRun"]
   /** The owner's other runs ending, one line each (#3565). */
   otherRuns?: LiveSessionDeps["otherRuns"]
+  /** What the agents are running now, as the answer to say (#3767). */
+  runs?: LiveSessionDeps["runs"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
 }) {
@@ -309,7 +317,11 @@ export function liveSessionFactory(o: {
       // Gemini's hand-over is real work: it runs in the agent's work chat,
       // as Claude voice's hand-overs do, so a voice turn left over in the
       // talk chat cannot hold it in the queue (#3524: 126 s, then lost).
-      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : o.claude.ask } : {}),
+      // Qwen's keeps its quick streamed run, in a free lane of the work
+      // chat too, so a long job never holds the next question (#3767).
+      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : inLane(o.claude.ask) } : {}),
+      // "What is running?" is answered from the daemon's own list (#3767).
+      ...(o.runs ? { runs: o.runs } : {}),
       // Two-way with the running work, and the owner's other runs (#3565).
       ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
@@ -360,7 +372,8 @@ export function hearOf(cfg: DaemonConfig): ((text: string) => string) | undefine
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
 
 /** The chat handed-over work runs in (#2902): its own, so the talk model's
- *  warm process and the agent model's one do not replace each other. */
+ *  warm process and the agent model's one do not replace each other. Work
+ *  asked for while it is busy runs beside it, in `…#2` and on (#3767). */
 export const claudeVoiceWorkChat = (agent: string) => ({ channel: "voice", chatId: `voice-work:${agent}` })
 
 /** The talk model picked for Claude voice (#2902); undefined: the agent's own. */
@@ -373,12 +386,20 @@ export function talkModelOf(cfg: DaemonConfig): string | undefined {
  *  voice.live.workEffort says otherwise. */
 export const CLAUDE_VOICE_EFFORT = "low"
 
+/** When the queue names what holds a talk's work (#3767): a little before
+ *  the plain "Not started yet." would go. */
+const HELD_SAID_MS = WAITING_STEP_MS - 2_000
+
 /** What claudeVoiceRuns needs from the agent registry. */
 export interface VoiceRunner {
   execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string; usage?: { inputTokens: number; cacheReadTokens: number; cacheCreateTokens: number } }>
   cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
   /** Starts the chat's process before its first turn; returns the let-go (#3410). */
   warmChat?(task: any): () => void
+  /** A run is going or queued in this chat (#3767). */
+  isChatBusy?(agentId: string, channel: string, chatId: string): boolean
+  /** Every agent with its running tasks (#3767). */
+  list?(): AgentRuns[]
 }
 
 /**
@@ -415,15 +436,64 @@ export function claudeVoiceRuns(o: {
     // A talk model only talks: it stays quick whatever the work's effort is.
     effort: (opts?.model ? undefined : o.workEffort?.()) ?? CLAUDE_VOICE_EFFORT,
   })
+  // "The conversation always comes first" (Anis, #3767): work asked for in a
+  // talk takes the first free lane of the agent's work chat, so it starts
+  // beside a long job instead of queueing behind it. Shared by every talk.
+  const taken = new Set<string>()
+  const takeLane = (agent: string): { channel: string; chatId: string; free: () => void } => {
+    const { channel, chatId: first } = claudeVoiceWorkChat(agent)
+    for (let n = 1; ; n++) {
+      const chatId = n === 1 ? first : `${first}#${n}`
+      if (taken.has(chatId) || o.registry.isChatBusy?.(agent, channel, chatId)) continue
+      taken.add(chatId)
+      return { channel, chatId, free: () => { taken.delete(chatId) } }
+    }
+  }
+  const linesOf = (agent: string) => runLines(o.registry.list?.() ?? [], Date.now(), agent)
+  // Runs side by side must not change the same files, and a follow-up must
+  // know the work it follows: the run is told what else is going.
+  const besides = (agent: string): string => {
+    const lines = linesOf(agent)
+    return lines.length
+      ? `\n\n[Note from the voice session, not the owner's words: other runs of yours are going now. ${lines.join(" ")} ` +
+        "If this follows up on one of them, take that into account. Never change files in a folder another run works in: use your own git worktree.]"
+      : ""
+  }
+  // Still queued: said as a real step (#3524), with what it waits for as
+  // soon as the queue names it (#3767).
+  const waitOf = (agent: string, on?: (p: WorkProgress) => void) => {
+    if (!on) return { task: {}, over: () => {} }
+    let over = false
+    const timer = setTimeout(() => { if (!over) on({ kind: "waiting" }) }, WAITING_STEP_MS)
+    return {
+      task: {
+        heldNoticeMs: HELD_SAID_MS,
+        onHeld: (w: { blockedBy: string[] }) => {
+          if (over) return
+          clearTimeout(timer)
+          // Its own lane waits for a run only while an engine switch does.
+          const run = w.blockedBy.every((b) => b.startsWith("agent busy")) ? linesOf(agent)[0] : undefined
+          on({ kind: "waiting", behind: run ? `it waits for an earlier run to end. ${run.replace(/\.$/, "")}` : plainWaitReason(w.blockedBy) })
+        },
+      },
+      over: () => { over = true; clearTimeout(timer) },
+    }
+  }
   return {
     warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
       // Its steps as they land, for a Gemini talk's hand-over (#3476).
       const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
+      const base = start(agent, opts)
+      const lane = opts?.lane ? takeLane(agent) : null
+      const wait = waitOf(agent, lane ? on.onProgress : undefined)
+      if (lane) on.onChat?.(lane.chatId)
       const r = await o.registry.execute({
-        ...start(agent, opts),
-        message,
+        ...base,
+        ...(lane ? { context: { ...base.context, chatId: lane.chatId } } : {}),
+        ...wait.task,
+        message: lane ? message + besides(agent) : message,
         ownerWords: opts?.words,
         callerSignal: signal,
         keepProcessOnCancel: true,
@@ -433,12 +503,12 @@ export function claudeVoiceRuns(o: {
         liveTalk: true,
       }, feed ? (d) => { feed.delta(d); on.onText(d) } : on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
-        if (!started) { started = true; on.onStart?.() }
+        if (!started) { started = true; wait.over(); on.onStart?.() }
         feed?.event(event)
         if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
         const e = event as { type?: string; parent_tool_use_id?: string; event?: { type?: string } }
         if (e.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "content_block_stop") on.onTextEnd?.()
-      })
+      }).finally(() => { wait.over(); lane?.free() })
       // What the run read (#2902): the timings line shows it per turn.
       if (r.usage) on.onRead?.(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreateTokens)
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
@@ -447,24 +517,25 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark, onProgress, signal, detail, rule) => {
+    work: async (agent, brief, onStep, onMark, onProgress, signal, detail, rule, onChat) => {
       // Its steps as they land, said by the voice while it works (#3476).
       const feed = onProgress ? new ProgressFeed(onProgress, { detail }) : null
-      // Still queued behind an earlier run: say so, as a real step (#3524).
-      let started = false
-      const waiting = onProgress ? setTimeout(() => { if (!started) onProgress({ kind: "waiting" }) }, WAITING_STEP_MS) : undefined
+      const lane = takeLane(agent)
+      const wait = waitOf(agent, onProgress)
+      onChat?.(lane.chatId)
       // A scroll's wheel turning while it works: end of speech to wheel (#3410).
       const unwheel = onMark ? onWheelTurned(() => onMark("wheel")) : () => {}
       const r = await o.registry.execute({
-        agentId: agent, message: brief,
+        agentId: agent, message: brief + besides(agent),
         // The talk's own rule for its answer (`URGENT:`, #3346).
         systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
-        context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
-        extraSlot: true,
+        context: o.owner({ channel: lane.channel, chatId: lane.chatId, sender: "Voice" }),
+        voiceWork: true,
+        ...wait.task,
         ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
         ...(signal ? { callerSignal: signal } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
-        started = true
+        wait.over()
         feed?.event(event)
         // Its steps, so a talk turn meanwhile can say where it is (#2902).
         // Its first event: the queue and the process are behind it (#3410).
@@ -473,7 +544,7 @@ export function claudeVoiceRuns(o: {
         if (startsComputerCall(event)) onMark?.("computer")
         const doing = startsToolCall(event) ? stepLabelOf(event) : null
         if (doing) onStep?.(doing)
-      }).finally(() => { clearTimeout(waiting); unwheel() })
+      }).finally(() => { wait.over(); lane.free(); unwheel() })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""
@@ -643,6 +714,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
   tellRun?: ClaudeVoiceDeps["tellRun"]
+  runs?: ClaudeVoiceDeps["runs"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -668,6 +740,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(o.otherRuns ? { otherRuns: o.otherRuns } : {}),
     // Two-way with its running hand-over (#3572), as Gemini's tell_run.
     ...(o.tellRun ? { tellRun: o.tellRun } : {}),
+    ...(o.runs ? { runs: o.runs } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {
       // One at a time, in the order said (#3612).

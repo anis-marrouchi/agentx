@@ -34,7 +34,8 @@
 import { randomUUID } from "crypto"
 import { QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { ALREADY_ANSWERED, GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
-import { claimOnly, claimsAction } from "./context"
+import { claimOnly, claimsAction, saysWithAgent } from "./context"
+import { asksWhatRuns } from "./running"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
 import type { HeldVoice } from "@/daemon/held-input"
@@ -42,7 +43,7 @@ import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { wavOf } from "./endpointer"
 import { Echoes, SideEar, type SideEarOptions } from "./side-ear"
 import type { LiveUsageStore } from "./usage-store"
-import { progressLog, progressNews, type WorkProgress } from "./work-progress"
+import { progressLine, progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 import { URGENT, WORK_URGENT_RULE, urgentOf } from "./late-results"
@@ -67,7 +68,7 @@ export interface LiveSessionDeps {
   /** The same, streaming the answer's text as it is written and each tool
    *  call (the Claude voice engine's runs). Used instead of `ask` when set,
    *  so the voice can tell the first sentence while the agent works on. */
-  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { rule?: string }) => Promise<string>
+  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void; onChat?: (chatId: string) => void }, signal: AbortSignal, opts?: { rule?: string }) => Promise<string>
   usage: LiveUsageStore
   /** Where the talk is saved when it ends (#2979); absent: not saved. */
   records?: TalkRecordStore
@@ -116,8 +117,12 @@ export interface LiveSessionDeps {
   earlyHandOverMs?: number
   /** Passes the voice's words to the agent's running hand-over (Gemini's
    *  tell_run, #3565): read after its current step. Null: it cannot take
-   *  them (another runtime, or mid-run messages are off). */
-  tellRun?: (agent: string, message: string) => RunOffer | null
+   *  them (another runtime, or mid-run messages are off). `chatId`: the
+   *  chat of the run meant, when several go side by side (#3767). */
+  tellRun?: (agent: string, message: string, chatId?: string) => RunOffer | null
+  /** What the agents are running now, from the daemon's own list (#3767):
+   *  the answer to "what is running?", so the voice never makes one up. */
+  runs?: () => string
   /** The owner's other runs and jobs finishing during the talk, one short
    *  line each (#3565); gives back the unsubscribe. */
   otherRuns?: (on: (line: string) => void) => () => void
@@ -188,6 +193,8 @@ const HOLD_POLL_MS = 50
  *  refused with CONFLICT, live endpoint 12-01); what the agent says after
  *  its first part goes as plain commentary, opened with this. */
 export const MORE_PREFIX = "More from the agent on that task: "
+/** Opens the line that a task has not started (#3767): no result to tell. */
+export const WAITING_PREFIX = "(That task has no result yet; tell me only this, in a few words.) "
 /** Leads an answer that lands after the person moved on (#3346): the voice
  *  names what it answers first, in the talk's language. */
 export const lateNote = (asked: string): string =>
@@ -327,8 +334,9 @@ export function answersUnchecked(said: string): boolean {
 }
 
 /** Words that ask how the running work stands: "which step is it on?",
- *  "what is the run doing?", "any news?", "is it done yet?" (#3570). */
-const ASKS_ABOUT_RUN = /\b(?:steps?|doing|progress|status|updates?|news|going on|happening|how far|found|done yet|finished|still (?:working|running|going))\b/i
+ *  "what is the run doing?", "any news?", "is it done yet?" (#3570),
+ *  "where we stand now" (#3767). */
+const ASKS_ABOUT_RUN = /\b(?:steps?|doing|progress|status|updates?|news|going on|happening|how far|found|done yet|finished|still (?:working|running|going)|where (?:do |are )?(?:we|you|things) (?:now|at|stand))\b/i
 
 export function asksAboutRun(words: string): boolean {
   return ASKS_ABOUT_RUN.test(words)
@@ -383,6 +391,13 @@ function sameCommand(words: string, done: string): boolean {
   return a && b ? JSON.stringify(a) === JSON.stringify(b) : voices(keyWords(words), done)
 }
 
+/** Which of the runs going side by side a message is for (#3767): the newest
+ *  one it shares the words of, else the newest. `runs`: oldest first. */
+export function runMeant<T>(runs: T[], about: (run: T) => string, message: string): T | undefined {
+  const named = runs.filter((r) => about(r) && voices(keyWords(about(r)), message))
+  return named.at(-1) ?? runs.at(-1)
+}
+
 /** The voice's words without its "still checking" sentences: filler does not
  *  count as telling the answer (#3476). */
 const withoutClaims = (said: string): string =>
@@ -413,8 +428,10 @@ export class LiveSession {
   private tasks = new Map<string, AbortController>()
   /** Tasks the person stopped (#3476): they end saying nothing. */
   private stopped = new Set<string>()
-  /** Tasks whose run began; the rest still wait their turn (#3612). */
+  /** Tasks whose run began; the daemon still holds the rest (#3612). */
   private begun = new Set<string>()
+  /** The chat each task runs in, to reach the right one (#3767). */
+  private chats = new Map<string, string>()
   /** Called when a task leaves or the talk ends (#3590: tell_run waits on it). */
   private onTaskGone = new Set<() => void>()
   private ended = false
@@ -509,8 +526,6 @@ export class LiveSession {
   private echoes!: Echoes
   /** When the provider last took words of the person itself: words, or a call. */
   private providerAt = 0
-  /** Tasks run one after another: they share the agent's voice chat. */
-  private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
   private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; taken?: boolean; done?: (sent: boolean) => void }> = []
   /** Each task's exchange number and what was asked, at its hand-over:
@@ -684,6 +699,8 @@ export class LiveSession {
         // no microphone, a hand-over whose result is not told yet had them.
         if (!words && !d.gemini && (coming ?? (!before || this.told))) { this.owedAt = now(); this.told = false }
         this.providerAt = now()
+        const runs = this.runsAnswer(t.id, t.summary || words)
+        if (runs) { this.guarded = { id: t.id, answer: runs }; this.toQwen(t.id, runs, true); return }
         this.tookOver = { words: t.summary, at: now() }
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         // Qwen's context quotes earlier words too: what was done of them is said (#3756).
@@ -884,13 +901,16 @@ export class LiveSession {
     const words = this.ask.replace(/\s+/g, " ").trim()
     if (this.ended || this.guarded || this.told || !words) return
     if (words.split(" ").length < GUARD_MIN_WORDS || smallTalk(words, this.d.name || this.d.agent)) return
-    if (instantCommand(words) || (this.liveTasks() && asksAboutRun(words))) return
+    const lists = !!this.d.runs && asksWhatRuns(words)
+    if (instantCommand(words) || (!lists && this.liveTasks() && asksAboutRun(words))) return
     this.ask = ""; this.delegated = true
     this.clearClaim()
     this.dropQuick()
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id }
     this.handed++
+    const runs = this.runsAnswer(id, words)
+    if (runs) { this.guarded.answer = runs; this.toQwen(id, runs, true); return }
     this.d.log(`[voice-live] ${this.id} task ${id} handed over by the session as the voice answers, ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
     const before = this.lastAnswer ? `\n\nWhat you said just before these words: "${clipLog(this.lastAnswer)}"` : ""
     const brief = words + before
@@ -909,7 +929,9 @@ export class LiveSession {
     this.replyOpen = false
     if (!this.reply.trim()) return
     const unchecked = this.uncheckedReply()
-    if (!unchecked && !claimed(this.reply)) {
+    // What runs is never the voice's to know, however it put its answer (#3767).
+    const lists = !!this.d.runs && !this.delegated && asksWhatRuns(this.ask)
+    if (!unchecked && !lists && !claimed(this.reply)) {
       // The voice answered by itself (a greeting, a result told).
       this.ask = ""; this.reply = ""; this.delegated = false
       return
@@ -924,10 +946,15 @@ export class LiveSession {
     if (words.split(" ").length < GUARD_MIN_WORDS) { this.reply = ""; return }
     const said = this.reply.replace(/\s+/g, " ").trim()
     this.reply = ""
+    // "I'm still waiting on the agent" is true while its work runs: only new
+    // words that are not about that work are lost with it (#3767).
+    if (this.liveTasks() && saysWithAgent(said) && !lists && (asksAboutRun(words) || smallTalk(words, this.d.name || this.d.agent))) return
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id, words }
     this.handed++
     this.dropQuick()
+    const runs = this.runsAnswer(id, words)
+    if (runs) { this.guarded.answer = runs; this.toQwen(id, runs, true); return }
     if (isStop(words) && this.liveTasks()) { this.toQwen(id, this.stopWork(id, "the claim guard", words), true); return }
     this.d.log(unchecked
       ? `[voice-live] ${this.id} unconfirmed claim: the voice stated "${clipLog(said)}" with nothing handed over or told: task ${id} handed over by the session: ${clipLog(words)}`
@@ -1357,7 +1384,17 @@ export class LiveSession {
     return queueLine(q, work)
   }
 
-  /** A task handed over: counted at once, run after the ones before it. */
+  /** "What is running?" (#3767): the answer from the daemon's run list, with
+   *  no agent run. Null when it is another question, or there is no list. */
+  private runsAnswer(id: string, words: string): string | null {
+    if (!this.d.runs || !asksWhatRuns(words)) return null
+    const answer = this.d.runs()
+    this.d.log(`[voice-live] ${this.id} task ${id} answered from the run list (${answer.length} chars): ${clipLog(words)}`)
+    return answer
+  }
+
+  /** A task handed over: it starts at once, beside the ones before it. The
+   *  conversation comes first (Anis, #3767): nothing waits for a long job. */
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()
     this.tasks.set(id, ac)
@@ -1365,7 +1402,7 @@ export class LiveSession {
     const handedAt = this.now()
     const asked = message.split("\n")[0].trim()
     this.askedIn.set(id, { turn: this.turnNo, asked: asked.length > 120 ? `${asked.slice(0, 120)}…` : asked })
-    this.runs = this.runs.then(() => this.runTask(id, message, ac, handedAt))
+    void this.runTask(id, message, ac, handedAt)
   }
 
   private async runTask(id: string, message: string, ac: AbortController, handedAt: number): Promise<void> {
@@ -1416,13 +1453,20 @@ export class LiveSession {
     const stopped = () => this.stopped.has(id)
     // A hand_over call is answered even when its work never started.
     const sayStopped = () => { if (first && this.hasCall(id) && !this.ended) this.toQwen(id, STOPPED_RESULT, true) }
-    if (ac.signal.aborted) {
-      if (stopped()) { sayStopped(); await this.outbox; this.stopped.delete(id); this.d.log(`[voice-live] ${this.id} task ${id} stopped by the person before it started`) }
-      this.tasks.delete(id); this.taskGone()
-      this.text({ type: "working", tasks: this.tasks.size })
-      return
-    }
     this.begun.add(id)
+    let heldAt = 0, heldMs = 0
+    // Held by the daemon (low memory, a full disk): not begun until its first sign.
+    const goes = (): void => {
+      if (heldAt) { heldMs += clock() - heldAt; heldAt = 0 }
+      if (this.tasks.has(id)) this.begun.add(id)
+    }
+    const onProgress = (p: WorkProgress): void => {
+      if (p.kind !== "waiting") goes()
+      else { this.begun.delete(id); heldAt ||= clock() }
+      // Gemini hears each step as it lands (#3476): see progress(). Qwen
+      // hears only that the work waits, and behind what (#3767).
+      if ("wholeAnswer" in this.q || p.kind === "waiting") this.progress(id, startedAt, p)
+    }
     // The talk is over: the answer reaches the owner another way (#3076).
     const handOn = (text: string): void => {
       try { this.d.deliver?.(this.d.agent, text) } catch (e: any) {
@@ -1438,6 +1482,7 @@ export class LiveSession {
         ? await this.d.askStream(this.d.agent, message, {
           onText: (delta) => {
             if (!delta || this.detached || stopped()) return
+            goes()
             streamed = true
             if (!firstTextAt) firstTextAt = clock()
             pending += delta
@@ -1447,9 +1492,9 @@ export class LiveSession {
             if (first && !whole) send(false)
           },
           // A tool call is a pause in the text: what came before it goes now.
-          onTool: () => { if (!this.detached && !whole && !stopped()) send(true) },
-          // Gemini hears each step as it lands (#3476): see progress().
-          ...(whole ? { onProgress: (p: WorkProgress) => this.progress(id, startedAt, p) } : {}),
+          onTool: () => { goes(); if (!this.detached && !whole && !stopped()) send(true) },
+          onProgress,
+          onChat: (chatId) => { this.chats.set(id, chatId) },
         }, ac.signal, { rule: WORK_URGENT_RULE })
         : await this.d.ask(this.d.agent, message, ac.signal)
       if (answer.trimStart().startsWith(API_ERROR)) throw new Error(answer)
@@ -1492,13 +1537,14 @@ export class LiveSession {
     // How long the person waited, phase by phase: the numbers #2796 cuts.
     const ms = (at: number) => (at ? `${at - startedAt}ms` : "none")
     this.d.log(`[voice-live] ${this.id} task ${id} ${outcome}; ` +
-      `handed over ${wordsAt ? `${handedAt - wordsAt}ms` : "?"} after the last words, waited ${startedAt - handedAt}ms for an earlier task, ` +
+      `handed over ${wordsAt ? `${handedAt - wordsAt}ms` : "?"} after the last words, held ${heldMs + (heldAt ? clock() - heldAt : 0)}ms before it started, ` +
       `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}${wheelTimings(wordsAt, wheelAt)}`)
     await this.outbox
     this.tasks.delete(id)
     this.askedIn.delete(id)
     this.stopped.delete(id)
     this.begun.delete(id)
+    this.chats.delete(id)
     this.taskGone()
     this.text({ type: "working", tasks: this.tasks.size })
   }
@@ -1521,6 +1567,7 @@ export class LiveSession {
     // What it found (#3565) or a screen action's safe result is said.
     if (p.kind === "done" && !p.failed && !p.said && !p.found) return
     if ("sendProgress" in this.q) this.q.sendProgress(progressNews(p), task)
+    else this.toQwen(task, WAITING_PREFIX + progressLine(p), false)
   }
 
   /** The voice's question or instruction for the running work (#3565,
@@ -1529,10 +1576,11 @@ export class LiveSession {
    *  that the run ended first. The run's answer comes as its next steps. */
   private tellRun(message: string): string {
     if (!this.tasks.size) return "No work is running now: hand it over with hand_over instead."
-    const offer = this.d.tellRun?.(this.d.agent, message) ?? null
+    // Several can go side by side (#3767): the one the message is about, else the newest.
+    const task = runMeant([...this.tasks.keys()].filter((t) => !this.stopped.has(t)), (t) => this.askedIn.get(t)?.asked ?? "", message)
+    const offer = this.d.tellRun?.(this.d.agent, message, task && this.chats.get(task)) ?? null
     if (!offer) return "The running work cannot take messages while it runs: hand it over again with hand_over once it is done."
     this.d.log(`[voice-live] ${this.id} told the run (${message.length} chars)`)
-    const tasks = new Set(this.tasks.keys())
     const t0 = this.now()
     let over = false
     let unTaken: (() => void) | undefined
@@ -1550,10 +1598,10 @@ export class LiveSession {
         ? "The run read your message; its answer comes with its next steps."
         : "The run ended before it read your message: hand it over with hand_over if it still matters.")
     }
-    // Every task it could reach is over: the message was never read.
+    // The task it went to is over: the message was never read.
     const check = (by: string): void => {
       if (offer.taken()) finish(true, by)
-      else if (this.ended || ![...tasks].some((t) => this.tasks.has(t))) finish(false, by)
+      else if (this.ended || !task || !this.tasks.has(task)) finish(false, by)
     }
     const gone = (): void => check("event")
     // Pushed, not polled (#3590): the run taking it, a task leaving, the talk ending.

@@ -58,6 +58,20 @@ describe("PresenceHost: one overlay per agent", () => {
     expect(host.onScreen).toEqual([])
   })
 
+  it("a caption lesson's text goes to the panel only: its bubble stays empty, with or without the pointer (#3765)", () => {
+    for (const pointer of [true, false]) {
+      const { made, factory } = overlays()
+      const host = new PresenceHost(() => agents, () => {}, { overlay: factory, voiceSettings: () => ({ pointer }), screen: { readScreen: () => new Promise(() => {}), act: async () => ({ error: null }) } })
+      const panel: string[] = []
+      const l = host.lesson("secretary-agent", "open the pulls page", "act", speech(), () => new IdleModel(), undefined, (t) => panel.push(t))
+      void l.run()
+      expect(panel).toEqual([expect.stringContaining("You asked: open the pulls page")])
+      expect(made.flatMap((m) => m.log).filter((x) => x.startsWith("say") && x !== "say ")).toEqual([])
+      l.stop("stopped by the listener")
+      expect(host.onScreen).toEqual([])
+    }
+  })
+
   it("with voice.pointer off, a lesson draws nothing", () => {
     const { made, factory } = overlays()
     const host = new PresenceHost(() => agents, () => {}, { overlay: factory, voiceSettings: () => ({ pointer: false }) })
