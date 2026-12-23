@@ -11,7 +11,7 @@ let stop: (() => void) | undefined
 afterEach(() => { stop?.(); stop = undefined })
 
 /** Answers the first message with a refusal, then never says a word more, not even to a close. */
-async function refusing(status = 101) {
+async function refusing(status = 101, events: unknown[] = [{ type: "error", error: { code: "invalid_value", message: "Unsupported value 'daniel' for 'session.voice'." } }]) {
   const open = new Set<Socket>(), all: Socket[] = []
   const http = createServer()
   http.on("upgrade", (req, socket: Socket) => {
@@ -21,8 +21,11 @@ async function refusing(status = 101) {
     const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64")
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
     socket.once("data", () => {
-      const body = Buffer.from(JSON.stringify({ type: "error", error: { code: "invalid_value", message: "Unsupported value 'daniel' for 'session.voice'." } }))
-      socket.write(Buffer.concat([Buffer.from([0x81, 126, body.length >> 8, body.length & 255]), body]))
+      for (const e of events) {
+        const body = Buffer.from(JSON.stringify(e))
+        const head = body.length < 126 ? [0x81, body.length] : [0x81, 126, body.length >> 8, body.length & 255]
+        socket.write(Buffer.concat([Buffer.from(head), body]))
+      }
     })
   })
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r))
@@ -36,6 +39,14 @@ it("drops the connection of a talk Qwen refused, though Qwen never answers the c
   await expect(q.open()).rejects.toThrow("Unsupported value 'daniel'")
   expect(open.size).toBe(1)
   await vi.waitFor(() => expect(open.size).toBe(0), { timeout: 4000, interval: 50 })
+})
+
+it("a server error ends the talk within seconds, not after ten silent minutes (talk live-58623bb4)", async () => {
+  const { url } = await refusing(101, [{ type: "session.updated", session: {} }, { type: "error", error: { type: "server_error", code: "internal_error", message: "An internal error has occurred, please try again later." } }])
+  let ended = ""
+  const q = new QwenLive({ ...CFG }, { closed: (why) => { ended = why } }, (_u, h) => qwenWs(url, h))
+  await q.open()
+  await vi.waitFor(() => expect(ended).toBe("server_error"), { timeout: 4000, interval: 50 })
 })
 
 it("still says the key is refused on a 401 upgrade", async () => {
