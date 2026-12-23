@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { AnnotateOverlay, MAX_SHAPES, layered, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
+import { AnnotateOverlay, BOARD_DEFAULT_FADE_SECONDS, MAX_SHAPES, isBoardShape, layered, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../../src/daemon/computer-api"
 import { HELPER_VERBS } from "../../src/computer-use/contract"
 import { PanelHost } from "../../src/computer-use/panel"
@@ -330,5 +330,115 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
     for (let i = 0; i < 50 && o.alive; i++) await new Promise((r) => setTimeout(r, 20))
     expect(o.alive).toBe(false)
     expect(warmed()).toBe(false)
+  })
+
+  it("a large filled board gets a default time limit, and another draw never resets its age (#3776)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annotate-board-"))
+    dirs.push(dir)
+    const log = join(dir, "lines")
+    const path = join(dir, "agentx-mac-helper")
+    writeFileSync(path, `#!/bin/sh\nwhile read l; do echo "$l" >> '${log}'; case "$l" in *'"cmd":"shape"'*) id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done\n`)
+    chmodSync(path, 0o755)
+    let now = 1_000_000
+    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: 1_500, warm: 1_500 }, () => now)
+    overlays.push(o)
+
+    const board: Shape = { kind: "rect", id: "bg", fill: true, color: "white", group: "board", rect: { x: 60, y: 80, width: 1320, height: 690 } }
+    const title: Shape = { kind: "text", id: "title", text: "Notes", group: "board", rect: { x: 100, y: 100, width: 0, height: 0 } }
+    expect(isBoardShape(board)).toBe(true)
+    expect(isBoardShape(box)).toBe(false)
+
+    // Draw 1: board + text with no fade -> both get BOARD_DEFAULT_FADE_SECONDS.
+    expect(await o.draw([board, title], { runId: "run-1" })).toEqual({ ids: ["bg", "title"] })
+    expect(o.hasMarks).toBe(true)
+
+    // 40 s later, same run adds another label to group "board": inherits remaining time (80 s), never resets the board's age.
+    now += 40_000
+    const note: Shape = { kind: "text", id: "note", text: "More", group: "board", rect: { x: 100, y: 160, width: 0, height: 0 } }
+    expect(await o.draw([note], { runId: "run-1" })).toEqual({ ids: ["note"] })
+
+    // 20 s later, same run draws an unrelated focus mark: board is untouched and never re-sent.
+    now += 20_000
+    const focus: Shape = { kind: "focus", id: "f1", group: "tour", rect: { x: 20, y: 20, width: 100, height: 40 } }
+    expect(await o.draw([focus], { runId: "run-1" })).toEqual({ ids: ["f1"] })
+
+    const cmds = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l))
+    expect(cmds.find((c) => c.id === "bg")).toMatchObject({ cmd: "shape", fade: BOARD_DEFAULT_FADE_SECONDS })
+    expect(cmds.find((c) => c.id === "title")).toMatchObject({ cmd: "shape", fade: BOARD_DEFAULT_FADE_SECONDS })
+    expect(cmds.find((c) => c.id === "note")).toMatchObject({ cmd: "shape", fade: BOARD_DEFAULT_FADE_SECONDS - 40 })
+    expect(cmds.find((c) => c.id === "f1")).not.toHaveProperty("fade")
+    expect(cmds.filter((c) => c.id === "bg")).toHaveLength(1)
+
+    // Once the board's deadline passes, only the non-fading focus mark remains active.
+    now += 65_000
+    expect(o.hasMarks).toBe(true)
+    o.clear("f1")
+    expect(o.hasMarks).toBe(false)
+  })
+
+  it("a new run drawing marks clears an older run's board automatically (#3776)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annotate-runs-"))
+    dirs.push(dir)
+    const log = join(dir, "lines")
+    const path = join(dir, "agentx-mac-helper")
+    writeFileSync(path, `#!/bin/sh\nwhile read l; do echo "$l" >> '${log}'; case "$l" in *'"cmd":"shape"'*) id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done\n`)
+    chmodSync(path, 0o755)
+    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: 1_500, warm: 1_500 })
+    overlays.push(o)
+
+    const board: Shape = { kind: "rect", id: "bg", fill: true, color: "white", group: "board", rect: { x: 60, y: 80, width: 1320, height: 690 } }
+    const label: Shape = { kind: "text", id: "t1", text: "Old", group: "board", rect: { x: 100, y: 100, width: 0, height: 0 } }
+    await o.draw([board, label], { runId: "run-1" })
+    // Same run draws again: board stays.
+    await o.draw([{ kind: "text", id: "t2", text: "Still run 1", group: "board", rect: { x: 100, y: 140, width: 0, height: 0 } }], { runId: "run-1" })
+    // New run draws focus marks in another group without calling clear: old board group is cleared first.
+    await o.draw([{ kind: "focus", id: "f1", group: "todo-tour", rect: { x: 40, y: 40, width: 120, height: 40 } }], { runId: "run-2" })
+
+    const cmds = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l))
+    const clearIdx = cmds.findIndex((c) => c.cmd === "clear" && c.group === "board")
+    const focusIdx = cmds.findIndex((c) => c.cmd === "shape" && c.id === "f1")
+    expect(clearIdx).toBeGreaterThan(-1)
+    expect(clearIdx).toBeLessThan(focusIdx)
+    // No clear happened during run-1's second draw.
+    const t2Idx = cmds.findIndex((c) => c.cmd === "shape" && c.id === "t2")
+    expect(clearIdx).toBeGreaterThan(t2Idx)
+  })
+
+  it("clearSince removes marks drawn during a talk and leaves earlier marks alone (#3776)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annotate-talk-"))
+    dirs.push(dir)
+    const log = join(dir, "lines")
+    const path = join(dir, "agentx-mac-helper")
+    writeFileSync(path, `#!/bin/sh\nwhile read l; do echo "$l" >> '${log}'; case "$l" in *'"cmd":"shape"'*) id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done\n`)
+    chmodSync(path, 0o755)
+    let now = 5_000
+    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: 1_500, warm: 1_500 }, () => now)
+    overlays.push(o)
+
+    // Pre-existing mark drawn before the talk.
+    await o.draw([{ ...box, id: "before" }])
+    const talkStarted = (now += 1_000)
+    // Talk draws marks.
+    now += 500
+    await o.draw([{ ...box, id: "during-1" }, { ...box, id: "during-2" }])
+    expect(o.clearSince(talkStarted)).toEqual(["during-1", "during-2"])
+    expect(o.hasMarks).toBe(true)
+
+    // Clearing since before everything clears all in one command.
+    expect(o.clearSince(0)).toEqual(["before"])
+    expect(o.hasMarks).toBe(false)
+  })
+
+  it("helper-side cleared events (Close button or Esc twice) drop hasMarks and notify listeners (#3776)", async () => {
+    const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}"; sleep 0.03; echo '{"event":"cleared","by":"esc"}'; done`)
+    const p = new PanelHost(() => o)
+    const reasons: string[] = []
+    o.onCleared((by) => { reasons.push(by); p.forget() })
+    expect(await p.show({ text: "Hi", size: "L", at: "center", seconds: 0 })).toEqual({ error: null })
+    expect(o.hasMarks).toBe(true)
+    for (let i = 0; i < 40 && o.hasMarks; i++) await new Promise((r) => setTimeout(r, 15))
+    expect(o.hasMarks).toBe(false)
+    expect(p.up).toBeNull()
+    expect(reasons).toContain("esc")
   })
 })

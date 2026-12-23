@@ -1994,4 +1994,31 @@ describe("#3346 PR 3: late and urgent answers on Qwen and Gemini Live", () => {
     expect(t.logs.some((l) => /task d4 answer is urgent \(production is down\)/.test(l))).toBe(true)
     t.s.stop("close_requested")
   }, 5000)
+
+  it("calls onTalkEnd with the talk start time when the talk ends so its marks go away (#3776)", async () => {
+    const ended: number[] = []
+    const cfg = daemonConfigSchema.parse({
+      node: { id: "n", name: "n", defaultAgent: "coder" },
+      agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp" } },
+      voice: { jobs: { live: { provider: "qwen" } }, live: { qwen: { apiKey: KEY, workspace: "ws-abc123", region: "ap-southeast-1" } } },
+    })
+    const before = Date.now()
+    const make = liveSessionFactory({
+      config: () => cfg,
+      askUrl: () => "http://127.0.0.1:0",
+      usage: usage(),
+      log: () => {},
+      ws: (url, h) => new FakeQwen(url, h),
+      onTalkEnd: (startedAt) => ended.push(startedAt),
+    })
+    const orb = new FakeOrb()
+    const s = make(orb, { url: "/voice/live?agent=coder" })
+    expect("refuse" in s).toBe(false)
+    if (!("refuse" in s)) {
+      await s.start()
+      s.stop("close_requested")
+    }
+    expect(ended).toHaveLength(1)
+    expect(ended[0]).toBeGreaterThanOrEqual(before)
+  })
 })

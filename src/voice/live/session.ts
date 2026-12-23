@@ -91,6 +91,8 @@ export interface LiveSessionDeps {
   instantQueue?: InstantQueue
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
   held?: HeldVoice
+  /** Called once when the talk ends (e.g. clear marks drawn during it, #3776). */
+  onEnd?: () => void
   /** Our own speech-to-text for short speech, so a clear screen command is
    *  done before the provider's words for it come (#3615). Needs `instant`. */
   ear?: SideEarOptions
@@ -1862,6 +1864,7 @@ export class LiveSession {
     this.ended = true
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
+    this.d.onEnd?.()
     this.clearGuard()
     this.clearClaim()
     this.clearEarly()

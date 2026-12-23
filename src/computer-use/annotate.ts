@@ -109,8 +109,21 @@ export const MAX_SHAPES = 50
 export const MAX_POINTS = 500
 /** The overlay exits after this long with no draw, and its marks go. */
 export const ANNOTATE_IDLE_SECONDS = 600
+/** Default lifetime (seconds) for a large filled area (a whiteboard) when no
+ *  `fade` is given (#3776). Its deadline is never reset by another draw. */
+export const BOARD_DEFAULT_FADE_SECONDS = 120
+/** Area threshold (points²) for a filled shape to count as a board (#3776). */
+export const BOARD_MIN_AREA = 200_000
 /** The registry key for the overlay's pid, beside the agents' own. */
 export const ANNOTATE_KEY = "_annotate"
+
+/** True when `s` is a large filled area (a whiteboard) that can obscure the
+ *  screen behind it (#3776). */
+export function isBoardShape(s: Shape): boolean {
+  if (!s.rect || s.rect.width <= 0 || s.rect.height <= 0) return false
+  const filled = ((s.kind === "rect" || s.kind === "ellipse") && s.fill === true) || s.kind === "highlight"
+  return filled && s.rect.width * s.rect.height >= BOARD_MIN_AREA
+}
 
 const BY_RECT = new Set<ShapeKind>(["rect", "ellipse", "underline", "highlight", "focus"])
 const LABELLED = new Set<ShapeKind>(["rect", "ellipse", "highlight", "focus"])
@@ -237,12 +250,18 @@ export type DrawResult = { ids: string[] } | { error: string; ids: string[] }
 /** What draws marks. The overlay implements it on macOS; tests record. */
 export interface Annotator {
   /** Resolves once the helper says every mark is on screen, or why not. */
-  draw(shapes: Shape[], opts?: { fade?: number }): Promise<DrawResult>
+  draw(shapes: Shape[], opts?: { fade?: number; runId?: string }): Promise<DrawResult>
   /** Every mark; or the one `id`; or every mark of `group`. */
   clear(id?: string, group?: string): void
   /** Show the marks to screen capture (a screenshot that asks for them). */
   share(on: boolean): void
   readonly alive: boolean
+  /** True while at least one mark or panel is currently on screen (#3776). */
+  readonly hasMarks?: boolean
+  /** Clear marks drawn at or after `since` (ms epoch); returns cleared ids. */
+  clearSince?(since: number): string[]
+  /** Called when the helper itself clears the overlay (button, Esc twice, fade, exit). */
+  onCleared?(fn: (by: string) => void): () => void
   /** How many times the helper has started: a mark drawn under an older
    *  count went with that helper, even if a new one is up now. */
   readonly runs: number
@@ -257,12 +276,25 @@ const REINSTALL = "Run agentx desktop install to update the AgentX Helper, then 
 
 type Waiter = (error: string | null) => void
 
+interface ActiveMark {
+  group?: string
+  drawnAt: number
+  expiresAt: number | null
+  runId?: string
+  board: boolean
+}
+
 /** The helper's `annotate` process, kept warm, the only one on this machine. */
 export class AnnotateOverlay implements Annotator {
   private child: ChildProcessWithoutNullStreams | null = null
   private serial = 0
   private sent = new Map<string, number>()
   private waiting = new Map<string, Waiter[]>()
+  /** Marks currently on screen, with their deadline and owning run (#3776). */
+  private active = new Map<string, ActiveMark>()
+  /** Marks sent to the helper awaiting `"shown"`, promoted on confirmation. */
+  private pendingMeta = new Map<string, ActiveMark>()
+  private clearedListeners = new Set<(by: string) => void>()
   /** The helper has answered once: later draws use the warm limit. */
   private warmed = false
 
@@ -271,25 +303,88 @@ export class AnnotateOverlay implements Annotator {
     private log: (m: string) => void = () => {},
     private dir = presenceDir(),
     private limits = { cold: SHOWN_COLD_MS, warm: SHOWN_WARM_MS },
+    private now: () => number = Date.now,
   ) {}
 
   get alive(): boolean { return this.child !== null }
 
+  get hasMarks(): boolean {
+    this.prune()
+    return this.alive && this.active.size > 0
+  }
+
   private started = 0
   get runs(): number { return this.started }
+
+  onCleared(fn: (by: string) => void): () => void {
+    this.clearedListeners.add(fn)
+    return () => { this.clearedListeners.delete(fn) }
+  }
 
   /** Start it before the first draw, so that draw is not the cold one. */
   warm(): void { this.ensure() }
 
-  async draw(shapes: Shape[], opts: { fade?: number } = {}): Promise<DrawResult> {
-    const fade = Math.max(0, Math.min(3600, opts.fade ?? 0))
+  private prune(): void {
+    const t = this.now()
+    for (const [id, m] of this.active) {
+      if (m.expiresAt !== null && t >= m.expiresAt) this.active.delete(id)
+    }
+  }
+
+  /** Clear any board (and its group) left up by an earlier run (#3776). */
+  private clearOlderRunBoards(runId: string): void {
+    const groups = new Set<string>()
+    const ids = new Set<string>()
+    for (const [id, m] of this.active) {
+      if (!m.board || !m.runId || m.runId === runId) continue
+      if (m.group) groups.add(m.group)
+      else ids.add(id)
+    }
+    for (const group of groups) this.clear(undefined, group)
+    for (const id of ids) this.clear(id)
+  }
+
+  /** Remaining seconds of an active board in `group`, or 0 when none. */
+  private boardRemainingSeconds(group: string | undefined, at: number): number {
+    if (!group) return 0
+    let soonest: number | null = null
+    for (const m of this.active.values()) {
+      if (m.board && m.group === group && m.expiresAt !== null) {
+        soonest = soonest === null ? m.expiresAt : Math.min(soonest, m.expiresAt)
+      }
+    }
+    if (soonest === null) return 0
+    return Math.max(1, Math.ceil((soonest - at) / 1000))
+  }
+
+  async draw(shapes: Shape[], opts: { fade?: number; runId?: string } = {}): Promise<DrawResult> {
+    const requestedFade = Math.max(0, Math.min(3600, opts.fade ?? 0))
     if (!existsSync(this.helper)) return { error: `The AgentX Helper is not installed on this computer. ${REINSTALL}`, ids: [] }
+    this.prune()
+    if (opts.runId) this.clearOlderRunBoards(opts.runId)
     const limit = this.warmed ? this.limits.warm : this.limits.cold
+    const now = this.now()
+    const hasBoard = shapes.some(isBoardShape)
     // Ids in the caller's order; sent in paint order.
     const marks = shapes.map((s) => ({ ...s, id: s.id ?? `m${++this.serial}` }))
     const ids = marks.map((m) => m.id)
     const answers = marks.map((m) => this.awaitShown(m.id, limit))
     for (const m of layered(marks)) {
+      const fade = m.style?.seconds !== undefined
+        ? m.style.seconds
+        : requestedFade > 0
+          ? requestedFade
+          : hasBoard
+            ? BOARD_DEFAULT_FADE_SECONDS
+            : this.boardRemainingSeconds(m.group, now)
+      const board = isBoardShape(m)
+      this.pendingMeta.set(m.id, {
+        ...(m.group ? { group: m.group } : {}),
+        drawnAt: now,
+        expiresAt: fade > 0 ? now + fade * 1000 : null,
+        ...(opts.runId ? { runId: opts.runId } : {}),
+        board,
+      })
       this.sent.set(m.id, Date.now())
       this.send(shapeLine(m, m.id, fade))
     }
@@ -300,14 +395,51 @@ export class AnnotateOverlay implements Annotator {
   }
 
   clear(id?: string, group?: string): void {
+    if (id) {
+      this.active.delete(id)
+      this.pendingMeta.delete(id)
+    } else if (group) {
+      for (const [k, m] of this.active) if (m.group === group) this.active.delete(k)
+      for (const [k, m] of this.pendingMeta) if (m.group === group) this.pendingMeta.delete(k)
+    } else {
+      this.active.clear()
+      this.pendingMeta.clear()
+    }
     if (!this.child) return
     this.send(id ? { cmd: "clear", id } : group ? { cmd: "clear", group } : { cmd: "clear" })
+  }
+
+  /** Clear every mark drawn at or after `since` (ms epoch) (#3776). */
+  clearSince(since: number): string[] {
+    this.prune()
+    const matched: string[] = []
+    for (const [id, m] of this.active) {
+      if (m.drawnAt >= since) matched.push(id)
+    }
+    if (!matched.length) return []
+    if (matched.length === this.active.size) {
+      this.clear()
+    } else {
+      for (const id of matched) this.clear(id)
+    }
+    return matched
   }
 
   share(on: boolean): void { if (this.child) this.send({ cmd: "share", on }) }
 
   /** EOF: the helper exits and its marks go. */
-  close(): void { this.child?.stdin.end(); this.child = null }
+  close(): void {
+    this.active.clear()
+    this.pendingMeta.clear()
+    this.child?.stdin.end()
+    this.child = null
+  }
+
+  private notifyCleared(by: string): void {
+    for (const fn of this.clearedListeners) {
+      try { fn(by) } catch { /* listener error must not break helper stream */ }
+    }
+  }
 
   private awaitShown(id: string, limit: number): Promise<string | null> {
     return new Promise((resolve) => {
@@ -318,6 +450,7 @@ export class AnnotateOverlay implements Annotator {
         clearTimeout(timer)
         const list = this.waiting.get(id)?.filter((w) => w !== finish) ?? []
         if (list.length) this.waiting.set(id, list); else this.waiting.delete(id)
+        if (error !== null) this.pendingMeta.delete(id)
         resolve(error)
       }
       const timer = setTimeout(() => finish(`The AgentX Helper did not show mark ${id} within ${limit} ms. ${REINSTALL}`), limit)
@@ -345,6 +478,9 @@ export class AnnotateOverlay implements Annotator {
     child.stderr.on("data", (d: Buffer) => { stderr = (stderr + d.toString("utf8")).slice(-400) })
     const gone = (why: string) => {
       if (this.child === child) { this.child = null; this.warmed = false }
+      this.active.clear()
+      this.pendingMeta.clear()
+      this.notifyCleared("exit")
       try { if (readFileSync(file, "utf8").trim() === String(child.pid)) unlinkSync(file) } catch { /* not ours */ }
       const said = stderr.trim().split("\n").pop() ?? ""
       const reason = /unknown verb/.test(said)
@@ -356,24 +492,45 @@ export class AnnotateOverlay implements Annotator {
     // close, not exit: stdout is read to the end first, so a drawn mark counts as shown.
     child.on("close", (code, signal) => gone(signal ? `signal ${signal}` : `exit ${code}`))
     child.stdin.on("error", () => {})
-    // {"event":"shown"|"refused","id":…}: the mark is on screen, or was not drawn.
+    // {"event":"shown"|"refused"|"faded"|"cleared",...}: overlay state updates.
     let pending = ""
     child.stdout.on("data", (d: Buffer) => {
       pending += d.toString("utf8")
       const lines = pending.split("\n")
       pending = lines.pop() ?? ""
       for (const line of lines) {
-        let o: { event?: string; id?: string }
+        let o: { event?: string; id?: string; by?: string }
         try { o = JSON.parse(line) } catch { continue }
+        if (o?.event === "cleared") {
+          this.active.clear()
+          this.pendingMeta.clear()
+          this.log(`[annotate] cleared by ${o.by ?? "helper"}`)
+          this.notifyCleared(String(o.by ?? "helper"))
+          continue
+        }
+        if (o?.event === "faded" && typeof o.id === "string") {
+          this.active.delete(o.id)
+          continue
+        }
         if (typeof o?.id !== "string") continue
-        if (o.event === "shown") this.warmed = true
+        if (o.event === "shown") {
+          this.warmed = true
+          const meta = this.pendingMeta.get(o.id)
+          if (meta) {
+            this.pendingMeta.delete(o.id)
+            this.active.set(o.id, meta)
+          }
+        }
         const at = this.sent.get(o.id)
         if (at !== undefined) {
           this.sent.delete(o.id)
           this.log(`[annotate] ${o.event} ${o.id} ${Date.now() - at} ms after the call`)
         }
         if (o.event === "shown") this.answer(o.id, null)
-        else if (o.event === "refused") this.answer(o.id, `The AgentX Helper refused mark ${o.id}: its shape could not be drawn, or the helper is older than this kind of mark. ${REINSTALL}`)
+        else if (o.event === "refused") {
+          this.pendingMeta.delete(o.id)
+          this.answer(o.id, `The AgentX Helper refused mark ${o.id}: its shape could not be drawn, or the helper is older than this kind of mark. ${REINSTALL}`)
+        }
       }
     })
     return child

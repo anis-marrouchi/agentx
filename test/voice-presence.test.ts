@@ -99,9 +99,11 @@ class Planner implements LineModel {
 describe("POST /teach/live", () => {
   it("runs a lesson as the voice session: GET /talk shows it, the door reaches it, stop ends it", async () => {
     const log: string[] = []
+    const ended: number[] = []
     const speech = { busy: false, say: async () => { await new Promise((r) => setTimeout(r, 30)); return true }, view: () => ({ paused: false, playing: null, waiting: [], recent: [] }), pause: () => {}, resume: () => {}, cancel: (k: string) => log.push(`speech cancel ${k}`), events: {}, stop: () => log.push("speech stop") } as any
     const svc = new VoiceTalkService(() => agents, new VoiceIntroTracker(), () => {}, {
       speech, model: () => new Planner(), stopSpeakers: () => {},
+      onLessonEnd: (startedAt) => ended.push(startedAt),
       presence: {
         overlay: overlayLog(log),
         screen: {
@@ -121,6 +123,7 @@ describe("POST /teach/live", () => {
     svc.handle("POST", "/talk/door", { text: "stop" })
     expect(svc.handle("GET", "/talk", {}).body).toEqual({ active: false })
     expect(log).toContain("Coder close")
+    expect(ended).toHaveLength(1)
   })
 
   // #55: a voice turn on WhatsApp, then a lesson with tldraw in front.

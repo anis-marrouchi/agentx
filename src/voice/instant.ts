@@ -121,7 +121,14 @@ const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
 const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
   { re: whole("(make )?(it|the text|your text|the panel|the words) (bigger|larger)", "bigger", "larger", "(even )?bigger", "(en )?plus grand", "plus gros", "agrandis(-le| le texte)", "أكبر", "اكبر", "كبرها", "كبّرها", "كبرو", "كبر الكتيبة", "كبر الكتابة"), step: "bigger" },
   { re: whole("(make )?(it|the text|your text|the panel|the words) smaller", "smaller", "(en )?plus petit", "rétrécis(-le| le texte)", "أصغر", "اصغر", "صغرها", "صغّرها", "صغرو", "صغر الكتابة"), step: "smaller" },
-  { re: whole("(close|hide|remove) (it|the text|the panel|the words|that)", "ferme(-le| le texte| le panneau)", "cache(-le| le texte| le panneau)", "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها"), step: "close" },
+  { re: whole(
+    "(close|hide|remove|clear|wipe) (it|the text|the panel|the words|that|the screen|the board|the whiteboard|the drawing|the drawings|the marks|the overlay)",
+    "clear screen", "wipe screen",
+    "ferme(-le| le texte| le panneau| le tableau| le dessin)",
+    "cache(-le| le texte| le panneau| le tableau| le dessin)",
+    "efface( l'écran| le tableau| le dessin| les marques| tout ça)",
+    "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها", "امسح الشاشة", "امسح اللوحة", "نحي الشاشة",
+  ), step: "close" },
 ]
 
 /** The window in front. Close needs the word "window": "close it" may
@@ -293,7 +300,7 @@ function oneCommand(text: string, app: (name: string) => string | null, small: b
   const combo = keyCombo(said)
   if (combo === false) return null
   if (combo) return { kind: "key", ...combo }
-  for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
+  for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? (/^(?:clear|wipe|efface|امسح|نحي الشاشة)/u.test(said) ? "clear the screen" : "close the panel") : `make it ${p.step}` }
   for (const w of WINDOW) if (w.re.test(said)) return { kind: "window", verb: w.verb, what: w.what }
   const nw = NAMED_WINDOW.exec(said)
   if (nw && (nw[3] || !/^(?:close|ferme)$/.test(nw[1]))) {
