@@ -26,11 +26,26 @@ const NAMED_MAX = 6
 const ISSUES_MAX = 12
 
 /** A publish with the forge it goes to; `number` is unset for a push. */
-export interface Located { change: PublishChange; forge: ForgeReader; number?: number }
+export interface Located {
+  change: PublishChange
+  forge: ForgeReader
+  number?: number
+  /** Another commit that is this same version: the merged change's last one. */
+  same?: string
+  /** SHA-256 of its files, when there is no change to read them from. */
+  files?: () => Promise<string[]>
+}
+
+/** Thrown by `locate`: it may not run as it stands, whatever is on record. */
+export class NotPublishable extends Error {
+  constructor(readonly ref: string, readonly why: string, readonly wayOut: string) { super(why) }
+}
 
 export interface PublishStopDeps {
   root: string
   enabled: () => boolean
+  /** The deploy commands of the listed projects. */
+  deploys?: () => string[]
   cardSettings: () => CardSettings
   store: () => WorkVersionStore | undefined
   /** The change behind a command; null when it does not go live, or not in
@@ -55,11 +70,15 @@ export class PublishStop {
   /** Why this command may not run, or null. Never throws. */
   async check(command: string, cwd: string, agentId: string): Promise<string | null> {
     if (!this.deps.enabled()) return null
-    const { commands, unchecked } = readPublishes(command, cwd)
+    const { commands, unchecked } = readPublishes(command, cwd, this.deps.deploys?.())
     for (const why of unchecked) this.note(agentId, "unchecked", why)
     const refusals: string[] = []
     for (const c of commands) {
       const refusal = await this.inTime(this.checkOne(c, agentId)).catch((e) => {
+        if (e instanceof NotPublishable) {
+          this.note(agentId, "refused", e.why, e.ref)
+          return `[agentx publish-stop] Not published: ${e.why}.\nWay out: ${e.wayOut}`
+        }
         this.note(agentId, "unchecked", errorText(e))
         return null
       })
@@ -99,34 +118,50 @@ export class PublishStop {
   private async decide(at: Located, store: WorkVersionStore) {
     const { change, forge } = at
     const named = namedWorks(change)
-    const { records, own, linked, unread } = await this.readWorks(at, named)
+    const { records, linked, unread } = await this.readWorks(at, named)
     const ids = [...named.map((w) => w.id), ...(change.work ? [change.work] : [])]
-    const published = new Set([change.head])
+    const published = new Set([change.head, ...(at.same ? [at.same] : [])])
+    const { number } = at
+    const files = at.files ?? (number ? () => forge.fileHashes(change, number) : undefined)
     this.takeAnswers(store, published)
     // A linked issue may be about something else: its answers count when the
     // version was shown there, else only what still waits.
     const ofLinked = ({ work, record }: ReadWork) => (lastShown({ named: [], records: [record] }).length ? store.of([work.id]) : store.waiting(work.id))
     const versions = () => merged(store.of(ids), store.withHash([...published]), linked.flatMap(ofLinked))
     let filesRead = true
-    if (at.number && versions().some((v) => v.hash.length === 64)) {
+    if (files && versions().some((v) => v.hash.length === 64)) {
       try {
-        for (const h of await forge.fileHashes(change, at.number)) published.add(h)
+        for (const h of await files()) published.add(h)
         this.takeAnswers(store, published)
       } catch (e) {
         filesRead = false
         unread.push(`its files (${errorText(e)})`)
       }
     }
+    const asked = this.askedCards(change, published)
     const works = named.length ? named : change.work ? [{ id: change.work }] : []
     let decision = decidePublish({
-      versions: versions(), published, head: change.head, named: named.map((w) => w.ref), records,
-      written: [change.text, ...(own?.comments.map((c) => c.text) ?? [])],
+      versions: versions(), published, named: named.map((w) => w.ref), records,
     })
     // A refusal stands on what was read; a pass does not, nor does a refusal
-    // that may only come from files that were not compared.
-    if (unread.length && (decision.pass || !filesRead)) decision = { pass: true, checked: false, why: `not read: ${unread.join(", ")}` }
-    if (!works.length) decision = { pass: true, checked: true, why: "no issue is named in what is pushed" }
+    // that may only come from files that were not compared, unless this change
+    // was stopped before.
+    if (unread.length && (decision.pass || (!filesRead && !asked.length))) decision = { pass: true, checked: false, why: `not read: ${unread.join(", ")}` }
+    // The agent that publishes can edit the text that names the issue, so a
+    // pass needs an issue in it. Once stopped, only a yes to this version
+    // passes: a no, or a card that ran out, does not clear the stop (#3750).
+    if (decision.pass && !decision.approved) {
+      if (asked.length) decision = { pass: false, why: asked.some((c) => c.status === "pending") ? "the owner was asked about it on a card and has not answered" : "it was stopped before, and the owner has not said yes to this version", others: [], exit: { kind: "card" } }
+      else if (!namesIssue(change)) decision = { pass: false, why: `no issue is named in ${textOf(change)}, so what the owner said about it cannot be looked up`, others: [], exit: { kind: "name-issue" } }
+    }
     return { decision, published, works, records }
+  }
+
+  /** The stop's own cards for this version, or for this merge request,
+   *  whatever became of them. */
+  private askedCards(change: PublishChange, published: ReadonlySet<string>): DecisionCard[] {
+    return listCards(this.deps.root).filter((c) => c.origin?.kind === "publish-stop"
+      && ((c.version && published.has(c.version.hash)) || (change.work && c.origin.publish === change.ref)))
   }
 
   /** The issues named, the ones linked to them, and the change itself. */
@@ -157,7 +192,7 @@ export class PublishStop {
     }
     const second = await Promise.all(linked.map((w) => readOne(w, false)))
     const records = [own, ...first, ...second].flatMap((r) => (r ? [r.record] : []))
-    return { records, own: own?.record, linked: second.flatMap((r) => r ?? []), unread }
+    return { records, linked: second.flatMap((r) => r ?? []), unread }
   }
 
   /** A card answered a moment ago counts now, not at the next sweep. */
@@ -224,6 +259,10 @@ export function namedWorks(change: Pick<PublishChange, "project" | "title" | "te
   }).slice(0, NAMED_MAX)
 }
 
+/** Does its text name an issue? The number in a branch name is only a guess. */
+const namesIssue = (change: PublishChange) => namedWorks({ ...change, branch: "" }).some((w) => !w.ref.change)
+const textOf = (change: PublishChange) => (change.work ? `the description of ${change.ref}` : "the commit message")
+
 /** What the agent reads: what was stopped, both links, and the way out. */
 function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { error: string } | undefined): string {
   const lines = [
@@ -234,13 +273,18 @@ function refusalText(change: PublishChange, d: Refused, card: DecisionCard | { e
   if (d.exit.kind === "said-no") {
     lines.push(`Their words: "${d.exit.words}" (${d.exit.where}).`,
       "Way out: change the version as the owner says; the new one is asked on its own card. If the owner has since said yes to this same version, record their words with agentx_version and run the same command again.")
+  } else if (d.exit.kind === "name-issue") {
+    // A pushed commit keeps its message: a new one can name the issue.
+    lines.push(change.work
+      ? `Way out: write the issue this work belongs to in ${textOf(change)}, for example "For group/project#7", then run the same command again.`
+      : `Way out: add a commit whose message names the issue this work belongs to, for example "For group/project#7", then run the same command again. With no file to change, use "git commit --allow-empty".`)
   } else if (card && "id" in card) {
     lines.push(`Way out: the owner is asked once, on approval card ${card.id}. When the answer is yes, run the same command again: it passes, with nothing else to do.`)
   } else {
     lines.push(`Way out: the approval card could not be raised (${card?.error}). Fix that and run the same command again, or ask the owner and record their words with agentx_version.`)
   }
-  if (d.exit.kind === "card" && d.exit.differences) {
-    lines.push(`Or write the differences on ${change.ref} in one comment that starts with "${d.exit.differences}", then run the same command again. "agentx precedents compare <approved> <this>" lists them.`)
+  if (d.exit.kind === "card" && d.exit.differs && change.work) {
+    lines.push(`To help them answer, write what differs in a comment on ${change.ref}: "agentx precedents compare <approved> <this>" lists it. The comment alone does not let it pass.`)
   }
   lines.push("Do not publish it another way.")
   return lines.join("\n")

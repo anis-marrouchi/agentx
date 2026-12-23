@@ -1,12 +1,14 @@
+import { homedir } from "os"
 import { resolve } from "path"
 import { flagOf, flagValue, tokenize, Unreadable, type Cmd, type Word } from "@/gates/issue-args"
 
-// --- Which merge or push a shell command runs (#3727) ---
+// --- Which merge, push or deploy a shell command runs (#3727, #3749) ---
 //
 // Read: `glab mr merge`, `gh pr merge`, the same two through `glab api`,
-// `gh api` and `curl`, and `git push`. Only the words are read here, nothing
-// is looked up. A command that merges in a way this cannot read is
-// `unchecked`: it runs, and the caller logs it.
+// `gh api` and `curl`, `git push`, and the deploy commands the owner lists.
+// Only the words are read here, nothing is looked up. A command that
+// publishes in a way this cannot read is `unchecked`: it runs, and the
+// caller logs it.
 
 export type Forge = "gitlab" | "github"
 
@@ -30,19 +32,45 @@ export interface PushCommand {
   refs: { source: string; target: string }[]
 }
 
-export type PublishCommand = MergeCommand | PushCommand
+export interface DeployCommand {
+  kind: "deploy"
+  /** The listed commands it matches, as the owner wrote them. */
+  rules: string[]
+  dir: string
+  /** Paths among its words: the folder it sends may be one of them. */
+  paths: string[]
+  /** A word is only known when it runs, so the folder may be one not seen. */
+  dynamic: boolean
+  /** What runs before it in the same line, and may change the files. */
+  after?: string
+}
+
+export type PublishCommand = MergeCommand | PushCommand | DeployCommand
 
 export interface PublishReading { commands: PublishCommand[]; unchecked: string[] }
 
 /** Could this publish anything at all? Cheap pre-check. */
 const CANDIDATE = /\bmerge\b|\baccept\b|\bmergePullRequest\b|\bgit\b[\s\S]*\bpush\b/
 
-/** Every merge and push in `command`, run from `cwd`. Never throws. */
-export function readPublishes(command: string, cwd: string): PublishReading {
+/** Every merge, push and deploy in `command`, run from `cwd`. `deploys`: the
+ *  commands the owner listed, such as `vercel --prod`. Never throws. */
+export function readPublishes(command: string, cwd: string, deploys: readonly string[] = []): PublishReading {
   const out: PublishReading = { commands: [], unchecked: [] }
-  if (CANDIDATE.test(command)) read(command, cwd, out, 0)
+  if (CANDIDATE.test(command) || deploys.some((d) => command.includes(toolName(d.trim().split(/\s+/)[0])))) read(command, cwd, out, 0, { deploys })
   return out
 }
+
+const ON_SERVER = "a deploy that runs on the server"
+
+/** A listed command that does not even match itself, such as
+ *  `cd site && npm run deploy`: it would never stop anything. */
+export function neverMatches(rule: string): boolean {
+  const { commands, unchecked } = readPublishes(rule, "/", [rule])
+  return !commands.some((c) => c.kind === "deploy") && !unchecked.includes(ON_SERVER)
+}
+
+/** Kept across a line and the shells it starts. */
+interface Line { deploys: readonly string[]; ran?: string }
 
 const NESTED_MAX = 3
 const SHELLS = new Set(["sh", "bash", "zsh"])
@@ -50,7 +78,18 @@ const SHELLS = new Set(["sh", "bash", "zsh"])
 const BEFORE = /^(?:env|command|exec|nohup|sudo|time|do|then|else|if|while|until|!)$/
 const ASSIGNMENT = /^([A-Za-z_]\w*)=([\s\S]*)$/
 
-function read(command: string, cwd: string, out: PublishReading, depth: number): void {
+/** May a deploy follow it? Only what changes no file: `echo` while the line
+ *  writes to none, and `source` of settings, not of a script. */
+function changesNothing(tool: string, words: Word[], command: string): boolean {
+  if (tool === "echo") return !command.replace(/>&\d|>\s*\/dev\/null/g, "").includes(">")
+  if (tool === "source" || tool === ".") return /(?:^|\/)(?:[\w.-]*\.env(?:\.[\w-]+)?|activate)$/.test(words[1]?.text ?? "")
+  return /^(?:cd|export|set|pwd)$/.test(tool)
+}
+
+const toolName = (word: string) => word.split("/").pop()!.replace(/(?<=.)@.*$/, "")
+const pathAt = (dir: string, path: string) => resolve(dir, path.replace(/^~(?=\/|$)/, homedir()))
+
+function read(command: string, cwd: string, out: PublishReading, depth: number, line: Line): void {
   let cmds: Cmd[]
   try {
     cmds = tokenize(command)
@@ -60,22 +99,68 @@ function read(command: string, cwd: string, out: PublishReading, depth: number):
   }
   const vars = new Map<string, string>()
   let dir = cwd
+  let dirKnown = true
   for (const cmd of cmds) {
     const words = commandWords(cmd.words.map((w) => fill(w, vars)), vars)
     const tool = words[0]?.text.split("/").pop()
     if (!tool) continue
+    let deploy: DeployCommand | null = null
+    let nested = false
     try {
-      if (tool === "cd") dir = words[1] && !words[1].dynamic ? resolve(dir, words[1].text) : dir
-      else if (SHELLS.has(tool)) {
-        const at = words.findIndex((w) => /^-\w*c$/.test(w.text))
-        if (at > 0 && words[at + 1] && depth < NESTED_MAX) read(words[at + 1].text, dir, out, depth + 1)
+      if (tool === "cd") {
+        dirKnown = !words[1]?.dynamic
+        if (words[1] && dirKnown) dir = pathAt(dir, words[1].text)
       } else {
-        const found = readTool(tool, words.slice(1), dir)
-        if (found) out.commands.push(found)
+        const at = SHELLS.has(tool) ? words.findIndex((w) => /^-\w*c$/.test(w.text)) : -1
+        nested = at > 0 && !!words[at + 1] && depth < NESTED_MAX
+        if (nested) read(words[at + 1].text, dir, out, depth + 1, line)
+        else {
+          deploy = readDeploy(words, dir, line)
+          if (deploy && tool === "ssh") out.unchecked.push(ON_SERVER)
+          else if (deploy && !dirKnown) out.unchecked.push("the folder of the deploy is not written out")
+          else if (deploy) out.commands.push(deploy)
+          const found = readTool(tool, words.slice(1), dir)
+          if (found) out.commands.push(found)
+        }
       }
     } catch (e) {
       out.unchecked.push(e instanceof Unreadable ? e.message : "arguments not read")
     }
+    if (!deploy && !nested && !changesNothing(tool, words, command)) line.ran ??= tool
+  }
+}
+
+// --- The deploy commands the owner lists (#3749) ---
+
+const SCRIPT_RUNNER = /^(?:npm|pnpm|yarn|bun)$/
+
+/** `bash deploy.sh`, `npx vercel` and `timeout 60 rsync` run what follows. */
+function unwrapped(words: Word[]): Word[] {
+  const tool = toolName(words[0]?.text ?? "")
+  let at = SHELLS.has(tool) || /^(?:npx|bunx|pnpx|timeout)$/.test(tool) ? 1
+    : SCRIPT_RUNNER.test(tool) && /^(?:exec|dlx|x)$/.test(words[1]?.text ?? "") ? 2 : 0
+  if (!at) return words
+  while (words[at]?.text.startsWith("-")) at++
+  return unwrapped(words.slice(tool === "timeout" ? at + 1 : at))
+}
+
+/** The same tool, with every other listed word somewhere after it. */
+function matches(rule: string, words: Word[]): boolean {
+  const [tool, ...rest] = rule.trim().split(/\s+/)
+  return toolName(words[0]?.text ?? "") === toolName(tool) && rest.every((r) => words.slice(1).some((w) => w.text === r))
+}
+
+function readDeploy(words: Word[], dir: string, line: Line): DeployCommand | null {
+  const inner = unwrapped(words)
+  const rules = line.deploys.filter((r) => matches(r, words) || matches(r, inner))
+  if (!rules.length) return null
+  // npm and the like keep these for themselves and still run the script.
+  if (!SCRIPT_RUNNER.test(toolName(inner[0]?.text ?? "")) && inner.some((w) => w.text === "--help" || w.text === "--dry-run")) return null
+  const args = inner.slice(1).filter((w) => !w.dynamic).map((w) => (w.text.startsWith("-") ? /=(.+)$/s.exec(w.text)?.[1] ?? "" : w.text))
+  const script = inner[0]?.text.includes("/") ? [inner[0].text] : []
+  return {
+    kind: "deploy", rules, dir, paths: [...args, ...script].filter(Boolean).map((p) => pathAt(dir, p)),
+    dynamic: inner.some((w) => w.dynamic), after: line.ran,
   }
 }
 

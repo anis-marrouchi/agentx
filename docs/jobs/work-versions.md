@@ -56,6 +56,8 @@ In a chat or a talk, use the `agentx_version` tool:
 | `answer` | The owner says yes or no here | The same, plus `answer` (`yes` or `no`) and `words`, their exact words |
 | `list` | You want to see what is recorded | `work` |
 
+`words` must quote the owner, not sum up what they meant. The tool refuses words that are not in the owner's recorded message.
+
 ## Limits
 
 - A live talk that runs on Gemini or Qwen does not keep your words, so an answer there cannot be saved from the talk. The agent raises an approval card instead.
