@@ -1552,6 +1552,20 @@ describe("which settings and agent a talk opens with", () => {
     expect(liveVoiceOf(c, "ops")).toBe("eric_v3.1")
     expect(liveVoiceOf(c, "nobody")).toBe(QWEN_LIVE_MALE_VOICE)
   })
+  it("the 4.0 preview is never sent a 3.1 voice, nor 3.1 a 4.0 one (#3767)", async () => {
+    const sent = async (voiceModel: string | undefined, voice: string) => {
+      let made!: FakeQwen
+      const q = new QwenLive({ ...QCFG, voice, ...(voiceModel ? { voiceModel } : {}) }, {}, (u, h) => (made = new FakeQwen(u, h)))
+      await q.open()
+      q.close()
+      return made.sent[0].session.voice
+    }
+    const v4 = "qwen-audio-4.0-realtime-preview"
+    for (const v of ["daniel", "hannah", "eric_v3.1"]) expect(await sent(v4, v)).toBeUndefined()
+    expect(await sent(v4, "zhixia")).toBe("zhixia")
+    expect(await sent(undefined, "zhixia")).toBeUndefined()
+    expect(await sent(undefined, "andy_v3.1")).toBe("andy_v3.1")
+  })
   it("the talk's session.update names the agent's voice; none is sent when unset", async () => {
     let made!: FakeQwen
     const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })

@@ -11,6 +11,7 @@
 // The key is sent only in the Authorization header of the upgrade. It is
 // never logged, and every error message is passed through mask() first.
 
+import { WebSocket } from "ws"
 import type { QwenLiveRegion } from "@/voice/live-settings"
 
 export interface QwenLiveConfig {
@@ -38,11 +39,30 @@ export interface WsLike {
   onmessage: ((e: { data: unknown }) => void) | null
   onerror: ((e: unknown) => void) | null
   onclose: ((e: { code: number; reason: string }) => void) | null
+  /** Drops the connection without waiting for the other side. */
+  terminate?(): void
 }
 export type WsFactory = (url: string, headers: Record<string, string>) => WsLike
 
 export const defaultWs: WsFactory = (url, headers) =>
   new (globalThis as any).WebSocket(url, { headers }) as WsLike
+
+/** Qwen's own socket: Node's global one cannot be dropped, and Qwen never
+ *  answers the close of a session it refused. Each such socket stayed open and
+ *  counted, until every new talk was refused with
+ *  Throttling.ConcurrentConnectionQuota (#3767). A refused upgrade (a wrong
+ *  key) is told as a close, as the global one does. */
+export const qwenWs: WsFactory = (url, headers) => {
+  const ws = new WebSocket(url, { headers })
+  const like = ws as unknown as WsLike
+  ws.on("unexpected-response", (req, res) => {
+    req.destroy()
+    like.onclose?.({ code: 1008, reason: `${res.statusCode} ${res.statusMessage ?? ""}`.trim() })
+  })
+  return like
+}
+/** How long Qwen has to answer our close before the socket is dropped. */
+const CLOSE_MS = 2_000
 
 export interface Delegation { id: string; summary: string; context: string }
 
@@ -130,6 +150,16 @@ export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-3.1-realtime-flash"
 export const qwenTurnMode = (model: string): "duplex" | "server_vad" =>
   model.startsWith("qwen-audio-4.0-") ? "duplex" : "server_vad"
 
+/** The voices the 4.0 real-time preview takes, from the page above. It refuses
+ *  every 3.1 voice ("Unsupported value 'daniel' for 'session.voice'", talk
+ *  live-846233f7), and the page does not say which are men's or women's. */
+export const QWEN_40_VOICES = ["zhixia", "yunshu", "xiaoman", "wanfeng", "qingyou", "poxiao", "maiya", "wulong", "xuesong"]
+
+/** The voice to send: a 3.1 voice is left out on 4.0, so its default speaks
+ *  and the talk opens; a 4.0 voice is left out on 3.1 (#3767). */
+export const qwenVoiceFor = (model: string, voice?: string): string | undefined =>
+  voice && model.startsWith("qwen-audio-4.0-") === QWEN_40_VOICES.includes(voice) ? voice : undefined
+
 let seq = 0
 /** session.update and session.close need a non-empty event_id (max 128 chars). */
 const eventId = (): string => `evt_${Date.now().toString(36)}_${(++seq).toString(36)}`
@@ -147,10 +177,12 @@ export class QwenLive {
   /** Tool calls taken: Live says to run each at most once per call_id. */
   private calls = new Set<string>()
 
-  constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
+  constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = qwenWs) {}
 
   /** Connect and configure. Resolves once the session is set up. */
   open(): Promise<void> {
+    const model = this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL
+    const voice = qwenVoiceFor(model, this.cfg.voice)
     const ws = this.makeWs(qwenLiveUrl(this.cfg), { Authorization: `Bearer ${this.cfg.apiKey}` })
     this.ws = ws
     return new Promise((resolve, reject) => {
@@ -161,10 +193,10 @@ export class QwenLive {
         type: "session.update",
         event_id: eventId(),
         session: {
-          model: this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL,
+          model,
           instructions: `${this.cfg.instructions || LIVE_INSTRUCTIONS}${this.on.screen ? `\n\n${QWEN_SCREEN_RULE}` : ""}`,
-          ...(this.cfg.voice ? { voice: this.cfg.voice } : {}),
-          turn_detection: { type: qwenTurnMode(this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL) },
+          ...(voice ? { voice } : {}),
+          turn_detection: { type: qwenTurnMode(model) },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
           delegation: { type: "client" },
@@ -254,7 +286,9 @@ export class QwenLive {
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"
-    try { this.send({ type: "session.close" }); this.ws.close(1000) } catch { /* already gone */ }
+    const ws = this.ws
+    try { this.send({ type: "session.close" }); ws.close(1000) } catch { /* already gone */ }
+    setTimeout(() => { if (ws.readyState !== 3) ws.terminate?.() }, CLOSE_MS).unref?.()
   }
 
   get isOpen(): boolean { return !!this.ws && this.ws.readyState === 1 && !this.closedReason }
@@ -358,6 +392,7 @@ function parse(data: unknown): any {
 function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
   const code = String(ev.error?.code ?? "")
   const msg = mask(String(ev.error?.message ?? "unknown error"))
+  if (/ConcurrentConnection/i.test(code)) return new QwenLiveError("Qwen Live has too many talks open at once. Close one, or try again in a minute.", "rate")
   if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
   if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
   if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config")
