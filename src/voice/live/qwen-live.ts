@@ -28,6 +28,8 @@ export interface QwenLiveConfig {
   /** The voice model named in session.update (#2859, Settings › Voice);
    *  left out, QWEN_LIVE_VOICE_MODEL. */
   voiceModel?: string
+  /** Wait before resending a message Qwen refused while replying (RESEND_MS); tests set their own. */
+  resendMs?: number
 }
 
 /** The WebSocket the client needs: Node 22's global one fits. */
@@ -66,6 +68,21 @@ const CLOSE_MS = 2_000
 
 export interface Delegation { id: string; summary: string; context: string }
 
+/** What kind of outbound message Qwen refused (#3775). */
+export type QwenSentKind = "text" | "result" | "commentary" | "screen"
+
+/** A message Qwen refused for the last time (#3775), handed back to the talk. */
+export interface QwenRefused {
+  kind: QwenSentKind
+  /** Task id (delegation id, guard task id, or screen call id), when known. */
+  task?: string
+  content: string
+  /** Qwen's error message (key masked). */
+  reason: string
+  /** Sends the same message again once Qwen has finished its reply. */
+  resend: () => void
+}
+
 export interface QwenLiveEvents {
   audio?: (pcm24k: Buffer) => void
   /** The person's words as heard: the first one while the voice talks means a cut-in. */
@@ -82,6 +99,16 @@ export interface QwenLiveEvents {
   error?: (message: string) => void
   /** A line for the talk's log: what the engine saw that is no error (#3476). */
   note?: (message: string) => void
+  /** A tracked message was refused and scheduled to go again (#3775). */
+  retrying?: (info: { kind: QwenSentKind; task?: string }) => void
+  /** A refused message was sent again after RESEND_MS (#3775). */
+  resent?: (info: { kind: QwenSentKind; task?: string }) => void
+  /** A tracked message was refused for the last time (#3775): the talk
+   *  holds it until Qwen finishes its reply and sends it again. */
+  refused?: (info: QwenRefused) => void
+  /** Qwen started or finished a reply (`response.created` / `response.done`, #3775). */
+  replyStart?: () => void
+  replyDone?: () => void
   /** The voice passes a question or an instruction to the running work
    *  (Gemini Live's tell_run, #3565): what to tell the voice back. */
   toRun?: (message: string) => Promise<string>
@@ -117,6 +144,9 @@ export const QWEN_SCREEN_RULE =
 
 /** The screen tool's answer for words that are no quick screen action. */
 export const QWEN_NOT_A_SCREEN_ACTION = "Not a quick screen action, and nothing was done: hand it over as a task now."
+
+/** The screen tool's answer when the person has not asked for anything new (#3775). */
+export const QWEN_NO_NEW_REQUEST = "Nothing was done: the user has not asked for anything new. Do not hand this over as a task."
 
 const SCREEN_TOOL = {
   type: "function", name: "screen",
@@ -169,8 +199,8 @@ export class QwenLive {
   /** Why it ended, once known: the server's session.closed reason, ours, or an error. */
   private closedReason: string | null = null
   private done = false
-  /** Messages sent, by event id: a refusal names the one it is about. */
-  private texts = new Map<string, { content: string; resends: number }>()
+  /** Messages sent, by event id: a refusal names the one it is about (#3597, #3775). */
+  private sent = new Map<string, { kind: QwenSentKind; task?: string; content: string; event: Record<string, unknown>; resends: number }>()
 
   /** What we sent for the voice to tell: Qwen lists it as the person's words (#3740). */
   private own: string[] = []
@@ -224,9 +254,29 @@ export class QwenLive {
         }
         if (ev.type === "error") {
           if (settled && this.resend(ev)) return
+          const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
+          const tracked = settled && eid ? this.sent.get(eid) : undefined
+          if (tracked) this.sent.delete(eid)
           const err = errorOf(ev, (s) => this.mask(s), settled)
           if (!settled) { fail(err); this.close(); return }
-          this.on.error?.(err.message)
+          const msg = this.mask(String(ev.error?.message ?? "unknown error"))
+          if (tracked) {
+            const label = sentLabel(tracked)
+            const last = ev.error?.code === "invalid_value"
+            this.on.note?.(`refused ${label}${last ? " for the last time" : ""}: ${msg}`)
+            if (last) {
+              this.on.refused?.({
+                kind: tracked.kind,
+                task: tracked.task,
+                content: tracked.content,
+                reason: msg,
+                resend: () => { if (this.isOpen) this.sendTracked(tracked.kind, tracked.content, tracked.event, tracked.task, RESENDS) },
+              })
+            }
+            this.on.error?.(tracked.task ? `Qwen Live refused ${label}: ${msg}` : err.message)
+          } else {
+            this.on.error?.(err.message)
+          }
           // A client error keeps the connection open; a server error ends it.
           if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
           return
@@ -244,42 +294,56 @@ export class QwenLive {
   /** A task's result, for the voice to tell. */
   sendResult(delegationId: string, content: string): void {
     this.keepOwn(content)
-    this.send({ type: "session.commentary.append", delegation_id: delegationId, content })
+    this.sendTracked("result", content, { type: "session.commentary.append", delegation_id: delegationId, content }, delegationId)
   }
 
   /** More for the voice to tell, with no task id: Qwen takes one result per
    *  task, and refuses a second append on the same id (CONFLICT, live
    *  endpoint 12-01), but takes and tells one without an id. */
-  sendCommentary(content: string): void {
+  sendCommentary(content: string, task?: string): void {
     this.keepOwn(content)
-    this.send({ type: "session.commentary.append", content })
+    this.sendTracked("commentary", content, { type: "session.commentary.append", content }, task)
   }
 
   /** Words for the voice to answer, as a message in the talk. A result of a
    *  task Qwen never handed over goes this way: commentary without a
    *  delegation id is taken and never said, and a made-up id is refused
    *  with CONFLICT (live endpoint 12-03); this one is said. */
-  sendText(content: string): void { this.keepOwn(content); this.text(content, RESENDS) }
+  sendText(content: string, task?: string): void {
+    this.keepOwn(content)
+    this.sendTracked("text", content, { type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } }, task)
+  }
 
   private keepOwn(content: string): void {
     this.own.push(content)
     if (this.own.length > OWN_KEPT) this.own.shift()
   }
 
-  private text(content: string, resends: number): void {
-    const id = this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
-    this.texts.set(id, { content, resends })
+  private sendTracked(kind: QwenSentKind, content: string, event: Record<string, unknown>, task?: string, resends = RESENDS): string {
+    const id = this.send(event)
+    this.sent.set(id, { kind, task, content, event, resends })
+    if (this.sent.size > OWN_KEPT) {
+      const oldest = this.sent.keys().next().value
+      if (oldest !== undefined) this.sent.delete(oldest)
+    }
+    return id
   }
 
   /** Qwen refuses a message (invalid_value) that comes while it makes up its
    *  own reply, after the person's words and before its first one, and takes
-   *  the same message a moment later (live endpoint 12-22, #3597). */
+   *  the same message a moment later (live endpoint 12-22, #3597, #3775). */
   private resend(ev: any): boolean {
-    const t = ev.error?.code === "invalid_value" ? this.texts.get(ev.error.event_id) : undefined
+    const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
+    const t = ev.error?.code === "invalid_value" && eid ? this.sent.get(eid) : undefined
     if (!t?.resends) return false
-    this.texts.delete(ev.error.event_id)
-    setTimeout(() => { if (this.isOpen) this.text(t.content, t.resends - 1) }, RESEND_MS).unref?.()
-    this.on.note?.("refused a message while it made up its reply: sent again")
+    this.sent.delete(eid)
+    this.on.retrying?.({ kind: t.kind, task: t.task })
+    setTimeout(() => {
+      if (!this.isOpen) return
+      this.sendTracked(t.kind, t.content, t.event, t.task, t.resends - 1)
+      this.on.resent?.({ kind: t.kind, task: t.task })
+    }, this.cfg.resendMs ?? RESEND_MS).unref?.()
+    this.on.note?.(`refused ${sentLabel(t)} while it made up its reply: sent again`)
     return true
   }
 
@@ -310,6 +374,16 @@ export class QwenLive {
       case "session.event":
         // The voice model's own events come wrapped; a call is whole once its item is done.
         if (ev.event?.type === "response.output_item.done" && ev.event.item?.type === "function_call") this.call(ev.event.item)
+        else if (ev.event?.type === "response.created") this.on.replyStart?.()
+        else if (ev.event?.type === "response.done") this.on.replyDone?.()
+        break
+      case "response.created":
+      case "session.response.created":
+        this.on.replyStart?.()
+        break
+      case "response.done":
+      case "session.response.done":
+        this.on.replyDone?.()
         break
       case "session.usage.updated":
         if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
@@ -325,7 +399,10 @@ export class QwenLive {
     if (!callId || this.calls.has(callId)) return
     this.calls.add(callId)
     // The voice tells the output by itself: nothing more to send.
-    const answer = (output: string) => { this.keepOwn(output); this.send({ type: "session.item.create", item: { type: "function_call_output", call_id: callId, output } }) }
+    const answer = (output: string) => {
+      this.keepOwn(output)
+      this.sendTracked("screen", output, { type: "session.item.create", item: { type: "function_call_output", call_id: callId, output } }, callId)
+    }
     const command = String(parse(item.arguments)?.command ?? "").trim()
     if (item.name !== "screen" || !this.on.screen) { answer(QWEN_NOT_A_SCREEN_ACTION); return }
     if (!command) { answer("Nothing was done: say the screen command."); return }
@@ -381,6 +458,10 @@ function withoutOwn(message: string, own: readonly string[]): string {
     if (o.length >= OWN_MIN_CHARS) left = flat(left.split(o).join(" "))
   }
   return left
+}
+
+function sentLabel(t: { kind: QwenSentKind; task?: string }): string {
+  return t.task ? `${t.kind} for task ${t.task}` : `${t.kind} message`
 }
 
 function parse(data: unknown): any {
