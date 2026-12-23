@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { QWEN_NO_NEW_REQUEST, QWEN_NOT_A_SCREEN_ACTION, QwenLive, type QwenLiveConfig, type QwenRefused, type WsLike } from "../src/voice/live/qwen-live"
-import { LiveSession, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { CLOSED_PREFIX, LiveSession, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { instantCommand } from "../src/voice/instant"
 
 const QCFG: QwenLiveConfig = { apiKey: "sk-test-secret", workspace: "ws-1", region: "intl", model: "qwen-audio-3.1-live" }
@@ -38,7 +38,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const LOUD = Buffer.alloc(2048)
 for (let i = 0; i < 1024; i++) LOUD.writeInt16LE(i % 2 ? 8000 : -8000, i * 2)
 
-function makeTalk(opts: Partial<LiveSessionDeps> & { resendMs?: number; refusedWaitMs?: number } = {}) {
+function makeTalk(opts: Partial<LiveSessionDeps> = {}) {
   let skew = 0
   let qwen!: FakeQwen
   const orb = new FakeOrb()
@@ -46,7 +46,7 @@ function makeTalk(opts: Partial<LiveSessionDeps> & { resendMs?: number; refusedW
   const asked: string[] = []
   const seen: string[] = []
   const s = new LiveSession(orb, {
-    qwen: { ...QCFG, ...(opts.resendMs !== undefined ? { resendMs: opts.resendMs } : {}) },
+    qwen: QCFG,
     agent: "coder",
     usage: usage(),
     log: (l) => logs.push(l),
@@ -81,161 +81,181 @@ function makeTalk(opts: Partial<LiveSessionDeps> & { resendMs?: number; refusedW
   }
 }
 
-describe("#3775 fault 1: refused messages name kind and task, go back to the talk, and are not told early", () => {
-  it("retries every kind (result, commentary, text, screen) and names its kind and task in the log", async () => {
+const BUSY = "The request parameter is invalid, please check the request parameter."
+const CLOSED = "This delegation is closed and cannot accept further replies or updates."
+
+describe("#3775 fault 1: a message Qwen refuses is named, waits for the end of the reply, and is not told early", () => {
+  const HOUSE = "The white house is drawn on the canvas."
+  const results = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.commentary.append")
+  const texts = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.item?.type === "message").map((e) => e.item.content[0].text)
+  const event = (t: { qwen: FakeQwen }, type: string) => t.qwen.emit({ type: "session.event", event: { type } })
+  const audio = (t: { qwen: FakeQwen }, ms = 100) => t.qwen.emit({ type: "session.output_audio.delta", delta: Buffer.alloc(48 * ms).toString("base64") })
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  /** A talk with one result sent to Qwen 1 s after the person's words. */
+  const withResult = async (opts: Partial<LiveSessionDeps> = {}) => {
+    vi.useFakeTimers()
+    const t = makeTalk(opts)
+    await t.s.start()
+    t.speaks()
+    t.heard("Draw a white house.")
+    t.pass(1_000)
+    t.hands("d1", "Draw a white house")
+    await pass(30)
+    expect(results(t)).toHaveLength(1)
+    return t
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it("the engine sends nothing again by itself, and hands every kind back with its task and why", async () => {
+    vi.useFakeTimers()
     let q!: FakeQwen
     const notes: string[] = []
+    const errors: string[] = []
     const refused: QwenRefused[] = []
-    const l = new QwenLive({ ...QCFG, resendMs: 10 }, {
-      note: (m) => notes.push(m),
-      refused: (r) => refused.push(r),
+    const l = new QwenLive(QCFG, {
+      screen: async () => "Done: scroll down.",
+      note: (m) => notes.push(m), error: (m) => errors.push(m), refused: (r) => refused.push(r),
     }, () => (q = new FakeQwen()))
     await l.open()
-
-    // 1. result
-    l.sendResult("d1", "House is drawn.")
-    for (let i = 0; i < 4; i++) {
-      const ev = q.sent.filter((e) => e.type === "session.commentary.append" && e.delegation_id === "d1").at(-1)
-      q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "busy", event_id: ev.event_id } })
-      await wait(25)
-    }
-    expect(q.sent.filter((e) => e.type === "session.commentary.append" && e.delegation_id === "d1")).toHaveLength(4)
-    expect(notes.some((n) => /result.*d1/i.test(n))).toBe(true)
-
-    // 2. commentary
-    l.sendCommentary("More on d1.", "d1")
-    for (let i = 0; i < 4; i++) {
-      const ev = q.sent.filter((e) => e.type === "session.commentary.append" && !e.delegation_id).at(-1)
-      q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "busy", event_id: ev.event_id } })
-      await wait(25)
-    }
-    expect(q.sent.filter((e) => e.type === "session.commentary.append" && !e.delegation_id)).toHaveLength(4)
-    expect(notes.some((n) => /commentary.*d1/i.test(n))).toBe(true)
-
-    // 3. text
-    l.sendText("Guard result.", "guard-1")
-    for (let i = 0; i < 4; i++) {
-      const ev = q.sent.filter((e) => e.type === "session.item.create" && e.item?.type === "message").at(-1)
-      q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "busy", event_id: ev.event_id } })
-      await wait(25)
-    }
-    expect(q.sent.filter((e) => e.type === "session.item.create" && e.item?.type === "message")).toHaveLength(4)
-    expect(notes.some((n) => /text.*guard-1/i.test(n))).toBe(true)
-
-    // 4. screen output
-    const lScreen = new QwenLive({ ...QCFG, resendMs: 10 }, {
-      screen: async () => "Done: scroll down.",
-      note: (m) => notes.push(m),
-      refused: (r) => refused.push(r),
-    }, () => (q = new FakeQwen()))
-    await lScreen.open()
+    const refuse = (message: string) => q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message, event_id: q.sent.at(-1).event_id } })
+    l.sendResult("d1", "House is drawn."); refuse(BUSY)
+    l.sendResult("d2", "Two are open."); refuse(CLOSED)
+    l.sendCommentary("More on d1.", "d1"); refuse(BUSY)
+    l.sendText("Guard result.", "guard-1"); refuse(BUSY)
     q.emit({ type: "session.event", event: { type: "response.output_item.done", item: { type: "function_call", call_id: "c1", name: "screen", arguments: JSON.stringify({ command: "scroll down" }) } } })
-    await wait(20)
-    for (let i = 0; i < 4; i++) {
-      const ev = q.sent.filter((e) => e.type === "session.item.create" && e.item?.type === "function_call_output").at(-1)
-      q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "busy", event_id: ev.event_id } })
-      await wait(25)
-    }
-    expect(q.sent.filter((e) => e.type === "session.item.create" && e.item?.type === "function_call_output")).toHaveLength(4)
-    expect(notes.some((n) => /screen.*c1/i.test(n))).toBe(true)
-    expect(refused.map((r) => [r.kind, r.task])).toEqual([
-      ["result", "d1"],
-      ["commentary", "d1"],
-      ["text", "guard-1"],
-      ["screen", "c1"],
+    await pass(10); refuse(BUSY)
+    const sent = q.sent.length
+    await pass(60_000)
+    expect(q.sent).toHaveLength(sent)
+    expect(refused.map((r) => [r.kind, r.task, r.closed, r.tries])).toEqual([
+      ["result", "d1", false, 1], ["result", "d2", true, 1], ["commentary", "d1", false, 1], ["text", "guard-1", false, 1], ["screen", "c1", false, 1],
     ])
+    expect(notes[0]).toBe(`refused result for task d1 (1): ${BUSY}`)
+    expect(errors).toEqual([])
+    refused[0]!.resend(); refuse(BUSY)
+    expect(refused.at(-1)).toMatchObject({ kind: "result", task: "d1", content: "House is drawn.", tries: 2 })
     l.close()
-    lScreen.close()
+    const atClose = q.sent.length
+    refused.at(-1)!.resend()
+    expect(q.sent).toHaveLength(atClose)
   })
 
-  it("holds a final-refused result until Qwen finishes its reply, and does not count it as told before that", async () => {
-    const t = makeTalk({ resendMs: 10, refusedWaitMs: 2_000 })
-    await t.s.start()
-    t.speaks()
-    t.heard("Draw a white house.")
-    t.pass(1_000)
-    t.hands("d1", "Draw a white house")
-    await wait(30)
-
-    const results = () => t.qwen.sent.filter((e) => e.type === "session.commentary.append" && e.delegation_id === "d1")
-    expect(results()).toHaveLength(1)
-
-    // Qwen starts replying and refuses the result all 4 times (initial + 3 retries).
-    t.qwen.emit({ type: "session.event", event: { type: "response.created" } })
-    t.said("Hold on, talking about something else.")
-    for (let i = 0; i < 4; i++) {
-      t.refuse(results().at(-1).event_id)
-      await wait(25)
-    }
-    // Refused for the last time: still 4 sends, NOT sent a 5th time while Qwen is replying.
-    expect(results()).toHaveLength(4)
-
-    // Does NOT count as told yet: verify internal told is false while queued.
+  it("busy: waits for response.done however long the reply is, then goes once and counts as told", async () => {
+    const t = await withResult()
+    event(t, "response.created")
+    t.refuse(results(t)[0].event_id, BUSY)
+    for (let i = 0; i < 30; i++) { audio(t, 1_000); await pass(1_000) }
+    expect(results(t)).toHaveLength(1)
     expect((t.s as any).told).toBe(false)
-
-    // Log names both the kind and the task.
-    expect(t.logs.join("\n")).toMatch(/result.*d1/i)
-
-    // Once Qwen finishes its reply, the talk sends the result again and counts it as told.
-    t.qwen.emit({ type: "session.event", event: { type: "response.done" } })
-    await wait(30)
-    expect(results()).toHaveLength(5)
-    expect(results().at(-1).content).toBe("The white house is drawn on the canvas.")
+    expect(t.logs.join("\n")).toMatch(/task d1 \(result\) refused 1 time/)
+    event(t, "response.done")
+    await pass(30)
+    expect(results(t).map((e) => e.content)).toEqual([HOUSE, HOUSE])
     expect((t.s as any).told).toBe(true)
     t.s.stop("test")
   })
 
-  it("sends a final-refused result after Qwen's audio reply finishes even without response.done", async () => {
-    const t = makeTalk({ resendMs: 10, refusedWaitMs: 2_000 })
-    await t.s.start()
-    t.speaks()
-    t.heard("Draw a white house.")
-    t.pass(1_000)
-    t.hands("d1", "Draw a white house")
-    await wait(30)
-
-    const results = () => t.qwen.sent.filter((e) => e.type === "session.commentary.append" && e.delegation_id === "d1")
-    expect(results()).toHaveLength(1)
-
-    // Qwen streams audio (no response.done event) and refuses all 4 attempts.
-    t.qwen.emit({ type: "session.output_audio.delta", delta: Buffer.alloc(48 * 100).toString("base64") })
-    for (let i = 0; i < 4; i++) {
-      t.refuse(results().at(-1).event_id)
-      await wait(25)
-    }
-    expect(results()).toHaveLength(4)
-    expect((t.s as any).told).toBe(false)
-
-    // After Qwen's audio + TALKING_MS (700 ms) passes, the talk sends it again.
-    await wait(850)
-    expect(results()).toHaveLength(5)
-    expect((t.s as any).told).toBe(true)
+  it("busy: with no response.done, goes after the end of the voice's words", async () => {
+    const t = await withResult()
+    t.refuse(results(t)[0].event_id, BUSY)
+    await pass(1_000)
+    for (let i = 0; i < 5; i++) { audio(t, 1_000); await pass(1_000) }
+    expect(results(t)).toHaveLength(1)
+    await pass(750)
+    expect(results(t)).toHaveLength(2)
     t.s.stop("test")
   })
 
-  it("holds a final-refused screen answer until Qwen finishes its reply, then sends it again", async () => {
-    const t = makeTalk({ resendMs: 10, refusedWaitMs: 2_000 })
+  it("busy: new words of the person start another reply, so it waits again (live-6d3f33cd)", async () => {
+    const t = await withResult()
+    t.refuse(results(t)[0].event_id, BUSY)
+    await pass(1_500)
+    t.heard("And add a door.")
+    await pass(1_500)
+    expect(results(t)).toHaveLength(1)
+    t.s.stop("test")
+  })
+
+  it("busy: refused over and over with no sign of a reply, it is never given up and never repeats fast", async () => {
+    const t = await withResult()
+    const at: number[] = []
+    let seen = 0
+    // Refuses each send at once, for one minute.
+    for (let ms = 0; ms < 60_000; ms += 100) {
+      if (results(t).length > seen) { at.push(ms); t.refuse(results(t)[seen++].event_id, BUSY) }
+      await pass(100)
+    }
+    // 2, 4, 8, 16 s apart; the old engine alone sent about one a second.
+    expect(at).toHaveLength(5)
+    at.slice(1).forEach((ms, i) => expect(ms - at[i]!).toBeGreaterThanOrEqual(2_000 * 2 ** i))
+    // Then Qwen speaks and ends: the result still goes.
+    audio(t); await pass(900)
+    expect(results(t)).toHaveLength(6)
+    expect(t.logs.join("\n")).not.toMatch(/giving up/)
+    t.s.stop("test")
+  })
+
+  it("busy: what is still refused when the talk ends reaches the owner, chat and push, as one message", async () => {
+    const delivered: unknown[][] = []
+    const t = await withResult({ deliver: (...a) => { delivered.push(a) } })
+    t.refuse(results(t)[0].event_id, BUSY)
+    ;(t.s as any).q.sendCommentary("The door is next.", "d1")
+    t.refuse(t.qwen.sent.at(-1).event_id, BUSY)
+    t.s.stop("test")
+    // No "chat" or "push" limit: the daemon does both.
+    expect(delivered).toEqual([["coder", `${HOUSE}\n\nThe door is next.`]])
+  })
+
+  it("closed: never sent to that delegation again; the result goes once as a message (live-ca68d407)", async () => {
+    const t = await withResult()
+    t.refuse(results(t)[0].event_id, CLOSED)
+    await pass(100)
+    expect(results(t)).toHaveLength(1)
+    expect(texts(t)).toEqual([CLOSED_PREFIX + HOUSE])
+    expect((t.s as any).told).toBe(true)
+    audio(t); t.said("The white house is drawn on the canvas.")
+    await pass(30_000)
+    expect(results(t)).toHaveLength(1)
+    expect(texts(t)).toHaveLength(1)
+    expect(t.logs.join("\n")).toMatch(/task d1 voiced/)
+    t.s.stop("test")
+  })
+
+  it("closed, then busy: the message waits for the end of the reply as any other", async () => {
+    const t = await withResult()
+    audio(t, 3_000)
+    t.refuse(results(t)[0].event_id, CLOSED)
+    await pass(1_000)
+    expect(texts(t)).toEqual([])
+    await pass(2_100)
+    expect(texts(t)).toEqual([CLOSED_PREFIX + HOUSE])
+    t.refuse(t.qwen.sent.at(-1).event_id, BUSY)
+    await pass(1_000)
+    expect(texts(t)).toHaveLength(1)
+    event(t, "response.done")
+    await pass(30)
+    expect(texts(t)).toEqual([CLOSED_PREFIX + HOUSE, CLOSED_PREFIX + HOUSE])
+    expect(results(t)).toHaveLength(1)
+    t.s.stop("test")
+  })
+
+  it("holds a refused screen answer until Qwen finishes its reply, then sends it again", async () => {
+    vi.useFakeTimers()
+    const t = makeTalk()
     await t.s.start()
     t.speaks()
     t.heard("Scroll down.")
     t.pass(1_000)
     t.calls("c1", "scroll down")
-    await wait(30)
-
-    const outputs = () => t.qwen.sent.filter((e) => e.item?.type === "function_call_output" && e.item.call_id === "c1")
-    expect(outputs()).toHaveLength(1)
-
-    t.qwen.emit({ type: "session.event", event: { type: "response.created" } })
-    for (let i = 0; i < 4; i++) {
-      t.refuse(outputs().at(-1).event_id)
-      await wait(25)
-    }
-    expect(outputs()).toHaveLength(4)
-    expect(t.logs.join("\n")).toMatch(/screen.*c1/i)
-
-    t.qwen.emit({ type: "session.event", event: { type: "response.done" } })
-    await wait(30)
-    expect(outputs()).toHaveLength(5)
+    await pass(30)
+    expect(t.screenAnswer("c1")).toHaveLength(1)
+    event(t, "response.created")
+    t.refuse(t.qwen.sent.at(-1).event_id, BUSY)
+    await pass(5_000)
+    expect(t.screenAnswer("c1")).toHaveLength(1)
+    event(t, "response.done")
+    await pass(30)
+    expect(t.screenAnswer("c1")).toHaveLength(2)
     t.s.stop("test")
   })
 })

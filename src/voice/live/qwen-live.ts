@@ -28,8 +28,6 @@ export interface QwenLiveConfig {
   /** The voice model named in session.update (#2859, Settings › Voice);
    *  left out, QWEN_LIVE_VOICE_MODEL. */
   voiceModel?: string
-  /** Wait before resending a message Qwen refused while replying (RESEND_MS); tests set their own. */
-  resendMs?: number
 }
 
 /** The WebSocket the client needs: Node 22's global one fits. */
@@ -71,7 +69,8 @@ export interface Delegation { id: string; summary: string; context: string }
 /** What kind of outbound message Qwen refused (#3775). */
 export type QwenSentKind = "text" | "result" | "commentary" | "screen"
 
-/** A message Qwen refused for the last time (#3775), handed back to the talk. */
+/** A message Qwen refused (#3775), handed back to the talk, which alone decides
+ *  when it goes again: the engine cannot see when Qwen's reply is over. */
 export interface QwenRefused {
   kind: QwenSentKind
   /** Task id (delegation id, guard task id, or screen call id), when known. */
@@ -79,7 +78,12 @@ export interface QwenRefused {
   content: string
   /** Qwen's error message (key masked). */
   reason: string
-  /** Sends the same message again once Qwen has finished its reply. */
+  /** The delegation is closed: Qwen never takes this id again, so the result
+   *  must go another way. False when Qwen is only busy with its reply. */
+  closed: boolean
+  /** How many times this message was refused, this time included. */
+  tries: number
+  /** Sends the same message once more. */
   resend: () => void
 }
 
@@ -99,12 +103,8 @@ export interface QwenLiveEvents {
   error?: (message: string) => void
   /** A line for the talk's log: what the engine saw that is no error (#3476). */
   note?: (message: string) => void
-  /** A tracked message was refused and scheduled to go again (#3775). */
-  retrying?: (info: { kind: QwenSentKind; task?: string }) => void
-  /** A refused message was sent again after RESEND_MS (#3775). */
-  resent?: (info: { kind: QwenSentKind; task?: string }) => void
-  /** A tracked message was refused for the last time (#3775): the talk
-   *  holds it until Qwen finishes its reply and sends it again. */
+  /** A tracked message was refused (#3775): the talk holds it until Qwen
+   *  finishes its reply, or sends it another way. */
   refused?: (info: QwenRefused) => void
   /** Qwen started or finished a reply (`response.created` / `response.done`, #3775). */
   replyStart?: () => void
@@ -157,9 +157,9 @@ const SCREEN_TOOL = {
 }
 
 const OPEN_MS = 10_000
-/** A message Qwen refused goes again after this long, this many times (#3597). */
-const RESEND_MS = 700
-const RESENDS = 3
+/** Qwen's words for a result on a delegation it has closed (talk live-ca68d407,
+ *  #3775). It has the same code as a busy refusal, so only the words tell. */
+const DELEGATION_CLOSED = /delegation is closed/i
 /** How many of our own messages are told apart from the person's words. */
 const OWN_KEPT = 200
 
@@ -200,7 +200,7 @@ export class QwenLive {
   private closedReason: string | null = null
   private done = false
   /** Messages sent, by event id: a refusal names the one it is about (#3597, #3775). */
-  private sent = new Map<string, { kind: QwenSentKind; task?: string; content: string; event: Record<string, unknown>; resends: number }>()
+  private sent = new Map<string, { kind: QwenSentKind; task?: string; content: string; event: Record<string, unknown>; tries: number }>()
 
   /** What we sent for the voice to tell: Qwen lists it as the person's words (#3740). */
   private own: string[] = []
@@ -253,26 +253,16 @@ export class QwenLive {
           return
         }
         if (ev.type === "error") {
-          if (settled && this.resend(ev)) return
+          if (settled && this.refusal(ev)) return
           const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
           const tracked = settled && eid ? this.sent.get(eid) : undefined
           if (tracked) this.sent.delete(eid)
           const err = errorOf(ev, (s) => this.mask(s), settled)
           if (!settled) { fail(err); this.close(); return }
-          const msg = this.mask(String(ev.error?.message ?? "unknown error"))
           if (tracked) {
             const label = sentLabel(tracked)
-            const last = ev.error?.code === "invalid_value"
-            this.on.note?.(`refused ${label}${last ? " for the last time" : ""}: ${msg}`)
-            if (last) {
-              this.on.refused?.({
-                kind: tracked.kind,
-                task: tracked.task,
-                content: tracked.content,
-                reason: msg,
-                resend: () => { if (this.isOpen) this.sendTracked(tracked.kind, tracked.content, tracked.event, tracked.task, RESENDS) },
-              })
-            }
+            const msg = this.mask(String(ev.error?.message ?? "unknown error"))
+            this.on.note?.(`refused ${label}: ${msg}`)
             this.on.error?.(tracked.task ? `Qwen Live refused ${label}: ${msg}` : err.message)
           } else {
             this.on.error?.(err.message)
@@ -319,9 +309,9 @@ export class QwenLive {
     if (this.own.length > OWN_KEPT) this.own.shift()
   }
 
-  private sendTracked(kind: QwenSentKind, content: string, event: Record<string, unknown>, task?: string, resends = RESENDS): string {
+  private sendTracked(kind: QwenSentKind, content: string, event: Record<string, unknown>, task?: string, tries = 0): string {
     const id = this.send(event)
-    this.sent.set(id, { kind, task, content, event, resends })
+    this.sent.set(id, { kind, task, content, event, tries })
     if (this.sent.size > OWN_KEPT) {
       const oldest = this.sent.keys().next().value
       if (oldest !== undefined) this.sent.delete(oldest)
@@ -331,19 +321,22 @@ export class QwenLive {
 
   /** Qwen refuses a message (invalid_value) that comes while it makes up its
    *  own reply, after the person's words and before its first one, and takes
-   *  the same message a moment later (live endpoint 12-22, #3597, #3775). */
-  private resend(ev: any): boolean {
+   *  the same message once that is over (live endpoint 12-22, #3597). It
+   *  refuses a result on a closed delegation with the same code, for good.
+   *  Nothing is sent again from here: that is the talk's to time (#3775). */
+  private refusal(ev: any): boolean {
     const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
     const t = ev.error?.code === "invalid_value" && eid ? this.sent.get(eid) : undefined
-    if (!t?.resends) return false
+    if (!t) return false
     this.sent.delete(eid)
-    this.on.retrying?.({ kind: t.kind, task: t.task })
-    setTimeout(() => {
-      if (!this.isOpen) return
-      this.sendTracked(t.kind, t.content, t.event, t.task, t.resends - 1)
-      this.on.resent?.({ kind: t.kind, task: t.task })
-    }, this.cfg.resendMs ?? RESEND_MS).unref?.()
-    this.on.note?.(`refused ${sentLabel(t)} while it made up its reply: sent again`)
+    const reason = this.mask(String(ev.error?.message ?? "unknown error"))
+    const tries = t.tries + 1
+    this.on.note?.(`refused ${sentLabel(t)} (${tries}): ${reason}`)
+    this.on.refused?.({
+      kind: t.kind, task: t.task, content: t.content, reason, tries,
+      closed: t.kind === "result" && DELEGATION_CLOSED.test(reason),
+      resend: () => { if (this.isOpen) this.sendTracked(t.kind, t.content, t.event, t.task, tries) },
+    })
     return true
   }
 
