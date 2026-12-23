@@ -123,7 +123,7 @@ export interface QwenLiveEvents {
 
 /** Why a session could not open, in words a person can act on. */
 export class QwenLiveError extends Error {
-  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server") { super(message) }
+  constructor(message: string, readonly kind: "auth" | "rate" | "billing" | "config" | "network" | "server", readonly code = "", readonly detail = "") { super(message) }
 }
 
 export function qwenLiveUrl(c: Pick<QwenLiveConfig, "workspace" | "region" | "model">): string {
@@ -258,6 +258,8 @@ export class QwenLive {
           const tracked = settled && eid ? this.sent.get(eid) : undefined
           if (tracked) this.sent.delete(eid)
           const err = errorOf(ev, (s) => this.mask(s), settled)
+          // The provider's own words, kept: the spoken line only says what we made of them (#3797).
+          this.on.note?.(`provider error ${err.kind}: code "${err.code}", message "${err.detail}"`)
           if (!settled) { fail(err); this.close(); return }
           if (tracked) {
             const label = sentLabel(tracked)
@@ -269,6 +271,7 @@ export class QwenLive {
           }
           // A client error keeps the connection open; a server error ends it.
           if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
+          if (err.kind === "billing") { this.closedReason ??= "no_balance"; this.close() }
           return
         }
         this.handle(ev)
@@ -461,14 +464,21 @@ function parse(data: unknown): any {
   try { return JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")) } catch { return null }
 }
 
-/** The Live reference documents the error shape but not a rate-limit code,
- *  so a limit is recognised by its code or message words. */
-function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
+/** A request limit is recognised by documented codes or the HTTP status only
+ *  (#3797): a message that merely contains "limit" or "quota" is not one, and
+ *  an unpaid account is its own case. The provider's code and message stay on
+ *  the error, for the log. */
+const RATE_CODES = /^(?:Throttling(?:\.\w+)?|RateLimit\w*|rate_limit(?:_exceeded)?|too_many_requests|limit_requests|429)$/i
+const BILLING_CODES = /^(?:Arrearage|AccountOverdue\w*|Overdue\w*|InsufficientBalance\w*|insufficient_(?:quota|balance|funds)|BillingNotActivated\w*|NoBalance\w*)$/i
+
+export function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
   const code = String(ev.error?.code ?? "")
   const msg = mask(String(ev.error?.message ?? "unknown error"))
-  if (/ConcurrentConnection/i.test(code)) return new QwenLiveError("Qwen Live has too many talks open at once. Close one, or try again in a minute.", "rate")
-  if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
-  if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
-  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config")
-  return new QwenLiveError(`Qwen Live failed: ${msg}`, "server")
+  const status = String(ev.error?.status ?? ev.status ?? "")
+  if (/ConcurrentConnection/i.test(code)) return new QwenLiveError("Qwen Live has too many talks open at once. Close one, or try again in a minute.", "rate", code, msg)
+  if (BILLING_CODES.test(code)) return new QwenLiveError("Qwen Live refused: the account has no balance. Add credit and try again.", "billing", code, msg)
+  if (RATE_CODES.test(code) || status === "429") return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate", code, msg)
+  if (/auth|api.?key|forbidden|401|403/i.test(code) || /^(?:401|403)$/.test(status)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth", code, msg)
+  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config", code, msg)
+  return new QwenLiveError(`Qwen Live failed: ${msg}`, "server", code, msg)
 }

@@ -60,7 +60,7 @@ export interface GeminiLiveConfig {
 }
 
 export class GeminiLiveError extends Error {
-  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server") { super(message) }
+  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server", readonly code = "", readonly detail = "") { super(message) }
 }
 
 /** What the voice is told on top of the talk's own instructions. */
@@ -291,6 +291,7 @@ export class GeminiLive {
         }
         if (type === "error") {
           const err = errorOf(ev, (s) => this.mask(s))
+          this.on.note?.(`provider error ${err.kind}: code "${err.code}", message "${err.detail}"`)
           if (!settled) { fail(err); this.close(); return }
           this.on.error?.(err.message)
           if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
@@ -832,11 +833,12 @@ function parse(data: unknown): any {
   try { return JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")) } catch { return null }
 }
 
-function errorOf(ev: any, mask: (s: string) => string): GeminiLiveError {
+export function errorOf(ev: any, mask: (s: string) => string): GeminiLiveError {
   const code = String(ev.error?.code ?? "")
   const msg = mask(String(ev.error?.message ?? "unknown error"))
-  if (/resource_exhausted|rate|quota|429/i.test(code + " " + msg)) return new GeminiLiveError("Gemini Live is at its request limit. Try again in a minute.", "rate")
-  if (/unauthenticated|permission|api.?key|401|403/i.test(code + " " + msg)) return new GeminiLiveError("Gemini Live refused the key.", "auth")
-  if (/invalid_argument|400|not.?found|404/i.test(code)) return new GeminiLiveError(`Gemini Live refused the settings: ${msg}`, "config")
-  return new GeminiLiveError(`Gemini Live failed: ${msg}`, "server")
+  // Documented codes and statuses only (#3797): words in the message do not make a limit.
+  if (/^(?:resource_exhausted|429)$/i.test(code) || String(ev.error?.status ?? "") === "429") return new GeminiLiveError("Gemini Live is at its request limit. Try again in a minute.", "rate", code, msg)
+  if (/unauthenticated|permission_denied|api.?key|^40[13]$/i.test(code)) return new GeminiLiveError("Gemini Live refused the key.", "auth", code, msg)
+  if (/invalid_argument|400|not.?found|404/i.test(code)) return new GeminiLiveError(`Gemini Live refused the settings: ${msg}`, "config", code, msg)
+  return new GeminiLiveError(`Gemini Live failed: ${msg}`, "server", code, msg)
 }

@@ -115,6 +115,10 @@ export interface LiveSessionDeps {
   claimEarlyMs?: number
   /** Qwen's silence after a part before it is sent again; tests set their own. */
   unsaidMs?: number
+  /** Wait before reconnect try n (1-based) after a rate or lost-connection ending; default 1 s x n (#3797). */
+  reconnectMs?: (try_: number) => number
+  /** Most reconnects per talk (RECONNECTS, 3); 0 turns them off (#3797). */
+  reconnects?: number
   /** How long a message Qwen refused once waits when no reply is heard (VOICE_START_MS, #3775); tests set their own. */
   refusedWaitMs?: number
   /** Gemini: after its voice starts answering, before we hand the person's
@@ -515,9 +519,13 @@ const clipLog = (s: string): string => {
   return t.length > LOG_WORDS_MAX ? t.slice(0, LOG_WORDS_MAX - 1) + "…" : t
 }
 
+/** Reconnects tried when a talk ends on a request limit or a lost connection (#3797). */
+const RECONNECTS = 3
+
 const closedNotes = (engine: string): Record<string, string> => ({
   connection_lost: `${engine} dropped the connection. I'll carry on turn by turn.`,
   rate_limited: `${engine} is at its request limit, so I'll carry on turn by turn. Try live again in a minute.`,
+  no_balance: `${engine} refused because the account has no balance, so I'll carry on turn by turn. Add credit to use live.`,
   expired: "The live session reached its time limit. I'll carry on turn by turn.",
   server_error: `${engine} failed on its side. I'll carry on turn by turn.`,
   remote_hangup: `${engine} ended the session. I'll carry on turn by turn.`,
@@ -526,6 +534,10 @@ const closedNotes = (engine: string): Record<string, string> => ({
 export class LiveSession {
   readonly id = `live-${randomUUID().slice(0, 8)}`
   private q: QwenLive | GeminiLive
+  private events!: GeminiLiveEvents
+  /** Reconnects tried in this talk, and whether one is under way (#3797). */
+  private reconnects = 0
+  private reconnecting = false
   private readonly engine: string
   private readonly engineId: "gemini" | "qwen"
   private startedAt: number
@@ -840,7 +852,7 @@ export class LiveSession {
         if (this.refusedQueue.length) this.partSentAt = 0
         this.checkRefused()
       },
-      closed: (reason) => this.end(reason, true),
+      closed: (reason) => this.upstreamClosed(reason),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
       // Without a Mac to act on, Qwen is not offered the tool (#3756).
       ...(d.gemini || d.instant ? { screen: (command: string) => this.screenTool(command) } : {}),
@@ -855,7 +867,8 @@ export class LiveSession {
         },
       } : {}),
     }
-    this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
+    this.events = events
+    this.q = this.newEngine()
     if (d.ear && d.instant) this.ear = new SideEar(d.ear, wavOf,
       (words, startedAt) => {
         if (!this.earTakes(words, startedAt)) return false
@@ -899,6 +912,54 @@ export class LiveSession {
       this.end("open_failed", true)
       return false
     }
+  }
+
+  private newEngine(): QwenLive | GeminiLive {
+    const d = this.d
+    return d.gemini ? new GeminiLive(d.gemini, this.events, d.ws, this.d.now ?? Date.now) : new QwenLive(d.qwen!, this.events, d.ws)
+  }
+
+  /** The engine ended the talk. A request limit or a lost connection is tried
+   *  again by itself, up to RECONNECTS times; anything else ends it (#3797). */
+  private upstreamClosed(reason: string): void {
+    if (this.ended || this.reconnecting) return
+    if ((reason === "rate_limited" || reason === "connection_lost") && this.reconnects < (this.d.reconnects ?? RECONNECTS)) { void this.reconnect(reason); return }
+    this.end(reason, true)
+  }
+
+  private async reconnect(reason: string): Promise<void> {
+    this.reconnecting = true
+    const n = ++this.reconnects
+    const old = this.q
+    this.d.log(`[voice-live] ${this.id} ${this.engine} ended (${reason}): reconnecting, try ${n} of ${this.d.reconnects ?? RECONNECTS}`)
+    await new Promise<void>((r) => { const t = setTimeout(r, (this.d.reconnectMs ?? ((k) => 1000 * k))(n)); t.unref?.() })
+    if (this.ended) { this.reconnecting = false; return }
+    const held = "takeHeld" in old ? old.takeHeld() : []
+    const q = this.newEngine()
+    try {
+      await q.open()
+    } catch (e: any) {
+      this.reconnecting = false
+      this.d.log(`[voice-live] ${this.id} reconnect try ${n} failed: ${e?.message ?? e}`)
+      for (const h of held) this.d.deliver?.(this.d.agent, h)
+      if (e?.kind === "billing") this.end("no_balance", true)
+      else this.upstreamClosed(reason)
+      return
+    }
+    if (this.ended) { q.close(); this.reconnecting = false; return }
+    this.q = q
+    this.reconnecting = false
+    this.d.log(`[voice-live] ${this.id} ${this.engine} reconnected on try ${n}`)
+    // What the voice had been given but not yet said goes again, as a message it answers.
+    const left = this.unvoiced.filter((u) => u.sentAt !== undefined)
+    const words = [...held, ...left.map((u) => u.content)]
+    if (!words.length) return
+    for (const u of left) u.why = "sent again after a reconnect"
+    this.partSentAt = this.now()
+    const task = left.at(-1)?.task
+    const text = UNSAID_PREFIX + words.join(" ")
+    if (q instanceof QwenLive) q.sendText(text, task)
+    else q.sendText(text)
   }
 
   /** Ends the talk from our side: the person stopped, or the settings changed (C5). */

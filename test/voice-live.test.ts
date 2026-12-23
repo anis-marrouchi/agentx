@@ -71,7 +71,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue; reconnects?: number; ws?: LiveSessionDeps["ws"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -82,6 +82,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     unsaidMs: opts.unsaidMs,
+    reconnects: opts.reconnects ?? 0, reconnectMs: () => 0,
     ...(opts.claimEarlyMs ? { claimEarlyMs: opts.claimEarlyMs } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
@@ -90,7 +91,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     ...(opts.instantQueue ? { instantQueue: opts.instantQueue } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
-    ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
+    ws: opts.ws ?? ((url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok"))),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
 }
@@ -1983,5 +1984,68 @@ describe("#3346 PR 3: late and urgent answers on Qwen and Gemini Live", () => {
     }
     expect(ended).toHaveLength(1)
     expect(ended[0]).toBeGreaterThanOrEqual(before)
+  })
+})
+
+describe("a provider error ends the talk only for what it is (#3797)", () => {
+  const ev = (code: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type: "server_error", code, message, ...extra } })
+
+  it("a message that only says 'limit' or 'quota' is not a request limit", async () => {
+    const t = session()
+    await t.s.start()
+    t.qwen.emit(ev("internal_error", "context length limit near; quota of tokens per reply"))
+    await tick()
+    expect(t.orb.events.at(-1)).toMatchObject({ type: "end", reason: "server_error" })
+  })
+
+  it("an unpaid account is its own ending, not a rate limit, and is not retried", async () => {
+    const t = session({ reconnects: 3 })
+    await t.s.start()
+    t.qwen.emit(ev("Arrearage", "Access denied, please make sure your account is in good standing."))
+    await tick()
+    expect(t.orb.events).toContainEqual({ type: "note", text: expect.stringMatching(/no balance/) })
+    expect(t.orb.events.at(-1)).toMatchObject({ type: "end", reason: "no_balance" })
+  })
+
+  it("the provider's exact code and message are in the log, key masked", async () => {
+    const t = session()
+    await t.s.start()
+    t.qwen.emit(ev("Throttling.User", `Too fast for ${KEY}`))
+    await tick()
+    const line = t.logs.find((l) => l.includes("provider error"))!
+    expect(line).toContain('code "Throttling.User"')
+    expect(line).toContain("Too fast for [key]")
+    expect(line).not.toContain(KEY)
+  })
+
+  it("a request limit reconnects by itself and says again what was cut off", async () => {
+    const made: FakeQwen[] = []
+    const t = session({ reconnects: 3, ws: (url, headers) => { const q = new FakeQwen(url, headers, "ok"); made.push(q); return q } })
+    await t.s.start()
+    made[0]!.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "count issues", context: "" })
+    await vi.waitFor(() => expect(made[0]!.sent.some((e) => e.type === "session.commentary.append" && /Three issues/.test(e.content))).toBe(true))
+    made[0]!.emit(ev("Throttling", "slow down"))
+    await vi.waitFor(() => expect(made.length).toBe(2))
+    await tick(); await tick()
+    expect(t.orb.events.find((e) => e.type === "end")).toBeUndefined()
+    expect(t.logs.some((l) => l.includes("reconnected on try 1"))).toBe(true)
+    // The answer the voice had not said goes again on the new connection.
+    await vi.waitFor(() => expect(made[1]!.sent.some((e) => JSON.stringify(e).includes("Three issues are open"))).toBe(true))
+    made[1]!.emit({ type: "session.closed", reason: "remote_hangup" })
+  })
+
+  it("gives up after the last try and ends as before", async () => {
+    const made: FakeQwen[] = []
+    const t = session({ reconnects: 2, ws: (url, headers) => { const q = new FakeQwen(url, headers, made.length ? "ok" : "ok"); made.push(q); return q } })
+    await t.s.start()
+    made[0]!.emit(ev("Throttling", "slow"))
+    await vi.waitFor(() => expect(made.length).toBe(2))
+    await tick(); await tick()
+    made[1]!.emit(ev("Throttling", "slow"))
+    await vi.waitFor(() => expect(made.length).toBe(3))
+    await tick(); await tick()
+    made[2]!.emit(ev("Throttling", "slow"))
+    await vi.waitFor(() => expect(t.orb.events.at(-1)).toMatchObject({ type: "end", reason: "rate_limited" }))
+    expect(made.length).toBe(3)
   })
 })
