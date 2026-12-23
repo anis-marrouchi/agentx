@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.483.1](https://github.com/anis-marrouchi/agentx/compare/v0.483.0...v0.483.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **publish-stop:** only the owner clears the stop, and listed deploy commands are checked ([#3750](https://github.com/anis-marrouchi/agentx/issues/3750), [#3749](https://github.com/anis-marrouchi/agentx/issues/3749)) ([#3751](https://github.com/anis-marrouchi/agentx/issues/3751)) ([2a19eec](https://github.com/anis-marrouchi/agentx/commit/2a19eecedbd74f947aa1f5cda019e6aa53074b08))
+
 ## [0.483.0](https://github.com/anis-marrouchi/agentx/compare/v0.482.2...v0.483.0) (2026-12-22)
 
 
