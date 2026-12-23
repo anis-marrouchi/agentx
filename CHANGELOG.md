@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.0](https://github.com/anis-marrouchi/agentx/compare/v0.485.2...v0.486.0) (2026-12-23)
+
+
+### Features
+
+* **hub:** Waiting on you says what need you means and puts Start here on the most urgent item (noqta[#999](https://github.com/anis-marrouchi/agentx/issues/999)) ([#3785](https://github.com/anis-marrouchi/agentx/issues/3785)) ([c2d7a2c](https://github.com/anis-marrouchi/agentx/commit/c2d7a2c5c5939c85733a4c089ed0784ec3296d4e))
+
+
+### Bug Fixes
+
+* **voice:** one voice at a time when Gemini Live's missed answer is told directly ([#3783](https://github.com/anis-marrouchi/agentx/issues/3783)) ([#3784](https://github.com/anis-marrouchi/agentx/issues/3784)) ([356e167](https://github.com/anis-marrouchi/agentx/commit/356e167c9a40ba51f086f66aff00b25dba0e7b2b))
+
 ## [0.485.2](https://github.com/anis-marrouchi/agentx/compare/v0.485.1...v0.485.2) (2026-12-23)
 
 
