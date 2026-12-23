@@ -283,20 +283,25 @@ export class PresenceHost {
   }
 
   /** A live lesson on this screen, in the agent's voice and cursor, about
-   *  `app`; without one, about the app in front when the lesson starts. */
-  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string): LiveTeach {
+   *  `app`; without one, about the app in front when the lesson starts.
+   *  `bubble` takes the bubble's text; the bubble itself then stays empty
+   *  (caption mode, #3765). */
+  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string, bubble?: (text: string) => void): LiveTeach {
     const agents = this.agents()
     const settings = this.deps.voiceSettings?.()
     const speaker = talkSpeaker(agentId, agents, false, settings)
     const listener = settings?.listener ?? DEFAULT_LISTENER
     const look = presenceLook(agentId, agents[agentId])
+    // With `voice.pointer` off the lesson is spoken only.
+    const pointer = settings?.pointer === false ? NO_POINTER : this.lessonPointer(agentId)
+    // The overlay may still hold a line from an earlier turn.
+    if (bubble) pointer.say("")
     return new LiveTeach(
       { goal, mode, speaker, actionsAllowed: look.allowActions, app, listener, excludedApps: settings?.excludedApps },
       {
         readScreen: this.deps.screen?.readScreen ?? readScreenView,
         act: this.deps.screen?.act ?? helperAct,
-        // With `voice.pointer` off the lesson is spoken only.
-        presence: settings?.pointer === false ? NO_POINTER : this.lessonPointer(agentId),
+        presence: bubble ? { ...pointer, say: bubble } : pointer,
         speech,
         model: model(teachSystemPrompt(speaker.persona, listener)),
       },

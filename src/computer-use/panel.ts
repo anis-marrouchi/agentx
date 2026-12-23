@@ -42,6 +42,8 @@ export function stepSize(size: PanelSize, step: PanelStep): PanelSize | null {
 
 export class PanelHost {
   private shown: (PanelShown & { until: number | null; run: number }) | null = null
+  /** The draw whose answer is awaited; null when none is, or it was closed since. */
+  private drawing: object | null = null
 
   constructor(private annotator: () => Annotator | undefined, private now: () => number = Date.now) {}
 
@@ -63,9 +65,13 @@ export class PanelHost {
     if (!a) return { error: "Showing text on the screen is not available on this computer." }
     if (!(p.seconds >= 0)) return { error: "seconds is 0 (until closed) or more." }
     const seconds = Math.min(MAX_PANEL_SECONDS, p.seconds)
+    const drawing = this.drawing = {}
     const res = await a.draw([{ kind: "panel", id: PANEL_ID, group: PANEL_ID, text: p.text, size: PANEL_SIZES[p.size], at: p.at }], { fade: seconds })
+    const latest = this.drawing === drawing
+    if (latest) this.drawing = null
     if ("error" in res) return { error: res.error }
-    this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null, run: a.runs }
+    // Closed or replaced while it was drawn: it is not what is up.
+    if (latest) this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null, run: a.runs }
     return { error: null }
   }
 
@@ -79,14 +85,14 @@ export class PanelHost {
     return r.error ? r : { error: null, size }
   }
 
-  /** Take it off the screen. False when nothing was up. */
+  /** Take it off the screen, one still being drawn too. False when nothing was up. */
   close(): boolean {
-    if (this.up === null) return false
-    this.shown = null
+    if (this.up === null && !this.drawing) return false
+    this.forget()
     this.annotator()?.clear(PANEL_ID)
     return true
   }
 
   /** The overlay cleared it (a clear of its id, its group or everything). */
-  forget(): void { this.shown = null }
+  forget(): void { this.shown = null; this.drawing = null }
 }
