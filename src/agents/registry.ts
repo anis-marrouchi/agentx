@@ -208,8 +208,15 @@ const CODE_FIRST_INSTRUCTION = "[Operating principle]\nAlways investigate the co
  *  bench/results/jev-and-edit-followups.md). */
 export const EDIT_TOOL_INSTRUCTION = "Change files with the Edit tool, one exact replacement per edit, not with sed, awk or a shell rewrite: a pattern that misses or matches twice leaves the file broken and costs another round. Several edits can go in one turn, and the tests can run in that same turn."
 
+/** Claude Code only (the tier it was measured on). Without it, an agent
+ *  asked for six pull requests loops over them one by one inside one Bash
+ *  call. With it the same job took about half the time, and jobs whose
+ *  steps depend on each other still ran in order
+ *  (bench/results/parallel-lookups.md). */
+export const PARALLEL_LOOKUPS_INSTRUCTION = "When several lookups or checks do not depend on each other, run them at the same time, also inside one Bash call: start each with &, write each result to its own file, then wait and read them in order. Do not loop over slow network calls one by one. Check each result for failure. Keep steps in order when they change something or may need an earlier result; if you are not sure, read them first or run them in order."
+
 export function codingInstructions(tier: string): string {
-  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${EDIT_TOOL_INSTRUCTION}`
+  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${EDIT_TOOL_INSTRUCTION}\n${PARALLEL_LOOKUPS_INSTRUCTION}`
   if (tier === "codex-cli") return CODE_FIRST_INSTRUCTION
   return ""
 }
