@@ -26,23 +26,23 @@ The question carries the page you're on and its tab. Some pages also send their 
 
 The Hub opens on three columns: the side menu with your agents on the left, the chat in the centre, and the chat's files on the right. The box at the bottom, the model menu, the mic and **What I asked** are described in [Try the simple shell](./hub.md#try-the-simple-shell-new-version-of-the-hub).
 
-![The Hub: the side menu with the agents, the chat with the agent in view, and the Files tab on the right](/screenshots/hub-shell/simple.png)
+![The Hub: the side menu with the agents, the chat with the agent in view, and the files on the right](/screenshots/hub-shell/simple.png)
 
-*Demo data; your agents will differ.*
+*Demo data from an earlier version: your side menu now groups the agents, and the tabs above the files have other names.*
 
 <!-- mirage#47 step 3: the narrated "Reading a chat" video goes here, with its poster and captions. -->
 
 ### Read a chat
 
-1. **Browser:** open `/hub`. On the left, each agent is listed once, in the group of what it is doing: **Needs you**, **Working**, **Done today** and, folded at the end, **Off today**. See [See every agent at a glance](./hub.md#see-every-agent-at-a-glance).
+1. **Browser:** open `/hub`. On the left, each agent is listed once, in the group of what it is doing: **Needs you**, **Working**, **Done today** or **Off today**. The last two start folded: select the group's name to open it. See [See every agent at a glance](./hub.md#see-every-agent-at-a-glance).
 2. Select an agent. Its newest conversation opens in the centre. A **Working** agent opens its live run instead. If the top line says **read only**, that conversation was on another channel, such as Telegram: select **New Hub chat** at the bottom to write to the agent here.
 3. Type in the box at the bottom and press **Enter**. Your message and the agent's answer make one **turn**.
-4. While the agent works, it moves to **Working**, and its answer shows word by word under **Working…**. When the run ends, the saved answer takes its place, and the agent moves to **Done today**.
+4. While the agent works, it moves to **Working**, and its answer shows word by word under **Working…**. Once it takes a first step, that line counts its time and steps, such as **Working for 42s · 3 steps**. When the run ends, the saved answer takes its place, and the agent moves to **Done today**.
 5. When the agent needs your answer, it moves to **Needs you**. Select its row: its question shows above the chat, with **Yes**, **No** and **Later**. The chat itself folds behind **Whole chat**. See [Answer an agent's questions](./hub.md#answer-an-agents-questions).
 
-What the agent did on its way (the files it read and changed) is in the **Files** tab on the right, and its full log is on the run's [Task page](./hub.md#open-a-requests-task-page).
+The files of the agent's run are on the right, under **Run artifacts**, and its full log is on the run's [Task page](./hub.md#open-a-requests-task-page).
 
-**Check it worked:** select an agent under **Done today** or **Off today** (then **New Hub chat**, if it shows) and send "What are you working on?". The agent moves to **Working**, words appear under **Working…**, and when the answer ends the agent shows under **Done today**.
+**Check it worked:** open the group **Done today** or **Off today**, select an agent (then **New Hub chat**, if it shows) and send "What are you working on?". The agent moves to **Working**, words appear under **Working…**, and when the answer ends the agent shows under **Done today**.
 
 **If something is wrong:** if the box says **Not sent:** and a reason, the machine did not take the message; fix what it names and send again. If the whole answer lands at once at the end, the browser could not open the run's live output; the answer still shows when the run ends.
 
