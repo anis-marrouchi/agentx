@@ -127,21 +127,79 @@ describe("Gemini Live: a finished answer reaches the voice without task_news (#3
       expect(t.made.results("n1")[0]).toContain(ANSWER)
       expect(t.logs.join("\n")).toMatch(/task guard-1 delivered to Gemini \d+ms after its answer was ready/)
       // Asked and told: no more cues.
-      const n = t.logs.filter((l) => /cue \d of 3 sent/.test(l)).length
+      const n = t.logs.filter((l) => /cue \d+ sent/.test(l)).length
       await vi.advanceTimersByTimeAsync(30_000)
-      expect(t.logs.filter((l) => /cue \d of 3 sent/.test(l))).toHaveLength(n)
+      expect(t.logs.filter((l) => /cue \d+ sent/.test(l))).toHaveLength(n)
       t.s.stop("close_requested")
     })
 
-    it("a voice that never stops talking delays the cue 5 s at most; it is said three times at most", async () => {
+    it("a voice that never stops talking delays the cue 5 s at most; after three it goes out every 30 s", async () => {
       const t = await guarded()
       t.finish(ANSWER)
       for (let i = 0; i < 7; i++) { t.says("model", "Well. "); await vi.advanceTimersByTimeAsync(1_000) }
       expect(cued(t.made)).toBe(true)
+      const cues = () => t.logs.filter((l) => /cue \d+ sent/.test(l)).length
+      await vi.advanceTimersByTimeAsync(25_000)
+      expect(cues()).toBe(3)
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(t.logs.filter((l) => /cue \d of 3 sent/.test(l))).toHaveLength(3)
+      expect(cues()).toBe(5)
       t.s.stop("close_requested")
       expect(t.logs.join("\n")).toMatch(/task guard-1 never delivered to Gemini: ready \d+ms before the end/)
+    })
+
+    it("a new answer behind an old one gets quick cues again", async () => {
+      const notes: string[] = []
+      const g = new GeminiLive({ apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, { note: (l: string) => notes.push(l) } as any, () => new FakeGemini())
+      await g.open()
+      g.sendText(ANSWER)
+      const run = async (ms: number) => { for (let i = 0; i < ms; i += 100) { await vi.advanceTimersByTimeAsync(100); g.sendAudio(Buffer.alloc(3200)) } }
+      await run(25_000)
+      const cues = () => notes.filter((l) => /cue \d+ sent/.test(l)).length
+      expect(cues()).toBe(3)
+      g.sendText("The build passed.")
+      await run(9_000)
+      expect(cues()).toBeGreaterThanOrEqual(4)
+      g.close()
+    })
+
+    it("replays live-95e667c7: Gemini ignores the cues, and its next answered call brings every waiting answer", async () => {
+      let made!: FakeGemini
+      const told: string[] = []
+      const g = new GeminiLive({ apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, {}, () => (made = new FakeGemini()))
+      await g.open()
+      for (const id of ["guard-6", "guard-7", "guard-10"]) g.sendText(`Answer of ${id}.`, () => told.push(id))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(told).toEqual([])
+      made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Check the deploy" } })
+      // Held: nothing goes, and nothing is lost.
+      g.hold(true)
+      g.sendResult("c1", "Deployed.")
+      expect(made.results("c1")).toEqual([])
+      g.hold(false)
+      expect(made.results("c1")).toHaveLength(1)
+      expect(made.results("c1")[0]).toMatch(/^Deployed\.\n/)
+      for (const id of ["guard-6", "guard-7", "guard-10"]) expect(made.results("c1")[0]).toContain(`Answer of ${id}.`)
+      expect(told).toEqual(["guard-6", "guard-7", "guard-10"])
+      // Told once: the next call's answer is its own only.
+      made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "And the tests" } })
+      g.sendResult("c2", "Tests pass.")
+      expect(made.results("c2")).toEqual(["Tests pass."])
+      g.close()
+    })
+
+    it("the hold ends 1.5 s after the voice's last word, though its audio never pauses", async () => {
+      const t = await guarded()
+      t.finish(ANSWER)
+      t.says("user", "And another thing about that.")
+      for (let ms = 0; ms < 6_000; ms += 100) {
+        t.made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480).toString("base64") })
+        if (ms === 1_000 || ms === 2_000) t.says("model", "Let me think. ")
+        await vi.advanceTimersByTimeAsync(100)
+      }
+      const held = Number(/other update\(s\) (\d+)ms while the person spoke/.exec(t.logs.join("\n"))?.[1])
+      expect(held).toBeGreaterThan(2_900)
+      expect(held).toBeLessThan(4_500)
+      t.s.stop("close_requested")
     })
 
     it("no cue while the person has the floor, for a step, or while a task_news call waits", async () => {

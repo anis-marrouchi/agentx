@@ -9,6 +9,10 @@
  *   pnpm bench:voice:late --no-call   # Gemini's own hand_over is closed at once,
  *                                     # with "already running", as 0.482.2 did
  *
+ *   pnpm bench:voice:late --backlog   # the first answer waits: Gemini's first hand_over
+ *                                     # and every task_news are closed at once; a second
+ *                                     # question's answer has to bring both (live-95e667c7)
+ *
  * Without --no-call, the answer goes on Gemini's own open hand_over. With it,
  * no call is open, so the session has to cue Gemini for the news.
  *
@@ -28,7 +32,10 @@ const IN_BYTES_PER_MS = 32 // 16 kHz PCM16 mono
 const AFTER_MS = 25_000// time the voice has to tell the answer
 const QUESTION = "How far is the recording on the old Mac now?"
 const ANSWER = "The recording stands at sixty-two percent, and the kangaroo scene is missing."
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const QUESTION_2 = "Please check whether the website is online."
+const ANSWER_2 = "The website is online, and it answered in forty milliseconds."
+const QUESTION_2_AT_MS = 14_000
+const sleep =(ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** A phrase spoken by macOS `say`, as raw 16 kHz PCM16 (the WAV header dropped). */
 function spoken(text: string): Buffer {
@@ -48,7 +55,11 @@ async function main() {
   const at = args.indexOf("--wait")
   const waitMs = (at >= 0 ? Number(args[at + 1]) : 30) * 1000
   const noCall = args.includes("--no-call")
-  const question = spoken(QUESTION)
+  const backlog = args.includes("--backlog")
+  const question = backlog
+    ? Buffer.concat([spoken(QUESTION), Buffer.alloc(QUESTION_2_AT_MS * IN_BYTES_PER_MS), spoken(QUESTION_2)])
+    : spoken(QUESTION)
+  let handOvers = 0, asks = 0
 
   const t0 = Date.now()
   const line = (l: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${l}`)
@@ -71,10 +82,11 @@ async function main() {
         if (/[.?!]\s*$/.test(voice)) flush()
       }
       if (e?.event_type === "function_call") {
-        const close = noCall && e.name === "hand_over"
-        line(`GEMINI CALLS ${e.name} (${e.call_id})${close ? ", closed at once by --no-call" : ""}`)
+        if (e.name === "hand_over") handOvers++
+        const close = e.name === "hand_over" ? noCall || (backlog && handOvers === 1) : backlog && e.name === "task_news"
+        line(`GEMINI CALLS ${e.name} (${e.call_id})${close ? ", closed at once by the bench" : ""}`)
         if (close) {
-          real.send(JSON.stringify({ event_type: "function_result", call_id: e.call_id, name: e.name, is_error: false, result: ALREADY_RUNNING }))
+          real.send(JSON.stringify({ event_type: "function_result", call_id: e.call_id, name: e.name, is_error: false, result: e.name === "hand_over" ? ALREADY_RUNNING : "Nothing new yet." }))
           return
         }
       }
@@ -91,7 +103,11 @@ async function main() {
   const s = new LiveSession(orb, {
     agent: "coder", gemini: { apiKey, model: GEMINI_LIVE_DUPLEX_MODEL }, ws,
     usage: { record: () => {} } as any, log: line,
-    ask: async () => { line("AGENT starts the work"); await sleep(waitMs); line("AGENT answers"); return ANSWER },
+    ask: async () => {
+      const answer = asks++ && backlog ? ANSWER_2 : ANSWER
+      line("AGENT starts the work"); await sleep(waitMs); line(`AGENT answers: ${answer}`)
+      return answer
+    },
   })
   if (!await s.start()) process.exit(1)
 
