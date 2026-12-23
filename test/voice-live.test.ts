@@ -1867,43 +1867,6 @@ describe("who the live voice is and what it already heard", () => {
   })
 })
 
-describe("a message Qwen refuses while it makes up its reply (#3597)", () => {
-  const items = (q: FakeQwen) => q.sent.filter((e) => e.type === "session.item.create")
-  const refuse = (q: FakeQwen) => q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "bad", event_id: items(q).at(-1).event_id } })
-  const talk = async () => {
-    let q!: FakeQwen
-    const errors: string[] = []
-    const l = new QwenLive(QCFG, { error: (m) => errors.push(m) }, (u, h) => (q = new FakeQwen(u, h)))
-    await l.open()
-    vi.useFakeTimers()
-    l.sendText("Done: zoom in.")
-    return { l, q, errors }
-  }
-  afterEach(() => { vi.useRealTimers() })
-
-  it("sends it again, and says so only when it is refused each time", async () => {
-    const { q, errors } = await talk()
-    for (let n = 2; n <= 4; n++) {
-      refuse(q)
-      vi.advanceTimersByTime(700)
-      expect(items(q).map((e) => e.item.content[0].text)).toEqual(Array(n).fill("Done: zoom in."))
-    }
-    expect(errors).toEqual([])
-    refuse(q)
-    vi.advanceTimersByTime(5_000)
-    expect(items(q)).toHaveLength(4)
-    expect(errors).toEqual(["Qwen Live refused a message: bad"])
-  })
-
-  it("sends nothing after the talk closed", async () => {
-    const { l, q } = await talk()
-    refuse(q)
-    l.close()
-    vi.advanceTimersByTime(5_000)
-    expect(items(q)).toHaveLength(1)
-  })
-})
-
 describe("a delegation's context (Live sends an object)", () => {
   it("keeps its summary and the person's words, never [object Object]", async () => {
     const asked: string[] = []

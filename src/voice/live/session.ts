@@ -115,7 +115,7 @@ export interface LiveSessionDeps {
   claimEarlyMs?: number
   /** Qwen's silence after a part before it is sent again; tests set their own. */
   unsaidMs?: number
-  /** How long a final-refused Qwen message waits for Qwen to start its reply (#3775); tests set their own. */
+  /** How long a message Qwen refused once waits when no reply is heard (VOICE_START_MS, #3775); tests set their own. */
   refusedWaitMs?: number
   /** Gemini: after its voice starts answering, before we hand the person's
    *  words over in parallel (EARLY_MS, #3666). */
@@ -305,6 +305,8 @@ const EAR_TELL_MS = 2_500
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
 /** Opens a part sent again because the voice stayed silent after it (#3740). */
 export const UNSAID_PREFIX = "(A result you have but have not told me; tell me now what you have not said yet, without repeating the rest.) "
+/** Opens a result whose delegation Qwen has closed, sent as a message instead (#3775). */
+export const CLOSED_PREFIX = "(The result of a task you handed over; tell it to me now.) "
 /** Opens a failure told again: the voice spoke and did not say it (#3740). */
 export const FAILED_PREFIX = "(You have not told me yet that this did not work. Tell me now in one short sentence, and take back anything you said that sounds as if it was done.) "
 /** The voice's words say that something did not work (English, French, Arabic). */
@@ -366,7 +368,7 @@ export function staleWorking(said: string): boolean {
 /** Strips internal delivery prefixes before speaking directly or archiving to chat (#3779). */
 export function stripPrefixes(text: string): string {
   let t = text.trim()
-  for (const p of [GUARD_RESULT_PREFIX, ALREADY_ANSWERED, MORE_PREFIX, WAITING_PREFIX]) {
+  for (const p of [GUARD_RESULT_PREFIX, UNSAID_PREFIX, CLOSED_PREFIX, FAILED_PREFIX, ALREADY_ANSWERED, MORE_PREFIX, WAITING_PREFIX]) {
     if (t.startsWith(p)) t = t.slice(p.length).trim()
   }
   t = t.replace(/^Urgent \([^)]*\): tell this now, before anything else\.\s*/i, "")
@@ -480,8 +482,6 @@ function commandAndMore(summary: string, done: string): boolean {
 const SAME_TURN_MS = 2_000
 /** How long a hand-over with no mic audio and no new words waits for late words (#3775). */
 const PENDING_DELEGATION_MS = 1_500
-/** Maximum talk-level retries for a message Qwen refused for the last time (#3775). */
-const MAX_TALK_REFUSED_RETRIES = 2
 
 const FILLER_WORDS = new Set([
   "the", "and", "then", "also", "please", "now", "just", "for", "with", "that", "this",
@@ -682,12 +682,11 @@ export class LiveSession {
   private unsaidTimer: ReturnType<typeof setTimeout> | null = null
   /** Qwen is currently making/speaking a reply (`response.created` without `response.done`, #3775). */
   private qwenReplying = false
-  /** When Qwen last emitted `response.done` (#3775). */
+  /** When Qwen last emitted `response.done`; 0 once it refused a message after that (#3775). */
   private replyFinishedAt = 0
-  /** Messages Qwen refused for the last time, waiting for Qwen to finish its reply (#3775). */
-  private refusedQueue: Array<{ info: QwenRefused; at: number; replySeen: boolean }> = []
+  /** Messages Qwen refused, waiting for Qwen to finish its reply (#3775). */
+  private refusedQueue: Array<{ info: QwenRefused; at: number }> = []
   private refusedTimer: ReturnType<typeof setTimeout> | null = null
-  private refusedTries = new Map<string, number>()
   /** The last hand-over on Qwen (#3775): a later screen call or hand-over with no
    *  new words from the person starts nothing, unless it is a second request in the
    *  same sentence. */
@@ -741,10 +740,7 @@ export class LiveSession {
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
-        if (this.refusedQueue.length) {
-          for (const r of this.refusedQueue) r.replySeen = true
-          this.checkRefused()
-        }
+        this.checkRefused()
       },
       userSpeech: (heard, standIn) => {
         const words = this.ear ? this.echoes.rest(heard, this.ear.startedAt) : heard
@@ -828,10 +824,7 @@ export class LiveSession {
         this.reply += words
         // The tail of an answer the person cut into does not answer their new words.
         if (!this.personOn) this.armEarly()
-        if (this.refusedQueue.length) {
-          for (const r of this.refusedQueue) r.replySeen = true
-          this.checkRefused()
-        }
+        this.checkRefused()
         this.armGuard()
         this.armClaim()
       },
@@ -839,34 +832,13 @@ export class LiveSession {
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
-      retrying: ({ task }) => {
-        this.told = false
-        this.partSentAt = 0
-        if (this.unsaidTimer) { clearTimeout(this.unsaidTimer); this.unsaidTimer = null }
-        if (task) {
-          const u = this.unvoiced.findLast((x) => x.task === task && x.sentAt !== undefined)
-          if (u) { u.sentAt = undefined; u.started = false }
-        }
-      },
-      resent: ({ kind, task }) => {
-        this.told = true
-        this.partSentAt = now()
-        if (task) {
-          const u = this.unvoiced.findLast((x) => x.task === task && x.sentAt === undefined)
-          if (u) u.sentAt = this.partSentAt
-          if (kind !== "screen") this.armUnsaid(task, this.partSentAt)
-        }
-      },
       refused: (info) => this.onQwenRefused(info),
-      replyStart: () => {
-        this.qwenReplying = true
-        for (const r of this.refusedQueue) r.replySeen = true
-      },
+      replyStart: () => { this.qwenReplying = true; this.replyFinishedAt = 0 },
       replyDone: () => {
         this.qwenReplying = false
         this.replyFinishedAt = now()
-        for (const r of this.refusedQueue) r.replySeen = true
-        if (this.refusedQueue.length) this.checkRefused()
+        if (this.refusedQueue.length) this.partSentAt = 0
+        this.checkRefused()
       },
       closed: (reason) => this.end(reason, true),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
@@ -2185,62 +2157,66 @@ export class LiveSession {
     }
   }
 
-  /** A message Qwen refused for the last time (#3775): does not count as
-   *  told, and waits until Qwen finishes its reply before going again. */
+  /** A message Qwen refused (#3775): does not count as told. It waits until
+   *  Qwen finishes its reply, for as long as the talk lasts, or until the
+   *  floor is free when it only has to go another way (a closed delegation). */
   private onQwenRefused(info: QwenRefused): void {
     this.told = false
-    this.partSentAt = 0
+    // Busy: Qwen is making up a reply, so nothing else goes right behind it.
+    this.partSentAt = info.closed ? 0 : this.now()
+    if (!info.closed) this.replyFinishedAt = 0
     if (this.unsaidTimer) { clearTimeout(this.unsaidTimer); this.unsaidTimer = null }
     if (info.task) {
       const u = this.unvoiced.findLast((x) => x.task === info.task)
       if (u) { u.sentAt = undefined; u.started = false; u.why = "refused by Qwen" }
     }
     if (this.ended) return
-    const key = `${info.kind}:${info.task ?? ""}:${info.content.slice(0, 80)}`
-    const attempt = (this.refusedTries.get(key) ?? 0) + 1
-    if (attempt > MAX_TALK_REFUSED_RETRIES) {
-      this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) refused again after ${attempt - 1} talk retry(ies): giving up`)
-      return
-    }
-    this.refusedTries.set(key, attempt)
-    const at = this.now()
-    const replySeen = this.qwenReplying || at < this.playsUntil ||
-      (this.lastAudioAt > 0 && at - this.lastAudioAt < TALKING_MS) ||
-      (this.line.at > 0 && at - this.line.at < TALKING_MS)
-    this.refusedQueue.push({ info, at, replySeen })
-    this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) refused for the last time: waiting for Qwen to finish its reply`)
+    this.refusedQueue.push({ info, at: this.now() })
+    this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) refused ${info.closed
+      ? "for good, its delegation is closed: it goes as a message instead"
+      : `${info.tries} time(s): waiting for Qwen to finish its reply`}`)
     this.checkRefused()
   }
 
-  /** Sends the next refused Qwen message once Qwen has finished its reply (#3775). */
+  /** When a refused message may go again (#3775). Qwen can make up a reply for
+   *  seconds without a sound, and new words of the person start another one, so
+   *  silence is no proof that it is free. */
+  private refusedDue(r: { info: QwenRefused; at: number }): number {
+    if (r.info.closed) return r.at
+    const heard = this.lastHeardAt
+    if (this.replyFinishedAt && this.replyFinishedAt >= heard) return this.replyFinishedAt
+    // The voice spoke since the person's last words, and at or after the refusal: that was the reply.
+    const voiceAt = Math.max(this.lastAudioAt, this.line.at)
+    if (voiceAt && voiceAt >= heard && (voiceAt >= r.at - TALKING_MS || this.playsUntil > r.at)) return Math.max(voiceAt, this.playsUntil) + TALKING_MS
+    // No sign of a reply: twice as long after each refusal, so the tries never
+    // add up to the request limit, and a silent talk still reaches its idle end.
+    return Math.max(r.at, heard) + (this.d.refusedWaitMs ?? VOICE_START_MS) * 2 ** (r.info.tries - 1)
+  }
+
+  /** Sends the refused message that is due first, once nobody holds the floor (#3775). */
   private checkRefused(): void {
     if (this.refusedTimer) clearTimeout(this.refusedTimer)
     this.refusedTimer = null
     if (this.ended || !this.refusedQueue.length) return
     const at = this.now()
-    const head = this.refusedQueue[0]!
-    const personEnd = this.lastHeardAt && at - this.lastHeardAt < HEARING_MS ? this.lastHeardAt + HEARING_MS : 0
-    const explicitDone = this.replyFinishedAt >= head.at
-    const explicitEnd = this.qwenReplying ? Math.min(head.at + VOICE_HOLD_MAX_MS, at + TALKING_MS) : 0
-    const audioEnd = explicitDone
-      ? (at < this.playsUntil ? this.playsUntil : 0)
-      : Math.max(
-        at < this.playsUntil ? this.playsUntil : 0,
-        this.lastAudioAt && at - this.lastAudioAt < TALKING_MS ? this.lastAudioAt + TALKING_MS : 0,
-        this.line.at && at - this.line.at < TALKING_MS ? this.line.at + TALKING_MS : 0,
-      )
-    const startWaitEnd = !head.replySeen && !explicitDone
-      ? head.at + (this.d.refusedWaitMs ?? VOICE_START_MS)
-      : 0
-    const waitUntil = Math.max(personEnd, explicitEnd, audioEnd, startWaitEnd)
+    const next = this.refusedQueue.reduce((a, b) => (this.refusedDue(b) < this.refusedDue(a) ? b : a))
+    const waitUntil = Math.max(
+      this.refusedDue(next),
+      this.playsUntil,
+      this.lastHeardAt ? this.lastHeardAt + HEARING_MS : 0,
+      this.partSentAt ? this.partSentAt + VOICE_START_MS : 0,
+      // A `response.done` that never comes must not hold it for good.
+      this.qwenReplying ? next.at + VOICE_HOLD_MAX_MS : 0,
+    )
     if (waitUntil > at) {
-      this.refusedTimer = setTimeout(() => this.checkRefused(), Math.max(1, waitUntil - at))
+      this.refusedTimer = setTimeout(() => this.checkRefused(), waitUntil - at)
       this.refusedTimer.unref?.()
       return
     }
-    const next = this.refusedQueue.shift()!
-    this.d.log(`[voice-live] ${this.id} task ${next.info.task ?? "?"} (${next.info.kind}) sent again after Qwen finished its reply`)
-    next.info.resend()
+    this.refusedQueue.splice(this.refusedQueue.indexOf(next), 1)
+    this.d.log(`[voice-live] ${this.id} task ${next.info.task ?? "?"} (${next.info.kind}) sent again ${next.info.closed ? "as a message" : "after Qwen finished its reply"}`)
+    if (next.info.closed && this.q instanceof QwenLive) this.q.sendText(CLOSED_PREFIX + next.info.content, next.info.task)
+    else next.info.resend()
     this.told = true
     this.partSentAt = this.now()
     if (next.info.task) {
@@ -2248,10 +2224,7 @@ export class LiveSession {
       if (u) { u.sentAt = this.partSentAt; u.why = undefined }
       if (next.info.kind !== "screen") this.armUnsaid(next.info.task, this.partSentAt)
     }
-    if (this.refusedQueue.length) {
-      this.refusedTimer = setTimeout(() => this.checkRefused(), VOICE_START_MS)
-      this.refusedTimer.unref?.()
-    }
+    this.checkRefused()
   }
 
   private armUnsaid(task: string, sentAt: number): void {
@@ -2405,7 +2378,17 @@ export class LiveSession {
     if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
     if (this.failureTimer) clearTimeout(this.failureTimer)
     if (this.refusedTimer) clearTimeout(this.refusedTimer)
-    this.refusedQueue = []
+    // Qwen never took these: they are written to the chat, not lost (#3775).
+    for (const { info } of this.refusedQueue.splice(0)) {
+      if (info.kind === "screen") continue
+      try {
+        if (!this.d.deliver) throw new Error("no way to deliver it")
+        this.d.deliver(this.d.agent, stripPrefixes(info.content), "chat")
+        this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) still refused at the end of the talk: written to the chat`)
+      } catch (e: any) {
+        this.d.log(`[voice-live] ${this.id} refused message not delivered: ${e?.message ?? e}`)
+      }
+    }
     if (this.pendingDelegation) { clearTimeout(this.pendingDelegation.timer); this.pendingDelegation = null }
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
