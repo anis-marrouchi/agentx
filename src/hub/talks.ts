@@ -58,6 +58,7 @@ const ENDS: Record<string, string> = {
   connection_lost: "The connection dropped",
   expired: "It reached its time limit",
   settings_changed: "Voice settings changed",
+  no_balance: "The voice provider's account has no balance",
 }
 
 /** Why the talk ended, in plain words. */

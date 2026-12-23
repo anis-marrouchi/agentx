@@ -32,9 +32,9 @@
 // for the voice to finish. The work run is told when it may use URGENT.
 
 import { randomUUID } from "crypto"
-import { QWEN_NO_NEW_REQUEST, QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type Delegation, type QwenLiveConfig, type QwenRefused, type WsFactory } from "./qwen-live"
+import { LIVE_INSTRUCTIONS, QWEN_NO_NEW_REQUEST, QWEN_NOT_A_SCREEN_ACTION, QwenLive, QwenLiveError, type Delegation, type QwenLiveConfig, type QwenRefused, type WsFactory } from "./qwen-live"
 import { ALREADY_ANSWERED, GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig, type GeminiLiveEvents, type MissedCuePayload } from "./gemini-live"
-import { claimOnly, claimsAction, saysWithAgent } from "./context"
+import { claimOnly, claimsAction, resumeInstructions, saysWithAgent } from "./context"
 import { asksWhatRuns } from "./running"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
@@ -117,6 +117,8 @@ export interface LiveSessionDeps {
   unsaidMs?: number
   /** How long a message Qwen refused once waits when no reply is heard (VOICE_START_MS, #3775); tests set their own. */
   refusedWaitMs?: number
+  /** The wait before each try to open a lost connection again (RECONNECT_MS, #3797); empty never tries. */
+  reconnectMs?: number[]
   /** Gemini: after its voice starts answering, before we hand the person's
    *  words over in parallel (EARLY_MS, #3666). */
   earlyHandOverMs?: number
@@ -307,6 +309,18 @@ export const GUARD_RESULT_PREFIX = "(The result of the check you said you were d
 export const UNSAID_PREFIX = "(A result you have but have not told me; tell me now what you have not said yet, without repeating the rest.) "
 /** Opens a result whose delegation Qwen has closed, sent as a message instead (#3775). */
 export const CLOSED_PREFIX = "(The result of a task you handed over; tell it to me now.) "
+/** Opens what the person did not hear, or not whole, because the connection dropped (#3797). */
+export const RESUMED_PREFIX = "(The connection dropped and is back. I have not heard all of this; tell me it now, without a greeting.) "
+/** The voice's own answer that broke off, as a part to say again (#3797). */
+const RESUME_TASK = "resumed"
+/** The waits before the tries to open a lost connection again: the first for a
+ *  dropped line, the later ones for a request limit to pass (#3797). */
+const RECONNECT_MS = [500, 3_000, 10_000]
+/** A new connection that held this long is healthy: the tries count anew. */
+const HEALTHY_MS = 60_000
+/** Ends worth a new connection. A time limit, an unpaid account or the provider
+ *  ending the talk itself are not. */
+const RECONNECTS = new Set(["connection_lost", "rate_limited", "server_error"])
 /** Opens a failure told again: the voice spoke and did not say it (#3740). */
 export const FAILED_PREFIX = "(You have not told me yet that this did not work. Tell me now in one short sentence, and take back anything you said that sounds as if it was done.) "
 /** The voice's words say that something did not work (English, French, Arabic). */
@@ -368,7 +382,7 @@ export function staleWorking(said: string): boolean {
 /** Strips internal delivery prefixes before speaking directly or archiving to chat (#3779). */
 export function stripPrefixes(text: string): string {
   let t = text.trim()
-  for (const p of [GUARD_RESULT_PREFIX, UNSAID_PREFIX, CLOSED_PREFIX, FAILED_PREFIX, ALREADY_ANSWERED, MORE_PREFIX, WAITING_PREFIX]) {
+  for (const p of [GUARD_RESULT_PREFIX, UNSAID_PREFIX, CLOSED_PREFIX, RESUMED_PREFIX, FAILED_PREFIX, ALREADY_ANSWERED, MORE_PREFIX, WAITING_PREFIX]) {
     if (t.startsWith(p)) t = t.slice(p.length).trim()
   }
   t = t.replace(/^Urgent \([^)]*\): tell this now, before anything else\.\s*/i, "")
@@ -518,6 +532,7 @@ const clipLog = (s: string): string => {
 const closedNotes = (engine: string): Record<string, string> => ({
   connection_lost: `${engine} dropped the connection. I'll carry on turn by turn.`,
   rate_limited: `${engine} is at its request limit, so I'll carry on turn by turn. Try live again in a minute.`,
+  no_balance: `${engine} is stopped by billing: its account has no balance or an unpaid bill. Trying again will not help until that is settled. I'll carry on turn by turn.`,
   expired: "The live session reached its time limit. I'll carry on turn by turn.",
   server_error: `${engine} failed on its side. I'll carry on turn by turn.`,
   remote_hangup: `${engine} ended the session. I'll carry on turn by turn.`,
@@ -525,7 +540,23 @@ const closedNotes = (engine: string): Record<string, string> => ({
 
 export class LiveSession {
   readonly id = `live-${randomUUID().slice(0, 8)}`
-  private q: QwenLive | GeminiLive
+  private q!: QwenLive | GeminiLive
+  /** Makes a connection whose events count only while it is this talk's (#3797). */
+  private readonly connect: (instructions?: string) => QwenLive | GeminiLive
+  /** The connection opened to replace a lost one, until it stands. */
+  private opening: QwenLive | GeminiLive | null = null
+  /** Set while the connection is lost: resolves once it is back or the talk ended. */
+  private back: Promise<void> | null = null
+  /** Ends the wait before the next try. */
+  private wakeReconnect: (() => void) | null = null
+  private tries = 0
+  private opened = false
+  /** When the connection last came back. */
+  private backAt = 0
+  /** Tasks handed over on a connection that is gone: Qwen no longer knows their ids. */
+  private oldCalls = new Set<string>()
+  /** The last part the voice said: a break can still cut its end off. */
+  private lastVoiced: Unvoiced | null = null
   private readonly engine: string
   private readonly engineId: "gemini" | "qwen"
   private startedAt: number
@@ -651,7 +682,7 @@ export class LiveSession {
   /** When the provider last took words of the person itself: words, or a call. */
   private providerAt = 0
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
-  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; taken?: boolean; done?: (sent: boolean) => void }> = []
+  private parts: Array<{ task: string; content: string; asResult: boolean; urgent?: boolean; failed?: boolean; taken?: boolean; resumed?: boolean; done?: (sent: boolean) => void }> = []
   /** Each task's exchange number and what was asked, at its hand-over:
    *  a later exchange when its answer lands makes it late (#3346). */
   private askedIn = new Map<string, { turn: number; asked: string }>()
@@ -829,7 +860,6 @@ export class LiveSession {
         this.armClaim()
       },
       delegation: (t) => this.runDelegation(t),
-      usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       refused: (info) => this.onQwenRefused(info),
@@ -840,7 +870,6 @@ export class LiveSession {
         if (this.refusedQueue.length) this.partSentAt = 0
         this.checkRefused()
       },
-      closed: (reason) => this.end(reason, true),
       toRun: (message) => Promise.resolve(this.tellRun(message)),
       // Without a Mac to act on, Qwen is not offered the tool (#3756).
       ...(d.gemini || d.instant ? { screen: (command: string) => this.screenTool(command) } : {}),
@@ -855,7 +884,24 @@ export class LiveSession {
         },
       } : {}),
     }
-    this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
+    const billed: number[] = []
+    this.connect = (instructions) => {
+      const n = billed.push(0) - 1
+      let q: QwenLive | GeminiLive
+      const mine = () => q === this.q || q === this.opening
+      const own = Object.fromEntries(Object.entries(events).map(([name, fn]) =>
+        [name, (...args: unknown[]) => (mine() ? (fn as (...a: unknown[]) => unknown)(...args) : Promise.resolve(""))])) as GeminiLiveEvents
+      const on: GeminiLiveEvents = {
+        ...own, error: events.error, note: events.note,
+        closed: (reason) => { if (q === this.q) this.upstreamClosed(reason) },
+        // Each connection counts from zero: the talk's audio is their sum.
+        usage: (s) => { billed[n] = s; this.seconds = billed.reduce((a, b) => a + b, 0) },
+      }
+      q = d.gemini ? new GeminiLive({ ...d.gemini, ...(instructions ? { instructions } : {}) }, on, d.ws, now)
+        : new QwenLive({ ...d.qwen!, ...(instructions ? { instructions } : {}) }, on, d.ws)
+      return q
+    }
+    this.q = this.connect()
     if (d.ear && d.instant) this.ear = new SideEar(d.ear, wavOf,
       (words, startedAt) => {
         if (!this.earTakes(words, startedAt)) return false
@@ -887,6 +933,7 @@ export class LiveSession {
   async start(): Promise<boolean> {
     try {
       await this.q.open()
+      this.opened = true
       this.text({ type: "ready" })
       this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, ${this.d.gemini?.model ?? this.d.qwen?.region})`)
       this.watchIdle()
@@ -898,6 +945,124 @@ export class LiveSession {
       this.text({ type: "note", text: `${msg} I'll carry on turn by turn.` })
       this.end("open_failed", true)
       return false
+    }
+  }
+
+  /** The provider ended the connection. A lost one is opened again, with what
+   *  the person has not heard; after the last try the talk ends as it did (#3797). */
+  private upstreamClosed(reason: string): void {
+    if (this.ended || this.back) return
+    const waits = this.d.reconnectMs ?? RECONNECT_MS
+    if (this.now() - this.backAt >= HEALTHY_MS) this.tries = 0
+    if (!this.opened || !RECONNECTS.has(reason) || this.tries >= waits.length) { this.end(reason, true); return }
+    this.back = this.reconnect(reason, waits)
+  }
+
+  private async reconnect(reason: string, waits: number[]): Promise<void> {
+    this.feed?.stop()
+    this.feed = null
+    this.keepUnheard()
+    this.dropConnectionState()
+    let last = reason
+    while (!this.ended && this.tries < waits.length) {
+      const wait = waits[this.tries++]!
+      this.d.log(`[voice-live] ${this.id} connection ended (${reason}): try ${this.tries} of ${waits.length} to open it again in ${wait}ms`)
+      await new Promise<void>((r) => {
+        const timer = setTimeout(r, wait)
+        this.wakeReconnect = () => { clearTimeout(timer); r() }
+      })
+      this.wakeReconnect = null
+      if (this.ended) return
+      const q = this.opening = this.connect(resumeInstructions(this.d.gemini?.instructions || this.d.qwen?.instructions || LIVE_INSTRUCTIONS, this.talk.said))
+      try {
+        await q.open()
+        if (!q.isOpen) throw new Error("it closed again at once")
+      } catch (e: any) {
+        this.opening = null
+        this.d.log(`[voice-live] ${this.id} try ${this.tries} of ${waits.length} failed: ${e?.message ?? e}`)
+        const kind = e instanceof QwenLiveError || e instanceof GeminiLiveError ? e.kind : undefined
+        if (kind === "billing") last = "no_balance"
+        // Another try gets the same answer.
+        if (kind === "billing" || kind === "auth" || kind === "config") break
+        continue
+      }
+      this.opening = null
+      if (this.ended) { q.close(); return }
+      this.resumeOn(q)
+      return
+    }
+    this.end(last, true)
+  }
+
+  /** The new connection stands: the talk goes on with it. */
+  private resumeOn(q: QwenLive | GeminiLive): void {
+    this.keepUntold()
+    this.dropConnectionState()
+    this.q = q
+    this.back = null
+    this.backAt = this.now()
+    this.d.log(`[voice-live] ${this.id} connection is back on try ${this.tries}, ${this.parts.length} part(s) to tell`)
+    // What was held for the person is among the parts now.
+    for (const done of this.heldDone.splice(0)) done(true)
+    // The missed-cue fallback still speaks: Gemini waits for it here too (#3783).
+    if (this.fallbackAc && q instanceof GeminiLive) q.hold(true, true)
+    this.watchScreen()
+    this.startDrain()
+  }
+
+  /** Forgets what only the lost connection knew. */
+  private dropConnectionState(): void {
+    for (const id of [...this.tasks.keys(), ...this.parts.map((p) => p.task)]) this.oldCalls.add(id)
+    if (this.pendingDelegation) this.oldCalls.add(this.pendingDelegation.t.id)
+    this.tied.clear()
+    if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
+    if (this.failureTimer) clearTimeout(this.failureTimer)
+    if (this.refusedTimer) clearTimeout(this.refusedTimer)
+    if (this.holdTimer) clearTimeout(this.holdTimer)
+    this.unsaidTimer = this.failureTimer = this.refusedTimer = this.holdTimer = null
+    this.failure = null
+    this.qwenReplying = false
+    this.personOn = false
+    this.replyFinishedAt = this.partSentAt = this.holdFrom = this.replyAt = this.mutedUntil = 0
+  }
+
+  /** The connection just broke: what the person has not heard, or heard only
+   *  the start of, goes first in line for the new one. */
+  private keepUnheard(): void {
+    const at = this.now()
+    const playing = at - this.lastAudioAt < TALKING_MS || at < this.playsUntil
+    const cut = this.qwenReplying || (playing && this.replyFinishedAt < this.lastAudioAt)
+    const telling = (u: Unvoiced) => cut && u.sentAt !== undefined && u.sentAt >= this.lastHeardAt
+    const again = this.unvoiced.filter((u) => u.sentAt === undefined || this.lastAudioAt < u.sentAt || telling(u))
+    this.unvoiced = this.unvoiced.filter((u) => !again.includes(u))
+    if (this.lastVoiced && telling(this.lastVoiced)) again.unshift(this.lastVoiced)
+    this.lastVoiced = null
+    const parts = again.map((u) => ({ task: u.task, content: u.content, asResult: false, resumed: true }))
+    const heard = this.heard.trim(), said = this.said.trim()
+    // The voice's own answer, or the person's words it had not answered yet;
+    // work that runs for them brings its own.
+    const broke = cut && !again.some(telling) && !!withoutClaims(said).trim()
+    const unanswered = !!heard && !said && !this.handed && !this.tasks.size && !again.length
+    if (broke || unanswered) parts.push({
+      task: RESUME_TASK, asResult: false, resumed: true,
+      content: `${heard ? `I had said: "${heard}". ` : ""}${broke ? `Your answer broke off after: "${said}". Say that answer again, to its end.` : "You had not answered yet. Answer it now."}`,
+    })
+    this.parts.unshift(...parts)
+    this.keepExchange()
+    this.keepUntold()
+  }
+
+  /** What the lost connection still held and never took: Qwen's refused
+   *  messages, Gemini's held results and news. */
+  private keepUntold(): void {
+    const left = [
+      ...this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen").map((i) => ({ task: i.task, text: i.content })),
+      ...(this.q instanceof GeminiLive ? this.q.takeUntold() : []),
+    ]
+    for (const { task, text } of left) {
+      const content = stripPrefixes(text)
+      if (!content || this.parts.some((p) => p.content.includes(content) || content.includes(stripPrefixes(p.content)))) continue
+      this.parts.push({ task: task ?? "news", content, asResult: false, resumed: true })
     }
   }
 
@@ -930,7 +1095,7 @@ export class LiveSession {
   /** Work is running, nothing waits to be said, nobody talks, and the owner
    *  has been quiet for `idleMs`: the agent ends the talk, the work goes on. */
   private idleCheck(idleMs: number): void {
-    if (this.ended || !this.tasks.size || this.parts.length || this.talking()) return
+    if (this.ended || this.back || !this.tasks.size || this.parts.length || this.talking()) return
     const quietFor = this.now() - Math.max(this.startedAt, this.lastHeardAt, this.playsUntil, this.partSentAt)
     if (quietFor < idleMs) return
     this.d.log(`[voice-live] ${this.id} owner quiet ${quietFor}ms with ${this.tasks.size} task(s) running: the agent ends the talk, the work goes on`)
@@ -2073,7 +2238,11 @@ export class LiveSession {
     else this.parts.splice(at, 0, { task, content, asResult, urgent, done })
     // A wait for the voice on a part behind it ends now.
     if (urgent) this.wakeFloor?.()
-    if (this.draining) return
+    this.startDrain()
+  }
+
+  private startDrain(): void {
+    if (this.draining || !this.parts.length) return
     this.draining = true
     this.outbox = this.drain()
   }
@@ -2093,6 +2262,8 @@ export class LiveSession {
           do { head = this.parts[0]; await this.floorFree(head.task, !!head.urgent) } while (!this.ended && this.parts[0] !== head)
         }
         if (this.ended) break
+        // The connection is lost: the parts wait for the new one (#3797).
+        if (this.back) { await this.back; continue }
         // The answer to the person's own words is what the hold waits for:
         // it goes now, not after the voice's 15 s reply hold (#3476).
         if (this.holdFrom && this.parts[0].asResult && this.guarded?.id === this.parts[0].task) this.releaseHold("the answer to their words is ready")
@@ -2101,7 +2272,7 @@ export class LiveSession {
         if (p.taken) { p.done?.(true); this.told = true; continue }
         let content = p.content
         const sent = [p.done]
-        while (this.parts[0]?.task === p.task && !this.parts[0].asResult && !this.parts[0].failed) {
+        while (this.parts[0]?.task === p.task && !this.parts[0].asResult && !this.parts[0].failed && !this.parts[0].resumed === !p.resumed) {
           const next = this.parts.shift()!
           const more = next.content
           sent.push(next.done)
@@ -2116,6 +2287,7 @@ export class LiveSession {
         this.unvoiced.push(part)
         if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
         let answered = false
+        const again = RESUMED_PREFIX + content
         if (this.q instanceof GeminiLive) {
           const got = () => {
             part.sentAt = this.now()
@@ -2129,12 +2301,16 @@ export class LiveSession {
             if (this.line.words && staleWorking(this.line.words)) { this.cutFiller(p.task); this.line.words = "" }
           }
           if (call) answered = this.q.sendResult(call, content, got, p.task)
+          else if (p.resumed) this.q.sendText(again, got, p.task)
           else if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content, got, p.task)
           else this.q.sendCommentary(content, got, p.task)
         } else {
           part.sentAt = part.readyAt
           if (this.lastHandOver) this.lastHandOver.outputSent = true
-          if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content, p.task)
+          if (p.resumed) this.q.sendText(again, p.task)
+          else if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content, p.task)
+          // Handed over on a connection that is gone: its id means nothing here (#3797).
+          else if (p.asResult && this.oldCalls.has(p.task)) this.q.sendText(CLOSED_PREFIX + content, p.task)
           else if (p.asResult) this.q.sendResult(p.task, content)
           // Qwen can stay silent on commentary; a failure must be said (#3740).
           else if (p.failed) this.q.sendText(content, p.task)
@@ -2327,6 +2503,7 @@ export class LiveSession {
       u.said += ` ${words}`
       if (!voices(u.words, withoutClaims(u.said))) continue
       this.unvoiced.splice(i--, 1)
+      this.lastVoiced = u
       this.d.log(`[voice-live] ${this.id} task ${u.task} voiced ${at - u.sentAt}ms after its part was sent` +
         (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
     }
@@ -2366,6 +2543,8 @@ export class LiveSession {
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    this.wakeReconnect?.()
+    this.opening?.close()
     this.abortFallback()
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")
@@ -2403,6 +2582,20 @@ export class LiveSession {
     // The owner's end, or a lost connection, stops the work; the agent's
     // own end leaves it running (#3076).
     if (!this.detached) for (const ac of this.tasks.values()) ac.abort()
+    // Answers waiting for a connection that did not come back, or came back
+    // too late to say them, reach the owner another way (#3797).
+    if (this.back) this.keepUntold()
+    const untold = this.parts.filter((p) => !p.done && !p.taken && p.task !== RESUME_TASK && (p.resumed || this.back) && !p.content.startsWith(WAITING_PREFIX))
+    if (untold.length) {
+      const tasks = untold.map((p) => p.task).join(", ")
+      try {
+        if (!this.d.deliver) throw new Error("no way to deliver it")
+        this.d.deliver(this.d.agent, untold.map((p) => stripPrefixes(p.content)).join("\n\n"))
+        this.d.log(`[voice-live] ${this.id} not told before the connection was lost, delivered to the owner: ${tasks}`)
+      } catch (e: any) {
+        this.d.log(`[voice-live] ${this.id} not told before the connection was lost, not delivered: ${tasks}: ${e?.message ?? e}`)
+      }
+    }
     // Parts never sent: a call waiting to be said rings instead (#2854).
     for (const p of this.parts.splice(0)) p.done?.(false)
     for (const done of this.heldDone.splice(0)) done(false)

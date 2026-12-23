@@ -89,6 +89,9 @@ export class TalkLog {
     this.lines.push({ at: new Date(at).toISOString(), speaker, name, text: t })
   }
 
+  /** Who said what so far. */
+  get said(): Array<{ name: string; text: string }> { return this.lines.map(({ name, text }) => ({ name, text })) }
+
   get empty(): boolean { return this.lines.length === 0 }
 
   record(o: { id: string; agent: string; via: "orb" | "phone"; reason: string }): TalkRecord {
