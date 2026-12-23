@@ -133,7 +133,7 @@ A `claude-code` or `codex-cli` agent gets two short rules in its system prompt, 
 | Rule | Engines | Why |
 |---|---|---|
 | Read the code before trusting an issue thread or earlier comments. | `claude-code`, `codex-cli` | Threads can hold wrong guesses; the code is the source of truth. |
-| Change files with the Edit tool, not with `sed`, `awk` or a shell rewrite. | `claude-code` | A multi-line `sed` that misses leaves the file broken and costs extra rounds with the model. In a test on a bug fix across six files, runs that needed extra rounds fell from 7 in 20 to 0 in 20, and tokens fell 13 percent. Edits spell out the old and new text, so the cost per run rose about 4 percent. |
+| Run lookups that do not depend on each other at the same time; keep dependent steps in order. | `claude-code` | Slow network lookups made one by one add up. In a test, six pull request lookups fell from 18.0 to 11.3 seconds (median of 3 runs each). |
 
 ### MCP servers
 
