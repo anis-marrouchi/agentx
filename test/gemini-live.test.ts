@@ -573,7 +573,7 @@ describe("a Gemini live talk", () => {
       await wait(20)
       expect(t.asked).toEqual([ASK])
       expect(result(t.made, "c1")).toBeUndefined()
-      // Tasks run one after another: a second run would start once guard-1 ends.
+      // A second run would start at once, or once guard-1 ends.
       finish("Done.")
       await wait(20)
       expect(result(t.made, "c1")).toBe("Done.")
@@ -882,13 +882,13 @@ describe("a Gemini live talk", () => {
       return { s, orb, made: () => made, asked, aborted, logs, result, user }
     }
 
-    it("spoken: the running task is aborted, the queued one never starts, both calls are answered", async () => {
+    it("spoken: both tasks going side by side are aborted, both calls are answered", async () => {
       const t = await talk()
-      expect(t.asked).toHaveLength(1)
+      expect(t.asked).toHaveLength(2)
       t.user("Stop, stop, stop.")
       await wait(650)
-      expect(t.aborted).toEqual(["Scroll slowly through the feed"])
-      expect(t.asked).toHaveLength(1)
+      expect(t.aborted).toEqual(["Scroll slowly through the feed", "Then read the top post"])
+      expect(t.asked).toHaveLength(2)
       expect(t.result("c1")?.result).toContain(STOPPED_RESULT)
       expect(t.result("c2")?.result).toContain(STOPPED_RESULT)
       expect(t.orb.events).toContainEqual({ type: "flush" })
@@ -904,7 +904,7 @@ describe("a Gemini live talk", () => {
       t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "stop" } })
       await wait(20)
       expect(t.result("s1")?.result).toBe(STOPPED_SAID)
-      expect(t.aborted).toEqual(["Scroll slowly through the feed"])
+      expect(t.aborted).toEqual(["Scroll slowly through the feed", "Then read the top post"])
       expect(t.result("c1")?.result).toBe(STOPPED_RESULT)
       t.s.stop("close_requested")
     })

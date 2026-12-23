@@ -355,6 +355,7 @@ import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/sy
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp } from "@/voice/safety"
+import { runsSaid } from "@/voice/live/running"
 import { ScreenFeed } from "@/voice/live/screen-feed"
 import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
@@ -6149,10 +6150,12 @@ export class AgentXDaemon {
         memory: (agent, query) => this.registry.memoryContext(agent, query),
         // The voice asks its running hand-over a question mid-run (#3565):
         // the run reads it after its current tool call.
-        tellRun: (agent, message) => {
+        tellRun: (agent, message, chatId) => {
           const c = claudeVoiceWorkChat(agent)
-          return this.registry.offerToRun(agent, c.channel, c.chatId, message, "The owner, through the live voice (answer in your next words; they are said to him)")
+          return this.registry.offerToRun(agent, c.channel, chatId ?? c.chatId, message, "The owner, through the live voice (answer in your next words; they are said to him)")
         },
+        // "What is running?" gets the real list, not the voice's guess (#3767).
+        runs: () => runsSaid(this.registry.list()),
         // The owner's other runs ending, and his requests changing state,
         // during a Gemini (#3565) or Claude voice (#3572) talk.
         otherRuns: (on) => {

@@ -15,8 +15,9 @@ const QUOTE_MAX = 500
 const AROUND = 100
 
 /** A handed-over voice job runs in its own chat: what the owner said is in
- *  the talk's chat (voice-live-wiring.ts claudeVoiceChat). */
-const chatsOf = (chatId: string) => (chatId.startsWith("voice-work:") ? [chatId, chatId.replace("voice-work:", "voice:")] : [chatId])
+ *  the talk's chat (voice-live-wiring.ts claudeVoiceChat). A job beside
+ *  another one has a lane number at the end (`#2`, #3767). */
+const chatsOf = (chatId: string) => (chatId.startsWith("voice-work:") ? [chatId, chatId.replace("voice-work:", "voice:").replace(/#\d+$/, "")] : [chatId])
 
 /** The owner's last messages to this agent in the chat of its run, newest first. */
 export function ownerMessages(db: Database.Database, taskId: string, ownerIds: readonly string[]): OwnerMessage[] {
