@@ -12,6 +12,7 @@
  *   pnpm bench:voice:late --backlog   # the first answer waits: Gemini's first hand_over
  *                                     # and every task_news are closed at once; a second
  *                                     # question's answer has to bring both (live-95e667c7)
+ *   pnpm bench:voice:late --five-actions  # five screen actions in a row in one Gemini talk (#3779)
  *
  * Without --no-call, the answer goes on Gemini's own open hand_over. With it,
  * no call is open, so the session has to cue Gemini for the news.
@@ -35,6 +36,14 @@ const ANSWER = "The recording stands at sixty-two percent, and the kangaroo scen
 const QUESTION_2 = "Please check whether the website is online."
 const ANSWER_2 = "The website is online, and it answered in forty milliseconds."
 const QUESTION_2_AT_MS = 14_000
+const FIVE_ACTIONS = [
+  "Scroll down a little.",
+  "Scroll down again.",
+  "Scroll up a little.",
+  "Go to the top of the page.",
+  "Zoom in on this page.",
+]
+const ACTION_GAP_MS = 4_500
 const sleep =(ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** A phrase spoken by macOS `say`, as raw 16 kHz PCM16 (the WAV header dropped). */
@@ -56,10 +65,13 @@ async function main() {
   const waitMs = (at >= 0 ? Number(args[at + 1]) : 30) * 1000
   const noCall = args.includes("--no-call")
   const backlog = args.includes("--backlog")
-  const question = backlog
-    ? Buffer.concat([spoken(QUESTION), Buffer.alloc(QUESTION_2_AT_MS * IN_BYTES_PER_MS), spoken(QUESTION_2)])
-    : spoken(QUESTION)
-  let handOvers = 0, asks = 0
+  const fiveActions = args.includes("--five-actions")
+  const question = fiveActions
+    ? Buffer.concat(FIVE_ACTIONS.flatMap((q, i) => [spoken(q), Buffer.alloc((i === FIVE_ACTIONS.length - 1 ? 8_000 : ACTION_GAP_MS) * IN_BYTES_PER_MS)]))
+    : backlog
+      ? Buffer.concat([spoken(QUESTION), Buffer.alloc(QUESTION_2_AT_MS * IN_BYTES_PER_MS), spoken(QUESTION_2)])
+      : spoken(QUESTION)
+  let handOvers = 0, asks = 0, instantCount = 0
 
   const t0 = Date.now()
   const line = (l: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${l}`)
@@ -103,19 +115,45 @@ async function main() {
   const s = new LiveSession(orb, {
     agent: "coder", gemini: { apiKey, model: GEMINI_LIVE_DUPLEX_MODEL }, ws,
     usage: { record: () => {} } as any, log: line,
-    ask: async () => {
+    ask: async (_a, msg) => {
+      if (fiveActions) {
+        const n = ++asks
+        line(`AGENT starts action ${n}: ${msg.split("\n")[0]}`)
+        await sleep(500)
+        const ans = `Done action ${n}.`
+        line(`AGENT answers action ${n}: ${ans}`)
+        return ans
+      }
       const answer = asks++ && backlog ? ANSWER_2 : ANSWER
       line("AGENT starts the work"); await sleep(waitMs); line(`AGENT answers: ${answer}`)
       return answer
     },
+    ...(fiveActions ? {
+      instant: async (words: string[]) => {
+        const n = ++instantCount
+        const cmd = words[0] ?? ""
+        line(`INSTANT #${n}: ${cmd}`)
+        await sleep(80)
+        return `Done: ${cmd} (step ${n}).`
+      },
+      screenContext: async () => ({
+        app: "Google Chrome",
+        window: "Todo App - Google Chrome",
+        tab: { title: "Todo App", url: "http://127.0.0.1:3000/" },
+      }),
+      speakFallback: async (text, onPcm) => {
+        line(`FALLBACK SPOKEN: ${text}`)
+        onPcm(Buffer.alloc(480))
+      },
+    } : {}),
   })
   if (!await s.start()) process.exit(1)
 
   // The microphone: the question, then silence, in real time.
   const step = CHUNK_MS * IN_BYTES_PER_MS
   const quiet = Buffer.alloc(step)
-  const until = Date.now() + question.length / IN_BYTES_PER_MS + waitMs + AFTER_MS
-  line(`PERSON: ${QUESTION}`)
+  const until = Date.now() + question.length / IN_BYTES_PER_MS + (fiveActions ? 8_000 : waitMs + AFTER_MS)
+  line(`PERSON: ${fiveActions ? FIVE_ACTIONS.join(" | ") : QUESTION}`)
   for (let i = 0, next = Date.now(); Date.now() < until; i += step) {
     const pcm = i < question.length ? question.subarray(i, i + step) : quiet
     for (const fn of on.message ?? []) fn(pcm, true)

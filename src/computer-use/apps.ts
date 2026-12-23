@@ -15,7 +15,7 @@ import type { HelperReply } from "./act"
 import { residentCall } from "./resident"
 import { HELPER } from "./screen"
 
-export const APP_VERBS = ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"] as const
+export const APP_VERBS = ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "close"] as const
 export type AppVerb = (typeof APP_VERBS)[number]
 
 export function isAppVerb(v: unknown): v is AppVerb {
@@ -131,14 +131,21 @@ function shown(w) { try { return !w.attributes.byName('AXMinimized').value() } c
 function minButton(w) {
   try { const b = w.buttons.whose({ subrole: 'AXMinimizeButton' }); return b.length && b[0].enabled() ? b[0] : null } catch (e) { return null }
 }
-function documentWindow(ws, title) {
+function matchingWindows(ws, title) {
   const t = (title || '').toLowerCase()
   const open = ws.filter((w) => {
     let sub = ''
     try { sub = w.subrole() } catch (e) {}
     if (sub && sub !== 'AXStandardWindow') return false
-    return shown(w) && (!t || String(w.name() || '').toLowerCase().includes(t))
+    return shown(w)
   })
+  if (!t) return open
+  const exact = open.filter((w) => String(w.name() || '').toLowerCase() === t)
+  if (exact.length) return exact
+  return open.filter((w) => String(w.name() || '').toLowerCase().includes(t))
+}
+function documentWindow(ws, title) {
+  const open = matchingWindows(ws, title)
   // The orb reports itself a standard window; only its AXMinimized is not
   // settable (checked live on AgentX 0.446.1).
   return open.find((w) => canMinimize(w)) || open[0] || null
@@ -191,20 +198,32 @@ function run(argv) {
     return 'ok'
   }
   if (verb === 'close') {
+    // Two matches means ask which one, never guess (#3779).
+    const matches = matchingWindows(ws, title)
+    if (!matches.length) throw new Error(name + (title ? ' has no window titled "' + title + '" on screen.' : ' has no window on screen.'))
+    if (title && matches.length > 1) {
+      throw new Error(matches.length + ' windows in ' + name + ' match "' + title + '": ' + matches.map((x) => '"' + String(x.name() || '') + '"').join(', ') + '. Ask which one.')
+    }
+    const cw = matches.find((x) => canMinimize(x)) || matches[0]
     // Its own close button, as a click: unsaved work asks to save first.
     let b = null
-    try { const bs = w.buttons.whose({ subrole: 'AXCloseButton' }); b = bs.length && bs[0].enabled() ? bs[0] : null } catch (e) {}
-    const shown = w.name()
-    if (!b) throw new Error('its window "' + shown + '" cannot be closed.')
+    try { const bs = cw.buttons.whose({ subrole: 'AXCloseButton' }); b = bs.length && bs[0].enabled() ? bs[0] : null } catch (e) {}
+    const shownTitle = String(cw.name() || '')
+    const beforeCount = ws.length
+    if (!b) throw new Error('its window "' + shownTitle + '" cannot be closed.')
     b.actions.byName('AXPress').perform()
     for (let i = 0; i < 15; i++) {
       let sheets = 0
       // A window that is gone throws on any read: it closed, with no sheet asking first.
-      try { sheets = w.sheets().length } catch (e) { return 'ok' }
-      if (sheets) throw new Error('"' + shown + '" asks whether to save first.')
+      try { sheets = cw.sheets().length } catch (e) { return 'ok' }
+      if (sheets) throw new Error('"' + shownTitle + '" asks whether to save first.')
+      try {
+        const nowWs = p.windows()
+        if (nowWs.length < beforeCount && (!shownTitle || !matchingWindows(nowWs, shownTitle).length)) return 'ok'
+      } catch (e) { return 'ok' }
       delay(0.1)
     }
-    throw new Error('its window "' + shown + '" is still open.')
+    throw new Error('its window "' + shownTitle + '" is still open.')
   }
   throw new Error('unknown verb ' + verb)
 }`

@@ -1769,7 +1769,7 @@ async function appAction(
   const opts: { target?: string; profile?: string; title?: string } = {}
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : ""
   if (title) {
-    if (verb !== "minimize" && verb !== "fullscreen") return refuse("title picks a window only with do: minimize or fullscreen.", 400)
+    if (verb !== "minimize" && verb !== "fullscreen" && verb !== "close") return refuse("title picks a window only with do: minimize, fullscreen or close.", 400)
     opts.title = title
   }
   if (c.target) {
@@ -1787,6 +1787,31 @@ async function appAction(
     opts.profile = p.dir
   }
   const resolveMs = c.now() - t0
+  // Closing a window (#3779): two matches means ask which one, never guess;
+  // afterwards, done only when the named window is actually seen gone.
+  let closeTarget: { title: string; sameTitleBefore: number; openBefore: number } | null = null
+  if (verb === "close" && deps.desk) {
+    const beforeAll = await safeWindows(deps.desk, app)
+    if (beforeAll !== null) {
+      const openBefore = beforeAll.filter((w) => !w.minimized)
+      const matches = matchWindowsByTitle(openBefore, title)
+      if (!matches.length) {
+        return refuse(`${app} has no open window${title ? ` matching "${title}"` : ""} on screen.`, 404)
+      }
+      if (matches.length > 1) {
+        const names = matches.slice(0, 6).map((w) => `"${w.title}"`).join(", ")
+        return refuse(`${matches.length} open windows in ${app}${title ? ` match "${title}"` : ""}: ${names}. Ask the person which one they mean, then call again with its full title.`, 409)
+      }
+      const picked = matches[0]!.title
+      const pickedLower = picked.toLowerCase()
+      closeTarget = {
+        title: picked,
+        sameTitleBefore: openBefore.filter((w) => w.title.toLowerCase() === pickedLower).length,
+        openBefore: openBefore.length,
+      }
+      if (!opts.title && picked) opts.title = picked
+    }
+  }
   c.drop()
   const t1 = c.now()
   // A minimize is done only when the window list shows one window fewer on
@@ -1800,7 +1825,33 @@ async function appAction(
     const after = await onScreen()
     if (after !== null && after >= before) return refuse(`${app} was not minimized: its window is still on screen.`, 502)
   }
-  return c.done({ app, did: verb, ...(opts.target ? { opened: opts.target } : {}), ...(profile ? { profile } : {}), ...(title ? { title } : {}) }, { resolveMs, appMs: c.now() - t1 })
+  if (verb === "close" && closeTarget && deps.desk) {
+    const afterAll = await safeWindows(deps.desk, app)
+    if (afterAll !== null) {
+      const openAfter = afterAll.filter((w) => !w.minimized)
+      const targetLower = closeTarget.title.toLowerCase()
+      const sameTitleAfter = openAfter.filter((w) => w.title.toLowerCase() === targetLower).length
+      if (sameTitleAfter >= closeTarget.sameTitleBefore || openAfter.length >= closeTarget.openBefore) {
+        return refuse(`${app} was not closed: its window "${closeTarget.title || title}" is still open.`, 502)
+      }
+    }
+  }
+  return c.done({ app, did: verb, ...(opts.target ? { opened: opts.target } : {}), ...(profile ? { profile } : {}), ...(title ? { title } : {}), ...(closeTarget?.title ? { closed: closeTarget.title } : {}) }, { resolveMs, appMs: c.now() - t1 })
+}
+
+/** Open windows of `app` matching `title` (exact case-insensitive match first,
+ *  else substring match). Empty `title` returns all open windows (#3779). */
+export function matchWindowsByTitle(windows: WindowInfo[], title: string): WindowInfo[] {
+  const open = windows.filter((w) => !w.minimized)
+  const t = title.trim().toLowerCase()
+  if (!t) return open
+  const exact = open.filter((w) => w.title.toLowerCase() === t)
+  if (exact.length) return exact
+  return open.filter((w) => w.title.toLowerCase().includes(t))
+}
+
+async function safeWindows(desk: DeskDeps, app: string): Promise<WindowInfo[] | null> {
+  try { return await desk.windows([app]) } catch { return null }
 }
 
 /** How many of the app's windows are on screen; null when they cannot be listed. */
@@ -1810,7 +1861,7 @@ async function shownWindows(desk: DeskDeps, app: string): Promise<number | null>
 
 const DONE_WORD: Record<AppVerb, string> = {
   open: "opened", focus: "brought forward", minimize: "minimized", restore: "restored",
-  fullscreen: "made full screen", hide: "hidden", quit: "quit",
+  fullscreen: "made full screen", hide: "hidden", quit: "quit", close: "closed",
 }
 
 /** The same size, centered on a display's visible frame (shrunk to fit). */
