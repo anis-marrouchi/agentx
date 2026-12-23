@@ -625,9 +625,9 @@ const AGENT_PAGE_BODY = `
 
   <div class="ax-td-scenarios">
     <div class="ax-td-scenarios__lbl">Quick scenarios</div>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Who are you?</span>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">What can you help with?</span>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Show me your skills</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Summarise a web page for me: ask me for the link</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Draft a reply to an email: ask me to paste it</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Plan my week: ask me three questions first</span>
   </div>
 
   <!-- No model yet (#1163): asks for a key or the CLI login, then hides. -->
