@@ -15,7 +15,7 @@ import { countsBy, itemsBy, shortAgo } from "../tasks"
 import { AgentFilter } from "./AgentFilter"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
-  SUPERSEDED, WAITING_URL, answerBadge, answerByWord, collapseSame, notFinished, requestsSummary, topicCount, waitingChipOf, waitingChips,
+  SUPERSEDED, WAITING_URL, answerBadge, answerByWord, collapseSame, notFinished, requestsSummary, startHere, topicCount, NEED_YOU_WORDS, waitingChipOf, waitingChips,
   waitingFilter, waitingFind, waitingHref, waitingKind, waitingList, waitingSoon, waitingTopics, waitingWhy,
   type SentAnswer, type WaitingEntry, type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
@@ -150,6 +150,33 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk, copies =
   )
 }
 
+/** The top of Waiting on you for a stranger (#999): what "need you" means
+ *  in one line, then the three most urgent items, the first with "Start
+ *  here" (one click to a first decision). */
+export function StartHere({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+  const top = startHere(items)
+  const nameOf = useAgentNameOf()
+  return (
+    <div data-waiting="start" className="flex flex-col gap-2 rounded-md border border-border px-3 py-2.5">
+      <p data-waiting="need-you-words" className="text-[13px] text-muted-foreground">{NEED_YOU_WORDS}</p>
+      {top.length ? (
+        <ol className="flex flex-col gap-1">
+          {top.map(({ item: i }, n) => (
+            <li key={i.key} className="flex items-center gap-3">
+              <a href={waitingHref(i.key)} data-waiting-start={n === 0 ? "first" : "next"} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-[13px] can-hover:hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span className="truncate">{i.title}</span>
+                {i.agent ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{nameOf(i.agent)}</span> : null}
+              </a>
+              <When item={i} now={now} />
+              {n === 0 ? <a href={waitingHref(i.key)} className={buttonVariants({ size: "sm" })} data-waiting="start-here">Start here</a> : null}
+            </li>
+          ))}
+        </ol>
+      ) : <p className="text-xs text-muted-foreground">Nothing here needs a first decision. The rest is below.</p>}
+    </div>
+  )
+}
+
 /** Search, then the chips by kind with their counts (#3092). */
 function WaitingTools({ items, chip, onChip, search, onSearch }: {
   items: WaitingItem[]; chip: string; onChip: (c: string) => void; search: string; onSearch: (s: string) => void
@@ -257,6 +284,7 @@ export function WaitingBody({ list, error, onRetry, now, by = null, chip: chip0 
         </EmptyState>
       ) : (
         <>
+          {chip || search.trim() ? null : <StartHere items={list.items} now={now} />}
           <WaitingTools items={list.items} chip={chip} onChip={setChip} search={search} onSearch={setSearch} />
           <BulkAgree items={shown.filter((i) => waitingChipOf(i) === SUPERSEDED)} />
           {shown.length ? <WaitingTopicsView items={shown} now={now} found={!!(chip || search.trim())} /> : (
