@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { findApp, instantCommand } from "../src/voice/instant"
+import { mkdirSync, mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { careful, findApp, instantCommand } from "../src/voice/instant"
 import { LiveTeach, type TeachDeps } from "../src/voice/live-teach"
 import { NO_POINTER } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
@@ -163,12 +166,43 @@ describe("instantCommand (#3382)", () => {
   })
 
   it("finds an installed app by name, any case, never by a path", () => {
-    const have = new Set(["/Applications/Safari.app", "/System/Applications/Notes.app"])
-    const exists = (p: string) => have.has(p)
-    expect(findApp("safari", ["/Applications", "/System/Applications"], exists)).toBe("Safari")
-    expect(findApp("Notes", ["/Applications", "/System/Applications"], exists)).toBe("Notes")
-    expect(findApp("../Safari", ["/Applications"], exists)).toBeNull()
-    expect(findApp("Photoshop", ["/Applications"], exists)).toBeNull()
+    const dir = mkdtempSync(join(tmpdir(), "instant-apps-"))
+    try {
+      mkdirSync(join(dir, "AgentX.app"))
+      mkdirSync(join(dir, "WhatsApp.app"))
+      mkdirSync(join(dir, "Safari.app"))
+      mkdirSync(join(dir, "Notes.app"))
+      mkdirSync(join(dir, "Google Chrome.app"))
+      mkdirSync(join(dir, "Google Chrome Canary.app"))
+      mkdirSync(join(dir, "Adobe Photoshop 2025", "Adobe Photoshop 2025.app"), { recursive: true })
+      // #3778: on a case-insensitive Mac disk, spoken lowercase must still return the real bundle name.
+      expect(findApp("agentx", [dir])).toBe("AgentX")
+      expect(findApp("whatsapp", [dir])).toBe("WhatsApp")
+      expect(findApp("safari", [dir])).toBe("Safari")
+      expect(findApp("Notes", [dir])).toBe("Notes")
+      expect(findApp("واتساب", [dir])).toBe("WhatsApp")
+      expect(findApp("photoshop", [dir])).toBe("Adobe Photoshop 2025")
+      expect(findApp("chrome", [dir])).toBeNull()
+      expect(findApp("../Safari", [dir])).toBeNull()
+      expect(findApp("Excel", [dir])).toBeNull()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("#3778: named window commands (minimize, close, maximize, full screen) resolve case and keep ambiguous names for asking", () => {
+    const installed = ["AgentX", "WhatsApp", "Safari", "Notes", "Google Chrome", "Google Chrome Canary", "1Password", "Keychain Access"]
+    expect(instantCommand("minimize agentx", installed as any)).toMatchObject({ kind: "window", verb: "minimize", app: "AgentX", what: "minimize the AgentX window" })
+    expect(instantCommand("minimize the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "minimize", app: "WhatsApp", what: "minimize the WhatsApp window" })
+    expect(instantCommand("close the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "close", app: "WhatsApp", what: "close the WhatsApp window" })
+    expect(instantCommand("maximize agentx", installed as any)).toMatchObject({ kind: "window", verb: "maximize", app: "AgentX", what: "maximize the AgentX window" })
+    expect(instantCommand("maximize the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "maximize", app: "WhatsApp", what: "maximize the WhatsApp window" })
+    expect(instantCommand("full screen whatsapp", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("make agentx full screen", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "AgentX", what: "make the AgentX window full screen" })
+    expect(instantCommand("put the whatsapp window in full screen", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("mets whatsapp en plein écran", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("close whatsapp", installed as any)).toBeNull()
+    const ambig = instantCommand("minimize chrome", installed as any)
+    expect(ambig).toMatchObject({ kind: "window", verb: "minimize", app: "chrome", unclear: ["Google Chrome", "Google Chrome Canary"] })
+    expect(careful(ambig!)).toBe(true)
   })
 })
 
@@ -266,6 +300,7 @@ describe("PresenceHost.instant (#3382)", () => {
       const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, (m) => logs.push(m), {
         frontmostApp: async () => front,
         appBehind: async (skip) => { done.push(`behind ${skip}`); return behind },
+        installedApps: () => ["AgentX", "Google Chrome", "Telegram"],
         windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
       })
       return { h, done, logs }
@@ -280,6 +315,57 @@ describe("PresenceHost.instant (#3382)", () => {
     const named = await run("AgentX", "Google Chrome")
     expect(await named.h.instant("a", { kind: "window", verb: "minimize", app: "Telegram", what: "minimize the Telegram window" })).toMatchObject({ error: null })
     expect(named.done).toEqual(["minimize Telegram"])
+  })
+
+  it("#3778: named window commands resolve through resolveApp, ask when unclear, and check excluded apps on the resolved name", async () => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const installed = ["AgentX", "WhatsApp", "Google Chrome", "Google Chrome Canary", "1Password", "Keychain Access"]
+    const setup = (excludedApps?: string[]) => {
+      const done: string[] = []
+      const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, () => {}, {
+        frontmostApp: async () => "AgentX",
+        appBehind: async (skip) => { done.push(`behind ${skip}`); return "Safari" },
+        installedApps: () => installed,
+        ...(excludedApps ? { voiceSettings: () => ({ excludedApps }) as any } : {}),
+        windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
+      })
+      return { h, done }
+    }
+    // Lowercase "agentx" and "whatsapp" resolve to exact installed names across all 4 verbs.
+    for (const verb of ["minimize", "close", "maximize", "fullscreen"] as const) {
+      const s = setup()
+      expect(await s.h.instant("a", { kind: "window", verb, app: "agentx", what: `${verb} the agentx window` })).toMatchObject({ error: null })
+      expect(await s.h.instant("a", { kind: "window", verb, app: "whatsapp", what: `${verb} the whatsapp window` })).toMatchObject({ error: null })
+      expect(s.done).toEqual([`${verb} AgentX`, `${verb} WhatsApp`])
+    }
+    // Unclear names ask which app is meant; never call windowVerb, never say "not running".
+    const ambig = setup()
+    const rAmbig = await ambig.h.instant("a", { kind: "window", verb: "minimize", app: "chrome", what: "minimize the chrome window" })
+    expect(rAmbig?.error).toContain("Google Chrome")
+    expect(rAmbig?.error).toContain("Google Chrome Canary")
+    expect(rAmbig?.error?.toLowerCase()).not.toContain("not running")
+    expect(ambig.done).toEqual([])
+    const typo = setup()
+    const rTypo = await typo.h.instant("a", { kind: "window", verb: "minimize", app: "whatsap", what: "minimize the whatsap window" })
+    expect(rTypo?.error).toContain("WhatsApp")
+    expect(rTypo?.error?.toLowerCase()).not.toContain("not running")
+    expect(typo.done).toEqual([])
+    const unknown = setup()
+    const rUnknown = await unknown.h.instant("a", { kind: "window", verb: "minimize", app: "foobar", what: "minimize the foobar window" })
+    expect(rUnknown?.error?.toLowerCase()).toContain("which app")
+    expect(rUnknown?.error?.toLowerCase()).not.toContain("not running")
+    expect(unknown.done).toEqual([])
+    // Excluded-app check runs on the resolved name (lowercase and partial match).
+    const exclDefault = setup()
+    expect(await exclDefault.h.instant("a", { kind: "window", verb: "minimize", app: "1password", what: "minimize the 1password window" }))
+      .toMatchObject({ error: "1Password is an excluded app" })
+    expect(await exclDefault.h.instant("a", { kind: "window", verb: "minimize", app: "keychain", what: "minimize the keychain window" }))
+      .toMatchObject({ error: "Keychain Access is an excluded app" })
+    expect(exclDefault.done).toEqual([])
+    const exclCustom = setup(["WhatsApp"])
+    expect(await exclCustom.h.instant("a", { kind: "window", verb: "minimize", app: "whatsapp", what: "minimize the whatsapp window" }))
+      .toMatchObject({ error: "WhatsApp is an excluded app" })
+    expect(exclCustom.done).toEqual([])
   })
 
   it("closes a window only for an agent allowed to act (#3584 review)", async () => {
