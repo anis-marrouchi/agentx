@@ -371,7 +371,7 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
-import { PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
+import { PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
 import { onHelperLetGo } from "@/computer-use/resident"
@@ -696,8 +696,22 @@ export class AgentXDaemon {
   private computerState: ComputerState = {}
   /** Marks drawn over the screen (#3414): one warm overlay, started by the first draw. */
   private annotator: AnnotateOverlay | null = null
+  private ensureAnnotator(): AnnotateOverlay | undefined {
+    if (process.platform !== "darwin") return undefined
+    if (!this.annotator) {
+      const overlay = new AnnotateOverlay(HELPER, (m) => this.log(m))
+      overlay.onCleared(() => this.panel.forget())
+      this.annotator = overlay
+    }
+    return this.annotator
+  }
+  /** Clear marks drawn during a voice talk or lesson once it ends (#3776). */
+  private clearMarksSince(startedAt: number): void {
+    const cleared = this.annotator?.clearSince(startedAt) ?? []
+    if (cleared.includes(PANEL_ID)) this.panel.forget()
+  }
   /** The big text panel (#3415), a mark of that overlay; "bigger" by voice needs no model. */
-  private panel = new PanelHost(() => process.platform === "darwin" ? (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined)
+  private panel = new PanelHost(() => this.ensureAnnotator())
   /** Voice for agents on mesh peers: see src/daemon/voice-mesh-proxy.ts. */
   private voiceMesh!: VoiceMeshProxy
   private voiceHealth?: VoiceHealth
@@ -752,9 +766,11 @@ export class AgentXDaemon {
       onQueue: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:queue", ...view })),
       onFloor: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:floor", ...view })),
       onStop: (how) => void heldInput.release(how),
+      onLessonEnd: (startedAt) => this.clearMarksSince(startedAt),
       presence: {
         onStop: (how) => void heldInput.release(how),
         panel: () => this.panel,
+        annotate: () => this.annotator ?? undefined,
         // The person's own "click Send" / "type hello": their words are the ask,
         // so no agent turn has to be running (#3476).
         computer: (_agent, body) => handleComputer({ ...this.computerDeps(), isRunningTurn: () => true }, "POST", body),
@@ -2091,7 +2107,7 @@ export class AgentXDaemon {
         typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
         under: (p) => macHitTest(p, HELPER),
       } : undefined,
-      annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
+      annotate: process.platform === "darwin" ? () => this.ensureAnnotator()! : undefined,
       panel: process.platform === "darwin" ? this.panel : undefined,
       menu: process.platform === "darwin" ? macMenu : undefined,
       mouse: process.platform === "darwin" ? macMouse : undefined,
@@ -6183,6 +6199,7 @@ export class AgentXDaemon {
           },
         } : {}),
         held: heldInput,
+        onTalkEnd: (startedAt) => this.clearMarksSince(startedAt),
         // "Scroll down" in a live talk is pressed at once, as on the
         // turn-by-turn path, not handed to an agent run (#3410).
         instant: async (agent, words) => {

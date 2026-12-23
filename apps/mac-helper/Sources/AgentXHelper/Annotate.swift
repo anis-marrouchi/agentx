@@ -389,11 +389,22 @@ enum Annotate {
 
     private final class Controller {
         var panels: [NSPanel] = []
+        /// Small clickable control bar on every display (#3776): sits above
+        /// the click-through canvas so the person can hide, show or close.
+        var bars: [NSPanel] = []
         var marks: [Mark] = []
         var fades: [String: DispatchWorkItem] = [:]
         var shared = false
+        var marksHidden = false
         var serial = 0
         private var scrollMonitor: Any?
+        /// Listen-only Esc-twice exit from any app (#3776); never steals single Esc.
+        private lazy var inputGuard = InputGuard { [weak self] by in
+            DispatchQueue.main.async {
+                guard let self, !self.marks.isEmpty else { return }
+                self.dismiss(by: by)
+            }
+        }
 
         init() { layout(); watchScroll() }
 
@@ -402,7 +413,7 @@ enum Annotate {
         /// each (a guess, not measured).
         func watchScroll() {
             scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
-                guard let self, self.marks.contains(where: { $0.follow }) else { return }
+                guard let self, !self.marksHidden, self.marks.contains(where: { $0.follow }) else { return }
                 let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
                 let dx = e.scrollingDeltaX * k, dy = -e.scrollingDeltaY * k
                 if dx == 0 && dy == 0 { return }
@@ -411,9 +422,11 @@ enum Annotate {
             }
         }
 
-        /// A panel over every display; redone when displays change.
+        /// A canvas panel and companion control bar over every display; redone
+        /// when displays change.
         func layout() {
             panels.forEach { $0.orderOut(nil) }
+            bars.forEach { $0.orderOut(nil) }
             panels = NSScreen.screens.map { screen in
                 let p = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -430,22 +443,80 @@ enum Annotate {
                 p.orderFrontRegardless()
                 return p
             }
+            let barLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+            bars = NSScreen.screens.map { screen in
+                let origin = AnnotateRules.barOrigin(barSize: AnnotateBar.size, visibleFrame: screen.visibleFrame)
+                let frame = NSRect(origin: origin, size: AnnotateBar.size)
+                let p = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+                p.level = barLevel
+                p.isOpaque = false
+                p.backgroundColor = .clear
+                p.hasShadow = true
+                p.ignoresMouseEvents = false
+                p.sharingType = shared ? .readOnly : .none
+                p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+                let bar = AnnotateBar(frame: NSRect(origin: .zero, size: AnnotateBar.size))
+                bar.marksHidden = marksHidden
+                bar.onToggleHide = { [weak self] in self?.toggleHidden() }
+                bar.onClose = { [weak self] in self?.dismiss(by: "button") }
+                p.contentView = bar
+                p.setFrame(frame, display: false)
+                return p
+            }
             redraw()
+            syncChrome()
         }
 
         func redraw() {
+            let visible = marksHidden ? [] : marks
             for p in panels {
                 guard let c = p.contentView as? Canvas else { continue }
                 // Every display gets every mark: what falls off its edge is clipped.
-                c.marks = marks
+                c.marks = visible
                 c.needsDisplay = true
                 c.displayIfNeeded()
             }
         }
 
+        /// Show the control bar and arm Esc-twice only while at least one mark
+        /// or panel is up.
+        func syncChrome() {
+            let active = !marks.isEmpty
+            if !active { marksHidden = false }
+            inputGuard.set(esc: active, mouse: false)
+            for p in bars {
+                if let bar = p.contentView as? AnnotateBar { bar.marksHidden = marksHidden }
+                if active { p.orderFrontRegardless() } else { p.orderOut(nil) }
+            }
+        }
+
+        func toggleHidden() {
+            guard !marks.isEmpty else { return }
+            marksHidden.toggle()
+            redraw()
+            syncChrome()
+            emit(["event": marksHidden ? "hidden" : "restored"])
+        }
+
+        func dismiss(by: String) {
+            fades.values.forEach { $0.cancel() }
+            fades = [:]
+            marks = []
+            marksHidden = false
+            redraw()
+            syncChrome()
+            emit(["event": "cleared", "by": by])
+        }
+
         func remove(_ id: String) {
             fades.removeValue(forKey: id)?.cancel()
             marks.removeAll { $0.id == id }
+        }
+
+        private func screenSize(for rect: CGRect) -> CGSize? {
+            let mid = CGPoint(x: rect.midX, y: rect.midY)
+            return (NSScreen.screens.first { $0.frame.contains(mid) } ?? NSScreen.main)?.frame.size
         }
 
         func handle(_ o: [String: Any]) {
@@ -458,9 +529,25 @@ enum Annotate {
                 remove(m.id)
                 marks.append(m)
                 redraw()
+                syncChrome()
                 emit(["event": "shown", "id": m.id])
-                if let fade = (o["fade"] as? NSNumber)?.doubleValue, fade > 0 {
-                    let work = DispatchWorkItem { [weak self] in self?.remove(m.id); self?.redraw() }
+                let requested = (o["fade"] as? NSNumber)?.doubleValue ?? 0
+                let scr = screenSize(for: m.rect)
+                let fade = AnnotateRules.effectiveFade(
+                    kind: m.kind, fill: m.fill,
+                    width: Double(m.rect.width), height: Double(m.rect.height),
+                    screenWidth: scr.map { Double($0.width) }, screenHeight: scr.map { Double($0.height) },
+                    requestedFade: requested
+                )
+                if fade > 0 {
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self else { return }
+                        self.remove(m.id)
+                        self.redraw()
+                        self.syncChrome()
+                        self.emit(["event": "faded", "id": m.id])
+                        if self.marks.isEmpty { self.emit(["event": "cleared", "by": "fade"]) }
+                    }
                     fades[m.id] = work
                     DispatchQueue.main.asyncAfter(deadline: .now() + fade, execute: work)
                 }
@@ -470,9 +557,11 @@ enum Annotate {
                     marks.filter { $0.group == group }.forEach { remove($0.id) }
                 } else { fades.values.forEach { $0.cancel() }; fades = [:]; marks = [] }
                 redraw()
+                syncChrome()
             case "share":
                 shared = o["on"] as? Bool ?? false
                 panels.forEach { $0.sharingType = shared ? .readOnly : .none }
+                bars.forEach { $0.sharingType = shared ? .readOnly : .none }
                 emit(["event": "shared", "on": shared])
             default:
                 break

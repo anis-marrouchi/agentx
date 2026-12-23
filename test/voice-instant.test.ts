@@ -460,6 +460,47 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(done).toEqual([])
   })
 
+  it("close it, hide it and clear the screen remove drawn marks as well as the panel with no model (#3776)", async () => {
+    for (const phrase of ["close it", "hide it", "clear the screen", "wipe the board", "close the drawing", "efface l'écran", "امسح الشاشة"]) {
+      expect(instantCommand(phrase, () => null), phrase).toMatchObject({ kind: "panel", step: "close" })
+    }
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const { PanelHost } = await import("../src/computer-use/panel")
+    let marksUp = true
+    let clears = 0
+    const annotator = {
+      alive: true,
+      runs: 1,
+      get hasMarks() { return marksUp },
+      draw: async () => ({ ids: ["agentx-panel"] }),
+      clear() { clears++; marksUp = false },
+      share() {},
+      close() {},
+    }
+    const panel = new PanelHost(() => annotator)
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: false } } }) as any, () => {}, {
+      frontmostApp: async () => "Safari",
+      panel: () => panel,
+      annotate: () => annotator,
+    })
+
+    // Only marks up (no panel): "clear the screen" clears them at once.
+    expect(await h.instant("a", instantCommand("clear the screen", () => null) as any)).toMatchObject({ error: null, what: "clear the screen" })
+    expect(clears).toBe(1)
+    expect(marksUp).toBe(false)
+
+    // Nothing up: returns null so normal conversation is untouched.
+    expect(await h.instant("a", instantCommand("close it", () => null) as any)).toBeNull()
+
+    // Both panel and marks up: "hide it" clears both in one call.
+    marksUp = true
+    await panel.show({ text: "Hi", size: "L", at: "center", seconds: 0 })
+    expect(await h.instant("a", instantCommand("hide it", () => null) as any)).toMatchObject({ error: null })
+    expect(clears).toBe(2)
+    expect(panel.up).toBeNull()
+    expect(marksUp).toBe(false)
+  })
+
   it("closes a panel that is still being drawn, and keeps the later of two (#3765)", async () => {
     const { PanelHost } = await import("../src/computer-use/panel")
     const drawn: Array<() => void> = []

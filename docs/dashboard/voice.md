@@ -1544,8 +1544,11 @@ Each use is written to the daemon log with its time, for example `[computer] hel
 An agent can draw over whatever is on your screen, for example a map: a line along a road, a circle around a place, an arrow, a box, a yellow highlight, a freehand line or a few words. You can ask for it step by step, such as "draw a line along this road", then "now add a sun in the top corner".
 
 - The marks sit on a see-through layer above every window. Your clicks and your mouse go straight through to the app underneath, which keeps working as usual.
+- While any mark or big text card is up, a small **Hide / Close** bar shows at the top of every display. **Hide** hides the marks while keeping the bar so you can click **Show** to bring them back; **Close** clears everything at once. Like the marks, the bar is left out of agents' screenshots.
+- Press **Esc twice** from any app to clear the overlay at once, with no agent or model involved. A single **Esc** still goes to the app in front.
+- During a voice talk, say **"close it"**, **"hide it"** or **"clear the screen"** to remove marks and any text card immediately, with no model.
 - A mark shows within a moment of the agent asking: the drawing layer starts with the first mark and then stays ready.
-- Marks stay until the agent clears them, until the time the agent gave them runs out, or until 10 minutes pass with no new drawing.
+- Marks stay until you close them, the voice talk that drew them ends, the agent clears them, their time runs out, or 10 minutes pass with no new drawing. Large filled areas (such as a whiteboard) default to a 2-minute time limit whose clock is not reset by later draws, and a new agent run clears an older run's board before drawing.
 - Marks are left out of the agent's screenshots, unless the agent asks for them in that one screenshot.
 - A mark on a word goes on that word, also when the word sits inside a longer sentence. Asked to mark every "voice" on a page, the agent looks for the word first and gets one place for each time it is written, then draws a mark on each.
 - Marks do not follow the page when you scroll it. Ask the agent to clear and draw again.
