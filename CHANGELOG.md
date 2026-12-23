@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.485.0](https://github.com/anis-marrouchi/agentx/compare/v0.484.0...v0.485.0) (2026-12-23)
+
+
+### Features
+
+* **voice:** Qwen Live clicks, types and scrolls directly, and Gemini is told it can ([#3756](https://github.com/anis-marrouchi/agentx/issues/3756)) ([#3760](https://github.com/anis-marrouchi/agentx/issues/3760)) ([649c6ea](https://github.com/anis-marrouchi/agentx/commit/649c6ea040ec6c1cd11cf340865b2440c6a63504))
+
+
+### Bug Fixes
+
+* **desktop:** the Hub window keeps its size, the orb floats over it ([#3769](https://github.com/anis-marrouchi/agentx/issues/3769)) ([#3770](https://github.com/anis-marrouchi/agentx/issues/3770)) ([36fb74a](https://github.com/anis-marrouchi/agentx/commit/36fb74adf472dec989ec06a8cb86cfe4c02a63a5))
+
 ## [0.484.0](https://github.com/anis-marrouchi/agentx/compare/v0.483.1...v0.484.0) (2026-12-23)
 
 
