@@ -465,5 +465,13 @@ do {
     check(codes == [12, 12], "a held key comes up on the key it went down on")
 }
 
+// Which apps keep their pages out of the tree until asked (#3756).
+for id in ["com.google.Chrome", "com.google.Chrome.beta", "com.microsoft.edgemac", "com.brave.Browser"] {
+    check(Target.hidesPages(id), "\(id) hides its pages")
+}
+for id in ["com.apple.Safari", "com.apple.TextEdit", "com.google.ChromeRemoteDesktop", nil] {
+    check(!Target.hidesPages(id), "\(id ?? "no id") is left alone")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")
