@@ -48,7 +48,7 @@ The GitHub channel must be set up for these repositories: AgentX uses its token 
 | `precedents.seedDays` | `30` | How far back the first sweep reads. |
 | `precedents.briefs` | `true` | Adds the matching cards to new briefs. |
 | `precedents.resume` | `true` | Starts a hand-off or issue work with [where that work stands](/jobs/resume-brief). |
-| `precedents.publishStop` | `[]` | Projects (`group/project`) where [an unapproved version cannot go live](/jobs/publish-stop). |
+| `precedents.publishStop` | `[]` | Projects (`group/project`) where [an unapproved version cannot go live](/jobs/publish-stop), each with its deploy commands if it has any. |
 
 To record which exact version of a design you approved, see [Record which version you approved](/jobs/work-versions).
 

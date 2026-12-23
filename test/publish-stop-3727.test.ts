@@ -3,7 +3,7 @@ import type Database from "better-sqlite3"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { DEFAULT_CARD_SETTINGS, decideCard, listCards, readCard } from "../src/approvals/cards"
+import { DEFAULT_CARD_SETTINGS, decideCard, expireCards, listCards, readCard } from "../src/approvals/cards"
 import { createPublishStop } from "../src/daemon/publish-stop-wiring"
 import { AgentXDaemon } from "../src/daemon/index"
 import { recordGateEvent, gateEventsSince } from "../src/gates/events"
@@ -153,24 +153,102 @@ describe("versions on record", () => {
 
   it("the yes given on the linked issue where the draft was shown is the one compared with", async () => {
     approve(DRAFT)
-    expect(await merge()).toContain("not the version the owner approved")
     // A yes on a linked issue where nothing was shown is about something else.
+    const shown = issues[`${PAGES}8`]
     issues[`${PAGES}8`] = issue(8, "Price list")
+    expect(await merge()).toBeNull()
+    issues[`${PAGES}8`] = shown
+    expect(await merge()).toContain("not the version the owner approved")
+  })
+
+  // #3750: agents share a forge account, so the one that merges could write it.
+  it("another version than the approved one waits for the card, whatever is written on the change", async () => {
+    approve({ ...DRAFT, work: `${PAGES}#7` })
+    const said = (await merge())!
+    const card = pending()[0]
+    expect(said).toContain(`Way out: the owner is asked once, on approval card ${card.id}`)
+    const differences = `Differences from ${DRAFT.hash.slice(0, 10)} in ${HEAD.slice(0, 10)}: no animation, new price.`
+    issues[`${SITE}127`] = { ...issues[`${SITE}127`], comments: [{ ...SHOWN_NOTE, text: differences }] }
+    mr = change({ text: `For ${PAGES}#7. ${differences}` })
+    expect(await merge()).toContain(card.id)
+    expect(pending()).toHaveLength(1)
+    decideCard(dir, card.id, "yes", { now: NOW + 1000 })
+    expect(await merge()).toBeNull()
+    expect(said).toContain("The comment alone does not let it pass.")
+  })
+
+  // #3750: the agent that merges can edit the description.
+  it("a change that names no issue is refused, whatever its branch number, until one is named", async () => {
+    issues[`${PAGES}8`] = issue(8, "Animated picture")
+    issues[`${SITE}7`] = issue(7, "Something else")
+    for (const over of [{ branch: "work" }, {}, { branch: "12-not-there" }, { text: "see !5" }]) {
+      mr = change({ text: "", ...over })
+      const said = (await merge())!
+      expect(said).toContain(`no issue is named in the description of ${SITE}!127`)
+      expect(said).toContain("Way out: write the issue this work belongs to")
+    }
+    expect(pending()).toEqual([])
+    mr = change()
     expect(await merge()).toBeNull()
   })
 
-  it("another version than the approved one passes once the change says how it differs from it", async () => {
-    approve({ ...DRAFT, work: `${PAGES}#7` })
-    const said = (await merge())!
-    const opening = `Differences from ${DRAFT.hash.slice(0, 10)} in ${HEAD.slice(0, 10)}:`
-    expect(said).toContain(opening)
-    expect(said).toContain(pending()[0].id)
-    const write = (text: string) => { issues[`${SITE}127`] = { ...issues[`${SITE}127`], comments: [{ ...SHOWN_NOTE, text }] } }
-    // A note about an earlier commit does not cover this one.
-    write(`Differences from ${DRAFT.hash.slice(0, 10)} in ${NEXT.slice(0, 10)}: none`)
-    expect(await merge()).not.toBeNull()
-    write(`${opening} no animation, new price.`)
+  it("a change that names no issue passes once the owner approved this very version", async () => {
+    mr = change({ text: "", branch: "work" })
+    approve({ ...DRAFT, hash: HEAD })
     expect(await merge()).toBeNull()
+  })
+
+  it("a push that names no issue is refused too", async () => {
+    const push = change({ ref: `${SITE}@main`, work: undefined, text: "New page", branch: "main", url: "" })
+    const said = await stop({ locate: async () => ({ change: push, forge: forge() }) }).check("git push", dir, "coder")
+    expect(said).toContain("no issue is named in the commit message")
+    expect(said).toContain("Way out: add a commit whose message names the issue")
+  })
+
+  it("taking the issue out, or naming another one, does not clear a stop that waits for the owner", async () => {
+    await merge()
+    const card = pending()[0]
+    issues[`${PAGES}9`] = issue(9, "Something else")
+    for (const [text, head] of [["", HEAD], [`For ${PAGES}#9`, HEAD]]) {
+      mr = change({ text, head, branch: "work" })
+      expect(await merge()).toContain(card.id)
+    }
+    mr = change({ text: `For ${PAGES}#9`, head: NEXT })
+    expect(await merge()).toContain("has not answered")
+    mr = change({ text: "", branch: "work" })
+    decideCard(dir, card.id, "yes", { now: NOW + 1000 })
+    expect(await merge()).toBeNull()
+  })
+
+  // #3750: only a yes ends a stop, not a no or a card that ran out.
+  it.each([
+    ["a no, then a new commit", "no", NEXT],
+    ["a yes, then a new commit", "yes", NEXT],
+    ["a card that ran out, same commit", "expired", HEAD],
+  ])("naming another issue does not clear the stop after %s", async (_, end, head) => {
+    await merge()
+    const first = pending()[0]
+    if (end === "expired") expireCards(dir, Date.parse(first.expires) + 1000)
+    else decideCard(dir, first.id, end as "yes" | "no", { now: NOW + 1000 })
+    expect(pending()).toEqual([])
+    issues[`${PAGES}9`] = issue(9, "Something else")
+    mr = change({ text: `For ${PAGES}#9`, head })
+    const said = (await merge())!
+    expect(said).toContain("the owner has not said yes to this version")
+    expect(await merge()).toContain(pending()[0].id)
+    expect(pending()).toMatchObject([{ version: { hash: head } }])
+    expect(said).toContain(`approval card ${pending()[0].id}`)
+    decideCard(dir, pending()[0].id, "yes", { now: NOW + 2000 })
+    expect(await merge()).toBeNull()
+  })
+
+  it("a no stands when the files cannot be compared", async () => {
+    await merge()
+    decideCard(dir, pending()[0].id, "no", { note: "keep the draft", now: NOW + 1000 })
+    approve({ ...DRAFT, work: `${PAGES}#7` })
+    const unreadable = forge({ fileHashes: async () => { throw new Error("too many") } })
+    expect(await merge(stop({}, unreadable))).toContain("keep the draft")
+    expect(pending()).toEqual([])
   })
 
   it("the stop's own waiting card is not a version shown to the owner", async () => {
