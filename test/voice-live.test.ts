@@ -676,6 +676,23 @@ describe("a live talk", () => {
       x.t.s.stop("test")
     })
 
+    it("keeps the rest of a hand-over that repeats a long command already done", async () => {
+      for (const [did, all] of [
+        ["type hello world", "Type hello world, and then tell me what the page says"],
+        ["type hello world", "Type hello world, and then press Enter"],
+        ["click Save Changes", "Click Save Changes and open the monthly report"],
+      ]) {
+        const x = await talk()
+        x.speaks(); x.heard(`${all}.`)
+        x.calls("c1", did); await wait(10)
+        x.hands("d1", all); await wait(50)
+        expect(x.seen).toEqual([did])
+        expect(x.asked).toHaveLength(1)
+        expect(x.asked[0]).toContain(`"${did}" (Done: ${did}.)`)
+        x.t.s.stop("test")
+      }
+    })
+
     it("does not do words again that were just handed over", async () => {
       const x = await talk()
       x.speaks(); x.hands("d1", "Click Submit"); await wait(10)

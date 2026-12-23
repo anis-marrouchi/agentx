@@ -391,6 +391,25 @@ function sameCommand(words: string, done: string): boolean {
   return a && b ? JSON.stringify(a) === JSON.stringify(b) : voices(keyWords(words), done)
 }
 
+/** Whether a hand-over asks for the done screen command and nothing more
+ *  (#3756): one word that is not in it can be a second request ("type hello
+ *  world, and go up"), which the agent then gets with what was done. */
+function onlyCommand(summary: string, done: string): boolean {
+  if (instantCommand(summary)) return sameCommand(summary, done)
+  const has = new Set([...allWords(done), "the", "a", "an", "please"])
+  return allWords(summary).every((w) => has.has(w))
+}
+
+/** Whether a hand-over says the done command again and then more (#3756).
+ *  "Type hello world, and then press Enter" also reads as one text to type:
+ *  such a hand-over goes to the agent, never to the short path. */
+function commandAndMore(summary: string, done: string): boolean {
+  const all = allWords(summary), first = allWords(done)
+  return all.length > first.length && first.every((w, i) => all[i] === w)
+}
+
+const allWords = (t: string): string[] => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+
 /** Which of the runs going side by side a message is for (#3767): the newest
  *  one it shares the words of, else the newest. `runs`: oldest first. */
 export function runMeant<T>(runs: T[], about: (run: T) => string, message: string): T | undefined {
@@ -679,7 +698,7 @@ export class LiveSession {
         // Not when the person spoke since and it is about something else (#3740).
         const did = this.guarded?.did
         const since = did && this.spokenSince(did.at)
-        const same = did ? !since && sameCommand(t.summary, did.command)
+        const same = did ? !since && onlyCommand(t.summary, did.command)
           : !coming || !this.guarded?.words || voices(keyWords(t.summary), this.guarded.words)
         const dup = same ? this.guarded : null
         if (dup) {
@@ -710,7 +729,8 @@ export class LiveSession {
         const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
         const message = this.d.hear ? this.d.hear(brief) : brief
         if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
-        if (this.d.instant) void this.instantOr(t.id, [t.summary, words], message)
+        const more = !!did && !since && !same && commandAndMore(t.summary, did.command)
+        if (this.d.instant && !more) void this.instantOr(t.id, [t.summary, words], message)
         else this.queueTask(t.id, message)
       },
       usage: (s) => { this.seconds = s },
@@ -1213,9 +1233,8 @@ export class LiveSession {
     const g = this.guarded, own = g?.did?.command ?? g?.words
     if (g && (!own || sameCommand(command, own))) return undefined
     if (ONCE_MORE.test(this.ask)) return undefined
-    const all = (t: string): string[] => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-    const now = new Set(all(this.ask))
-    const again = all(command).every((w) => now.has(w)) || (!!this.ask.trim() && sameCommand(command, this.ask))
+    const now = new Set(allWords(this.ask))
+    const again = allWords(command).every((w) => now.has(w)) || (!!this.ask.trim() && sameCommand(command, this.ask))
     return again ? undefined : this.handled.findLast((h) => !this.called.has(h.id) && this.now() - h.at < LATE_CALL_MS && sameCommand(command, h.command))
   }
 
