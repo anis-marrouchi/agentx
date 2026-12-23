@@ -2378,15 +2378,17 @@ export class LiveSession {
     if (this.unsaidTimer) clearTimeout(this.unsaidTimer)
     if (this.failureTimer) clearTimeout(this.failureTimer)
     if (this.refusedTimer) clearTimeout(this.refusedTimer)
-    // Qwen never took these: they are written to the chat, not lost (#3775).
-    for (const { info } of this.refusedQueue.splice(0)) {
-      if (info.kind === "screen") continue
+    // Qwen never took these, so the person did not hear them: they reach the
+    // owner another way, together, so that is one push (#3775).
+    const refused = this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen")
+    if (refused.length) {
+      const tasks = refused.map((i) => `${i.task ?? "?"} (${i.kind})`).join(", ")
       try {
         if (!this.d.deliver) throw new Error("no way to deliver it")
-        this.d.deliver(this.d.agent, stripPrefixes(info.content), "chat")
-        this.d.log(`[voice-live] ${this.id} task ${info.task ?? "?"} (${info.kind}) still refused at the end of the talk: written to the chat`)
+        this.d.deliver(this.d.agent, refused.map((i) => stripPrefixes(i.content)).join("\n\n"))
+        this.d.log(`[voice-live] ${this.id} still refused at the end of the talk, delivered to the owner: ${tasks}`)
       } catch (e: any) {
-        this.d.log(`[voice-live] ${this.id} refused message not delivered: ${e?.message ?? e}`)
+        this.d.log(`[voice-live] ${this.id} still refused at the end of the talk, not delivered: ${tasks}: ${e?.message ?? e}`)
       }
     }
     if (this.pendingDelegation) { clearTimeout(this.pendingDelegation.timer); this.pendingDelegation = null }

@@ -195,12 +195,15 @@ describe("#3775 fault 1: a message Qwen refuses is named, waits for the end of t
     t.s.stop("test")
   })
 
-  it("busy: a message still refused when the talk ends is written to the chat", async () => {
+  it("busy: what is still refused when the talk ends reaches the owner, chat and push, as one message", async () => {
     const delivered: unknown[][] = []
     const t = await withResult({ deliver: (...a) => { delivered.push(a) } })
     t.refuse(results(t)[0].event_id, BUSY)
+    ;(t.s as any).q.sendCommentary("The door is next.", "d1")
+    t.refuse(t.qwen.sent.at(-1).event_id, BUSY)
     t.s.stop("test")
-    expect(delivered).toEqual([["coder", HOUSE, "chat"]])
+    // No "chat" or "push" limit: the daemon does both.
+    expect(delivered).toEqual([["coder", `${HOUSE}\n\nThe door is next.`]])
   })
 
   it("closed: never sent to that delegation again; the result goes once as a message (live-ca68d407)", async () => {

@@ -76,6 +76,9 @@ describe("send list (#1892 j)", () => {
       "notify/reach.ts": 1,
       "reminders/daemon.ts": 3,
       "requests/plan-sweep.ts": 1,
+      // what Qwen still refused when the talk ended (#3775): the daemon
+      // writes it to the agent's Hub chat and pushes it, so no flag here
+      "voice/live/session.ts": 1,
       "workflows/dispatcher.ts": 2, // approved message: as paused; reminder: false
       "workflows/nodes/follow-up.ts": 2, // person.message: true
     })
