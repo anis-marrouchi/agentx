@@ -65,8 +65,9 @@ export interface QwenLiveEvents {
   /** The voice passes a question or an instruction to the running work
    *  (Gemini Live's tell_run, #3565): what to tell the voice back. */
   toRun?: (message: string) => Promise<string>
-  /** A direct screen action (Gemini Live's screen tool, #3590): done on the
-   *  Mac with no run; what to tell the voice once it returned. */
+  /** A direct screen action (the screen tool: Gemini #3590, Qwen #3756): done
+   *  on the Mac with no run; what to tell the voice once it returned. Qwen is
+   *  offered the tool only when this is set. */
   screen?: (command: string) => Promise<string>
   /** Whether handed-over work still runs, the session's own hand-overs
    *  included (#3476): an empty task_news answer says so. */
@@ -87,6 +88,23 @@ export const LIVE_INSTRUCTIONS =
   "You are the voice of the user's AgentX assistant. Keep replies short and spoken. " +
   "Hand every real question or request over as a task at once: anything about their agents, work, files, issues, status or the web, anything to see or do on their screen, and anything you are not sure of. Never say you cannot see or act on the screen: the task does it. While a task runs, say only a few words that you are on it. " +
   "When a task's result arrives, tell it plainly; a result can come in parts, tell each new part without repeating. Never invent figures or status."
+
+/** Direct screen actions (#3756), after the talk's own instructions, which
+ *  say to hand every screen request over. */
+export const QWEN_SCREEN_RULE =
+  "There is one exception to handing screen requests over: for one short screen command (click a control by its name, type exact words, scroll, press a key, next tab, open or switch to an app, minimize or close the window), call the screen tool with the user's words instead, and hand nothing over for it. " +
+  "Say it is done only when the tool's answer says so. When the answer says it is no quick screen action, hand the request over as a task at once."
+
+/** The screen tool's answer for words that are no quick screen action. */
+export const QWEN_NOT_A_SCREEN_ACTION = "Not a quick screen action, and nothing was done: hand it over as a task now."
+
+const SCREEN_TOOL = {
+  type: "function", name: "screen",
+  description: "Do one quick screen action on the user's Mac at once: click a button, link or field by its name, type exact words where the cursor is, " +
+    "scroll, press a key (back, next tab, reload, arrows), open or switch to an app, minimize, close or maximize the window, copy, paste, undo. " +
+    "Its answer comes when it is done. One call per action. Anything else on the screen is a task to hand over.",
+  parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'click Submit', 'type hello world', 'scroll down'." } }, required: ["command"] },
+}
 
 const OPEN_MS = 10_000
 /** A message Qwen refused goes again after this long, this many times (#3597). */
@@ -126,6 +144,8 @@ export class QwenLive {
 
   /** What we sent for the voice to tell: Qwen lists it as the person's words (#3740). */
   private own: string[] = []
+  /** Tool calls taken: Live says to run each at most once per call_id. */
+  private calls = new Set<string>()
 
   constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
 
@@ -142,12 +162,13 @@ export class QwenLive {
         event_id: eventId(),
         session: {
           model: this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL,
-          instructions: this.cfg.instructions || LIVE_INSTRUCTIONS,
+          instructions: `${this.cfg.instructions || LIVE_INSTRUCTIONS}${this.on.screen ? `\n\n${QWEN_SCREEN_RULE}` : ""}`,
           ...(this.cfg.voice ? { voice: this.cfg.voice } : {}),
           turn_detection: { type: qwenTurnMode(this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL) },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
           delegation: { type: "client" },
+          ...(this.on.screen ? { tools: [SCREEN_TOOL] } : {}),
         },
       }))
       ws.onerror = () => fail(new QwenLiveError("Could not reach Qwen Live. Check the workspace and region.", "network"))
@@ -252,6 +273,10 @@ export class QwenLive {
       case "session.delegation.created":
         if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context, this.own) })
         break
+      case "session.event":
+        // The voice model's own events come wrapped; a call is whole once its item is done.
+        if (ev.event?.type === "response.output_item.done" && ev.event.item?.type === "function_call") this.call(ev.event.item)
+        break
       case "session.usage.updated":
         if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
         break
@@ -259,6 +284,18 @@ export class QwenLive {
         this.closedReason = String(ev.reason ?? "closed")
         break
     }
+  }
+
+  private call(item: any): void {
+    const callId = String(item.call_id ?? "")
+    if (!callId || this.calls.has(callId)) return
+    this.calls.add(callId)
+    // The voice tells the output by itself: nothing more to send.
+    const answer = (output: string) => { this.keepOwn(output); this.send({ type: "session.item.create", item: { type: "function_call_output", call_id: callId, output } }) }
+    const command = String(parse(item.arguments)?.command ?? "").trim()
+    if (item.name !== "screen" || !this.on.screen) { answer(QWEN_NOT_A_SCREEN_ACTION); return }
+    if (!command) { answer("Nothing was done: say the screen command."); return }
+    this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
   }
 
   private finish(fallback: string): void {

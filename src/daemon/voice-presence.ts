@@ -6,6 +6,7 @@
 import { execFile } from "child_process"
 import { promisify } from "util"
 import type { DaemonConfig } from "@/daemon/config"
+import { heldInput } from "@/daemon/held-input"
 import { askSeat, getSeatMode } from "@/decisions/seat"
 import {
   PRESENCE_MODE_SEAT, asksToBeShown, presenceModeQuestions, presenceModeState, toPresence,
@@ -217,13 +218,26 @@ export class PresenceHost {
     if (cmd.kind === "type" || cmd.kind === "click") {
       if (!this.deps.computer) return null
       const body = cmd.kind === "type" ? { agentId, action: "type", text: cmd.text } : { agentId, action: "click", target: cmd.target }
+      const stops = heldInput.stops
       const r = await this.deps.computer(agentId, body)
       const ms = Date.now() - t0
+      // The person stopped it: never handed on, or the agent would do it.
+      if (r.status !== 200 && heldInput.stops !== stops) {
+        this.log(`[presence] ${agentId} instant ${cmd.what} stopped after ${ms} ms`)
+        return { error: "stopped", ms }
+      }
       // Pressed, and nothing changed (#3612): said, never handed on to be
       // pressed a second time.
       if ((r.body as { effect?: unknown } | null)?.effect === "no change") {
         this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms changed nothing`)
         return { error: "it was clicked, but nothing changed on screen", ms }
+      }
+      // It may have happened (#3756): handed on, the agent would do it again.
+      // The reply can quote the field, so only that much is said and logged.
+      if (r.status !== 200 && (r.body as { effect?: unknown } | null)?.effect === "unknown") {
+        const [done, again] = cmd.kind === "type" ? ["typed", "type"] : ["clicked", "click"]
+        this.log(`[presence] ${agentId} instant ${cmd.what} not confirmed after ${ms} ms, not handed on`)
+        return { error: `it may already be ${done}, but that could not be confirmed. Do not ${again} it again: ask the person to look`, ms }
       }
       if (r.status !== 200) {
         this.log(`[presence] ${agentId} instant ${cmd.what} not done in ${ms} ms, left to the agent: ${String((r.body as { error?: unknown } | null)?.error ?? r.status).slice(0, 160)}`)

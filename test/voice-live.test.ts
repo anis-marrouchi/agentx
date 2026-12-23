@@ -4,10 +4,11 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
-import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
+import { QWEN_NOT_A_SCREEN_ACTION, QWEN_SCREEN_RULE, QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { FAILED_PREFIX, GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { Echoes } from "../src/voice/live/side-ear"
 import { instantCommand } from "../src/voice/instant"
+import { InstantQueue } from "../src/voice/instant-queue"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
@@ -70,7 +71,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"] } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -86,6 +87,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.instant ? { instant: opts.instant } : {}),
     ...(opts.held ? { held: opts.held } : {}),
+    ...(opts.instantQueue ? { instantQueue: opts.instantQueue } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
@@ -146,6 +148,21 @@ describe("held keys in a live talk (#3718)", () => {
     await t.s.start()
     t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
     expect(h.letGo[0]).toBe("stop said")
+    t.s.stop("close_requested")
+  })
+
+  it("#3756: stop drops the screen commands still waiting, with no agent task running", async () => {
+    const queue = new InstantQueue()
+    let hold!: () => void
+    void queue.run("click the name field", () => new Promise<void>((r) => { hold = r }))
+    const typed: string[] = []
+    const left = queue.run("type Sam Lee", async () => { typed.push("Sam Lee") })
+    const t = session({ instantQueue: queue })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "stop" })
+    hold()
+    expect(await left).toEqual({ dropped: true })
+    expect(typed).toEqual([])
     t.s.stop("close_requested")
   })
 
@@ -561,6 +578,225 @@ describe("a live talk", () => {
         expect(messages(t), ev.type).toEqual([])
         t.s.stop("test")
       }
+    })
+  })
+
+  describe("#3756: Qwen's screen tool does a click, typing or scroll with no agent run", () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const LOUD = Buffer.alloc(2048)
+    for (let i = 0; i < 1024; i++) LOUD.writeInt16LE(i % 2 ? 8000 : -8000, i * 2)
+    const talk = async (act: LiveSessionDeps["instant"] = async (w) => instantCommand(w[0]!) ? `Done: ${w[0]}.` : null, instantQueue?: InstantQueue) => {
+      let skew = 0
+      const asked: string[] = [], seen: string[] = []
+      const t = session({ now: () => Date.now() + skew, unsaidMs: 60_000, instantQueue, ask: async (_a, m) => { asked.push(m); return "Agent answer." }, instant: (w) => { seen.push(w[0]!); return act!(w) } })
+      await t.s.start()
+      return {
+        t, asked, seen,
+        /** The person speaks for a moment, then is quiet. */
+        speaks: () => { skew += 3_000; t.orb.say(LOUD, true); skew += 1_200 },
+        heard: (w: string) => t.qwen.emit({ type: "session.input_transcript.delta", delta: w }),
+        calls: (id: string, command: string, name = "screen") => t.qwen.emit({ type: "session.event", event: { type: "response.output_item.done", item: { type: "function_call", call_id: id, name, arguments: JSON.stringify({ command }) } } }),
+        hands: (id: string, summary: string, context?: unknown) => t.qwen.emit({ type: "session.delegation.created", delegation_id: id, summary, context }),
+        answer: (id: string) => t.qwen.sent.filter((e) => e.item?.type === "function_call_output" && e.item.call_id === id).map((e) => e.item.output),
+        messages: () => t.qwen.sent.filter((e) => e.item?.type === "message"),
+      }
+    }
+
+    it("is offered only when there is a Mac to act on", async () => {
+      const x = await talk(), plain = session()
+      await plain.s.start()
+      const [with_, without] = [x.t, plain].map((t) => t.qwen.sent.find((e) => e.type === "session.update").session)
+      expect(with_.tools).toMatchObject([{ type: "function", name: "screen" }])
+      expect(with_.instructions).toContain(QWEN_SCREEN_RULE)
+      expect(with_.delegation).toEqual({ type: "client" })
+      expect(without.tools).toBeUndefined()
+      expect(without.instructions).not.toContain(QWEN_SCREEN_RULE)
+      x.t.s.stop("test"); plain.s.stop("test")
+    })
+
+    it.each(["click Submit", "type hello world", "scroll down"])("%s: answered only once it is done, and never twice for one call", async (command) => {
+      let finish!: (said: string) => void
+      const x = await talk(() => new Promise((r) => { finish = r }))
+      x.speaks(); x.heard(command); x.calls("c1", command); x.calls("c1", command)
+      await wait(10)
+      expect(x.seen).toEqual([command])
+      expect(x.answer("c1")).toEqual([])
+      finish("It is done.")
+      await wait(10)
+      expect(x.answer("c1")).toEqual(["It is done."])
+      expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("acts once when the call comes before the words are heard", async () => {
+      const x = await talk()
+      x.speaks(); x.calls("c1", "click Submit"); x.heard("Click Submit.")
+      await wait(700)
+      expect(x.seen).toEqual(["click Submit"])
+      // And the next words are a request of their own.
+      x.speaks(); x.calls("c2", "click Cancel"); x.heard("Click Cancel.")
+      await wait(700)
+      expect(x.seen).toEqual(["click Submit", "click Cancel"])
+      expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("acts once when the words were already done, and the voice gets the result once", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Click Submit.")
+      await wait(400)
+      expect(x.seen).toEqual(["Click Submit."])
+      x.calls("c1", "click Submit")
+      await wait(1_200)
+      expect(x.seen).toHaveLength(1)
+      expect(x.answer("c1")).toEqual(["Done: Click Submit.."])
+      expect(x.messages()).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("does both actions of one sentence, and not a third time by a hand-over", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Click the name field, and then type Sam Lee.")
+      x.calls("c1", "click the name field"); await wait(10)
+      x.calls("c2", "type Sam Lee"); await wait(10)
+      x.hands("d1", "Type Sam Lee"); await wait(50)
+      expect(x.seen).toEqual(["click the name field", "type Sam Lee"])
+      expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("hands the rest of the sentence to the agent, with what was already done", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down, and then tell me what the page says.")
+      x.calls("c1", "scroll down"); await wait(10)
+      x.hands("d1", "Tell me what the page says"); await wait(50)
+      expect(x.seen[0]).toBe("scroll down")
+      expect(x.asked).toHaveLength(1)
+      expect(x.asked[0]).toContain('"scroll down" (Done: scroll down.)')
+      x.t.s.stop("test")
+    })
+
+    it("keeps the rest of a hand-over that repeats a long command already done", async () => {
+      for (const [did, all] of [
+        ["type hello world", "Type hello world, and then tell me what the page says"],
+        ["type hello world", "Type hello world, and then press Enter"],
+        ["click Save Changes", "Click Save Changes and open the monthly report"],
+      ]) {
+        const x = await talk()
+        x.speaks(); x.heard(`${all}.`)
+        x.calls("c1", did); await wait(10)
+        x.hands("d1", all); await wait(50)
+        expect(x.seen).toEqual([did])
+        expect(x.asked).toHaveLength(1)
+        expect(x.asked[0]).toContain(`"${did}" (Done: ${did}.)`)
+        x.t.s.stop("test")
+      }
+    })
+
+    it("does not do words again that were just handed over", async () => {
+      const x = await talk()
+      x.speaks(); x.hands("d1", "Click Submit"); await wait(10)
+      x.calls("c1", "click Submit"); await wait(10)
+      expect(x.seen).toEqual(["Click Submit"])
+      expect(x.answer("c1")).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("does a command once that was handed over after another screen call", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down, and then click Next.")
+      x.calls("c1", "scroll down"); await wait(10)
+      x.hands("d1", "Click Next"); await wait(10)
+      x.calls("c2", "click Next"); await wait(10)
+      expect(x.seen).toEqual(["scroll down", "Click Next"])
+      expect(x.asked).toEqual([])
+      expect(x.answer("c2")).toHaveLength(1)
+      x.t.s.stop("test")
+    })
+
+    it("does a command as often as the voice calls for it: \"next tab, twice\"", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Next tab, twice.")
+      x.calls("c1", "next tab"); x.calls("c2", "next tab"); await wait(10)
+      expect(x.seen).toEqual(["next tab", "next tab"])
+      expect([x.answer("c1"), x.answer("c2")]).toEqual([["Done: next tab."], ["Done: next tab."]])
+      x.t.s.stop("test")
+    })
+
+    it("a second call after the words were already done is one more", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down.")
+      await wait(700)
+      x.calls("c1", "scroll down"); await wait(10)
+      expect(x.seen).toHaveLength(1)
+      x.calls("c2", "scroll down"); await wait(10)
+      expect(x.seen).toHaveLength(2)
+      x.t.s.stop("test")
+    })
+
+    it.each(["spoken", "called"])("\"stop\" (%s) drops the command still waiting, with no agent task running", async (how) => {
+      const queue = new InstantQueue(), typed: string[] = []
+      let refuse!: () => void
+      const x = await talk(async (w) => {
+        const r = await queue.run(w[0]!, async () => {
+          if (w[0]!.startsWith("click")) await new Promise<void>((r) => { refuse = r })
+          else typed.push(w[0]!)
+          return "Could not click the name field: stopped"
+        })
+        return r.dropped ? `Cancelled: ${w[0]}.` : r.value
+      }, queue)
+      x.speaks(); x.heard("Click the name field, and then type Sam Lee.")
+      x.calls("c1", "click the name field"); x.calls("c2", "type Sam Lee"); await wait(10)
+      x.speaks()
+      if (how === "spoken") x.heard("Stop."); else x.calls("c3", "stop")
+      refuse(); await wait(30)
+      expect(typed).toEqual([])
+      expect(x.asked).toEqual([])
+      expect(x.t.logs.join("\n")).toContain("stop dropped 1 waiting screen command(s): type Sam Lee")
+      x.t.s.stop("test")
+    })
+
+    it("typing that could not be confirmed is not typed again by a hand-over", async () => {
+      const x = await talk(async () => 'Could not type "hello": it may already be typed.')
+      x.speaks(); x.heard("Type hello."); x.calls("c1", "type hello"); await wait(10)
+      x.hands("d1", "Type hello"); await wait(30)
+      expect(x.seen).toHaveLength(1)
+      expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("a much later task is not told of an old screen command", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Scroll down."); x.calls("c1", "scroll down"); await wait(10)
+      for (let i = 0; i < 9; i++) x.speaks()
+      x.heard("Tell me what the page says."); x.hands("d1", "Tell me what the page says"); await wait(50)
+      expect(x.asked).toHaveLength(1)
+      expect(x.asked[0]).not.toContain("scroll down")
+      x.t.s.stop("test")
+    })
+
+    it.each([["words that are no quick action", "fix the build", 0], ["an action the Mac did not do", "click Submit", 1], ["a risky button", "click Delete", 0]])("%s: says nothing was done, so the voice hands it over", async (_n, command, tries) => {
+      const x = await talk(async () => null)
+      x.speaks(); x.heard(command); x.calls("c1", command); await wait(10)
+      expect(x.seen).toHaveLength(tries)
+      expect(x.answer("c1")).toEqual([QWEN_NOT_A_SCREEN_ACTION])
+      x.calls("c2", command, "other_tool")
+      expect(x.answer("c2")).toEqual([QWEN_NOT_A_SCREEN_ACTION])
+      x.t.s.stop("test")
+    })
+
+    it("sends Qwen no picture, whatever the screen feed offers", async () => {
+      let qwen!: FakeQwen, started = 0
+      const s = new LiveSession(new FakeOrb(), {
+        qwen: QCFG, agent: "coder", usage: usage(), log: () => {}, ask: async () => "x", instant: async () => "Done.",
+        screenFeed: (send) => ({ start() { started++; send(Buffer.from("jpeg")) }, stop() {} }),
+        ws: (u, h) => (qwen = new FakeQwen(u, h)),
+      })
+      await s.start()
+      await wait(20)
+      expect(started).toBe(0)
+      expect(JSON.stringify(qwen.sent)).not.toMatch(/input_image|video|anBlZw/)
+      s.stop("test")
     })
   })
 
