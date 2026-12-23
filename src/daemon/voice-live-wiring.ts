@@ -567,13 +567,52 @@ export function claudeVoiceRuns(o: {
   }
 }
 
-/** A 24 kHz PCM speaker for Gemini Live's missed-cue fallback (#3779):
- *  uses the configured TTS job when available, else the local system voice. */
+/** How long Gemini's speech model may take to its first sound before another
+ *  voice tells the answer (#3783). */
+const SAME_VOICE_WAIT_MS = 4_000
+
+/** A 24 kHz PCM speaker for Gemini Live's missed-cue fallback (#3779). It
+ *  speaks in the talk's own Gemini voice, so it does not sound like a second
+ *  agent (#3783). Should that fail before any sound, the configured TTS job
+ *  tells it when available, else the local system voice. */
 export function fallbackSpeaker(
   cfg: DaemonConfig,
   agent: string,
   keyOf: KeyOf = (id) => providerKey(cfg.voice, id),
+  log?: (line: string) => void,
 ): LiveSessionDeps["speakFallback"] {
+  const other = otherFallbackVoice(cfg, agent, keyOf)
+  const live = liveJob(cfg.voice)
+  const key = live.provider === "gemini" ? keyOf("gemini") : null
+  const same = key ? voiceProvider("gemini")?.pcmSpeaker?.({ key }, "", { id: live.voice ?? "" }) : undefined
+  if (!same) return other
+  return async (text, onPcm, signal) => {
+    if (signal?.aborted) return
+    const ac = new AbortController()
+    const stop = () => ac.abort()
+    signal?.addEventListener("abort", stop, { once: true })
+    const wait = setTimeout(stop, SAME_VOICE_WAIT_MS)
+    let spoke = false
+    try {
+      await same(text, ac.signal, (pcm) => {
+        if (ac.signal.aborted) return
+        spoke = true
+        clearTimeout(wait)
+        onPcm(pcm)
+      })
+    } catch (e: any) {
+      // Half told in one voice is not told again in another.
+      if (signal?.aborted || spoke || !other) throw e
+      log?.(`[voice-live] Gemini's own voice could not tell the answer, another voice does: ${e?.message ?? e}`)
+      await other(text, onPcm, signal)
+    } finally {
+      clearTimeout(wait)
+      signal?.removeEventListener("abort", stop)
+    }
+  }
+}
+
+function otherFallbackVoice(cfg: DaemonConfig, agent: string, keyOf: KeyOf): LiveSessionDeps["speakFallback"] {
   const tts = liveTtsJob(cfg.voice)
   const preferred = voiceProvider(tts.provider)
   const usePreferred = preferred?.pcmSpeaker && (!preferred.keyEnv || keyOf(preferred.id))

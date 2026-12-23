@@ -6202,7 +6202,7 @@ export class AgentXDaemon {
           screenContext: () => macScreenContext({ excluded: this.config.voice?.excludedApps }),
         } : {}),
         // Short spoken fallback when Gemini ignores a task_news cue (#3779).
-        speakFallback: (agent) => fallbackSpeaker(this.config, agent),
+        speakFallback: (agent) => fallbackSpeaker(this.config, agent, undefined, (line) => this.log(line)),
         held: heldInput,
         onTalkEnd: (startedAt) => this.clearMarksSince(startedAt),
         // "Scroll down" in a live talk is pressed at once, as on the

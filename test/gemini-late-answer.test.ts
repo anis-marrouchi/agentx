@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { CUE_FALLBACK_MS, cueRest, GEMINI_LIVE_DUPLEX_MODEL, GeminiLive, newsText } from "../src/voice/live/gemini-live"
+import { CUE_FALLBACK_MS, cueRest, GEMINI_LIVE_DUPLEX_MODEL, GeminiLive, newsText, TOLD_DIRECT } from "../src/voice/live/gemini-live"
 import { NEWS_CUE } from "../src/voice/live/news-cue"
 import { ALREADY_RUNNING, formatScreenContext, LiveSession, staleWorking, STOPPED_RESULT, type OrbSocket } from "../src/voice/live/session"
 import { isPrivateBrowserWindow, macScreenContext, PRIVATE_WINDOW_MARKER, safeTabUrl } from "../src/computer-use/screen-context"
@@ -394,7 +394,8 @@ describe("Gemini Live: newest result first, missed-cue fallback, no stale 'still
     // If Gemini later calls task_news, nothing old is repeated.
     calls("n-late", "task_news")
     await vi.advanceTimersByTimeAsync(12_500)
-    expect(made.results("n-late")).toEqual(["Nothing new yet."])
+    // Nothing to tell, only that the answer was already spoken (#3783).
+    expect(made.results("n-late")).toEqual([`${TOLD_DIRECT}Closed the Todo App window at 127.0.0.1:3000.\nNothing new yet.`])
     s.stop("close_requested")
   })
 
@@ -696,6 +697,135 @@ describe("Gemini Live: newest result first, missed-cue fallback, no stale 'still
     expect(orb.audio.at(-1)!.equals(replyPcm)).toBe(true)
 
     s.stop("close_requested")
+  })
+
+  describe("one voice at a time (#3783)", () => {
+    const MS = 48 // bytes of 24 kHz PCM16 per ms
+    const GEMINI = 7, FALLBACK = 1
+    const from = (orb: FakeOrb, who: number) => orb.audio.filter((b) => b[0] === who).length
+
+    /** A talk whose fallback has just sent `playsMs` of speech at once, so it
+     *  is still playing though nothing more is being sent. */
+    async function speaking(playsMs: number, speak?: (onPcm: (pcm: Buffer) => void) => Promise<void>) {
+      const orb = new FakeOrb()
+      const logs: string[] = []
+      const finish: Array<(v: string) => void> = []
+      const spoken: string[] = []
+      let news!: (line: string) => void
+      let made!: FakeGemini
+      const s = new LiveSession(orb, {
+        agent: "pm", gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL },
+        ask: () => new Promise<string>((r) => { finish.push(r) }),
+        usage: { record: () => {} } as any, log: (l) => logs.push(l), ws: () => (made = new FakeGemini()),
+        otherRuns: (hear) => { news = hear; return () => {} },
+        speakFallback: async (text, onPcm) => {
+          spoken.push(text)
+          if (speak) return speak(onPcm)
+          onPcm(Buffer.alloc(playsMs * MS, FALLBACK))
+        },
+      })
+      expect(await s.start()).toBe(true)
+      const says = (source: "user" | "model", text: string) =>
+        made.emit({ event_type: "output.transcript.delta", source, transcription_type: "final", text })
+      const audio = () => made.emit({ event_type: "output.audio.append", data: Buffer.alloc(100 * MS, GEMINI).toString("base64") })
+      const flushes = () => orb.events.filter((e) => e.type === "flush").length
+      says("user", "Close that todo window please.")
+      audio()
+      await vi.advanceTimersByTimeAsync(400)
+      finish[0]!("Todo window closed.")
+      for (let i = 0; i < 200 && !spoken.length; i++) await vi.advanceTimersByTimeAsync(100)
+      expect(spoken).toEqual(["Todo window closed."])
+      return { s, orb, made, logs, news, says, audio, flushes }
+    }
+
+    it("a long answer sent faster than it plays keeps Gemini silent until it has played out", async () => {
+      const t = await speaking(10_000)
+      const gemini = from(t.orb, GEMINI), flushes = t.flushes()
+      // Gemini goes on all the while, as in live-03b3ee52, and past the end.
+      for (let i = 0; i < 27; i++) {
+        t.says("model", i % 5 ? "and the board looks good. " : "Still working on that move. ")
+        t.audio()
+        await vi.advanceTimersByTimeAsync(400)
+      }
+      expect(from(t.orb, GEMINI)).toBe(gemini)
+      expect(t.flushes()).toBe(flushes) // the fallback itself was not cut
+      // Its next line, after a pause, is heard.
+      await vi.advanceTimersByTimeAsync(1_000)
+      t.says("model", "What should I do next?")
+      t.audio()
+      expect(from(t.orb, GEMINI)).toBe(gemini + 1)
+      t.s.stop("close_requested")
+      // Words nobody heard are not in the record.
+      expect(t.logs.join("\n")).not.toContain("the board looks good")
+      expect(t.logs.join("\n")).toContain("What should I do next?")
+    })
+
+    it("a stale \"still working\" after the fallback is not heard, and a real line after it is", async () => {
+      const t = await speaking(1_000)
+      await vi.advanceTimersByTimeAsync(3_000)
+      const gemini = from(t.orb, GEMINI)
+      t.says("model", "Still working on that window")
+      t.audio()
+      t.says("model", " for you.")
+      t.audio()
+      expect(from(t.orb, GEMINI)).toBe(gemini)
+      await vi.advanceTimersByTimeAsync(1_000)
+      t.says("model", "Anything else?")
+      t.audio()
+      expect(from(t.orb, GEMINI)).toBe(gemini + 1)
+      t.s.stop("close_requested")
+    })
+
+    it("Gemini gets no new answer to speak while it is silenced, and gets it right after", async () => {
+      const t = await speaking(5_000)
+      t.made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+      await vi.advanceTimersByTimeAsync(500)
+      t.news("Notes is open.")
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(t.made.results("n2")).toEqual([])
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(t.made.results("n2").join()).toContain("Notes is open.")
+      t.s.stop("close_requested")
+    })
+
+    it("tells Gemini on its next task_news call that the answer was already spoken", async () => {
+      const t = await speaking(1_000)
+      await vi.advanceTimersByTimeAsync(1_500)
+      t.made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(t.made.results("n1").join()).toContain("already heard this answer")
+      expect(t.made.results("n1").join()).toContain("Todo window closed.")
+      t.made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(t.made.results("n2")).toEqual(["Nothing new yet."])
+      t.s.stop("close_requested")
+    })
+
+    for (const [how, type, text] of [["\"Stop\"", "final", "Stop."], ["speaking over it", "interim", "Wait"]] as const) {
+      it(`${how} silences the fallback once sent but still playing, and lets Gemini answer`, async () => {
+        const t = await speaking(10_000)
+        await vi.advanceTimersByTimeAsync(2_000)
+        const gemini = from(t.orb, GEMINI), flushes = t.flushes()
+        t.made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: type, text })
+        expect(t.flushes()).toBeGreaterThan(flushes)
+        t.audio()
+        expect(from(t.orb, GEMINI)).toBe(gemini + 1)
+        t.s.stop("close_requested")
+      })
+    }
+
+    it("a fallback that fails, or never makes a sound, does not leave Gemini silenced", async () => {
+      for (const speak of [() => Promise.reject(new Error("no voice")), () => new Promise<void>(() => {})]) {
+        const t = await speaking(0, speak)
+        await vi.advanceTimersByTimeAsync(11_000)
+        const gemini = from(t.orb, GEMINI)
+        t.says("model", "Anything else?")
+        t.audio()
+        expect(from(t.orb, GEMINI)).toBe(gemini + 1)
+        expect(t.logs.join("\n")).toContain("missed-cue fallback speech failed")
+        t.s.stop("close_requested")
+      }
+    })
   })
 
   it("newsText preserves order for taskless commentary and puts newest first for distinct tasks", () => {
