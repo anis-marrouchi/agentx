@@ -199,15 +199,6 @@ const NO_ADAPTER_CHANNELS: ReadonlySet<string> = new Set([
  *  Lives in the cacheable system-prompt prefix. */
 const CODE_FIRST_INSTRUCTION = "[Operating principle]\nAlways investigate the codebase before relying on issue history or comments. The code is the source of truth — start by reading relevant files (CLAUDE.md, then code), and consult conversation context only to clarify intent. Issue threads may contain wrong hypotheses; verify against the source."
 
-/** Claude Code only (Codex has no Edit tool). Without it, about a third of
- *  runs of a six-file bug fix edited with a multi-line `sed`, left a
- *  duplicate line and spent one to three more model calls repairing it.
- *  With it, 0 of 20 runs needed an extra call against 7 of 20, and mean
- *  tokens fell 13 percent; output tokens rise, since an edit spells out
- *  the old and new text, so cost rose about 4 percent (#455,
- *  bench/results/jev-and-edit-followups.md). */
-export const EDIT_TOOL_INSTRUCTION = "Change files with the Edit tool, one exact replacement per edit, not with sed, awk or a shell rewrite: a pattern that misses or matches twice leaves the file broken and costs another round. Several edits can go in one turn, and the tests can run in that same turn."
-
 /** Claude Code only (the tier it was measured on). Without it, an agent
  *  asked for six pull requests loops over them one by one inside one Bash
  *  call. With it the same job took about half the time, and jobs whose
@@ -216,7 +207,7 @@ export const EDIT_TOOL_INSTRUCTION = "Change files with the Edit tool, one exact
 export const PARALLEL_LOOKUPS_INSTRUCTION = "When several lookups or checks do not depend on each other, run them at the same time, also inside one Bash call: start each with &, write each result to its own file, then wait and read them in order. Do not loop over slow network calls one by one. Check each result for failure. Keep steps in order when they change something or may need an earlier result; if you are not sure, read them first or run them in order."
 
 export function codingInstructions(tier: string): string {
-  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${EDIT_TOOL_INSTRUCTION}\n${PARALLEL_LOOKUPS_INSTRUCTION}`
+  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${PARALLEL_LOOKUPS_INSTRUCTION}`
   if (tier === "codex-cli") return CODE_FIRST_INSTRUCTION
   return ""
 }
