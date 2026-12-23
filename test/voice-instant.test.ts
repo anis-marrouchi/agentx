@@ -372,6 +372,24 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(done).toEqual([])
   })
 
+  it("closes a panel that is still being drawn, and keeps the later of two (#3765)", async () => {
+    const { PanelHost } = await import("../src/computer-use/panel")
+    const drawn: Array<() => void> = []
+    let cleared = 0
+    const panel = new PanelHost(() => ({ alive: true, runs: 1, draw: () => new Promise((r) => drawn.push(() => r({ ids: ["p"] }))), clear() { cleared++ }, share() {}, close() {} }) as any)
+    const text = (t: string) => panel.show({ text: t, size: "M", at: "bottom", seconds: 0 })
+    const first = text("one")
+    expect(panel.close()).toBe(true)
+    expect(cleared).toBe(1)
+    drawn[0]()
+    await first
+    expect(panel.up).toBeNull()
+    const both = [text("two"), text("three")]
+    drawn[2](); drawn[1]()
+    await Promise.all(both)
+    expect(panel.up?.text).toBe("three")
+  })
+
   it("does nothing when the app in front is unknown", async () => {
     const on = await host(true, null)
     for (const cmd of [

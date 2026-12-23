@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { CaptionSession, captionText, captionTiming, CAPTION_MAX, type CaptionDeps, type CaptionSpeech } from "../src/voice/live/caption"
 import { waitsForFullPause } from "../src/voice/live/caption-pause"
 import { LiveTeach, type ScreenView, type TeachDeps } from "../src/voice/live-teach"
+import { bubbleText, END_HINT } from "../src/voice/live-teach-plan"
 import { Channel, type LineModel } from "../src/voice/talk-model"
 import type { Presence } from "../src/voice/presence"
 import type { OrbSocket } from "../src/voice/live/session"
@@ -53,13 +54,13 @@ class Plans implements LineModel {
 
 /** A real act loop on a fake screen with one Send button. */
 function realLesson(acted: string[], label = "Send", reply = "TARGET: 1\nACTION: click\nSAY: Pressing it.") {
-  return (_agent: string, goal: string, speech: CaptionSpeech) => {
+  return (_agent: string, goal: string, speech: CaptionSpeech, bubble: (text: string) => void) => {
     const view: ScreenView = {
       app: "Mail", window: "Draft",
       candidates: [{ id: 1, role: "AXButton", label }],
       rectOf: () => ({ x: 1, y: 2, width: 30, height: 10 }),
     }
-    const presence: Presence = { moveTo() {}, say() {}, clear() {}, park() {}, close() {} }
+    const presence: Presence = { moveTo() {}, say: bubble, clear() {}, park() {}, close() {} }
     const deps: TeachDeps = {
       readScreen: async () => view, presence, model: new Plans([reply]), speech: speech as TeachDeps["speech"],
       act: async (s) => { acted.push(s.action); return { error: null } },
@@ -91,10 +92,11 @@ function session(over: Partial<CaptionDeps> = {}) {
 }
 
 describe("caption mode (#3668)", () => {
-  it("panel text: the words heard, then the line, within the panel's limit", () => {
-    expect(captionText("open mail", "Opening it.")).toBe("“open mail”\nOpening it.")
-    expect(captionText("", "Done.")).toBe("Done.")
-    expect(captionText("x".repeat(300), "y").length).toBe(CAPTION_MAX)
+  it("panel text: the line alone, within the panel's limit; a long question keeps its end", () => {
+    expect(captionText(" Done. ")).toBe("Done.")
+    const long = captionText(`“${"x".repeat(300)}” would send. Yes?\n${END_HINT}`)
+    expect(long.length).toBe(CAPTION_MAX)
+    expect(long.endsWith(`would send. Yes?\n${END_HINT}`)).toBe(true)
   })
 
   it("one timing line, from the end of speech", () => {
@@ -132,21 +134,49 @@ describe("caption mode (#3668)", () => {
     const lessons: string[] = []
     const { s, shown, logs } = session({
       instant: async (_a, words) => (words[0] === "scroll down" ? { what: "scroll down", error: null } : null),
-      lesson: (a, g, sp) => { lessons.push(g); return realLesson([])(a, g, sp) },
+      lesson: (a, g, sp, b) => { lessons.push(g); return realLesson([])(a, g, sp, b) },
     })
     await s.handle("scroll down", 1_000, 300)
     expect(lessons).toEqual([])
-    expect(shown.at(-1)).toBe("“scroll down”\nDone: scroll down")
+    expect(shown).toEqual(["Done: scroll down"])
     expect(logs.some((l) => /instant "scroll down": heard 300 ms, first action \d+ ms, done \d+ ms \(done\)/.test(l))).toBe(true)
   })
 
-  it("other words go straight to the act loop; its lines are shown, never spoken, and one timing line is logged", async () => {
+  it("a command that failed says so on the panel, and fades by itself", async () => {
+    const shown: unknown[][] = []
+    const { s } = session({ instant: async () => ({ what: "scroll down", error: "no window" }), show: (...a) => { shown.push(a) } })
+    await s.handle("scroll down", 1_000, 300)
+    expect(shown).toEqual([["Could not scroll down: no window", false]])
+  })
+
+  it("a loop that broke says so; one that stops short says why; both fade by themselves", async () => {
+    const shown: unknown[][] = []
+    const lesson = (agent: string, goal: string, sp: CaptionSpeech, b: (t: string) => void) => {
+      const l = realLesson([])(agent, goal, sp, b)
+      ;(l as any).deps.readScreen = async () => { throw new Error("the screen could not be read") }
+      return l
+    }
+    const { s, logs } = session({ lesson, show: (...a) => { shown.push(a) } })
+    await s.handle("open the draft", 1_000, 400)
+    await until(() => logs.some((l) => l.includes(' act "open the draft"')))
+    expect(shown.at(-1)).toEqual(["Could not finish: the screen could not be read", false])
+
+    const refused = session({ lesson: realLesson([], "Open", "TARGET: none\nACTION: key\nTEXT: cmd+w\nSAY: Closing it."), show: (...a) => { shown.push(a) } })
+    await refused.s.handle("open the draft", 1_000, 400)
+    await until(() => refused.logs.some((l) => l.includes(' act "open the draft"')))
+    expect(shown.at(-1)).toEqual(["That would close a tab or window you didn't ask to close, so I'll stop here.", false])
+  })
+
+  it("other words go straight to the act loop; the panel has its bubble's text, never the spoken line, and one timing line is logged", async () => {
     const acted: string[] = []
     const { s, orb, shown, logs } = session({ lesson: realLesson(acted, "Open") })
     await s.handle("open the draft", 1_000, 400)
     await until(() => logs.some((l) => l.includes(' act "open the draft"')))
     expect(acted).toEqual(["click"])
-    expect(shown).toContain("“open the draft”\nPressing it.")
+    expect(shown).toContain(bubbleText("Open", "open the draft"))
+    expect(shown.join("\n")).not.toMatch(/Pressing it|“open the draft”/)
+    // The instruction goes with the work, as the bubble does.
+    expect(shown.at(-1)).toBe("")
     expect(orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
     expect(orb.out.every((o) => !o.includes("audio"))).toBe(true)
     const line = logs.find((l) => l.includes(' act "open the draft"'))!
@@ -155,11 +185,14 @@ describe("caption mode (#3668)", () => {
 
   it("Send still waits for a yes: the question is on the panel and the next words answer it", async () => {
     const pressed: string[] = []
-    const { s, shown, logs } = session({ lesson: realLesson(pressed) })
+    const stays: Array<[string, boolean]> = []
+    const { s, shown, logs } = session({ lesson: realLesson(pressed), show: (t, stay) => { shown.push(t); stays.push([t, stay]) } })
     await s.handle("send the draft", 1_000, 400)
     await until(() => shown.some((l) => l.includes("Yes?")))
     await sleep(20)
     expect(pressed).toEqual([])
+    // It stays up for as long as it waits, longer than a panel's 30 s.
+    expect(stays.at(-1)).toEqual([`“Send” would send. Yes?\n${END_HINT}`, true])
     await s.handle("yes", 2_000, 300)
     await until(() => pressed.length > 0)
     expect(pressed).toEqual(["click"])
@@ -178,10 +211,20 @@ describe("caption mode (#3668)", () => {
 
   it("stop with nothing running starts nothing", async () => {
     const lessons: string[] = []
-    const { s, shown } = session({ lesson: (a, g, sp) => { lessons.push(g); return realLesson([])(a, g, sp) } })
+    const { s, shown } = session({ lesson: (a, g, sp, b) => { lessons.push(g); return realLesson([])(a, g, sp, b) } })
     await s.handle("stop", 1_000, 300)
     expect(lessons).toEqual([])
-    expect(shown.at(-1)).toBe("“stop”\nNothing is running.")
+    expect(shown).toEqual(["Nothing is running."])
+  })
+
+  it("stop, or the end of the talk, takes the instruction off the panel", async () => {
+    for (const end of [(s: CaptionSession) => s.handle("stop", 2_000, 300), (s: CaptionSession) => s.stop("close_requested")]) {
+      const { s, shown } = session()
+      await s.handle("send the draft", 1_000, 400)
+      await until(() => shown.some((l) => l.includes("Yes?")))
+      await end(s)
+      expect(shown.at(-1)).toBe("")
+    }
   })
 
   it("speech from the orb is written down and handled; a panel that fails is logged, not thrown", async () => {
@@ -208,7 +251,7 @@ describe("caption mode acts on a short pause (#3668)", () => {
     let asked = 0
     const r = session({
       transcribe: async () => { const w = said[Math.min(asked++, said.length - 1)]; if (w instanceof Error) throw w; return w },
-      lesson: (a, g, sp) => { goals.push(g); return realLesson(r.acted, "Open")(a, g, sp) },
+      lesson: (a, g, sp, b) => { goals.push(g); return realLesson(r.acted, "Open")(a, g, sp, b) },
       ...over,
     })
     const quiet = async (ms: number) => { r.orb.mic(pcm(ms, 0.001)); await sleep(15) }

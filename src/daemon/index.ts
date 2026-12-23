@@ -6123,11 +6123,12 @@ export class AgentXDaemon {
         }),
         // Caption mode (#3668): speech to the act loop, its lines on the panel.
         caption: {
-          lesson: (agent, goal, speech) => this.voiceTalk.captionLesson(agent, goal, speech),
+          lesson: (agent, goal, speech, bubble) => this.voiceTalk.captionLesson(agent, goal, speech, bubble),
           warm: (agent) => this.voiceTalk.warmLesson(agent),
-          show: async (text) => {
+          show: async (text, stays) => {
+            if (!text) { this.panel.close(); return }
             const up = this.panel.up
-            const r = await this.panel.show({ text, size: up?.size ?? "M", at: up?.at ?? "bottom", seconds: PANEL_SECONDS })
+            const r = await this.panel.show({ text, size: up?.size ?? "M", at: up?.at ?? "bottom", seconds: stays ? 0 : PANEL_SECONDS })
             if (r.error) throw new Error(r.error)
           },
         },
