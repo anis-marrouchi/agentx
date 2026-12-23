@@ -166,6 +166,14 @@ const OPEN = /^(open|launch|start|go to|switch to|bring up|focus(?: on)?|ouvre|p
 /** Apps named in Arabic script, by their usual spoken names. */
 const APP_ALIASES: Record<string, string> = { "سفاري": "Safari", "كروم": "Google Chrome", "الرسائل": "Messages", "ميساجات": "Messages", "الملاحظات": "Notes", "الخرائط": "Maps", "الحاسبة": "Calculator", "التقويم": "Calendar", "البريد": "Mail", "واتساب": "WhatsApp", "فايندر": "Finder", "الإعدادات": "System Settings" }
 
+/** Exact installed app name (any case, on-disk spelling returned), or null. */
+function exactApp(name: string, installed: readonly string[]): string | null {
+  const n = (APP_ALIASES[name] ?? name).trim()
+  if (!n || /[/\\]|\.\./.test(n)) return null
+  const low = n.toLowerCase()
+  return installed.find((a) => a.toLowerCase() === low) ?? null
+}
+
 /** Resolve a spoken app name (or Arabic alias) against the installed apps
  *  via `resolveApp` (#3778), rejecting path fragments. */
 export function resolveNamedApp(name: string, installed?: readonly string[]): { app: string } | { near: string[] } {
@@ -175,13 +183,10 @@ export function resolveNamedApp(name: string, installed?: readonly string[]): { 
   return resolveApp(n, list)
 }
 
-/** The installed app with this name (exact on-disk casing via `resolveApp`),
- *  or null when not uniquely matched (#3778). Exported for tests. */
+/** The installed app with this exact name (any case, on-disk spelling returned),
+ *  or null. Exported for tests. */
 export function findApp(name: string, dirs?: string[]): string | null {
-  const n = (APP_ALIASES[name] ?? name).trim()
-  if (!n || /[/\\]|\.\./.test(n)) return null
-  const found = resolveApp(n, macInstalledApps(dirs))
-  return "app" in found ? found.app : null
+  return exactApp(name, macInstalledApps(dirs))
 }
 
 /** "Type …" / "écris …" / "اكتب …": the rest is typed as said, so it is
@@ -311,6 +316,12 @@ function lookupApp(name: string, app: ((name: string) => string | null) | readon
   return hit ? { app: hit } : { near: [] }
 }
 
+/** Exact-name lookup for open / go to / start: partial names stay with the agent. */
+function lookupExactApp(name: string, app: ((name: string) => string | null) | readonly string[]): string | null {
+  if (Array.isArray(app)) return exactApp(name, app)
+  return (app as (name: string) => string | null)(name)
+}
+
 function oneCommand(text: string, app: ((name: string) => string | null) | readonly string[], small: boolean): InstantCommand | null {
   const said = clean(text)
   // These are whole phrases, so their length needs no limit ("do a zoom in to the current page").
@@ -363,8 +374,8 @@ function oneCommand(text: string, app: ((name: string) => string | null) | reado
   if (o) {
     const target = o[2].replace(/^(the|l'|le|la|تطبيق|برنامج)\s*/u, "").replace(/\s+(app|application)$/u, "").trim()
     if (looksLikeAddress(target)) return { kind: "open", target, what: `open ${target}` }
-    const found = lookupApp(target, app)
-    if ("app" in found) return { kind: "app", name: found.app, what: `open ${found.app}` }
+    const name = lookupExactApp(target, app)
+    if (name) return { kind: "app", name, what: `open ${name}` }
   }
   const c = CLICK.exec(said)
   if (c && c[1] && !NOT_TARGET.test(c[1])) return { kind: "click", target: c[1], what: `click ${c[1]}` }

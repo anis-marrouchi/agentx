@@ -181,11 +181,24 @@ describe("instantCommand (#3382)", () => {
       expect(findApp("safari", [dir])).toBe("Safari")
       expect(findApp("Notes", [dir])).toBe("Notes")
       expect(findApp("واتساب", [dir])).toBe("WhatsApp")
-      expect(findApp("photoshop", [dir])).toBe("Adobe Photoshop 2025")
+      expect(findApp("adobe photoshop 2025", [dir])).toBe("Adobe Photoshop 2025")
+      expect(findApp("photoshop", [dir])).toBeNull()
       expect(findApp("chrome", [dir])).toBeNull()
       expect(findApp("../Safari", [dir])).toBeNull()
       expect(findApp("Excel", [dir])).toBeNull()
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("#3778: open / go to / start requires the exact app name (any case, on-disk spelling); partial names go to the agent", () => {
+    const installed = ["AgentX", "WhatsApp", "Font Book", "Time Machine", "Activity Monitor", "Google Chrome"]
+    expect(instantCommand("go to the book", installed)).toBeNull()
+    expect(instantCommand("open the time", installed)).toBeNull()
+    expect(instantCommand("open the monitor", installed)).toBeNull()
+    expect(instantCommand("start chrome", installed)).toBeNull()
+    expect(instantCommand("open agentx", installed)).toMatchObject({ kind: "app", name: "AgentX", what: "open AgentX" })
+    expect(instantCommand("start whatsapp", installed)).toMatchObject({ kind: "app", name: "WhatsApp", what: "open WhatsApp" })
+    expect(instantCommand("go to font book", installed)).toMatchObject({ kind: "app", name: "Font Book", what: "open Font Book" })
+    expect(instantCommand("open time machine", installed)).toMatchObject({ kind: "app", name: "Time Machine", what: "open Time Machine" })
   })
 
   it("#3778: named window commands (minimize, close, maximize, full screen) resolve case and keep ambiguous names for asking", () => {
