@@ -176,6 +176,13 @@ const shots = [
   // #2101 T1: the one Task page per request (#page=task since T3, owner only).
   { name: "hub-task/task", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]" },
   { name: "hub-task/task-phone", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]", phone: true },
+  // The two folds under Settings › Voice › Talking with the orb (#3802).
+  { name: "voice/settings-talk-more-light", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-more]", steps: [{ click: "[data-disclosure=talk-more] > button" }, { wait: "[data-disclosure=talk-more][data-state=open]" }], clipTo: "[data-disclosure=talk-more]", tall: 1800 },
+  { name: "voice/settings-talk-more-dark", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-more]", steps: [{ click: "[data-disclosure=talk-more] > button" }, { wait: "[data-disclosure=talk-more][data-state=open]" }], clipTo: "[data-disclosure=talk-more]", dark: true, tall: 1800 },
+  { name: "voice/settings-talk-more-phone", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-more]", steps: [{ click: "[data-disclosure=talk-more] > button" }, { wait: "[data-disclosure=talk-more][data-state=open]" }], clipTo: "[data-disclosure=talk-more]", phone: true, tall: 1800 },
+  { name: "voice/settings-talk-answers-light", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-answers]", steps: [{ click: "[data-disclosure=talk-answers] > button" }, { wait: "[data-disclosure=talk-answers][data-state=open]" }], clipTo: "[data-disclosure=talk-answers]", tall: 1800 },
+  { name: "voice/settings-talk-answers-dark", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-answers]", steps: [{ click: "[data-disclosure=talk-answers] > button" }, { wait: "[data-disclosure=talk-answers][data-state=open]" }], clipTo: "[data-disclosure=talk-answers]", dark: true, tall: 1800 },
+  { name: "voice/settings-talk-answers-phone", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-answers]", steps: [{ click: "[data-disclosure=talk-answers] > button" }, { wait: "[data-disclosure=talk-answers][data-state=open]" }], clipTo: "[data-disclosure=talk-answers]", phone: true, tall: 1800 },
   { name: "hub-task/task-confirm", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=task-actions]", steps: [{ clickText: "Done" }, { wait: "[data-slot=task-actions] [role=alertdialog]" }], clipTo: "[data-slot=task-actions]" },
 ]
 
@@ -247,9 +254,10 @@ try {
   for (const shot of selected) {
     await cdp("Network.setExtraHTTPHeaders", { headers: dashToken && !shot.name.startsWith("wall/portfolio") ? { Authorization: "Bearer " + dashToken } : {} })
     // A phone-sized page for the shots that say so; the desktop size after.
+    // `tall`: a taller window, for a page that scrolls inside its own frame.
     await cdp("Emulation.setDeviceMetricsOverride", shot.phone
-      ? { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }
-      : { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
+      ? { width: 390, height: shot.tall || 844, deviceScaleFactor: 3, mobile: true }
+      : { width: 1440, height: shot.tall || 900, deviceScaleFactor: 2, mobile: false })
     // Dark for the shots that say so (#1355); light after.
     await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: shot.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }] })
     // A hash-only move keeps the page, and with it the last shot's theme.

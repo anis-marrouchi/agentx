@@ -1670,9 +1670,9 @@ It gives two times. **Mic to action** runs from the last loud sound the micropho
 
 On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web page, minimizing a window) runs once the microphone has been quiet for 0.3 seconds, and never later than half a second after the words came. Typing, clicking and closing a window wait for a full second of quiet, because the next word could change them. If the microphone sent nothing, the half second stays.
 
-These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#voice-providers-for-each-job): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
+These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#live-talk-settings): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
 
-To let your Mac read short commands said in your own words, there is a trial setting, [`voice.live.appleModel`](./settings.md#voice-providers-for-each-job), off by default. The daemon log then says `[apple-model] ready in … ms` when a talk opens, and `[apple-model] picked "scroll down" in … ms` for each command it read. If it says `not used`, the talk goes on without it.
+To let your Mac read short commands said in your own words, there is a trial setting, [`voice.live.appleModel`](./settings.md#live-talk-settings), off by default. The daemon log then says `[apple-model] ready in … ms` when a talk opens, and `[apple-model] picked "scroll down" in … ms` for each command it read. If it says `not used`, the talk goes on without it.
 
 **When a command ran too early.** If you start speaking again within 1.5 seconds of a command that ran on a short pause, the log writes one line, so you can see whether the pause is too short:
 
@@ -1935,7 +1935,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **`A talk or lesson is already running`:** only one runs at a time. Wait for it to end, or press **Command–Option–.** to stop it.
 - **`Unknown agent: …` from `agentx talk` or `agentx teach --live`:** check the id with `agentx agent list`. For `agentx talk`, an agent on another computer must be reachable: check that its computer shows in `agentx mesh list`.
 - **A talk never starts speaking:** the lines come from the `claude` program. **Terminal:** run `claude --version` on the daemon's computer and sign in if needed, or set `AGENTX_TALK_BACKEND=api`.
-- **No pointer appears in a lesson:** `voice.pointer` is `false` in `agentx.json`. Remove the line or set it to `true`. A plain spoken answer never shows a pointer.
+- **No pointer appears in a lesson:** **Browser:** open **Settings › Voice › Spoken answers** and turn on **Show the agent's pointer** (`voice.pointer`). A plain spoken answer never shows a pointer.
 - **A lesson says "Bring … to the front":** click the app the lesson started in; it carries on.
 - **The agent never clicks in `act` mode:** set `"allowActions": true` in the agent's `presence` block.
 - **History says the daemon isn't reachable:** **Terminal:** run `agentx daemon status` and start the daemon, then choose **Refresh**.

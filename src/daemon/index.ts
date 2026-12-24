@@ -406,6 +406,7 @@ import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
+import { hasLanguageModel } from "@/native/macos/language-model"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
 import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, fallbackSpeaker, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
@@ -11705,7 +11706,7 @@ export class AgentXDaemon {
         // a save is checked, written in place, then reloaded here so the
         // next spoken line already uses it.
         case "GET /voice/settings": {
-          this.json(res, 200, voiceSettingsView(this.config, listSystemVoices()))
+          this.json(res, 200, voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel()))
           break
         }
 
@@ -11721,7 +11722,7 @@ export class AgentXDaemon {
             ok: true,
             applied: reloaded.applied,
             restartRequired: reloaded.restartRequired,
-            settings: voiceSettingsView(this.config, listSystemVoices()),
+            settings: voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel()),
           })
           break
         }
