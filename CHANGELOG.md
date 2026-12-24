@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.5](https://github.com/anis-marrouchi/agentx/compare/v0.486.4...v0.486.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **voice:** run news in a live talk no longer says how long the run took ([#3801](https://github.com/anis-marrouchi/agentx/issues/3801)) ([69ef7cc](https://github.com/anis-marrouchi/agentx/commit/69ef7cc43cd92d47eef0381da2bfc9955eb8aef5))
+
 ## [0.486.4](https://github.com/anis-marrouchi/agentx/compare/v0.486.3...v0.486.4) (2026-12-23)
 
 
