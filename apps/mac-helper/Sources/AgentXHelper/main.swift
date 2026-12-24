@@ -494,3 +494,4 @@ case "ask-access":
 default:
     fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, type, key, window, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }
+

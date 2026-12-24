@@ -324,3 +324,4 @@ There is no measured universal RAM or disk minimum for AgentX yet. Local speech 
 - **An app is missing from System Settings › Privacy & Security:** use the feature once so the app asks for access, then look again.
 - **`ffmpeg was not found` during `agentx desktop install`:** finish the FFmpeg step under local Whisper, then run the install again.
 - **Anything else:** run `agentx doctor` and follow [It's not answering](help/its-not-answering.md).
+
