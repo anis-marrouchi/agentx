@@ -28,23 +28,39 @@ const PAGE = /page|site|article|صفح/iu
 const TAB = /\btabs?\b|onglet|تبويب|(?:^|\s)(?:ال)?تاب(?:\s|$)/iu
 const WINDOW = /window|screen|fen[eê]tre|[ée]cran|نافذ|شاش/iu
 
+/** The very start or end, not "higher" or "lower": those only scroll. */
+const TOP = /\b(?:top|start|beginning|all the way|haut|début)\b|أول|بداية|أعلى|اعلى/iu
+const END = /\b(?:bottom|end|all the way|bas|fin)\b|آخر|نهاية|أسفل|اسفل/iu
+const SIZE = /\b(?:zoom\w*|size|big\w*|small\w*|large\w*|enlarge|shrink|tiny|magnif\w+|closer|grand\w*|agrandi\w*|gros\w*|petit\w*|rédui\w+|taille)(?![\p{L}])|كب[ّ]?ر|صغ[ّ]?ر|حجم|زوم/iu
+/** "Make the window smaller" is no zoom. */
+const ZOOM: Needs = { test: (w) => SIZE.test(w) && !/window|fen[eê]tre|نافذ/iu.test(w) }
+/** "Open the calendar" with no app of that name is no scroll. */
+const SCROLL: Needs = { test: (w) => !/\b(?:open|launch|start|ouvr\w+|lance\w*)(?![\p{L}])|افتح/iu.test(w) }
+/** Which tab: "the tab we owe at the cafe" says none. */
+const NEXT = /\b(?:next|after|right|forward|following|suivante?|après|droite)(?![\p{L}])|تالي|بعد|يمين/iu
+const PREVIOUS = /\b(?:previous|before|left|back|last|précédente?|avant|gauche)(?![\p{L}])|سابق|قبل|يسار/iu
+const FIRST = /\b(?:first|première?|premier)(?![\p{L}])|أول|اول/iu
+const NEW = /\b(?:new|another|fresh|extra|blank|empty|nouve\w+|autre|vide)(?![\p{L}])|جديد/iu
+const both = (a: RegExp, b: RegExp): Needs => ({ test: (w) => a.test(w) && b.test(w) })
+type Needs = { test(words: string): boolean }
+
 /** What the model may pick: phrases the rules read, each with what it
  *  means. `needs`: a word that must be there too, so "next slide" is no
  *  next tab and "let's move forward with it" no page forward. */
-export const PHRASES: Record<string, { means: string; needs?: RegExp }> = {
-  "scroll down": { means: "move the page down, see what is below or further on" },
-  "scroll up": { means: "move the page up, see what is above" },
-  "top of the page": { means: "the very start of the page" },
-  "bottom of the page": { means: "the very end of the page" },
+export const PHRASES: Record<string, { means: string; needs?: Needs }> = {
+  "scroll down": { means: "move the page down, go lower, see what is below or further on", needs: SCROLL },
+  "scroll up": { means: "move the page up, go higher, see what is above", needs: SCROLL },
+  "top of the page": { means: "the very start of the page", needs: TOP },
+  "bottom of the page": { means: "the very end of the page", needs: END },
   "back": { means: "the previous web page", needs: PAGE },
   "forward": { means: "the next web page in the history", needs: PAGE },
-  "next tab": { means: "the tab after this one", needs: TAB },
-  "previous tab": { means: "the tab before this one", needs: TAB },
-  "first tab": { means: "the first tab", needs: TAB },
-  "new tab": { means: "a new empty tab", needs: TAB },
-  "zoom in": { means: "make the page bigger" },
-  "zoom out": { means: "make the page smaller" },
-  "reset zoom": { means: "the normal page size" },
+  "next tab": { means: "the tab after this one", needs: both(TAB, NEXT) },
+  "previous tab": { means: "the tab before this one", needs: both(TAB, PREVIOUS) },
+  "first tab": { means: "the first tab", needs: both(TAB, FIRST) },
+  "new tab": { means: "a new empty tab", needs: both(TAB, NEW) },
+  "zoom in": { means: "make the page bigger", needs: ZOOM },
+  "zoom out": { means: "make the page smaller", needs: ZOOM },
+  "reset zoom": { means: "the normal page size", needs: ZOOM },
   "minimize the window": { means: "put this window away in the Dock, out of sight", needs: WINDOW },
   "maximize the window": { means: "make this window fill the screen's free space", needs: WINDOW },
   "full screen": { means: "this window in full screen mode", needs: WINDOW },
@@ -62,7 +78,7 @@ const A_LITTLE = /\b(?:little|bit|notch|slightly|tad)\b|un peu|légèrement|قل
  *  ("the top floor is empty"), a "do not", other people's words, or several steps. */
 const NOT_AN_ORDER = /^(?:what|how|why|who|when|where|which|is|are|was|were|did|does|do you|have you|c'est quoi|comment|pourquoi|qui|quand|où|est-ce|qu'est-ce|كيف|لماذا|علاش|متى|أين|وين|ما|ماذا|شنوة|هل)(?=\s)|^(?:the|that|this|my|our|it|it's|its|there|there's|we|i (?:love|like|think|hate|was|am|have)|i'm|on|il|elle|la|le|les|mon|ma|c'est|j'ai|je suis)(?=\s)|(?<=^|\s)(?:don't|do not|didn't|never|not|leave|stay|laisse\w*|reste\w*|he|she|they|said|says|told|tell|yesterday|remind|then|until|(?<!go ahead )and|et|jusqu\S*|ne|n'\S+|pas|puis|hier|dit|لا|ثم|أمس|قال|قالت|قلت)(?=\s|$)/iu
 /** Actions that are never on the list: the model bends them into one. */
-const OTHER_ACTION = /\b(?:mouse|pointer|cursor|click|select|highlight|type|write|drag|drop|press|hold|hit|tap|swipe|delete|erase|close|quit|exit|souris|curseur|cliqu\w+|clique|sélectionn\w+|surlign\w+|écri\w+|gliss\w+|appu\w+|efface\w*|ferme\w*|quitte\w*|sors|sortir)(?![\p{L}])|ماوس|مؤشر|اضغط|انقر|حدد|اكتب|اسحب|احذف|امسح|أغلق|اغلق|سكر/iu
+const OTHER_ACTION = /\b(?:mouse|pointer|cursor|click|select|highlight|type|write|drag|drop|press|hold|hit|tap|swipe|copy|paste|cut|delete|erase|close|quit|exit|souris|curseur|cliqu\w+|clique|sélectionn\w+|surlign\w+|écri\w+|gliss\w+|appu\w+|copie\w*|colle[rz]?|coupe[rz]?|efface\w*|ferme\w*|quitte\w*|sors|sortir)(?![\p{L}])|ماوس|مؤشر|اضغط|انقر|حدد|اكتب|اسحب|انسخ|الصق|احذف|امسح|أغلق|اغلق|سكر/iu
 const MAX_WORDS = 12
 
 /** The words worth asking the model about, or null. */
