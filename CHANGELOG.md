@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.488.1](https://github.com/anis-marrouchi/agentx/compare/v0.488.0...v0.488.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **voice:** a sentence that goes on after the hand-over is one run, not two ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3823](https://github.com/anis-marrouchi/agentx/issues/3823)) ([0df6035](https://github.com/anis-marrouchi/agentx/commit/0df60351fe980652df462823812e970cddccfc78))
+* **voice:** the on-device model picks only what the words ask for ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) ([#3828](https://github.com/anis-marrouchi/agentx/issues/3828)) ([0cd7a3f](https://github.com/anis-marrouchi/agentx/commit/0cd7a3ffc6443b0bccd76a12c1447b2d0343cc5e))
+
 ## [0.488.0](https://github.com/anis-marrouchi/agentx/compare/v0.487.2...v0.488.0) (2026-12-24)
 
 
