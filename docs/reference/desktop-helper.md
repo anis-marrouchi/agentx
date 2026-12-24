@@ -48,6 +48,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 |---|---|---|
 | `read` | Lists the controls in the window you are using. When the AgentX orb is in front, it reads the window under the orb instead (macOS) | point |
 | `ocr` | Reads text off the screen, on the computer | point |
+| `icons` | Names the buttons in the window you are using that are only a picture, such as a gear or a star, on the computer. `--refuse "App,App"` names apps it must not look at (macOS) | point, acting |
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
 | `click`, `type`, `key`, `scroll`, `drag`, `hold` | Presses, types, scrolls and holds; `click`, `drag` and `hold` take `--button` (`left`, `right`, `middle`, `back` or `forward`); `drag --mod` and `hold --mod` keep modifiers down; `drag --path "x,y;x,y;…"` presses where the cursor is, moves through each point and lets go at the last; `key --step down` leaves a key down until `key --step up` (macOS) | lessons, acting |
@@ -55,7 +56,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `mouse` | `--do` (`down`, `move` or `up`) at `--x --y`, with `--button` (`left`, `right`, `middle`, `back` or `forward`) and `--mod`: one step of a press in parts. A move with the button down is a drag (macOS) | acting |
 | `keys` | Presses a list of keys in one go, and says whether the window changed (macOS) | acting |
 | `window` | `minimize`, `maximize`, `fullscreen` or `close` with `--app NAME`: the voice's window commands, on that app's main window, never a floating panel such as the orb (macOS) | acting |
-| `serve` | Stays running and answers `key`, `click`, `press`, `point`, `window`, `read`, `scroll`, `glide` (the voice's scroll of the front window, answered as soon as the window moves), `front` (the app in front) and `held` (keys, a mouse button and steady movement that stay on until they are stopped), one JSON line in and one out, so an action does not start a new helper (macOS) | acting |
+| `serve` | Stays running and answers `key`, `click`, `press`, `point`, `window`, `read`, `icons`, `scroll`, `glide` (the voice's scroll of the front window, answered as soon as the window moves), `front` (the app in front) and `held` (keys, a mouse button and steady movement that stay on until they are stopped), one JSON line in and one out, so an action does not start a new helper (macOS) | acting |
 | `grid` | Reads a region as a grid of average colours, one per cell, in one capture (macOS) | reading |
 | `hud`, `presence` | Shows the lesson panel and the agent's own cursor with its name tag | lessons |
 | `capture`, `screens`, `buffer` | Takes screenshots and reports the size of each display | looking, checks |
@@ -106,6 +107,19 @@ On a Mac, an agent can play rock, paper, scissors with you using `agentx_camera_
 
 The full list, with what each system uses underneath, is kept in `src/computer-use/contract.ts`. A test checks that this list and the Mac helper answer the same verbs.
 
+
+### Buttons that are only a picture
+
+Some buttons have no name: the app shows a gear or a star and says nothing else about it. On a Mac, `agentx_computer` can still find such a button when you ask for "the gear icon" or "the star".
+
+1. It looks for the name in what the app says about its controls, then in the words on the screen. A button with a name is found this way, and the next steps do not run.
+2. If both give nothing, and your words are a common name for an icon (in English), the helper takes a picture of the front window. A small **icon model** (a program trained to recognise icons) names the icons in it. This happens on your Mac: the picture is not saved or sent.
+3. The answer is marked as a **guess**, with how sure it is, from 0 to 100%.
+4. The agent clicks only when it is at least 80% sure and no other icon in the window could be the one you mean. Otherwise it presses nothing and asks you which one.
+5. A guess that would send, delete or close something needs the same yes from you as a button with a name.
+
+Notes, Messages, Mail and the apps in `voice.excludedApps` are refused before any picture is taken. `agentx point` and lessons do not use the icon model. The desktop helper app must be built from a version that has this: update the daemon, then run `agentx desktop install` again.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx point "the search field"` while a search field is on screen.
@@ -118,6 +132,8 @@ The full list, with what each system uses underneath, is kept in `src/computer-u
 ## If something is wrong
 
 - **`Not started: …`** (from `pnpm bench:computer`): a voice talk may be going on, or the Mac was used less than 60 seconds ago. The test takes over the screen, so it waits for a free Mac. End the talk, leave the Mac alone, and run it again.
+- **`Going by the pictures, it may be: … nothing was pressed`** (macOS): the button has no name, and the icon model was not sure enough or saw more than one that fits. Tell the agent which one you mean, for example "the star at the top right".
+- **The agent says nothing reads "the gear icon", but you can see it** (macOS): the icon model did not recognise it, or the helper is older than this feature. Run `agentx desktop install` again, or say what is next to the button.
 - **`helper not built`** (macOS): run `agentx desktop install`, or build it with `apps/mac-helper/build.sh`.
 - **`Windows helper not found`:** the Windows helper is not released yet. If you have a test build, put `agentx-helper.exe` in `%LOCALAPPDATA%\Programs\AgentX`, or set `AGENTX_DESKTOP_HELPER` to its path.
 - **`AGENTX_MAC_HELPER` is ignored on Windows:** that name only works on a Mac. Use `AGENTX_DESKTOP_HELPER`.

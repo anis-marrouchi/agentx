@@ -12,7 +12,7 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll", "glide", "front", "held"])
+export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "icons", "scroll", "glide", "front", "held"])
 
 /** Verbs only `serve` has (#3633): no process of their own to fall back
  *  to, so the caller hears NO_SERVE_VERB and takes its older path. */
