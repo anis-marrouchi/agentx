@@ -933,6 +933,7 @@ const TOOLS = [
       "hold: keys (one key) held for seconds (default 1, up to 10), or the mouse held down on target (button, modifiers), checked as a click. " +
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5 to f20, cmd+plus, cmd+-, cmd+[, capslock, a lone shift or cmd, keypad5, keypadenter, volumeup, volumedown, mute, brightnessup, brightnessdown, playpause, nexttrack, previoustrack. " +
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
+      "key with app (and title, words of the window's title): pressed only when that app or window is in front, else refused; name it whenever another window could have come forward. " +
       "A held key does not repeat: for a long scroll use scroll with until, for repeats a key sequence. " +
       "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. click, key, a key sequence and a held key answer effect: changed, no change or unknown (not watched); say done only on changed. A click that changed nothing is refused as not done, unless you pass expectNoChange: true for a click meant to change nothing. " +
       "type and select with edit read the field back: changed means the text is there; refused as not done means it is not, so do not type it again, look and correct it. When a dialog is named as open, say so and deal with it or ask, never click through it. " +
@@ -990,8 +991,8 @@ const TOOLS = [
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. click with no target: the place to click. point, scroll, click, hover, drag: a bare {x, y} is that point. window: where the window goes. drag: where it starts. screenshot: the framed region." },
-        app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome." },
-        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen/close: words in the window's title, when the app has several." },
+        app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome. key: the app the key is meant for." },
+        title: { type: "string", description: "window, screenshot, key, or app minimize/fullscreen/close: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },

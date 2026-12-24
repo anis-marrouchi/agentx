@@ -187,6 +187,16 @@ function run() {
   return JSON.stringify(out)
 }`
 
+const FRONT_WINDOW_JS = `
+function run() {
+  const p = Application('System Events').processes.whose({ frontmost: true })[0]
+  let title = null
+  try { title = p.attributes.byName('AXFocusedWindow').value().name() } catch (e) {
+    try { title = p.windows[0].name() } catch (e2) { title = null }
+  }
+  return JSON.stringify({ app: p.name(), title: title })
+}`
+
 const PLACE_JS = `
 function run(argv) {
   const se = Application('System Events'), name = argv[0], index = Number(argv[1]), r = JSON.parse(argv[2])
@@ -211,6 +221,12 @@ export async function macDisplays(): Promise<Display[]> {
 export async function macWindows(apps: string[]): Promise<WindowInfo[]> {
   if (!apps.length) return []
   return JSON.parse(await jxa(WINDOWS_JS, [JSON.stringify(apps)]))
+}
+
+/** The app in front and its focused window's title, read now; null when
+ *  they cannot be told. */
+export async function macFrontWindow(): Promise<{ app: string; title: string | null } | null> {
+  try { return JSON.parse(await jxa(FRONT_WINDOW_JS, [])) } catch { return null }
 }
 
 /** Notification banners and alerts on screen, as windows to cover. */

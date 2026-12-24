@@ -355,3 +355,36 @@ describe("banners beside desktop widgets (#3817)", () => {
     expect(banners([banner, { ...widget(0, 0), rect: [0, 0, 1440, 900] }]).rects).toEqual(covered)
   })
 })
+
+describe("a key meant for one app or window (#3817)", () => {
+  function keys(front: { app: string; title: string | null } | null) {
+    const pressed: unknown[] = []
+    const s = setup({ over: { frontWindow: async () => front, press: async (p) => { pressed.push(p); return { error: null, changed: true } } } })
+    return { pressed, call: (b: Record<string, unknown>) => s.call({ action: "key", keys: "down", ...b }) }
+  }
+
+  it("is pressed when that app and window are in front", async () => {
+    const s = keys({ app: "Google Chrome", title: "Orbit demo - Google Chrome" })
+    for (const b of [{ app: "Google Chrome" }, { app: "chrome", title: "orbit demo" }, { title: "Orbit" }, { app: "Chrome", sequence: "up,down" }]) {
+      expect((await s.call(b)).status).toBe(200)
+    }
+    expect(s.pressed).toHaveLength(4)
+  })
+
+  it("is refused, and nothing pressed, when another one is, or it cannot be read", async () => {
+    const s = keys({ app: "Google Chrome", title: "Sign in" })
+    for (const b of [{ app: "Safari" }, { app: "Chrome", title: "Orbit" }, { app: "Safari", sequence: "up,down" }]) {
+      const r = await s.call(b)
+      expect(r.status).toBe(409)
+      expect((r.body as any).error).toContain("is in front, not")
+    }
+    const x = keys({ app: "Xcode", title: "main.swift" })
+    expect((await x.call({ app: "Code" })).status).toBe(409)
+    const unread = keys(null), secret = keys({ app: "1Password", title: "Vault" })
+    expect((await unread.call({ app: "Safari" })).status).toBe(409)
+    expect((await secret.call({ app: "1Password" })).status).toBe(409)
+    expect([...s.pressed, ...x.pressed, ...unread.pressed, ...secret.pressed]).toEqual([])
+    // Named by nobody, a key goes where it always did.
+    expect((await unread.call({})).status).toBe(200)
+  })
+})

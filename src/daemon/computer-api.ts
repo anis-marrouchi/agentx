@@ -148,6 +148,9 @@ export interface ComputerDeps {
   now?(): number
   /** The app in front, when it can be told. */
   frontApp?(): Promise<string | null>
+  /** The app in front and its window's title, read now and never from a
+   *  cache (#3817): for a key meant for one app or window. */
+  frontWindow?(): Promise<{ app: string; title: string | null } | null>
   /** `voice.excludedApps`; unset: the default list. */
   excludedApps?(): string[] | undefined
   /** Wait, bounded, until the screen stops changing; `sinceMs` since the
@@ -876,6 +879,10 @@ async function computer(
     return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
+  if (action === "key") {
+    const wrong = await keyElsewhere(deps, body, excluded)
+    if (wrong) return refuse(wrong)
+  }
   if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { agentId, target, text, confirmed, excluded, refuse, done, now, drop, changed })
 
   if (action === "key") {
@@ -1408,6 +1415,23 @@ const editEffect = (landed: boolean | null) => landed ? { effect: "changed" }
 export const MAX_BURST_KEYS = 50
 export const MAX_BURST_SECONDS = 30
 export const BURST_DELAY_MS = 60
+
+/** Why a key meant for `app` or `title` is not pressed (#3817): another app
+ *  or window is in front, or it cannot be told. Null: press it. */
+async function keyElsewhere(deps: ComputerDeps, body: Record<string, unknown>, excluded: string[]): Promise<string | null> {
+  const word = (v: unknown) => typeof v === "string" ? v.trim() : ""
+  const app = word(body.app), title = word(body.title)
+  if (!app && !title) return null
+  const front = await deps.frontWindow?.()
+  if (!front) return "The window in front could not be read, so no key is pressed; look first and try again."
+  if (isExcludedApp(front.app, excluded)) return `${front.app} is in front and is an excluded app (voice.excludedApps): no key is pressed.`
+  // Whole words, so "Chrome" is Google Chrome but "Code" is not Xcode.
+  const isApp = !app || ` ${front.app} `.toLowerCase().includes(` ${app} `.toLowerCase())
+  const isWindow = !title || (front.title ?? "").toLowerCase().includes(title.toLowerCase())
+  if (isApp && isWindow) return null
+  const meant = [app, title && `"${title}"`].filter(Boolean).join(" ")
+  return `${front.app}${title && front.title ? ` "${front.title}"` : ""} is in front, not ${meant}; no key is pressed. Bring ${meant} to the front first (action app) and call again.`
+}
 
 /** key with `sequence`: several keys sent by one helper, repeated for
  *  `forSeconds` when given. Each key passes the same checks as one key.
