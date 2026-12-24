@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.488.0](https://github.com/anis-marrouchi/agentx/compare/v0.487.2...v0.488.0) (2026-12-24)
+
+
+### Features
+
+* **voice:** captions show the agent's short replies, white, size 22, sooner ([#3822](https://github.com/anis-marrouchi/agentx/issues/3822)) ([#3824](https://github.com/anis-marrouchi/agentx/issues/3824)) ([5cca027](https://github.com/anis-marrouchi/agentx/commit/5cca0274c2a7163d019ff79f714a9164454583bd))
+
 ## [0.487.2](https://github.com/anis-marrouchi/agentx/compare/v0.487.1...v0.487.2) (2026-12-24)
 
 
