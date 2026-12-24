@@ -1321,10 +1321,13 @@ export class LiveSession {
   }
 
   /** Runs the words as a screen action on the Mac; what is done, or null
-   *  when they are none or it failed. */
-  private async runInstant(id: string, words: string[]): Promise<string | null> {
+   *  when they are none or it failed. `coming`: the engine called for it
+   *  before its words came, so the last words heard are of the sentence
+   *  before and time nothing here (#3597). */
+  private async runInstant(id: string, words: string[], coming = false): Promise<string | null> {
     const t0 = this.now()
-    const wordsAt = this.lastHeardAt
+    const wordsAt = coming ? 0 : this.lastHeardAt
+    const called = coming ? `mic quiet to call ${this.micMs(t0)} ms (words not in yet), ` : ""
     let wheelAt = 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     let said: string | null = null
@@ -1333,7 +1336,7 @@ export class LiveSession {
     } finally { unwheel() }
     if (said === null) return null
     const cmd = words.map((w) => instantCommand(w)).find(Boolean)
-    if (cmd) this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - (wordsAt || t0), `${this.micParts(wordsAt)}${wordsAt ? `heard to start ${t0 - wordsAt} ms, ` : ""}action ${this.now() - t0} ms`, this.micMs(wordsAt || t0)))
+    if (cmd) this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - (wordsAt || t0), `${called}${this.micParts(wordsAt)}${wordsAt ? `heard to start ${t0 - wordsAt} ms, ` : ""}action ${this.now() - t0} ms`, this.micMs(wordsAt || t0)))
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
@@ -1575,10 +1578,10 @@ export class LiveSession {
     this.clearClaim()
     const id = `screen-${++this.guardNo}`
     this.called.add(id)
-    const done = this.runInstant(id, [command])
+    const done = this.runInstant(id, [command], coming)
     this.guarded = { id, done, byTool: true, did: { command, at: this.now() } }
     this.handed++
-    this.d.log(`[voice-live] ${this.id} screen call: task ${id} run on the Mac ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(command)}`)
+    this.d.log(`[voice-live] ${this.id} screen call: task ${id} run on the Mac ${coming ? "before its words came" : `${this.now() - this.lastHeardAt}ms after the last words`}: ${clipLog(command)}`)
     const said = await done
     this.told = true
     if (said === null) {

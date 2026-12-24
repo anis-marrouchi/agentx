@@ -11,6 +11,7 @@
  *   QWEN_LIVE_API_KEY=… QWEN_LIVE_WORKSPACE=… npx tsx bench/voice-qwen-live.ts
  *        [--voice Samantha] [--only zoom] [--pause 300 [--model mlx-whisper-base]]
  *                                          with --pause, the short pause and this Mac's own speech to text
+ *        [--part 1/2]                      every second sentence from the first, to run the parts at the same time
  *        [--raw]                           every message Qwen refused, as it came
  *   GEMINI_API_KEY=… npx tsx bench/voice-qwen-live.ts --engine gemini
  *
@@ -41,6 +42,7 @@ const args = process.argv.slice(2)
 const opt = (name: string, or: string): string => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] ?? or : or }
 const raw = args.includes("--raw")
 const pause = Number(opt("--pause", "0"))
+const [part, parts] = opt("--part", "1/1").split("/").map(Number)
 const only = opt("--only", "").toLowerCase()
 const FRAME = 640 // 20 ms at 16 kHz, PCM16
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -112,7 +114,7 @@ async function main(): Promise<void> {
   void mic.run()
   await sleep(transcribe ? 12_000 : 1_500) // the model loads first
   let missed = 0
-  for (const text of SAY.filter((t) => t.toLowerCase().includes(only))) {
+  for (const text of SAY.filter((t) => t.toLowerCase().includes(only)).filter((_, i) => i % parts === part - 1)) {
     const from = logs.length
     mic.play(clip(text))
     // Done, then 3 s for the voice's answer; 8 s when nothing came.
