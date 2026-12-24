@@ -1081,6 +1081,48 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
   })
 })
 
+describe("a yes to draft (#3819)", () => {
+  const REFUSED = 'refusing to type: focus looks like a compose or send field (AXTextArea "Message Body"). Ask the person'
+  const compose = (over: Parameters<typeof setup>[0] = {}) => {
+    const drafts: unknown[] = []
+    const answer = (draft: unknown) => { drafts.push(draft); return { error: draft ? null : REFUSED } }
+    const s = setup({
+      allow: true,
+      read: async () => ({ ...TREE, items: [...TREE.items, { id: 5, role: "AXTextArea", label: "Message Body", rect: { x: 300, y: 300, width: 400, height: 200 } }] }),
+      press: async (p) => (p.action === "type" ? answer(p.draft) : { error: null }),
+      text: { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null, typeHere: async (_t, draft) => answer(draft) },
+      ...over,
+    })
+    return { ...s, drafts }
+  }
+
+  for (const [where, body] of [["into a named field", { target: "Message Body" }], ["at the cursor", {}]] as const) {
+    it(`${where}: reaches the helper only with confirmed`, async () => {
+      const s = compose()
+      const no = await s.call({ action: "type", text: "Hello", ...body })
+      expect(no.status).toBe(502)
+      expect(no.body).toMatchObject({ error: REFUSED })
+      expect(no.body).not.toHaveProperty("effect")
+      expect((await s.call({ action: "type", text: "Hello", ...body, confirmed: true })).body).toMatchObject({ ok: true })
+      expect(s.drafts).toEqual([false, true])
+    })
+  }
+
+  it("does not cover Send or Enter: each needs its own yes", async () => {
+    const s = compose()
+    await s.call({ action: "type", target: "Message Body", text: "Hello", confirmed: true })
+    expect((await s.call({ action: "click", target: "Send" })).status).toBe(409)
+    for (const keys of ["return", "cmd+return"]) expect((await s.call({ action: "key", keys })).status).toBe(409)
+  })
+
+  it("never presses Send by typing into it, also with a yes", async () => {
+    const s = compose()
+    const r = await s.call({ action: "type", target: "Send", text: "Hello", confirmed: true })
+    expect(r.status).toBe(409)
+    expect(s.drafts).toEqual([])
+  })
+})
+
 describe("typed text is read back (#3612 case 5)", () => {
   const text = (field: () => Promise<string | null>, typed: string[] = []) => ({
     zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null,
