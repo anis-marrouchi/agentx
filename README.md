@@ -6,7 +6,7 @@
 
 # AgentX
 
-**Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.**
+**Broken on purpose. Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.**
 
 <img src="docs/public/diagrams/readme-demo.svg" alt="A silent looping demo of AgentX made with Mirage: a 3D laptop opens into the AgentX Hub, an assistant runs tools and writes a file, the window switches across macOS, Windows, and Linux with spotlight and tilt effects, and spins out to the Mirage closing card" width="920" />
 
