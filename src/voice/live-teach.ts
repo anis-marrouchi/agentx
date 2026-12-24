@@ -114,6 +114,8 @@ export interface LiveTeachOpts {
   /** Steps in a row the listener left undone (nothing changed, nothing
    *  said) before the lesson ends itself: it was not wanted, or not now. */
   maxIdleSteps?: number
+  /** SAY is read as captions, not heard (#3822): shorter sentences. */
+  captions?: boolean
   /** Apps nothing is read or done in (`voice.excludedApps`). */
   excludedApps?: string[]
 }
@@ -543,7 +545,8 @@ export class LiveTeach {
       teach: `You lead: say the next step, show where, and ${this.listener} does it.`,
       watch: `${this.listener} is driving. Coach briefly: where things are and what to try next. Prefer wait_for_user.`,
       act: this.opts.actionsAllowed
-        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. Keep SAY under twelve words: the voice must keep up with the clicks. ` +
+        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. ` +
+          (this.opts.captions ? "" : "Keep SAY under twelve words: the voice must keep up with the clicks. ") +
           "Typing clicks its field first, so never click a field before typing into it. " +
           "When several steps already follow for sure from what is on screen now (filling several fields, typing then pressing return), give up to five, in order, each as its own TARGET, ACTION, TEXT and SAY lines. End the list before a step that depends on what an earlier one shows; never put done or wait_for_user after another step. " +
           "In a game, or whenever the next move depends on the last, give one step only. 'So far' says what each step changed: read it first, and never call a step done that changed nothing. Go on until the goal is reached."
@@ -556,6 +559,7 @@ export class LiveTeach {
       "On screen:",
       ...screen.candidates.slice(0, 80).map((c) => `${c.id} ${c.role} "${(c.shown ?? c.label).slice(0, 60)}"${c.value ? ` = "${String(c.value).slice(0, 40)}"` : ""}`),
       this.history.length ? `So far:\n${this.history.slice(-8).join("\n")}` : "This is the first step.",
+      ...(this.opts.captions ? ["SAY is read as captions here, not heard. Write very short sentences, each at most eight words: one for a step, up to three to answer a question. Use digits, as in 'Build passed in 4 min. 2 tests were skipped.'"] : []),
     ].join("\n")
     const ids = new Set(screen.candidates.map((c) => c.id))
     let reply = ""
@@ -574,13 +578,13 @@ export class LiveTeach {
       for (let end; several && (end = firstStepEnd(reply)) > 0; reply = reply.slice(end)) {
         yielded = true
         written()
-        yield parsePlan(reply.slice(0, end), ids)
+        yield parsePlan(reply.slice(0, end), ids, this.opts.captions)
       }
     }
     stream.finished = true
     if (!signal.aborted && (!yielded || reply.trim())) {
       written()
-      yield parsePlan(reply, ids)
+      yield parsePlan(reply, ids, this.opts.captions)
     }
   }
 

@@ -955,7 +955,7 @@ const TOOLS = [
       "To teach a concept, draw a focus with a short label on each part as you explain it, in one group per idea, then clear that group before the next. " +
       "with target, a shape without points or rect goes at it. Marks stay until clear (all, an id, or a group), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
-      "show: text (words or emoji, like ✊ ✋ ✌️) in very large type on a dark card over the screen, for the person to read from afar; size S, M, L (default), XL or XXL, at center (default), top, bottom, a corner or pointer, seconds (default 30, 0 until closed). " +
+      "show: text (words or emoji, like ✊ ✋ ✌️) in very large type on a dark card over the screen, for the person to read from afar; size XXS, XS, S, M, L (default), XL or XXL, at center (default), top, bottom, a corner or pointer, seconds (default 30, 0 until closed). " +
       "When they say bigger or smaller, call show with size bigger or smaller and no text: the same panel one size up or down. close: true takes it off. One panel at a time; a new show replaces it. Hidden from your screenshots unless marks: true. " +
       "zoom: text in, out or reset on the front app, steps up to 5. select: target the words as they read on screen; they are selected and read back, then edit replace (with text) or delete changes them; delete needs confirmed. " +
       "menu: target a menu path in the front app like Image > Adjustments > Gradient Map, with app the one you mean (refused if another is in front); an unknown path lists what the menu holds; Quit, Close and Delete items need confirmed. undo: cmd+z in the app you last acted in, and it says what it undid; refused in another app. " +
@@ -1009,7 +1009,7 @@ const TOOLS = [
         style: { type: "object", description: "point, and draw's focus marks: {shape: square|rounded|circle, color or colors (a gradient, up to 6), animate: spin|pulse|both|none, width 1-12, seconds (how long it stays; 0 = until cleared)}. Default: the green spinning square." },
         group: { type: "string", description: "draw: the group of these marks (a shape's own group wins). clear: only the marks of this group." },
         id: { type: "string", description: "clear: only the mark with this id. Default: every mark and the point square." },
-        size: { type: "string", enum: ["S", "M", "L", "XL", "XXL", "bigger", "smaller"], description: "show: the panel's text size; bigger or smaller with no text: one step from what is up." },
+        size: { type: "string", enum: ["XXS", "XS", "S", "M", "L", "XL", "XXL", "bigger", "smaller"], description: "show: the panel's text size; bigger or smaller with no text: one step from what is up." },
         at: { type: "string", enum: ["center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "pointer"], description: "show: where the panel goes, on the display under the mouse; pointer: beside the mouse pointer." },
         close: { type: "boolean", description: "show: take the panel off the screen." },
         marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },

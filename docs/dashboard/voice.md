@@ -1566,7 +1566,7 @@ Each drawing is written to the daemon log, for example `[annotate] shown m3 12 m
 
 Ask an agent "show 'Meeting with Sami at 3 pm 🎉' big on my screen" and it puts the words in a large dark card in the middle of the screen your mouse is on. Emoji show in colour.
 
-- **Size:** S, M, L (the default), XL or XXL. XXL fills most of the screen. Say "make it bigger" or "smaller" while the card is up: it changes within a moment, with no model in between (see [Instant commands](#instant-commands)).
+- **Size:** XXS, XS, S, M, L (the default), XL or XXL. XXL fills most of the screen; XS is size 22, where captions start. Say "make it bigger" or "smaller" while the card is up: it changes within a moment, with no model in between (see [Instant commands](#instant-commands)).
 - **Place:** the middle (the default), the top, the bottom, a corner, or next to your mouse.
 - **Time:** the card goes after 30 seconds unless the agent gives another time, up to one hour. Any card goes when nothing new is drawn on the screen for 10 minutes; then "bigger" and "close it" are ordinary words again. Say "close it" or "hide the text" to take it away sooner.
 - One card shows at a time. Showing new text replaces the old one, at the same size and place unless the agent picks others.

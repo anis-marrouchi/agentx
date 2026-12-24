@@ -67,8 +67,10 @@ export function closesByKeys(keys: string): boolean {
   return key === "w" && parts.some((m) => (alias[m] ?? m) === "cmd")
 }
 
-/** Read the planner's reply; anything malformed becomes a spoken wait. */
-export function parsePlan(reply: string, ids: Set<number>): Plan {
+/** Read the planner's reply; anything malformed becomes a spoken wait.
+ *  `read`: SAY is read on screen, so names and digits stay as written (#3822). */
+export function parsePlan(reply: string, ids: Set<number>, read = false): Plan {
+  const line = read ? (t: string) => t.replace(/[*`]/g, "").trim() : speakable
   const field = (k: string) => new RegExp(`^[ \\t]*${k}[ \\t]*:[ \\t]*(.*)$`, "im").exec(reply)?.[1]?.trim() ?? ""
   const id = Number.parseInt(field("TARGET"), 10)
   const action = field("ACTION").toLowerCase().replace(/\s+/g, "_") as StepAction
@@ -77,7 +79,7 @@ export function parsePlan(reply: string, ids: Set<number>): Plan {
     target: Number.isFinite(id) && ids.has(id) ? id : null,
     action: ACTIONS.includes(action) ? action : "wait_for_user",
     text: text && !/^(none|n\/a|-)$/i.test(text) ? text : null,
-    say: speakable(field("SAY")) || speakable(reply.replace(/^\s*(TARGET|ACTION|TEXT)\s*:.*$|^[ \t]*SAY[ \t]*:/gim, "")),
+    say: line(field("SAY")) || line(reply.replace(/^\s*(TARGET|ACTION|TEXT)\s*:.*$|^[ \t]*SAY[ \t]*:/gim, "")),
   }
 }
 

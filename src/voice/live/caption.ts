@@ -9,18 +9,18 @@
 //   3. The words go first to the instant commands ("scroll down"), then,
 //      when they are not one, straight to the live-teach act loop: read the
 //      screen, plan, act, read again. No chat turn, no front model.
-//   4. The big text panel (agentx_computer `show`, #3415) carries what the
-//      agent's bubble says in the other engines (`bubbleText`), and the
-//      bubble stays empty, so it is on screen once (#3765). The words heard
-//      and the full spoken sentences are not shown.
+//   4. What the other engines would say aloud is shown on the text panel
+//      (#3415) as short lines, one after the other (caption-lines.ts,
+//      #3822). The bubble stays empty, so it is on screen once (#3765).
+//      The person's own words are never shown.
 //   5. Send, delete, pay and post still wait for a yes (voice/safety.ts,
-//      inside the loop): the question is on the panel, and the next spoken
-//      words answer it.
+//      inside the loop): the question is on the panel, whole, and the next
+//      spoken words answer it.
 //
 // One timing line per turn, from the end of speech (the endpointer's end,
 // after its silence wait, as the other engines' lines):
 //
-//   [voice-caption] live-1a2b act "open the settings": heard 410 ms, first action 2310 ms, done 5120 ms (goal reached)
+//   [voice-caption] live-1a2b act "open the settings": heard 410 ms, first caption 2050 ms, first action 2310 ms, done 5120 ms (goal reached)
 
 import { randomUUID } from "crypto"
 import { Endpointer, wavOf, type EndpointerOptions } from "./endpointer"
@@ -30,10 +30,11 @@ import { isStop } from "../talk"
 import type { HeldVoice } from "@/daemon/held-input"
 import type { Utterance } from "../speaker"
 import type { TeachEvent } from "../live-teach"
-import { END_HINT } from "../live-teach-plan"
+import { instantCommand } from "../instant"
+import { captionLines, readingMs } from "./caption-lines"
 import type { OrbSocket } from "./session"
 
-/** What the act loop is given in place of a voice: nothing is spoken or shown. */
+/** What the act loop is given in place of a voice: its lines are shown, not spoken. */
 export interface CaptionSpeech {
   say(u: Utterance): Promise<boolean>
   cancel(kind?: string): void
@@ -54,8 +55,8 @@ export interface CaptionDeps {
   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
   /** A short screen command done with no model, or null when it is not one. */
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
-  /** A live-teach loop in act mode for `goal`; `bubble` takes its bubble's text. */
-  lesson: (agent: string, goal: string, speech: CaptionSpeech, bubble: (text: string) => void) => CaptionLesson
+  /** A live-teach loop in act mode for `goal`, its bubble left empty. */
+  lesson: (agent: string, goal: string, speech: CaptionSpeech) => CaptionLesson
   /** Starts the planner early, while the person still speaks. */
   warm?: (agent: string) => void
   /** Puts text on the big panel, "" takes it off. `stays`: until the next
@@ -83,11 +84,17 @@ export function captionText(line: string): string {
   return t.length <= CAPTION_MAX ? t : `${t.slice(0, half - 1)}…${t.slice(-half)}`
 }
 
+/** Shown while the first plan is made, which takes a second or more. */
+export const LOOKING = "Looking at the screen…"
+
+/** Ends that are the person taking over: the caption goes with the work. */
+const TAKEN_OVER = new Set(["stopped by the listener", "the listener took the mouse", "Esc pressed twice", "dismissed on screen", "talk ended"])
+
 /** The timing line of one turn. Times run from the last sound of the
  *  speech, so the wait for quiet is in them. */
-export function captionTiming(talk: string, route: "instant" | "act" | "answer", words: string, t: { heard: number; first?: number | null; done?: number | null }, how: string): string {
+export function captionTiming(talk: string, route: "instant" | "act" | "answer", words: string, t: { heard: number; caption?: number | null; first?: number | null; done?: number | null }, how: string): string {
   const ms = (v: number | null | undefined) => (v === null || v === undefined ? "none" : `${Math.round(v)} ms`)
-  return `[voice-caption] ${talk} ${route} "${words.slice(0, 60)}": heard ${ms(t.heard)}, first action ${ms(t.first)}, done ${ms(t.done)} (${how})`
+  return `[voice-caption] ${talk} ${route} "${words.slice(0, 60)}": heard ${ms(t.heard)}, first caption ${ms(t.caption)}, first action ${ms(t.first)}, done ${ms(t.done)} (${how})`
 }
 
 export class CaptionSession {
@@ -97,7 +104,12 @@ export class CaptionSession {
   private lesson: CaptionLesson | null = null
   private hearing = new Set<AbortController>()
   /** The words so far, being written down since the pause. */
-  private early: { words: Promise<string | null>; ac: AbortController } | null = null
+  private early: { words: Promise<string | null>; ac: AbortController; at: number } | null = null
+  /** Lines of the reply still to show, and when the one up has been read. */
+  private lines: string[] = []
+  private next: ReturnType<typeof setTimeout> | null = null
+  private readAt = 0
+  private up = ""
   private now: () => number
 
   constructor(private orb: OrbSocket, private d: CaptionDeps) {
@@ -127,6 +139,7 @@ export class CaptionSession {
     this.d.onEnd?.()
     for (const ac of this.hearing) ac.abort()
     this.hearing.clear()
+    this.dropLines()
     this.lesson?.stop("talk ended")
     this.ep.reset()
     this.text({ type: "end", reason, fallback: false })
@@ -139,8 +152,9 @@ export class CaptionSession {
     for (const e of this.ep.push(pcm)) {
       if (e.type === "start") this.d.warm?.(this.d.agent)
       else if (e.type === "pause") {
-        this.dropEarly()
-        if (!e.quick) this.onPause(e.audio)
+        this.hearEarly(e.audio, e.at)
+        // The quick pause only starts the writing sooner (#3822).
+        if (!e.quick) this.onPause()
       } else {
         // No speech since the pause: its words are the turn's.
         const early = e.early ? this.early : null
@@ -158,10 +172,17 @@ export class CaptionSession {
     this.early = null
   }
 
-  private onPause(audio: Buffer): void {
+  /** Writes the words so far down, once for both pauses of one silence. */
+  private hearEarly(audio: Buffer, at: number): void {
+    if (this.early?.at === at) return
+    this.dropEarly()
     const ac = new AbortController()
-    const early = { words: this.write(audio, ac), ac }
-    this.early = early
+    this.early = { words: this.write(audio, ac), ac, at }
+  }
+
+  private onPause(): void {
+    const early = this.early
+    if (!early) return
     void early.words.then((words) => {
       // Speech went on, or the turn ended and has these words.
       if (this.ended || this.early !== early || !this.ep.stillPaused) return
@@ -198,6 +219,14 @@ export class CaptionSession {
     const holding = !!this.d.held?.active
     if (isStop(words)) void this.d.held?.release("stop said", saidAt)
     else this.d.held?.heard(this.d.agent, saidAt)
+    // The caption itself, bigger or smaller: also while a loop runs, whose question it does not answer.
+    const cmd = instantCommand(words, () => null)
+    const resizes = cmd?.kind === "panel" && cmd.step !== "close"
+    if (resizes && this.lesson) {
+      const r = await this.instant(words)
+      if (r) this.d.log(captionTiming(this.id, "instant", words, { heard: heardMs, done: this.now() - saidAt }, r.error ? `failed: ${r.error.slice(0, 80)}` : "done"))
+      if (r) return
+    }
     // A loop under way takes the words: a yes to its question, "stop", or more to do.
     if (this.lesson && this.lesson.state !== "ended") {
       this.lesson.door(words)
@@ -206,48 +235,100 @@ export class CaptionSession {
     }
     // "Stop" with nothing running starts nothing.
     if (isStop(words)) { this.show(holding ? "Stopped." : "Nothing is running."); return }
-    const r = await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: words, error: String(e?.message ?? e), ask: undefined as string | undefined })) ?? null
+    const r = await this.instant(words)
     if (r) {
       const ms = this.now() - saidAt
-      this.show(r.ask ? r.ask : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}`)
-      this.d.log(captionTiming(this.id, "instant", words, { heard: heardMs, first: ms, done: ms }, r.error ? `failed: ${r.error.slice(0, 80)}` : "done"))
+      // A caption made bigger is its own answer: "Done" would replace it.
+      const quiet = resizes && !r.error && !r.ask
+      if (!quiet) this.show(r.ask ? r.ask : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}`)
+      this.d.log(captionTiming(this.id, "instant", words, { heard: heardMs, caption: quiet ? null : ms, first: ms, done: ms }, r.error ? `failed: ${r.error.slice(0, 80)}` : "done"))
       return
     }
     this.act(words, saidAt, heardMs)
   }
 
+  private async instant(words: string): Promise<{ what: string; error: string | null; ask?: string } | null> {
+    return await this.d.instant?.(this.d.agent, [words]).catch((e: any) => ({ what: "do that", error: String(e?.message ?? e) })) ?? null
+  }
+
   private act(goal: string, saidAt: number, heardMs: number): void {
+    let caption: number | null = null
+    let first: number | null = null
+    let question = ""
+    let error = ""
+    let over = false
     const speech: CaptionSpeech = {
       // Never spoken; "played" at once, so a question is armed for the next words.
-      say: async () => !this.ended,
+      say: async (u) => {
+        // A newer turn has the panel now: a late closing line stays off it.
+        if (this.ended || (over && this.lesson)) return false
+        caption ??= this.now() - saidAt
+        if (u.text === question) this.show(u.text, true)
+        else this.reply(u.text)
+        return true
+      },
       cancel: () => {},
     }
-    let last = ""
-    const lesson = this.d.lesson(this.d.agent, goal, speech, (text) => {
-      // The loop empties its bubble as it ends; "end" below settles the panel.
-      if (this.ended || !text) return
-      last = text
-      this.show(text, true)
-    })
+    const lesson = this.d.lesson(this.d.agent, goal, speech)
     this.lesson = lesson
-    let first: number | null = null
     lesson.on((e) => {
       if (e.type === "acted" && first === null && !e.error) first = this.now() - saidAt
-      else if (e.type === "error") last = `Could not finish: ${e.error}`
+      else if (e.type === "step") question = e.action === "wait_for_user" && /[?؟]$/.test(e.say.trim()) ? e.say : ""
+      else if (e.type === "error") error = `Could not finish: ${e.error}`
       else if (e.type === "end") {
+        over = true
         if (this.lesson === lesson) this.lesson = null
-        // An instruction goes with the work, as the bubble does; a closing
-        // line or an error stays long enough to be read.
-        this.show(last.endsWith(END_HINT) ? "" : last)
+        // A question nobody can answer any more goes too. A closing line
+        // comes just after this, and takes the panel.
+        if (error) this.show(error)
+        else if (TAKEN_OVER.has(e.reason) || this.up === LOOKING || this.up === question) this.show("")
+        else this.draw(this.up, false)
         this.text({ type: "working", tasks: 0 })
-        this.d.log(captionTiming(this.id, "act", goal, { heard: heardMs, first, done: this.now() - saidAt }, e.reason))
+        this.d.log(captionTiming(this.id, "act", goal, { heard: heardMs, caption, first, done: this.now() - saidAt }, e.reason))
       }
     })
     this.text({ type: "working", tasks: 1 })
+    this.show(LOOKING, true)
     void lesson.run()
   }
 
+  /** The agent's reply, line by line. It takes the place of an older
+   *  reply's lines, once the one that is up has been read. */
+  private reply(text: string): void {
+    const lines = captionLines(text)
+    if (!lines.length) return
+    this.dropLines()
+    this.lines = lines
+    this.nextLine()
+  }
+
+  private nextLine(): void {
+    this.next = null
+    const wait = this.readAt - performance.now()
+    if (wait > 0) { this.next = setTimeout(() => this.nextLine(), wait); return }
+    const line = this.lines.shift()
+    if (line === undefined) return
+    this.readAt = performance.now() + readingMs(line)
+    // Work under way keeps its line up; the last one fades by itself.
+    this.draw(line, !!this.lesson)
+    if (this.lines.length) this.nextLine()
+  }
+
+  private dropLines(): void {
+    if (this.next) clearTimeout(this.next)
+    this.next = null
+    this.lines = []
+  }
+
+  /** One line now, whole, in place of whatever is up or still to come. */
   private show(line: string, stays = false): void {
+    this.dropLines()
+    this.readAt = 0
+    this.draw(line, stays)
+  }
+
+  private draw(line: string, stays: boolean): void {
+    this.up = line
     const failed = (e: any) => this.d.log(`[voice-caption] ${this.id} panel not shown: ${e?.message ?? e}`)
     try { Promise.resolve(this.d.show(captionText(line), stays)).catch(failed) } catch (e) { failed(e) }
   }

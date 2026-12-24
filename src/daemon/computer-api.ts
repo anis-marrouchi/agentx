@@ -59,7 +59,7 @@
 // read off the window, and the answer says which way worked.
 //
 //   show    `text` words or emoji in very large type on a dark card
-//           (#3415): `size` S, M, L (default), XL, XXL, or bigger / smaller
+//           (#3415): `size` XXS, XS, S, M, L (default), XL, XXL, or bigger / smaller
 //           of what is up (no text needed); `at` center (default), top,
 //           bottom, a corner or pointer; `seconds` (default 30, 0: until
 //           closed); `close: true` takes it off. Hidden from screenshots

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { PanelHost, PANEL_ID, PANEL_SIZES, stepSize } from "../../src/computer-use/panel"
+import { PanelHost, PANEL_ID, CAPTION_SIZE, PANEL_SIZES, stepSize } from "../../src/computer-use/panel"
 import { parseShape, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps } from "../../src/daemon/computer-api"
 import { instantCommand } from "../../src/voice/instant"
@@ -37,11 +37,14 @@ describe("panel shape (#3415)", () => {
 })
 
 describe("stepSize", () => {
-  it("walks S to XXL and stops at the ends", () => {
+  it("walks XXS to XXL and stops at the ends; captions start at 22, with room both ways (#3822)", () => {
     expect(stepSize("L", "bigger")).toBe("XL")
     expect(stepSize("L", "smaller")).toBe("M")
     expect(stepSize("XXL", "bigger")).toBeNull()
-    expect(stepSize("S", "smaller")).toBeNull()
+    expect(stepSize("XXS", "smaller")).toBeNull()
+    expect(PANEL_SIZES[CAPTION_SIZE]).toBe(22)
+    expect(stepSize(CAPTION_SIZE, "bigger")).toBe("S")
+    expect(stepSize(CAPTION_SIZE, "smaller")).toBe("XXS")
   })
 })
 

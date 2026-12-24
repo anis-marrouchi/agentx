@@ -755,6 +755,12 @@ export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => 
   return { ear: { quickPauseMs, transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe } }
 }
 
+/** Quiet after which caption mode starts writing the words down, for short
+ *  and for longer speech (#3822): 200 ms before the pause it acts on. It
+ *  acts no sooner; the words are ready sooner. */
+const CAPTION_QUICK_MS = 200
+const CAPTION_QUICK_LONG_MS = 400
+
 /** Caption mode (#3668): no talking model; speech goes to the act loop and
  *  its lines to the text panel. Needs only ears and the daemon's loop. */
 function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
@@ -772,7 +778,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
     agent, ...o.caption, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
-    endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
+    endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs || CAPTION_QUICK_MS, quickLongMs: CAPTION_QUICK_LONG_MS },
     ...(cfg.voice.live.turnPauseSet ? { fullPause: true } : {}),
     // One at a time, in the order said (#3612), as the other engines.
     ...(o.instant ? { instant: queuedCaptionInstant(o.instant, agent, o.log) } : {}),
