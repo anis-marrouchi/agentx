@@ -392,6 +392,16 @@ export function ensureRequestTables(db: Database.Database): void {
   // time on the row, unless that one is later than the push (a push is never
   // ahead of its due time), which is a due time set since by older code.
   db.exec("UPDATE requests SET due_pushed_for = due_at WHERE due_pushed_at IS NOT NULL AND due_pushed_for IS NULL AND due_at IS NOT NULL AND due_at <= due_pushed_at")
+  // The requests check and the due-time gate read these on the daemon's main
+  // thread. Without an index each read walks the table, and with cold pages
+  // that stopped the daemon for seconds (#3113).
+  ensureColumns(db, "requests", [["closed_at", "INTEGER"]])
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_requests_pickup ON requests(pickup_at) WHERE pickup_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_owner_check ON requests(owner_check, closed_at) WHERE owner_check IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_agent_due ON requests(agent_id, due_at) WHERE due_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_agent_closed ON requests(agent_id, state, closed_at) WHERE closed_at IS NOT NULL;
+  `)
   // The request state as a projection of the job state, in shadow (#3194).
   ensureRequestProjection(db)
 }
