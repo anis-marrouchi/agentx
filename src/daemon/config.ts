@@ -3431,6 +3431,10 @@ export const daemonConfigSchema = z.object({
        *  once, before the normal pause (#3615). On Gemini and Qwen Live short
        *  speech then also goes to the speech-to-text job's provider. 0 = off. */
       quickPauseMs: z.number().int().min(0).max(400).default(0),
+      /** Gemini and Qwen Live: a short command the fixed rules do not read
+       *  goes to Apple's on-device model for a second try (#3802). Mac
+       *  only, nothing leaves the computer. Off until it passes its test. */
+      appleModel: z.boolean().default(false),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
        *  Messages, Mail and excludedApps are never sent. Off by default:

@@ -1672,6 +1672,8 @@ On Gemini Live and Qwen Live, a simple command (a key, a scroll, an app, a web p
 
 These two engines send your words only after their own wait. To act sooner, turn on [`voice.live.quickPauseMs`](./settings.md#voice-providers-for-each-job): AgentX then writes down short speech itself and does a simple command without waiting for the engine. The log says `side ear heard` when that happened.
 
+To let your Mac read short commands said in your own words, there is a trial setting, [`voice.live.appleModel`](./settings.md#voice-providers-for-each-job), off by default. The daemon log then says `[apple-model] ready in … ms` when a talk opens, and `[apple-model] picked "scroll down" in … ms` for each command it read. If it says `not used`, the talk goes on without it.
+
 **When a command ran too early.** If you start speaking again within 1.5 seconds of a command that ran on a short pause, the log writes one line, so you can see whether the pause is too short:
 
 ```

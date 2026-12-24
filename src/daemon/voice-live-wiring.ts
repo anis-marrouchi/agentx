@@ -7,6 +7,7 @@
 import type { ClaudeEffort } from "../agents/process-registry"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
+import { AppleModel } from "@/voice/apple-model"
 import type { IncomingMessage } from "http"
 import type { DaemonConfig } from "./config"
 import { LiveSession, type LiveSessionDeps, type OrbSocket } from "@/voice/live/session"
@@ -311,13 +312,16 @@ export function liveSessionFactory(o: {
     const instructions = call ? callInstructions(base, call.opener) : base
     // Gemini sees the front window (#3624) only with voice.live.screen on (#3693).
     const screenFeed = gemini && cfg.voice.live.screen ? o.screenFeed : undefined
+    // Loaded with the talk, gone with it (#3802).
+    const apple = cfg.voice.live.appleModel && o.instant ? new AppleModel({ log: o.log }) : null
     return new LiveSession(socket, {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
-      ...(onEnd ? { onEnd } : {}),
+      ...(apple ? { pick: (words: string) => apple.pick(words) } : {}),
+      ...(onEnd || apple ? { onEnd: () => { apple?.close(); onEnd?.() } } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
