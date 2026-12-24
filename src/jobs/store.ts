@@ -127,6 +127,12 @@ export function ensureJobColumns(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_requests_job_state ON requests(job_state) WHERE job_state IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_parent ON requests(parent_id) WHERE parent_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_wake ON requests(wake_at) WHERE wake_at IS NOT NULL;
+    -- The sweep's reads: due-time gate, jobs on peers, untold stalls, prune (#3113).
+    CREATE INDEX IF NOT EXISTS idx_requests_agent_wake ON requests(agent_id, wake_at) WHERE wake_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_peer_kind ON requests(kind) WHERE peer IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_job_stalled ON requests(job_state, requester_told_at, stalled_at) WHERE job_state IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_job_closed ON requests(job_state, closed_at) WHERE job_state IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_requests_job_updated ON requests(job_state, updated_at) WHERE job_state IS NOT NULL;
     -- Job rows are found by kind now (#3194 S12): see idx_requests_job_home_kind (requests/projection.ts).
     DROP INDEX IF EXISTS idx_requests_job_home;
   `)
