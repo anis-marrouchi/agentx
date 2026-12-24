@@ -50,7 +50,8 @@
 // gives a first "pause" (`quick`) after that much quiet, before its normal
 // one. Its words are written down while the person is still quiet, so a
 // simple command is done about quickPauseMs + one transcription after the
-// last word. Both pauses of one silence carry the same `at`.
+// last word. Both pauses of one silence carry the same `at`. Longer speech
+// has one only with quickLongMs set (caption mode, #3822).
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -69,6 +70,8 @@ export interface EndpointerOptions {
   shortSpeechMs?: number
   /** A first, quick "pause" for short speech (#3615); 0 = none. */
   quickPauseMs?: number
+  /** The same for longer speech (#3822); 0 = none. */
+  quickLongMs?: number
   minVoicedMs?: number
   prerollMs?: number
   maxMs?: number
@@ -128,7 +131,7 @@ export class Endpointer {
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
-      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, shortPauseMs: 400, shortSpeechMs: 1_200, quickPauseMs: 0, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
+      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, shortPauseMs: 400, shortSpeechMs: 1_200, quickPauseMs: 0, quickLongMs: 0, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
       loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, nearShare: 0.5, ...opts,
     }
   }
@@ -149,8 +152,9 @@ export class Endpointer {
 
   /** The quick pause for the speech under way (#3615), in whole frames; 0: none. */
   get quickPauseMs(): number {
-    const q = Math.ceil(this.o.quickPauseMs / FRAME_MS) * FRAME_MS
-    return q > 0 && q < this.pauseMs && this.voiced * FRAME_MS <= this.o.shortSpeechMs ? q : 0
+    const short = this.voiced * FRAME_MS <= this.o.shortSpeechMs
+    const q = Math.ceil((short ? this.o.quickPauseMs : this.o.quickLongMs) / FRAME_MS) * FRAME_MS
+    return q > 0 && q < this.pauseMs ? q : 0
   }
 
   /** The quiet since the last speech in the turn under way. */

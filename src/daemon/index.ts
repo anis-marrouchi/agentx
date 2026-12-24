@@ -372,7 +372,7 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
-import { PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
+import { CAPTION_SIZE, PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
 import { onHelperLetGo } from "@/computer-use/resident"
@@ -6154,12 +6154,12 @@ export class AgentXDaemon {
         }),
         // Caption mode (#3668): speech to the act loop, its lines on the panel.
         caption: {
-          lesson: (agent, goal, speech, bubble) => this.voiceTalk.captionLesson(agent, goal, speech, bubble),
+          lesson: (agent, goal, speech) => this.voiceTalk.captionLesson(agent, goal, speech),
           warm: (agent) => this.voiceTalk.warmLesson(agent),
           show: async (text, stays) => {
             if (!text) { this.panel.close(); return }
             const up = this.panel.up
-            const r = await this.panel.show({ text, size: up?.size ?? "M", at: up?.at ?? "bottom", seconds: stays ? 0 : PANEL_SECONDS })
+            const r = await this.panel.show({ text, size: up?.size ?? CAPTION_SIZE, at: up?.at ?? "bottom", seconds: stays ? 0 : PANEL_SECONDS })
             if (r.error) throw new Error(r.error)
           },
         },

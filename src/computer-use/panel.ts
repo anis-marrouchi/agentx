@@ -12,8 +12,10 @@
 import type { Annotator, PanelPlace } from "@/computer-use/annotate"
 
 /** Text size in points for each named size. */
-export const PANEL_SIZES = { S: 36, M: 64, L: 96, XL: 140, XXL: 200 } as const
+export const PANEL_SIZES = { XXS: 16, XS: 22, S: 36, M: 64, L: 96, XL: 140, XXL: 200 } as const
 export type PanelSize = keyof typeof PANEL_SIZES
+/** Captions start here (#3822), with one step down left for "smaller". */
+export const CAPTION_SIZE: PanelSize = "XS"
 const ORDER = Object.keys(PANEL_SIZES) as PanelSize[]
 
 /** The panel's mark id and group. */

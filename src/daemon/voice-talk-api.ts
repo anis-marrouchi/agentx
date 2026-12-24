@@ -367,10 +367,10 @@ export class VoiceTalkService {
   }
 
   /** A caption talk's act loop (#3668): nothing goes to the speaking queue,
-   *  and its bubble's text goes to `bubble` (the panel, #3765). The talk
-   *  runs it; the floor stays free. */
-  captionLesson(agentId: string, goal: string, speech: TeachDeps["speech"], bubble: (text: string) => void): LiveTeach {
-    const lesson = this.presence.lesson(agentId, goal, "act", speech, (system) => this.takeModel(system), undefined, bubble)
+   *  its lines go to the panel, and its bubble stays empty (#3765). The
+   *  talk runs it; the floor stays free. */
+  captionLesson(agentId: string, goal: string, speech: TeachDeps["speech"]): LiveTeach {
+    const lesson = this.presence.lesson(agentId, goal, "act", speech, (system) => this.takeModel(system), undefined, true)
     this.logLesson(lesson)(`${agentId} (caption): ${goal.slice(0, 100)}`)
     return lesson
   }
