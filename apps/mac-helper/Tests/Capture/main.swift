@@ -522,5 +522,19 @@ do {
     }
 }
 
+// Typing into a compose field (#3819): a yes lifts that check alone.
+do {
+    func no(_ text: String = "Hello", editable: Bool = true, risk: Bool = true, draft: Bool) -> String? {
+        TypeRule.refusal(role: "AXTextArea", label: "Message Body", editable: editable, publishRisk: risk, text: text, draft: draft)
+    }
+    check(no(draft: false)?.contains("confirmed: true") == true, "a compose field needs a yes, and says how to pass it")
+    check(no(draft: true) == nil, "a yes lets the draft be written")
+    check(no(editable: false, draft: true)?.contains("does not accept text") == true, "a yes does not lift the editable check")
+    for nl in ["Hello\n", "a\r\nb", "a\rb", "a\u{2028}b"] {
+        check(no(nl, draft: true)?.contains("new line") == true, "a yes to draft does not cover a new line")
+        check(no(nl, risk: false, draft: false) == nil, "a new line outside a compose field is the caller's check")
+    }
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

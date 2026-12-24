@@ -267,18 +267,15 @@ case "type":
     // Typing goes wherever focus is, and cannot tell a search box from a
     // post composer. Refuses by default when focus looks publishable —
     // this exists because a lesson once got one keystroke from posting a
-    // search query to a public timeline.
+    // search query to a public timeline. --draft: the person said yes to
+    // writing there, which lifts that check alone (#3819).
     guard let text = flag("text") else { fail("type needs --text") }
     if !args.contains("--force") {
         guard let f = Focus.current() else {
             fail("refusing to type: nothing has keyboard focus")
         }
-        if !f.editable {
-            fail("refusing to type: focus is \(f.role) \"\(f.label)\", which does not accept text")
-        }
-        if f.publishRisk {
-            fail("refusing to type: focus looks like a compose or send field (\(f.role) \"\(f.label)\") — pass --force only if publishing is intended")
-        }
+        if let no = TypeRule.refusal(role: f.role, label: f.label, editable: f.editable, publishRisk: f.publishRisk,
+                                     text: text, draft: args.contains("--draft")) { fail(no) }
     }
     let typing = args.contains("--quiet") ? nil : Pointer.chip("Typing \(Focus.shown(text))")
     Typer.type(text, wpm: TypePace.wpm(flag("wpm")))

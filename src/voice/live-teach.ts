@@ -69,7 +69,8 @@ export interface TeachDeps {
    *  address or a file) change nothing, so they run in teach mode too
    *  (#2955). */
   act(step:
-    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[] }
+    /** `draft`: the person said yes to typing into a compose field (#3819). */
+    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; draft?: boolean; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[] }
     /** `check`: compare the window before and after, for `changed` (#3612). */
     | { action: "key"; keys: string; check?: boolean }
     /** Several keys in one go, repeated for `forMs` when given. */

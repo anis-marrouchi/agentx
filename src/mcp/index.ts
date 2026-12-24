@@ -960,7 +960,7 @@ const TOOLS = [
       "menu: target a menu path in the front app like Image > Adjustments > Gradient Map, with app the one you mean (refused if another is in front); an unknown path lists what the menu holds; Quit, Close and Delete items need confirmed. undo: cmd+z in the app you last acted in, and it says what it undid; refused in another app. " +
       "look, point, scroll, open, draw, show, clear and screenshot always work; click, type, key, hold, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
-      "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
+      "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. Typing into a message or email body needs a yes too; that yes covers writing the draft, never sending it, and the text goes in without new lines. " +
       "watch: app keeps one live stream of that app's windows open (only them, cropped, up to 4 frames a second, and only frames that changed are kept), ending by itself after seconds; frames: the changed frames of the last seconds as JPEG paths, the first whole and each later one only the area that changed, with no new screenshot wait; unwatch stops it; Notes, Messages, Mail and excluded apps are never watched. Watch when you will look at the same app again and again (a game, a long page), then read frames instead of screenshot. " +
       "wait: target words (or none: the screen to stop changing) up to seconds; answers ready, or that the page is slow, then say so and ask before pressing anything. When several things read the same, nothing is pressed: ask the person one short question, which one they mean. " +
       "page: changes the web page itself in the agent Chrome's front tab while you animate, client side only (#3027). do annotate: an outline on the element whose words are target, text its label. " +
@@ -1012,7 +1012,7 @@ const TOOLS = [
         at: { type: "string", enum: ["center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "pointer"], description: "show: where the panel goes, on the display under the mouse; pointer: beside the mouse pointer." },
         close: { type: "boolean", description: "show: take the panel off the screen." },
         marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },
-        confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
+        confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter, new line or message draft this does. A yes to a draft is no yes to send it." },
         expectNoChange: { type: "boolean", description: "click: nothing on screen is meant to change (focusing an already focused field, a toggle shown elsewhere), so no change is not refused." },
       },
       required: ["action"],

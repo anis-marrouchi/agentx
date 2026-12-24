@@ -76,7 +76,7 @@
 // closesByKeys), a key that leaves the app only after a yes (leavesApp), the helper's
 // --expect hit check and its send-field guard, and nothing while another
 // holds the floor. Send, submit, pay, delete, Enter and a new line in
-// typed text need `confirmed`:
+// typed text, and any text into a compose field, need `confirmed`:
 // the person said yes in this turn.
 //
 // The screen moves on after a step (#3407): a page loads after open, a
@@ -213,8 +213,9 @@ export interface TextDeps {
   /** All the text of the focused field, to check an edit landed (#3612);
    *  null when it cannot be read or is a password. */
   field?(): Promise<string | null>
-  /** Type into whatever has focus, the selection replaced. */
-  typeHere(text: string): Promise<{ error: string | null }>
+  /** Type into whatever has focus, the selection replaced. `draft`: the
+   *  person said yes, so a compose field takes it too (#3819). */
+  typeHere(text: string, draft: boolean): Promise<{ error: string | null }>
   /** What is under a point, by accessibility; null when it cannot be told. */
   under(point: { x: number; y: number }): Promise<Hit | null>
 }
@@ -927,7 +928,7 @@ async function computer(
     const before = await deps.text!.field?.() ?? null
     if (stopped()) return refuse(STOPPED)
     const t1 = now()
-    const r = await deps.text!.typeHere(text)
+    const r = await deps.text!.typeHere(text, confirmed)
     changed()
     if (r.error) return actFailed(r.error)
     const typeMs = now() - t1
@@ -1290,7 +1291,11 @@ async function computer(
   }
   if (closeBlocked(found, `${target} ${text}`)) return refuse(`"${found.label}" closes a window, tab or app; only when the person asked to close it.`)
   // Typing clicks its target first, so a button typed "into" is pressed.
-  if ((action === "click" || found.role === "AXButton") && riskyClick(found.label, found.role) && !confirmed) {
+  // A yes to type is no yes to send (#3819).
+  if (action === "type" && found.role === "AXButton" && riskyClick(found.label, found.role)) {
+    return refuse(`"${found.label}" is a button that commits something, not a field to type into. Name the field; pressing the button is a click, with its own yes.`)
+  }
+  if (action === "click" && riskyClick(found.label, found.role) && !confirmed) {
     return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)
   }
   if (stopped()) return refuse(STOPPED)
@@ -1301,7 +1306,7 @@ async function computer(
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
   const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  let r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
+  let r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text, draft: confirmed } : {}) })
   let pressedAt = rect
   // The helper refused before pressing anything (#3612 case 8): try the
   // words on the window once, unless they are where it was just refused.
@@ -1533,7 +1538,7 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
   if (!edit) return c.done({ selected: sel.text, app: screen.app, rect: shown }, timings)
   const before = await deps.text!.field?.() ?? null
   const t4 = now()
-  const e = edit === "delete" ? await deps.press({ action: "key", keys: "delete" }) : await deps.text!.typeHere(text)
+  const e = edit === "delete" ? await deps.press({ action: "key", keys: "delete" }) : await deps.text!.typeHere(text, c.confirmed)
   if (e.error) return refuse(`"${sel.text}" is selected but was not ${edit === "delete" ? "deleted" : "replaced"}: ${e.error}`, 502)
   const editMs = now() - t4
   const checked = edit === "delete" ? await readBack(deps, sel.text, before, true) : await readBack(deps, text, before)

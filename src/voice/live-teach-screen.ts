@@ -33,7 +33,8 @@ const replyOf = (r: string | null | HelperReply): HelperReply => r !== null && t
 const changedOf = (out: Record<string, unknown>) => typeof out.changed === "boolean" ? out.changed : null
 
 /** Press or type for real. The helper's own guards still apply: it will
- *  not click what something else covers, nor type into a send field.
+ *  not click what something else covers, nor type into a send field
+ *  unless the step is a `draft`.
  *  `quick` skips the real mouse's travel and the helper's own ring, for a
  *  caller whose drawn pointer already shows the target (#3410). */
 export const actWith = (call: Run = helper, quick = false, log: (line: string) => void = (l) => process.stderr.write(l + "\n")): TeachDeps["act"] => async (step): Promise<ActResult> => {
@@ -117,7 +118,7 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   const clicked = replyOf(await call(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how]))
   if (clicked.error) return { error: clicked.error, changed: changedOf(clicked.out) }
   if (action === "click") return { error: null, changed: changedOf(clicked.out), via: "pointer" }
-  return { error: await run(["type", "--text", text ?? ""]) }
+  return { error: await run(["type", "--text", text ?? "", ...(step.draft ? ["--draft"] : [])]) }
 }
 
 export const helperAct = actWith()

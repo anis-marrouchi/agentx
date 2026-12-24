@@ -29,6 +29,17 @@ describe("act: how the real mouse reaches a click (#3410)", () => {
     ])
   })
 
+  it("tells the helper of a yes to draft, and never forces (#3819)", async () => {
+    const typed = async (draft?: boolean) => {
+      const seen: string[][] = []
+      await actWith(async (argv) => { seen.push(argv); return null }, true)({ ...step, action: "type", text: "hi", draft })
+      return seen.at(-1)
+    }
+    expect(await typed(true)).toEqual(["type", "--text", "hi", "--draft"])
+    expect(await typed(false)).toEqual(["type", "--text", "hi"])
+    expect(await typed()).toEqual(["type", "--text", "hi"])
+  })
+
   it("travels and holds in a lesson, as before", async () => {
     const [point] = await calls(false)
     expect(point).toContain("--label")

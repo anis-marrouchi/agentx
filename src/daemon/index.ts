@@ -2117,7 +2117,7 @@ export class AgentXDaemon {
       } : undefined,
       text: process.platform === "darwin" ? {
         zoom: macZoom, selected: macSelectedText, field: macFieldText,
-        typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
+        typeHere: (t, draft) => helperVerb(["type", "--text", t, ...(draft ? ["--draft"] : [])], HELPER).then((error) => ({ error })),
         under: (p) => macHitTest(p, HELPER),
       } : undefined,
       annotate: process.platform === "darwin" ? () => this.ensureAnnotator()! : undefined,
