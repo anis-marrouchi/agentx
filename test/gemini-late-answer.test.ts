@@ -194,7 +194,7 @@ describe("Gemini Live: a finished answer reaches the voice without task_news (#3
     it("the hold ends 1.5 s after the voice's last word, though its audio never pauses", async () => {
       const t = await guarded()
       t.finish(ANSWER)
-      t.says("user", "And another thing about that.")
+      t.says("user", "Another thing about that.")
       for (let ms = 0; ms < 6_000; ms += 100) {
         t.made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480).toString("base64") })
         if (ms === 1_000 || ms === 2_000) t.says("model", "Let me think. ")
