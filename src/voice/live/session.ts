@@ -718,6 +718,8 @@ export class LiveSession {
   private unsaidTimer: ReturnType<typeof setTimeout> | null = null
   /** Qwen is currently making/speaking a reply (`response.created` without `response.done`, #3775). */
   private qwenReplying = false
+  /** Qwen told us of a reply at least once in this talk. */
+  private replySeen = false
   /** When Qwen last emitted `response.done`; 0 once it refused a message after that (#3775). */
   private replyFinishedAt = 0
   /** Messages Qwen refused, waiting for Qwen to finish its reply (#3775). */
@@ -868,7 +870,12 @@ export class LiveSession {
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       refused: (info) => this.onQwenRefused(info),
-      replyStart: () => { this.qwenReplying = true; this.replyFinishedAt = 0 },
+      replyStart: () => {
+        // Proof for the log that Qwen reports its replies at all (#3775).
+        if (!this.replySeen) { this.replySeen = true; this.d.log(`[voice-live] ${this.id} ${this.engine} reports its replies`) }
+        this.qwenReplying = true
+        this.replyFinishedAt = 0
+      },
       replyDone: () => {
         this.qwenReplying = false
         this.replyFinishedAt = now()
@@ -1061,7 +1068,7 @@ export class LiveSession {
    *  messages, Gemini's held results and news. */
   private keepUntold(): void {
     const left = [
-      ...this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen").map((i) => ({ task: i.task, text: i.content })),
+      ...this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen" && !i.content.startsWith(WAITING_PREFIX)).map((i) => ({ task: i.task, text: i.content })),
       ...(this.q instanceof GeminiLive ? this.q.takeUntold() : []),
     ]
     for (const { task, text } of left) {
@@ -2296,6 +2303,8 @@ export class LiveSession {
         // it goes now, not after the voice's 15 s reply hold (#3476).
         if (this.holdFrom && this.parts[0].asResult && this.guarded?.id === this.parts[0].task) this.releaseHold("the answer to their words is ready")
         const p = this.parts.shift()!
+        // The answer came, or the work began, while the line waited (#3476).
+        if (this.staleWait(p.task, p.content)) { p.done?.(true); continue }
         // Qwen's own call took it while it waited: not told twice (#3756).
         if (p.taken) { p.done?.(true); this.told = true; continue }
         let content = p.content
@@ -2312,7 +2321,9 @@ export class LiveSession {
         // Words of the question are in the voice's filler too: they prove nothing.
         const own = new Set([...all].filter((w) => !asked.has(w)))
         const part: Unvoiced = { task: p.task, readyAt: this.now(), words: own.size ? own : all, content, said: "" }
-        this.unvoiced.push(part)
+        // "No result yet" is no answer: never sent twice, never missed (#3476).
+        const waitLine = content.startsWith(WAITING_PREFIX)
+        if (!waitLine) this.unvoiced.push(part)
         if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
         let answered = false
         const again = RESUMED_PREFIX + content
@@ -2352,13 +2363,18 @@ export class LiveSession {
         if (!holding || answered) this.told = true
         this.partSentAt = this.now()
         if (!("ownsFloor" in this.q)) {
-          this.armUnsaid(p.task, this.partSentAt)
+          if (!waitLine) this.armUnsaid(p.task, this.partSentAt)
           if (p.failed) this.failure = { task: p.task, content, said: "" }
         }
       }
     } finally {
       this.draining = false
     }
+  }
+
+  /** A line that a task waits, once the task has begun, answered or left. */
+  private staleWait(task: string, content: string): boolean {
+    return content.startsWith(WAITING_PREFIX) && (this.begun.has(task) || !this.tasks.has(task))
   }
 
   /** A message Qwen refused (#3775): does not count as told. It waits until
@@ -2370,7 +2386,7 @@ export class LiveSession {
     this.partSentAt = info.closed ? 0 : this.now()
     if (!info.closed) this.replyFinishedAt = 0
     if (this.unsaidTimer) { clearTimeout(this.unsaidTimer); this.unsaidTimer = null }
-    if (info.task) {
+    if (info.task && !info.content.startsWith(WAITING_PREFIX)) {
       const u = this.unvoiced.findLast((x) => x.task === info.task)
       if (u) { u.sentAt = undefined; u.started = false; u.why = "refused by Qwen" }
     }
@@ -2401,6 +2417,7 @@ export class LiveSession {
   private checkRefused(): void {
     if (this.refusedTimer) clearTimeout(this.refusedTimer)
     this.refusedTimer = null
+    this.refusedQueue = this.refusedQueue.filter((r) => !r.info.task || !this.staleWait(r.info.task, r.info.content))
     if (this.ended || !this.refusedQueue.length) return
     const at = this.now()
     const next = this.refusedQueue.reduce((a, b) => (this.refusedDue(b) < this.refusedDue(a) ? b : a))
@@ -2423,7 +2440,7 @@ export class LiveSession {
     else next.info.resend()
     this.told = true
     this.partSentAt = this.now()
-    if (next.info.task) {
+    if (next.info.task && !next.info.content.startsWith(WAITING_PREFIX)) {
       const u = this.unvoiced.findLast((x) => x.task === next.info.task && x.sentAt === undefined)
       if (u) { u.sentAt = this.partSentAt; u.why = undefined }
       if (next.info.kind !== "screen") this.armUnsaid(next.info.task, this.partSentAt)
@@ -2588,7 +2605,7 @@ export class LiveSession {
     if (this.refusedTimer) clearTimeout(this.refusedTimer)
     // Qwen never took these, so the person did not hear them: they reach the
     // owner another way, together, so that is one push (#3775).
-    const refused = this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen")
+    const refused = this.refusedQueue.splice(0).map((r) => r.info).filter((i) => i.kind !== "screen" && !i.content.startsWith(WAITING_PREFIX))
     if (refused.length) {
       const tasks = refused.map((i) => `${i.task ?? "?"} (${i.kind})`).join(", ")
       try {
