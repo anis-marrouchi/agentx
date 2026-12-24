@@ -14,6 +14,8 @@
  *
  * --apple: words the rules do not read get the second try of
  * voice.live.appleModel (#3802), on this Mac's own model.
+ * voice-unseen-2.json was written for #3802 and opened once, after its code
+ * was committed; it is a seen set now.
  */
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"

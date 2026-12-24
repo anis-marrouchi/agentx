@@ -60,9 +60,9 @@ const A_LITTLE = /\b(?:little|bit|notch|slightly|tad)\b|un peu|légèrement|قل
 
 /** Words that are no single order to the screen: a question, a statement
  *  ("the top floor is empty"), a "do not", other people's words, or several steps. */
-const NOT_AN_ORDER = /^(?:what|how|why|who|when|where|which|is|are|was|were|did|does|do you|have you|c'est quoi|comment|pourquoi|qui|quand|où|est-ce|qu'est-ce|كيف|لماذا|علاش|متى|أين|وين|ما|ماذا|شنوة|هل)(?=\s)|^(?:the|that|this|my|our|it|it's|its|there|there's|we|i (?:love|like|think|hate|was|am|have)|i'm|on|il|elle|la|le|les|mon|ma|c'est|j'ai|je suis)(?=\s)|(?<=^|\s)(?:don't|do not|didn't|never|not|he|she|they|said|says|told|tell|yesterday|remind|then|until|(?<!go ahead )and|et|jusqu\S*|ne|n'\S+|pas|puis|hier|dit|لا|ثم|أمس|قال|قالت|قلت)(?=\s|$)/iu
+const NOT_AN_ORDER = /^(?:what|how|why|who|when|where|which|is|are|was|were|did|does|do you|have you|c'est quoi|comment|pourquoi|qui|quand|où|est-ce|qu'est-ce|كيف|لماذا|علاش|متى|أين|وين|ما|ماذا|شنوة|هل)(?=\s)|^(?:the|that|this|my|our|it|it's|its|there|there's|we|i (?:love|like|think|hate|was|am|have)|i'm|on|il|elle|la|le|les|mon|ma|c'est|j'ai|je suis)(?=\s)|(?<=^|\s)(?:don't|do not|didn't|never|not|leave|stay|laisse\w*|reste\w*|he|she|they|said|says|told|tell|yesterday|remind|then|until|(?<!go ahead )and|et|jusqu\S*|ne|n'\S+|pas|puis|hier|dit|لا|ثم|أمس|قال|قالت|قلت)(?=\s|$)/iu
 /** Actions that are never on the list: the model bends them into one. */
-const OTHER_ACTION = /\b(?:mouse|pointer|cursor|click|select|highlight|type|write|drag|drop|press|hold|hit|tap|swipe|delete|erase|close|quit|souris|curseur|cliqu\w+|clique|sélectionn\w+|surlign\w+|écri\w+|gliss\w+|appu\w+|efface\w*|ferme\w*|quitte\w*)(?![\p{L}])|ماوس|مؤشر|اضغط|انقر|حدد|اكتب|اسحب|احذف|امسح|أغلق|اغلق|سكر/iu
+const OTHER_ACTION = /\b(?:mouse|pointer|cursor|click|select|highlight|type|write|drag|drop|press|hold|hit|tap|swipe|delete|erase|close|quit|exit|souris|curseur|cliqu\w+|clique|sélectionn\w+|surlign\w+|écri\w+|gliss\w+|appu\w+|efface\w*|ferme\w*|quitte\w*|sors|sortir)(?![\p{L}])|ماوس|مؤشر|اضغط|انقر|حدد|اكتب|اسحب|احذف|امسح|أغلق|اغلق|سكر/iu
 const MAX_WORDS = 12
 
 /** The words worth asking the model about, or null. */
