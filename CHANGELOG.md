@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.487.1](https://github.com/anis-marrouchi/agentx/compare/v0.487.0...v0.487.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **voice:** the "not started yet" line is no answer: not logged as never voiced, not repeated ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3814](https://github.com/anis-marrouchi/agentx/issues/3814)) ([9cfb610](https://github.com/anis-marrouchi/agentx/commit/9cfb610ff167f4f063c358821f379d6e03301258))
+
+
+### Performance Improvements
+
+* **requests:** index the reads the requests check makes on the main thread ([#3113](https://github.com/anis-marrouchi/agentx/issues/3113)) ([#3813](https://github.com/anis-marrouchi/agentx/issues/3813)) ([73e2d2d](https://github.com/anis-marrouchi/agentx/commit/73e2d2d1149414bbf313c18ed6e581e943c62dc2))
+
 ## [0.487.0](https://github.com/anis-marrouchi/agentx/compare/v0.486.6...v0.487.0) (2026-12-24)
 
 
