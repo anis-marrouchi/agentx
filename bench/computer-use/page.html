@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>AgentX accuracy test page</title>
+<style>
+  body { font: 16px system-ui; margin: 32px; max-width: 760px }
+  button, a { margin-right: 12px } td { padding: 6px 16px 6px 0 }
+  .icon { width: 36px; height: 36px; padding: 6px; vertical-align: middle }
+  .tiny { width: 14px; height: 14px; padding: 0; font-size: 9px; line-height: 10px }
+  .pager a { font-size: 10px; margin-right: 4px }
+</style>
+<h1>Orders desk</h1>
+<p>
+  <button data-id="save">Save draft</button>
+  <button data-id="export">Export</button>
+  <a data-id="prices" href="#">Price list</a>
+  <!-- No label on purpose: a picture is all there is. -->
+  <button data-id="gear" class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></button>
+  <button data-id="star" class="icon"><svg viewBox="0 0 24 24" fill="gold" stroke="black"><path d="M12 2l3 7 7 .6-5.400 4.800 1.700 7.100L12 17.700 5.700 21.500l1.700-7.100L2 9.600 9 9z"/></svg></button>
+</p>
+<p>Tip: drag a row to move it. <button data-id="dismiss" class="tiny" aria-label="Dismiss tip">x</button></p>
+<table>
+  <tr><td>Quotes</td><td>12</td><td><button data-id="edit-quotes">Edit</button></td></tr>
+  <tr><td>Invoices</td><td>7</td><td><button data-id="edit-invoices">Edit</button></td></tr>
+  <tr><td>Receipts</td><td>31</td><td><button data-id="edit-receipts">Edit</button></td></tr>
+</table>
+<p class="pager">
+  <a data-id="page-1" href="#" aria-label="page 1">1</a><a data-id="page-2" href="#" aria-label="page 2">2</a><a data-id="page-3" href="#" aria-label="page 3">3</a>
+</p>
+<p>Last control pressed: <b id="last">none</b></p>
+<script>
+  window.pressed = ""
+  addEventListener("click", (e) => {
+    e.preventDefault()
+    window.pressed = e.target.closest("[data-id]")?.dataset.id ?? "the page"
+    document.getElementById("last").textContent = window.pressed
+  }, true)
+  window.reset = () => { window.pressed = ""; document.getElementById("last").textContent = "none"; document.activeElement?.blur?.() }
+</script>
+</html>
