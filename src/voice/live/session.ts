@@ -783,7 +783,9 @@ export class LiveSession {
       this.abortFallback()
       this.hearGemini()
       // Their words are not whole yet: no early hand-over of a part of them.
-      this.stopEarlyTimer()
+      // Joined words wait on, but still go if no final words follow (#3410).
+      if (this.joining) this.armJoined(true)
+      else this.stopEarlyTimer()
       // Audio still playing counts too: Gemini sends it faster than it plays.
       if (!this.flushed && (now() - this.lastAudioAt < TALKING_MS || now() < this.playsUntil)) {
         this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
@@ -1262,12 +1264,12 @@ export class LiveSession {
   }
 
   /** Words joined to a stopped task's go once the person is quiet, whether
-   *  or not the voice says something. */
-  private armJoined(): void {
+   *  or not the voice says something. `speaking`: more may be on its way. */
+  private armJoined(speaking = false): void {
     this.stopEarlyTimer()
     const wait = this.d.earlyHandOverMs ?? EARLY_MS
     this.earlyTimer = setTimeout(() => { this.earlyTimer = null; this.earlyHandOver(); this.joining = false },
-      SENTENCE_OVER.test(this.ask) ? wait : Math.max(wait, JOINED_QUIET_MS))
+      !speaking && SENTENCE_OVER.test(this.ask) ? wait : Math.max(wait, JOINED_QUIET_MS))
   }
 
   /** Hands the person's words over in parallel with the voice's answer; its

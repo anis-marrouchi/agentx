@@ -1353,6 +1353,37 @@ describe("#3666: the person's words go to the agent as Gemini's voice starts ans
     t.s.stop("close_requested")
   })
 
+  it("#3410: joined words go when the voice speaks after them, then falls silent", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", half)
+    voiceStarts(t.made)
+    await wait(60)
+    says(t.made, "u2", "user", rest)
+    voiceStarts(t.made)
+    says(t.made, "m2", "model", "Sure.")
+    await wait(100)
+    expect(t.asked.map((m) => m.split("\n")[0])).toEqual([half, half + rest])
+    t.s.stop("close_requested")
+  })
+
+  it("#3410: joined words go when a sound after them brings no final words", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", half)
+    voiceStarts(t.made)
+    await wait(60)
+    says(t.made, "u2", "user", rest)
+    // The microphone picks up a sound: interim words, and nothing after them.
+    t.made.emit({ event_type: "output.transcript.start", transcript_id: "u3", source: "user" })
+    t.made.emit({ event_type: "output.transcript.delta", transcript_id: "u3", transcription_type: "interim", text: "uh" })
+    await wait(300)
+    expect(t.asked).toHaveLength(1)
+    await wait(900)
+    expect(t.asked.map((m) => m.split("\n")[0])).toEqual([half, half + rest])
+    t.s.stop("close_requested")
+  })
+
   it("#3410: \"stop\" in the middle of a joined sentence starts nothing", async () => {
     const t = hangs()
     expect(await t.s.start()).toBe(true)
