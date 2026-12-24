@@ -78,6 +78,7 @@
     "bench:catch": "tsx bench/catch-promise.ts",
     "bench:browser": "tsx bench/browser-drive.ts",
     "bench:voice": "tsx bench/live-voice.ts",
+    "bench:computer": "tsx bench/computer-use/cli.ts",
     "voice:gate": "tsx bench/voice-speed-gate.ts",
     "voice:bench": "tsx bench/voice-scenarios.ts",
     "bench:voice:gemini": "tsx bench/gemini-first-word.ts",

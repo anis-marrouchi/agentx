@@ -113,9 +113,11 @@ The full list, with what each system uses underneath, is kept in `src/computer-u
 3. On Windows or Linux today, the command prints a line saying the helper is not found or computer use is not available yet, and does nothing else.
 4. **Terminal:** run `agentx doctor`. On Windows it lists banners and sounds as available.
 5. **Mac, from a checkout:** run `apps/mac-helper/bench/bench.sh`. It opens a small window of its own for a few seconds and prints the median time of 50 keys and 50 clicks; both are under 100 ms, and the clicks on its grey strip say `changed=0/10`.
+6. **Mac, from a checkout:** end any voice talk, run `sleep 70 && pnpm bench:computer`, and leave the keyboard and mouse alone. It clicks a fixed list of things in Chrome, a drawing app, VS Code, Finder and System Settings, using test pages and temporary files. Then it prints how many clicks were right for each app, and how long they took.
 
 ## If something is wrong
 
+- **`Not started: …`** (from `pnpm bench:computer`): a voice talk may be going on, or the Mac was used less than 60 seconds ago. The test takes over the screen, so it waits for a free Mac. End the talk, leave the Mac alone, and run it again.
 - **`helper not built`** (macOS): run `agentx desktop install`, or build it with `apps/mac-helper/build.sh`.
 - **`Windows helper not found`:** the Windows helper is not released yet. If you have a test build, put `agentx-helper.exe` in `%LOCALAPPDATA%\Programs\AgentX`, or set `AGENTX_DESKTOP_HELPER` to its path.
 - **`AGENTX_MAC_HELPER` is ignored on Windows:** that name only works on a Mac. Use `AGENTX_DESKTOP_HELPER`.

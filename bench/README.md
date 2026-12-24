@@ -9,6 +9,7 @@ against the cheap ones; use the expensive ones to confirm.
 | 0 | `pnpm bench:profiles` | free | What does the lean session profile save per channel and prompt section? |
 | 1 | `bench/harbor/dev.sh` | ~$8 per run on Haiku | Does a change make agentx cheaper or worse on real tasks? |
 | 1 | `pnpm bench:voice` (`--warm`, `--task search\|form\|message`) | cents per run on Haiku | How fast does a live voice lesson in `act` mode reach its first action, and each next one? Fake apps, the real planner; nothing on your screen is clicked |
+| 0 | `pnpm bench:computer` (`--app`, `--rounds`, `--json`, `--list`) | free, but it takes over your Mac's screen | Does the computer tool press the right control, and which part of a click is slow? |
 | 1 | `pnpm bench:browser` | cents per run on Haiku and Sonnet; free with `--backend oracle` | Where does the time go when an agent drives the browser? |
 | 1 | `bench/wiki-absorb.sh <wiki snapshot>` | one absorb backlog per variant | Is a wiki absorb change faster, cheaper or worse? |
 | 1 | `pnpm bench:catch <labelled.jsonl>` | about $0.002 per reply on Haiku | How well does the promise catch read replies? |
@@ -459,3 +460,62 @@ All three run over a frozen, labelled snapshot kept outside the repo. Each run w
 bench/leann-1390/record.sh <state-dir> B                              # arm B, recorded
 pnpm bench:leann grade <state-dir> --by lang                          # every finished run, by language
 ```
+
+## Computer use: the right control, and how fast (#3805)
+
+`pnpm bench:computer` asks the computer tool to click a fixed list of things
+in five apps, and checks each click in the app itself, not in what the tool
+answers. Mac only. No model and no voice is used, so it is free. The list
+has a version number, `VERSION` in `computer-use/commands.ts`: raise it when
+a command changes, and compare only reports with the same number.
+
+| App | What is opened | How the result is checked |
+|---|---|---|
+| Chrome | a test page from this folder, in a Chrome with an empty profile | the page notes which control got the press |
+| Canvas app | Excalidraw with a ready drawing, in a Chrome with an empty profile (needs the internet) | the selected shape and the current tool |
+| VS Code | a temporary folder, with an empty profile | which panel, menu or tab is open |
+| Finder | a window on a temporary folder | the selected file, the folder and the view |
+| System Settings | the General and Accessibility pages | which page is showing |
+
+Each app has five kinds of target: a named button, an icon with no label, a
+name that is there more than once, a small target, and one that is not
+there. When the target is missing or could be one of several, the right
+answer is to press nothing and ask.
+
+### Run it
+
+1. **Mac:** end any voice talk, and close anything private on the screen.
+2. **Terminal, from a checkout:** run `pnpm bench:computer --rounds 2`.
+3. **Mac:** leave the keyboard and mouse alone until the report is printed.
+   To stop early, press Control-C in the terminal.
+
+It does not start while the microphone is in use, while AgentX speaks or
+someone holds the voice floor, or when the Mac was used in the last 60
+seconds. It checks for a talk again before every command, and stops when
+another app comes to the front. A talk on a phone shows only through the
+voice floor. So that the start check passes, begin the run with a delay:
+`sleep 70 && pnpm bench:computer --rounds 2`.
+
+It opens test pages and temporary files only, and sends, buys or deletes
+nothing. In System Settings it only moves between pages; if Settings was
+already open, it is left on another page. At the end it closes what it
+opened.
+
+### Read the report
+
+- **Right** is right on the first try. **Wrong control** is a press that did
+  something else, or nothing at all. **Not found** is a refusal when the
+  target was there.
+- **Found by** says what named the target: `tree` is the app's own list of
+  its controls, `text` is words read from a picture of the screen, `pixels`
+  is the picture itself. No release uses pixels yet, so that column is 0.
+- Time has four parts: **reading** the screen, **finding** the target,
+  **acting** (until the app has the press) and **checking** what changed.
+  Finder and System Settings cannot say when they got the press, so acting
+  and checking are one number there.
+- The time bars of #3597 run from the microphone to the action. This run has
+  no voice, so its times stand next to the bars and are not a pass. The
+  drawn pointer is left out too.
+
+`--app chrome,finder` runs some of the apps, `--json out.json` also saves
+every single result, and `--list` prints the commands and presses nothing.
