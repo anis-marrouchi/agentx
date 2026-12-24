@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.487.0](https://github.com/anis-marrouchi/agentx/compare/v0.486.6...v0.487.0) (2026-12-24)
+
+
+### Features
+
+* **hub:** live-talk and spoken-answer settings on the Voice page ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) ([#3812](https://github.com/anis-marrouchi/agentx/issues/3812)) ([2f76433](https://github.com/anis-marrouchi/agentx/commit/2f764335fd714d7b5e41171e7f56fbe47098642e))
+* **voice:** second try at short commands on Apple's on-device model, off by default ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) ([#3809](https://github.com/anis-marrouchi/agentx/issues/3809)) ([aff793e](https://github.com/anis-marrouchi/agentx/commit/aff793e25f123a6399e994cf71452fedc0bd3dad))
+
 ## [0.486.6](https://github.com/anis-marrouchi/agentx/compare/v0.486.5...v0.486.6) (2026-12-24)
 
 
