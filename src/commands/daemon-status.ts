@@ -1,6 +1,7 @@
 import { readBootLog, type RestartSummary } from "@/daemon/boot-record"
 import type { SelfRestartPlan, ServiceInfo } from "@/daemon/restart"
 import type { DiskBuild } from "@/utils/build-info"
+import type { DatabaseHealth } from "@/storage/startup-lock"
 
 // --- agentx daemon status: the block above the agent list ---
 //
@@ -20,6 +21,7 @@ export interface StatusHealth extends Partial<RestartSummary> {
   startedAt?: string
   pid?: number
   build?: DiskBuild
+  database?: DatabaseHealth
 }
 
 export interface StatusService {
@@ -76,6 +78,11 @@ export function statusBlock(h: StatusHealth, s: StatusService, now: number, time
     const b = h.build
     const what = [b.version && b.version !== h.version ? b.version : null, b.changedAt ? `written ${stamp(b.changedAt, timeZone)}` : null].filter(Boolean).join(", ")
     lines.push(row("Build on disk", b.newer ? `dist newer than process: yes${what ? ` (${what})` : ""}, restart to load it` : "dist newer than process: no"))
+  }
+  if (h.database && h.database.state !== "ok") {
+    const d = h.database
+    const what = [d.storesOff.length ? `not started: ${d.storesOff.join(", ")}` : null, d.error ?? null].filter(Boolean).join("; ")
+    lines.push(row("Database", `${d.state}${what ? ` (${what})` : ""}, ${d.storesOff.length || d.error ? "restart to bring it back" : "see the daemon log"}`))
   }
   const service = serviceLine(s)
   if (service) lines.push(row("Service", service))

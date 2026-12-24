@@ -6,6 +6,7 @@ import { ensureQueuedMessagesTable } from "./queued-messages"
 import { ensureForgeCommentsTable } from "./forge-comments"
 import { ensureVoiceSwitchesTable } from "./voice-switches"
 import { ensureParkedRunsTable } from "./parked-runs"
+import { waitForWriteLock } from "./startup-lock"
 
 // --- SQLite storage layer ---
 //
@@ -67,6 +68,9 @@ export interface OpenOptions {
    *  advice on EVERY CLI invocation, which is worse than the thing it
    *  is warning about. Load-bearing callers must never pass it. */
   quiet?: boolean
+  /** Daemon start only (#3800): wait for the write lock before the schema
+   *  steps. The caller ends it with endStartupLockWait. */
+  lockWait?: { ms: number; log: (msg: string) => void }
 }
 
 /**
@@ -80,13 +84,17 @@ export interface OpenOptions {
  */
 export function openDb(opts: OpenOptions = {}): Database.Database | null {
   if (opts.disabled) return null
-  if (_db) return _db
+  if (_db) {
+    if (opts.lockWait) waitForWriteLock(_db, opts.lockWait.ms, opts.lockWait.log)
+    return _db
+  }
   const path = resolve(process.cwd(), opts.path ?? ".agentx/db.sqlite")
   const Database = loadDatabaseCtor(opts.quiet)
   if (!Database) return null
   try {
     mkdirSync(dirname(path), { recursive: true })
     const db = new Database(path)
+    if (opts.lockWait) waitForWriteLock(db, opts.lockWait.ms, opts.lockWait.log)
     // WAL keeps readers (dashboard) unblocked while the daemon writes.
     // Synchronous=NORMAL is the SQLite-recommended balance for WAL: the
     // db is durable on power-loss, but a crash within the last few ms can

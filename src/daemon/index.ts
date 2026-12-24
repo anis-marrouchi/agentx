@@ -104,6 +104,7 @@ import { buildInfo, diskBuild } from "@/utils/build-info"
 import { writeDaemonRoot } from "@/utils/daemon-root"
 import { EventBus, parseKindsParam } from "./event-bus"
 import { WebhookHandler } from "./webhooks"
+import { databaseHealth, endStartupLockWait, STARTUP_LOCK_WAIT_MS } from "@/storage/startup-lock"
 import { openDb, pruneSqliteTables, insertTaskQueue, completeTaskQueue, getTaskQueue, listTaskQueueByConversation } from "@/storage/sqlite"
 import { newEventId } from "@/intent/ulid"
 import { attachSqliteSubscribers } from "@/storage/subscribers"
@@ -680,6 +681,9 @@ export class AgentXDaemon {
     return rows
   }
   private db: import("better-sqlite3").Database | null = null
+  /** Stores that did not start with the database, for /health (#3800). */
+  private storesOff: string[] = []
+  private dbError?: string
   private loadedPlugins: LoadedPlugin[] = []
   private readonly agentMemory: AgentMemory = new AgentMemory()
   private contacts!: ContactDirectory
@@ -1078,7 +1082,7 @@ export class AgentXDaemon {
     // openDb returns null and subscribers are skipped. Existing JSON
     // writes continue regardless. SQLite is observability-grade for now.
     try {
-      const db = openDb()
+      const db = openDb({ lockWait: { ms: STARTUP_LOCK_WAIT_MS, log: this.log } })
       this.db = db
       // Failure signals from code without a handle on the db (#1783).
       setSignalDb(db)
@@ -1114,7 +1118,7 @@ export class AgentXDaemon {
           this.parkedRuns = taken.start
           for (const r of taken.expired) this.log(`  Parked run expired, not started: ${r.agentId} ${r.channel}${r.chatId ? `:${r.chatId}` : ""} (${parseOrigin(r.origin)?.kind ?? "?"}), queued ${new Date(r.enqueuedAt).toISOString()}`)
           if (taken.start.length) this.log(`  Parked: ${taken.start.length} run(s) the last daemon kept from its queue`)
-        } catch (e: any) { this.log(`  Parked runs: couldn't read them (${e?.message ?? e})`) }
+        } catch (e: any) { this.storesOff.push("parked runs"); this.log(`  Parked runs: couldn't read them (${e?.message ?? e})`) }
         this.registry.setParkHook((row) => {
           try { parkRun(db, row); return true } catch (e: any) {
             this.log(`  Could not park ${row.agentId} ${row.channel} for the next daemon: ${e?.message ?? e}`)
@@ -1133,6 +1137,7 @@ export class AgentXDaemon {
           this.coordLeases = leases
           this.registry.setHomeLeases(leases, node)
         } catch (e: any) {
+          this.storesOff.push("home leases")
           this.log(`  Home leases: kept in memory only (${e?.message ?? e})`)
         }
         // Open requests (#356). Attached whatever the setting says, so
@@ -1251,6 +1256,7 @@ export class AgentXDaemon {
           this.attachStepTurnCheck(this.requests)
           this.attachListeners(db, this.requests)
         } catch (e: any) {
+          this.storesOff.push("requests")
           this.log(`  Requests: not available (${e?.message ?? e})`)
         }
         // Precedent cards (#2619): a card per PR merge and request close,
@@ -1265,6 +1271,7 @@ export class AgentXDaemon {
             log: (msg) => this.log(msg),
           })
         } catch (e: any) {
+          this.storesOff.push("precedents")
           this.log(`  Precedents: not available (${e?.message ?? e})`)
         }
         // The courtesy-close gate (#1892): one record per chat, judged
@@ -1385,6 +1392,7 @@ export class AgentXDaemon {
           const skipped = this.signalSources.sources.skipped()
           this.log(`  Signal sources: ${this.signalSources.sources.loaded().map((s) => s.id).join(", ")}${skipped.length ? ` (not loaded: ${skipped.map((s) => s.id).join(", ")})` : ""}`)
         } catch (e: any) {
+          this.storesOff.push("courtesy gate")
           this.log(`  Courtesy gate: not available (${e?.message ?? e})`)
         }
         // The told-the-owner record (#1126): one gate for every send to
@@ -1413,6 +1421,7 @@ export class AgentXDaemon {
           })
           this.reach = this.attachReach(db, ledger)
         } catch (e: any) {
+          this.storesOff.push("told-the-owner record")
           this.log(`  Told-the-owner record: not available (${e?.message ?? e})`)
         }
         // A run stopped at its time limit is continued by its job's wake
@@ -1511,6 +1520,7 @@ export class AgentXDaemon {
         this.log(`  SQLite: not opened (native binding unavailable or path unwritable)`)
       }
     } catch (e: any) {
+      this.dbError = String(e?.message ?? e)
       this.log(`  SQLite: skipped (${e.message})`)
     }
 
@@ -1558,6 +1568,7 @@ export class AgentXDaemon {
     // Delegation links without their agent (#1520): from the table, which
     // now holds the old log too.
     if (this.requests && this.db) fillLinkAgents(this.requests.store, this.db, this.log)
+    if (this.db) endStartupLockWait(this.db)
 
     this.startBudgets()
 
@@ -10175,6 +10186,8 @@ export class AgentXDaemon {
             // "memory-only": no database, so a restart forgets every
             // hand-off still out (#1861).
             handoffs: this.delegations.journalMode(),
+            // Which stores a start with a locked database left off (#3800).
+            database: databaseHealth(!!this.db, this.storesOff, this.dbError),
             usage: this.resolveTodayUsage(),
             // What a restart would cut off, and whether one is waiting for
             // that to reach zero (agentx daemon restart --when-idle, the
