@@ -11,14 +11,14 @@
 // The model runs behind Apple's `fm serve` on a private socket, open for as
 // long as the talk. Only the model "system" is asked: it runs on this Mac.
 
-import { spawn, type ChildProcess } from "child_process"
-import { existsSync, mkdtempSync, rmSync } from "fs"
+import type { ChildProcess } from "child_process"
+import { mkdtempSync, rmSync } from "fs"
 import { request } from "http"
 import { tmpdir } from "os"
 import { join } from "path"
+import { serveLanguageModel } from "@/native/macos/language-model"
 import { correction, findApp, instantCommand } from "./instant"
 
-const FM = "/usr/bin/fm"
 /** Longest the words wait for the model before they go on as before. */
 export const PICK_TIMEOUT_MS = 1500
 /** The first call loads the model (2 to 10 s measured, #3802). */
@@ -151,9 +151,9 @@ export class AppleModel {
 
   constructor(private readonly o: AppleModelOptions) {
     if (!o.socketPath) {
-      if (process.platform !== "darwin" || !existsSync(FM)) { o.log("[apple-model] not used: this computer has no on-device Apple model"); return }
       this.dir = mkdtempSync(join(tmpdir(), "agentx-fm-"))
-      this.child = spawn(FM, ["serve", "--socket", this.socket], { stdio: "ignore" })
+      this.child = serveLanguageModel(this.socket)
+      if (!this.child) { o.log("[apple-model] not used: this computer has no on-device Apple model"); return }
       this.child.on("error", (e) => { this.ready = false; o.log(`[apple-model] did not start: ${e.message}`) })
       this.child.on("exit", (code) => { this.ready = false; if (!this.closed) o.log(`[apple-model] ended early (code ${code}): commands go on without it`) })
       process.once("exit", this.onExit)
