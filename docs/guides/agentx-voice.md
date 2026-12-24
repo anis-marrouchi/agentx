@@ -337,7 +337,7 @@ Some questions make the agent look things up first, which can take a minute or t
 
 This is on unless you turn it off. To turn it off:
 
-1. **Terminal:** in the folder with `agentx.json`, run `agentx config set voice.firstLine false`.
+1. **Browser:** open **Settings › Voice › Spoken answers** and turn off **First sentence early**. Or, **Terminal:** in the folder with `agentx.json`, run `agentx config set voice.firstLine false`.
 2. **Terminal:** run `agentx daemon restart`, so agents start again without the first-sentence rule.
 
 ### Interrupt or stop

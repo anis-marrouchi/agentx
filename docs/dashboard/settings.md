@@ -262,15 +262,7 @@ A task the voice hands to the agent runs as the agent's own turn in its voice ch
 
 With **Agent voice** picked, the orb talks hands-free with the agent itself:
 
-1. Press the orb once to start. Talk any time; 2 seconds of quiet ends what you said, so a short pause to think does not. If your words end on a word such as "and", "so" or "the", a cut word, "..." or a comma, the voice waits 2 seconds more, and anything you say then is answered together with them. To change the pause, set `voice.live.turnPauseMs` in `agentx.json` (or `general.turnPause` through the voice settings API), from 800 to 5000 ms ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)).
-   For faster short commands, set `voice.live.quickPauseMs` (0 to 400, default 0, off). A short command such as "next tab" or "scroll down" is then written down after that much quiet and done at once, instead of after 400 ms. Typing, clicking and closing a window still wait for the normal pause, because the next word could change them. The setting works on Agent voice, Gemini Live and Qwen Live. On Gemini Live and Qwen Live, AgentX sends each short piece of speech to your speech-to-text provider as well as to the engine: a cloud provider bills that extra audio, and a local one (Whisper) keeps it on your computer. If your speech to text is **This computer** with the default Whisper, which takes about 2 seconds, these short pieces use **Whisper base** instead (about 0.2 seconds; it is downloaded the first time). Whisper base is less exact: when it does not hear a clear command, AgentX waits for the engine's words as before. On Agent voice, pick **Whisper base** yourself. This is new and may act before you finish, so it is off until it has been tried in a live talk ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)).
-
-   For short commands said in your own words, set `voice.live.appleModel` to `true` (default `false`). AgentX does "scroll down" at once, but "move the page lower" goes to your agent, which takes longer. With this setting on, Apple's language model on your Mac reads such words first and picks one of a few known commands: scroll, go to the top or bottom, back, forward, tabs, zoom, minimize, maximize, full screen, or open an app you named. It never types, clicks, closes, deletes or sends. If it picks none, fails, or takes longer than 1.5 seconds, your words go to your agent as before.
-   - It needs a Mac that has Apple's `fm` command (we tested on macOS 27.3) with Apple Intelligence turned on. Your words stay on the Mac.
-   - It works on Gemini Live and Qwen Live, not on Agent voice or caption mode. Change it before you start a talk.
-   - **It is a trial, so leave it off for daily use.** In our test of 100 new commands it raised the number done right from 5 to 15, but it also did 7 wrong things, and it acted on 1 of 20 sentences that were not commands. A short request it cannot match waits about 0.6 seconds more ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)).
-
-   To make the agent think harder about the work you ask for in a live talk, set `voice.live.workEffort` to `low`, `medium`, `high`, `xhigh` or `max`. Left out, the agent answers in the talk at low effort. Higher effort means longer waits before it answers and more tokens used. A lighter talk model stays at low effort; only the work it hands over uses this setting.
+1. Press the orb once to start. Talk any time; 2 seconds of quiet ends what you said, so a short pause to think does not. If your words end on a word such as "and", "so" or "the", a cut word, "..." or a comma, the voice waits 2 seconds more, and anything you say then is answered together with them. To change the pause, or to have short commands done sooner, see [Live talk settings](#live-talk-settings).
 2. ElevenLabs writes down what you said, and the orb's agent answers as a normal run, with its own identity and voice rules. Each sentence is said in the agent's ElevenLabs voice as soon as it is written.
 3. Start speaking while it talks to cut in: the voice stops and the agent's run is stopped. The agent's process stays open, so your next words get an answer as fast as the first. Anything you say while the agent is still thinking is added to your question. Words you say once it has started answering, without speaking over the voice (for example while it runs a step), are answered right after that answer ends: no answer is dropped.
    While the agent runs a step and the voice is quiet, the voice says a short human line, such as **Wait, let me have a look at it** or **One moment, I'm checking that**, so the wait is not silent. What the agent is doing, such as **Checking GitHub**, is shown on the orb, never spoken: no tool, command, path or id is said. The voice waits while you speak, never says the same line twice in a row, and says at most one such line every 1.5 seconds. Each one leaves a `said a filler line … ms after the call` line in the log.
@@ -339,6 +331,52 @@ Agent voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** 
 ```
 
 A week with no answered turns has no value, so the reading fails with a reason and is not recorded as 0.
+
+### Live talk settings
+
+These settings fine-tune how the orb listens and answers. All of them have a sensible starting value, so you can leave them alone.
+
+1. **Browser:** open **Settings › Voice**.
+2. **Browser:** under **Talking with the orb**, open **More talk settings**.
+3. **Browser:** change a value. It is saved at once and applies from your next talk, with no restart. A live talk that is open ends.
+
+![Settings › Voice with More talk settings open: End of your turn, Fast hearing, Effort in a live talk and the short commands trial](/screenshots/voice/settings-talk-more-light.png)
+
+| Setting | What it does | Works with | Name in `agentx.json` |
+|---|---|---|---|
+| **End of your turn** | How long you are quiet before the agent answers: 800 to 5000 ms, normally 2000 ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)) | Agent voice, Captions only | `voice.live.turnPauseMs` |
+| **Fast hearing** | Does a short command after this much quiet: up to 400 ms. 0 is off, the normal value ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)) | Agent voice, Captions only, Gemini Live, Qwen Live | `voice.live.quickPauseMs` |
+| **Effort in a live talk** | How hard the agent thinks: **Not set**, **Low**, **Medium**, **High**, **Extra high** or **Maximum** | Agent voice and Captions only for answers; every live engine for work handed to the agent | `voice.live.workEffort` |
+| **Short commands in your own words (trial)** | Apple's model on your Mac reads short commands. Off is the normal value ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) | Gemini Live, Qwen Live | `voice.live.appleModel` |
+
+**End of your turn.** Captions only normally acts sooner on a complete sentence. Once you change this value, it waits the whole time you set. Type 2000 to go back to normal.
+
+**Fast hearing.** A short command such as "next tab" or "scroll down" is done after the quiet you set. Typing, clicking and closing a window still wait for the normal pause, because the next word could change them. It may act before you finish, so raise the value or set 0 if that happens.
+
+On Gemini Live and Qwen Live, AgentX also sends each short piece of speech to your speech-to-text provider. A cloud provider bills that extra audio; a local one (Whisper) keeps it on your computer. If your speech to text is **This computer** with the default Whisper, which takes about 2 seconds, these short pieces use **Whisper base** instead (about 0.2 seconds; it is downloaded the first time). Whisper base is less exact: when it does not hear a clear command, AgentX waits for the engine's words as before. On Agent voice, pick **Whisper base** yourself.
+
+**Effort in a live talk.** Higher effort means longer waits and more tokens (the units a model is billed in). With **Not set**, the agent answers in the talk at low effort and does the work it is handed at its own effort. A lighter talk model stays at low effort; only the work it hands over uses this setting.
+
+**Short commands in your own words.** AgentX does "scroll down" at once, but "move the page lower" goes to your agent, which takes longer. With this on, Apple's language model on your Mac reads such words first and picks one of a few known commands: scroll, go to the top or bottom, back, forward, tabs, zoom, minimize, maximize, full screen, or open an app you named. It never types, clicks, closes, deletes or sends. If it picks none, fails, or takes longer than 1.5 seconds, your words go to your agent as before.
+
+- It needs a Mac that has Apple's `fm` command (we tested on macOS 27.3) with Apple Intelligence turned on. Without them the switch cannot be turned on, and the page says why. Your words stay on the Mac.
+- **It is a trial, so leave it off for daily use.** In our test of 100 new commands it raised the number done right from 5 to 15, but it also did 7 wrong things, and it acted on 1 of 20 sentences that were not commands. A short request it cannot match waits about 0.6 seconds more.
+
+### Spoken answer settings
+
+1. **Browser:** open **Settings › Voice**.
+2. **Browser:** under **Talking with the orb**, open **Spoken answers**.
+3. **Browser:** change a value. It is saved at once and applies from the next answer or lesson. An open talk goes on.
+
+![Settings › Voice with Spoken answers open: First sentence early, Longest spoken answer, When ElevenLabs cannot speak, What agents call you and Show the agent's pointer](/screenshots/voice/settings-talk-answers-light.png)
+
+| Setting | What it does | Name in `agentx.json` |
+|---|---|---|
+| **First sentence early** | When an answer takes work, you get its first sentence before the rest. Agents that are already running follow a change after `agentx daemon restart` | `voice.firstLine` |
+| **Longest spoken answer** | 300 to 1500 characters, normally 500. The rest stays on screen | `voice.spokenMaxChars` |
+| **When ElevenLabs cannot speak** | **Use a Mac voice** (normal) or **Stay silent** | `voice.fallback` |
+| **What agents call you** | Your name in spoken conversations and lessons. Empty: they say "the user" | `voice.listener` |
+| **Show the agent's pointer** | The pointer and name tag an agent draws on screen in a lesson. Off: lessons are only spoken | `voice.pointer` |
 
 ### Voice providers for each job
 
@@ -512,10 +550,13 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 6. For Gemini Live, ask for something that takes half a minute, then stay quiet. The voice tells you the answer by itself. **Terminal:** search the daemon log for `delivered to Gemini`. The line shows how long after the answer was ready it went to the voice.
 7. For Gemini Live on the Mac, turn on **Share my screen with Gemini**, start a talk with a browser in front and ask "what do you see?". The voice describes the page without taking a screenshot. **Terminal:** after a minute, search the daemon log for `screen:`. The line gives the frames and bytes sent.
 8. For Agent voice with an agent on Claude Code, open a talk and say nothing. **Terminal:** run `agentx process list`. The agent's `voice` conversation is in the list.
+9. Reload **Settings › Voice** and open **More talk settings**. The values you set are still there, and the ones you did not touch are unchanged.
 
 ## If something is wrong
 
 - **The first Agent voice answer is slow, the next ones are not:** the agent's program was still starting. Open the talk half a minute before you need it. If every answer is slow, compare the times on the `timings` line in the daemon's error log to see which part takes long.
+- **Short commands in your own words cannot be turned on:** Apple's model is not ready on the computer that runs AgentX. **System Settings:** turn on **Apple Intelligence** and wait for its download. **Terminal:** run `fm models`; the `system` line starts with a tick when it is ready. Reload the page after a minute.
+- **A live talk ended when you changed a setting:** that is expected for **More talk settings**. Start the talk again; it uses the new value.
 - **Saving shows an error:** the value isn't valid (for example, an agent id with spaces). Fix it as the message says and save again. Nothing is written until the value is valid.
 - **The change doesn't take effect:** the daemon may be stopped. **Terminal:** run `agentx daemon status`. If it's running, restart it; some changes, such as an agent's model, only apply after a restart. See [Restart without losing work](../jobs/restart-safely.md).
 - **A channel says off or not set up:** open it and finish its setup, and make sure its token is in `.env`.

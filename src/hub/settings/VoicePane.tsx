@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { apiFetch, apiGet } from "../api"
 import { Button, Switch } from "../ui"
-import { Choice, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
+import { Choice, NumberField, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
 import { JobRows, type JobChoice, type ProviderView, type VoiceJob } from "./VoiceJobs"
@@ -31,6 +31,17 @@ interface VoiceView {
     orbTextAlways?: boolean
     /** Gemini Live sees the front window (#3693). */
     liveScreen?: boolean
+    /** The folds (#3802); a daemon from before them sends none of these. */
+    turnPause?: number
+    quickPause?: number
+    workEffort?: string
+    appleModel?: boolean
+    appleModelAvailable?: boolean
+    firstLine?: boolean
+    spokenMaxChars?: number
+    fallback?: "system" | "none"
+    listener?: string
+    pointer?: boolean
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
     jobs: Record<VoiceJob, JobChoice>
   }
@@ -45,6 +56,21 @@ const REGIONS = [
   { value: "ap-southeast-1", label: "Singapore (ap-southeast-1)" },
   { value: "cn-beijing", label: "Beijing (cn-beijing)" },
 ]
+const EFFORTS = [
+  { value: "", label: "Not set" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "xhigh", label: "Extra high" },
+  { value: "max", label: "Maximum" },
+]
+const FALLBACKS = [
+  { value: "system", label: "Use a Mac voice" },
+  { value: "none", label: "Stay silent" },
+]
+/** voice.live.turnPauseMs' default: typing it clears the setting. */
+const TURN_PAUSE = 2000
+const range = (min: number, max: number) => (n: number) => Number.isInteger(n) && n >= min && n <= max ? null : `Use a whole number from ${min} to ${max}.`
 /** Caption mode (#3668): an engine with no talking provider behind it. */
 const CAPTION = { value: "caption", label: "Captions only" }
 
@@ -55,6 +81,11 @@ export default function VoicePane() {
   const providers = q.data?.providers ?? []
   const off = !g || w.busy
   const save = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. The orb uses it from its next talk.")
+  // An open talk goes on: these are outside voice.live.
+  const saveAnswers = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. It applies from the next answer.")
+  const toggle = (row: string, checked: boolean, onChange: (v: boolean) => void, disabled = off) => (
+    <SettingsRow pane={PANE} row={row} control={<Switch checked={checked} disabled={disabled} aria-label={rowDef(PANE, row).label} onCheckedChange={onChange} />} />
+  )
   const qwenMissing = g?.liveEngine === "qwen" && (!g.qwen.keySet || !g.qwen.workspace)
   // Gemini Live (#3449) is a live engine of its own, not the classic loop.
   const onGemini = g?.liveEngine === "gemini"
@@ -125,6 +156,48 @@ export default function VoicePane() {
                 control={<Switch checked={g.orbTextAlways} disabled={off} aria-label={rowDef(PANE, "vo-orb-text").label}
                   onCheckedChange={(orbTextAlways) => void w.write("POST", "voice/settings", { general: { orbTextAlways } }, "Saved. The orb follows it within a few seconds.")} />}
               />
+            )}
+            {g.quickPause !== undefined && (
+              <Disclosure id="talk-more" label="More talk settings">
+                <p className="py-2.5 text-xs text-muted-foreground">These apply from your next talk, no restart. A live talk that is open ends when you change one.</p>
+                <SettingsRow pane={PANE} row="vo-turn-pause" control={
+                  <NumberField label={rowDef(PANE, "vo-turn-pause").label} value={g.turnPause} unit="ms" check={range(800, 5000)} disabled={off}
+                    onCommit={(n) => void save({ turnPause: n === TURN_PAUSE ? null : n })} />
+                } />
+                <SettingsRow pane={PANE} row="vo-quick-pause" control={
+                  <NumberField label={rowDef(PANE, "vo-quick-pause").label} value={g.quickPause} unit="ms" check={range(0, 400)} disabled={off}
+                    onCommit={(quickPause) => void save({ quickPause })} />
+                } />
+                <SettingsRow pane={PANE} row="vo-work-effort" control={
+                  <Choice label={rowDef(PANE, "vo-work-effort").label} value={g.workEffort ?? ""} options={EFFORTS} disabled={off} className="h-8 w-[220px]"
+                    onChange={(workEffort) => save({ workEffort: workEffort || null })} />
+                } />
+                {/* Without the model it cannot be turned on, only off. */}
+                {toggle("vo-apple-model", !!g.appleModel, (appleModel) => void save({ appleModel }), off || (!g.appleModelAvailable && !g.appleModel))}
+                {!g.appleModelAvailable && (
+                  <p role="status" className="py-2.5 text-xs text-muted-foreground">
+                    Not available on this computer: Apple's on-device model is not ready. It needs a Mac with Apple Intelligence turned on.
+                  </p>
+                )}
+              </Disclosure>
+            )}
+            {g.firstLine !== undefined && (
+              <Disclosure id="talk-answers" label="Spoken answers">
+                <p className="py-2.5 text-xs text-muted-foreground">These apply from the next answer or lesson. Only First sentence early needs a restart, for agents that are already running.</p>
+                {toggle("vo-first-line", g.firstLine, (firstLine) => void saveAnswers({ firstLine }))}
+                <SettingsRow pane={PANE} row="vo-spoken-max" control={
+                  <NumberField label={rowDef(PANE, "vo-spoken-max").label} value={g.spokenMaxChars} unit="characters" check={range(300, 1500)} disabled={off}
+                    onCommit={(spokenMaxChars) => void saveAnswers({ spokenMaxChars })} />
+                } />
+                <SettingsRow pane={PANE} row="vo-fallback" control={
+                  <Choice label={rowDef(PANE, "vo-fallback").label} value={g.fallback ?? "system"} options={FALLBACKS} disabled={off} className="h-8 w-[220px]"
+                    onChange={(fallback) => saveAnswers({ fallback })} />
+                } />
+                <SettingsRow pane={PANE} row="vo-listener" control={
+                  <TextField label={rowDef(PANE, "vo-listener").label} value={g.listener ?? ""} placeholder="the user" disabled={off} onCommit={(listener) => void saveAnswers({ listener: listener || null })} />
+                } />
+                {toggle("vo-pointer", !!g.pointer, (pointer) => void saveAnswers({ pointer }))}
+              </Disclosure>
             )}
             {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">

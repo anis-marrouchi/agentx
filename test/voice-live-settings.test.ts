@@ -225,6 +225,36 @@ describe("Settings › Voice pane", () => {
     expect(searchSettings(buildSettingsIndex(), "share my screen").some((h) => h.row === "vo-live-screen")).toBe(true)
   })
 
+  it("keeps the extra talk and answer settings in two closed folds, on every engine (#3802)", () => {
+    const more = { turnPause: 2000, quickPause: 0, workEffort: "", appleModel: false, appleModelAvailable: true, firstLine: true, spokenMaxChars: 500, fallback: "system", listener: "", pointer: true }
+    const rows = ["vo-turn-pause", "vo-quick-pause", "vo-work-effort", "vo-apple-model", "vo-first-line", "vo-spoken-max", "vo-fallback", "vo-listener", "vo-pointer"]
+    for (const general of [{ ...base, ...more }, { ...claude, ...more }]) {
+      const html = render(general)
+      expect(rowsOf(html).filter((r) => rows.includes(r))).toEqual(rows)
+      expect(html).toContain('data-disclosure="talk-more"')
+      expect(html).toContain('data-disclosure="talk-answers"')
+      expect(html).toContain("A live talk that is open ends when you change one.")
+    }
+    // A daemon from before #3802 sends none of them.
+    expect(rowsOf(render(base)).filter((r) => rows.includes(r))).toEqual([])
+    for (const id of rows) expect(rowDef("voice", id).open).toBe(rows.indexOf(id) < 4 ? "talk-more" : "talk-answers")
+    for (const [words, row] of [["appleModel", "vo-apple-model"], ["fast hearing", "vo-quick-pause"], ["workEffort", "vo-work-effort"], ["turn pause", "vo-turn-pause"]]) {
+      expect(searchSettings(buildSettingsIndex(), words).some((h) => h.row === row), words).toBe(true)
+    }
+  })
+
+  it("Apple's model cannot be turned on without it, but can be turned off (#3802)", () => {
+    const at = (appleModel: boolean, appleModelAvailable: boolean) => render({ ...base, quickPause: 0, turnPause: 2000, workEffort: "", appleModel, appleModelAvailable })
+    const switchOf = (html: string) => html.match(/<button[^>]*aria-label="Short commands in your own words \(trial\)"[^>]*>/)![0]
+    expect(switchOf(at(false, true))).toContain('aria-checked="false"')
+    expect(switchOf(at(false, true))).not.toContain(' disabled=""')
+    expect(at(false, true)).not.toContain("Not available on this computer")
+    expect(switchOf(at(false, false))).toContain(' disabled=""')
+    expect(at(false, false)).toContain("Not available on this computer")
+    expect(switchOf(at(true, false))).toContain('aria-checked="true"')
+    expect(switchOf(at(true, false))).not.toContain(' disabled=""')
+  })
+
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {
     const html = render(base)
     const drawn = rowsOf(html)

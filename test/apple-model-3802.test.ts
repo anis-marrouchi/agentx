@@ -7,6 +7,7 @@ import { join } from "path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AppleModel, askable, asPhrase, pickRequest, PHRASES } from "../src/voice/apple-model"
 import { careful, instantCommand } from "../src/voice/instant"
+import { modelReady } from "../src/native/macos/language-model"
 
 const app = (n: string) => ({ safari: "Safari", notes: "Notes" } as Record<string, string>)[n.toLowerCase()] ?? null
 const cleanups: Array<() => void> = []
@@ -118,5 +119,13 @@ describe("#3802 the call", () => {
     await t.ready()
     await t.model.pick("move the secret page lower")
     expect(t.logs.join()).not.toContain("secret")
+  })
+})
+
+describe("#3802 whether this Mac has the model", () => {
+  it("reads the system line of `fm models`, whatever the cloud model says", () => {
+    expect(modelReady("✓ system (AFM 3 Core)\n✗ pcc (not available)\n")).toBe(true)
+    expect(modelReady("✗ system (Apple Intelligence is off)\n✓ pcc\n")).toBe(false)
+    expect(modelReady("")).toBe(false)
   })
 })

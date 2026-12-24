@@ -27,6 +27,7 @@ import type { SystemVoice } from "@/voice/system-voices"
 import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
 import type { Pronunciation } from "@/voice/pronounce"
+import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { voiceProvider, VOICE_JOBS, type VoiceJob, type VoiceProviderId } from "@/voice/providers"
@@ -76,10 +77,27 @@ export interface VoiceSettingsPatch {
     pronunciations?: Pronunciation[] | null
     /** The orb's talk engine (#2796): voice.live.engine. */
     engine?: LiveEngine
-    /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
-    turnPause?: number
+    /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312).
+     *  null: the default, and caption mode acts before it again (#3668). */
+    turnPause?: number | null
     /** Gemini Live sees the front window (#3693): voice.live.screen. */
     liveScreen?: boolean
+    /** Fast hearing, in ms; 0 is off (#3615): voice.live.quickPauseMs. */
+    quickPause?: number
+    /** Apple's on-device model reads short commands (#3802): voice.live.appleModel. */
+    appleModel?: boolean
+    /** voice.live.workEffort; null or "" is "not set". */
+    workEffort?: WorkEffort | "" | null
+    /** Say or show the first sentence before the work is done: voice.firstLine. */
+    firstLine?: boolean
+    /** The longest answer said aloud, in characters: voice.spokenMaxChars. */
+    spokenMaxChars?: number
+    /** When ElevenLabs cannot speak: voice.fallback. */
+    fallback?: "system" | "none"
+    /** What agents call the person; null or "" is "the user": voice.listener. */
+    listener?: string | null
+    /** The agent's drawn pointer in a lesson: voice.pointer. */
+    pointer?: boolean
     /** Qwen Live's place and model; the key is saved apart (live-settings.ts).
      *  null or "" puts a field back to its default. */
     qwen?: { workspace?: string | null; region?: QwenLiveRegion | null; model?: string | null }
@@ -96,6 +114,8 @@ type LocalStt = "mlx-whisper" | "parakeet"
 /** When an answer is ready (#1455): wait until picked, or play at once. */
 type VoiceAnswers = "wait" | "play"
 type EndOfTurn = "vad" | "volume"
+export const WORK_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
+type WorkEffort = (typeof WORK_EFFORTS)[number]
 
 export interface SettingsError { path: string; message: string }
 
@@ -141,6 +161,19 @@ export interface VoiceSettingsView {
     turnPause: number
     /** Gemini Live sees the front window (#3693); off by default, it costs more. */
     liveScreen: boolean
+    /** Fast hearing, in ms; 0 is off (#3615). */
+    quickPause: number
+    /** Apple's on-device model reads short commands (#3802), and whether
+     *  this computer has that model ready. */
+    appleModel: boolean
+    appleModelAvailable: boolean
+    /** How hard the agent thinks in a live talk; "" when not set. */
+    workEffort: WorkEffort | ""
+    firstLine: boolean
+    spokenMaxChars: number
+    /** What agents call the person; "" when not set. */
+    listener: string
+    pointer: boolean
     /** Qwen Live's settings. The key itself is never shown: only whether
      *  one is set. */
     qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
@@ -181,7 +214,8 @@ export interface VoiceSettingsView {
   menuHotkey: string
 }
 
-export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]): VoiceSettingsView {
+/** `onDeviceModel`: this computer has Apple's model ready (hasLanguageModel). */
+export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[], onDeviceModel = false): VoiceSettingsView {
   const v = config.voice
   const providers = providersView(config)
   // Caption mode (#3668) is a way of working, not a live provider: it is
@@ -213,6 +247,14 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       liveEngine,
       turnPause: v.live?.turnPauseMs ?? DEFAULT_END_MS,
       liveScreen: v.live?.screen ?? false,
+      quickPause: v.live?.quickPauseMs ?? 0,
+      appleModel: v.live?.appleModel ?? false,
+      appleModelAvailable: onDeviceModel,
+      workEffort: v.live?.workEffort ?? "",
+      firstLine: v.firstLine ?? true,
+      spokenMaxChars: v.spokenMaxChars ?? SPOKEN_MAX_CHARS,
+      listener: v.listener ?? "",
+      pointer: v.pointer ?? true,
       qwen: {
         workspace: v.live?.qwen?.workspace ?? "",
         region: v.live?.qwen?.region ?? "ap-southeast-1",
@@ -257,6 +299,10 @@ const AGENT_FIELDS = new Set(["provider", "system", "elevenlabsVoiceId", "rate",
 const PRESENCE_FIELDS = new Set(["color", "palette"])
 /** The answer card's limits, as the config schema has them. */
 export const CARD_LIMITS = { timeout: [0, 600], maxHeight: [120, 800] } as const
+/** Fast hearing and the spoken limit, as the config schema has them. */
+const QUICK_PAUSE_LIMITS = [0, 400] as const
+const SPOKEN_LIMITS = [300, 1500] as const
+const between = (x: unknown, [min, max]: readonly [number, number]) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max
 const clear = (x: unknown) => x === null || x === ""
 
 /** Our own checks, with messages a person can act on. The config schema
@@ -268,7 +314,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -283,8 +329,16 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
   if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen, claude, gemini or caption")
-  if (g.turnPause !== undefined && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
+  if (g.turnPause != null && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
   if (g.liveScreen !== undefined && typeof g.liveScreen !== "boolean") err("general.liveScreen", "Share my screen with Gemini must be on or off")
+  if (g.quickPause !== undefined && !between(g.quickPause, QUICK_PAUSE_LIMITS)) err("general.quickPause", `Fast hearing is ${QUICK_PAUSE_LIMITS.join(" to ")} ms; 0 is off`)
+  if (g.appleModel !== undefined && typeof g.appleModel !== "boolean") err("general.appleModel", "Short commands in your own words must be on or off")
+  if (g.workEffort !== undefined && !clear(g.workEffort) && !(WORK_EFFORTS as readonly unknown[]).includes(g.workEffort)) err("general.workEffort", `The effort must be ${WORK_EFFORTS.join(", ")}, or empty for not set`)
+  if (g.firstLine !== undefined && typeof g.firstLine !== "boolean") err("general.firstLine", "First sentence early must be on or off")
+  if (g.spokenMaxChars !== undefined && !between(g.spokenMaxChars, SPOKEN_LIMITS)) err("general.spokenMaxChars", `The longest spoken answer is ${SPOKEN_LIMITS.join(" to ")} characters`)
+  if (g.fallback !== undefined && !["system", "none"].includes(g.fallback)) err("general.fallback", "When ElevenLabs cannot speak must be system or none")
+  if (g.listener !== undefined && !clear(g.listener) && !(typeof g.listener === "string" && /^[^\r\n]{1,80}$/.test(g.listener.trim()))) err("general.listener", "The name agents call you is one line of 1 to 80 characters")
+  if (g.pointer !== undefined && typeof g.pointer !== "boolean") err("general.pointer", "Show the agent's pointer must be on or off")
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")
     else {
@@ -424,11 +478,34 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.listOnHover !== undefined) raw.voice.listOnHover = g.listOnHover
     if (g.turnPause !== undefined) {
       raw.voice.live ??= {}
-      raw.voice.live.turnPauseMs = g.turnPause
+      if (g.turnPause === null) delete raw.voice.live.turnPauseMs
+      else raw.voice.live.turnPauseMs = g.turnPause
     }
     if (g.liveScreen !== undefined) {
       raw.voice.live ??= {}
       raw.voice.live.screen = g.liveScreen
+    }
+    if (g.quickPause !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.quickPauseMs = g.quickPause
+    }
+    if (g.appleModel !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.appleModel = g.appleModel
+    }
+    if (g.workEffort !== undefined) {
+      raw.voice.live ??= {}
+      if (clear(g.workEffort)) delete raw.voice.live.workEffort
+      else raw.voice.live.workEffort = g.workEffort
+    }
+    if (g.firstLine !== undefined) raw.voice.firstLine = g.firstLine
+    if (g.spokenMaxChars !== undefined) raw.voice.spokenMaxChars = g.spokenMaxChars
+    if (g.fallback !== undefined) raw.voice.fallback = g.fallback
+    if (g.pointer !== undefined) raw.voice.pointer = g.pointer
+    if (g.listener !== undefined) {
+      const name = g.listener?.trim()
+      if (name) raw.voice.listener = name
+      else delete raw.voice.listener
     }
     if (g.engine !== undefined) {
       raw.voice.live ??= {}
