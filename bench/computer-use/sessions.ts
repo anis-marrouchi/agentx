@@ -3,12 +3,15 @@
 
 import { execFile } from "child_process"
 import { mkdirSync, realpathSync, writeFileSync } from "fs"
-import { join } from "path"
+import { dirname, join } from "path"
+import { fileURLToPath } from "url"
 import { promisify } from "util"
+import { HELPER } from "../../src/computer-use/screen"
 import { Tab, sleep, until } from "./cdp"
 import type { AppId, AppState } from "./commands"
 
 const run = promisify(execFile)
+const HERE = dirname(fileURLToPath(import.meta.url))
 export async function osa(script: string): Promise<string> {
   const { stdout } = await run("osascript", ["-e", script], { timeout: 10_000 })
   return stdout.trim()
@@ -55,7 +58,7 @@ const chromeArgs = (dir: string, extra: string[]) => [
 
 class ChromePage extends CdpSession {
   static async start(dir: string, extra: string[]) {
-    return new ChromePage(await Tab.launch(CHROME, [...chromeArgs(join(dir, "chrome"), extra), `file://${join(__dirname, "page.html")}`], /page\.html/))
+    return new ChromePage(await Tab.launch(CHROME, [...chromeArgs(join(dir, "chrome"), extra), `file://${join(HERE, "page.html")}`], /page\.html/))
   }
   async clean() { await this.tab.eval("window.reset(), scrollTo(0, 0)") }
   async state() { return { pressed: await this.tab.eval<string>("window.pressed") } }
@@ -231,7 +234,17 @@ class Settings extends ScriptSession {
   static async start() {
     return new Settings(await osa(`tell application "System Events" to exists process "System Settings"`) === "true")
   }
-  private title() { return osa(`tell application "System Events" to tell process "System Settings" to get name of window 1`) }
+  // Read with the helper: System Events gives no window name on macOS 27,
+  // and talking to System Settings itself makes macOS ask for permission.
+  private async title(): Promise<string> {
+    const { stdout } = await run(HELPER, ["read", "--max", "50"], { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 })
+    const read = JSON.parse(stdout) as { app: string; window?: string | null; elements: { role: string; value?: string | null }[] }
+    if (read.app !== "System Settings") return ""
+    // General leaves the window title empty; its name is the first text.
+    // Battery adds its charge after a dash.
+    const name = read.window || read.elements.find((e) => e.role === "AXStaticText" && e.value)?.value || ""
+    return name.split(" – ")[0]
+  }
   async reset(start: string) {
     // General first: "back" then has one place to go.
     for (const p of start === "general" ? [PANES.general] : [PANES.general, PANES[start]]) {
@@ -239,12 +252,11 @@ class Settings extends ScriptSession {
       await until(`System Settings, ${p.title}`, 10_000, async () => await this.title() === p.title)
       await sleep(500)
     }
-    await osa(`tell application "System Settings" to activate`)
     await until("System Settings in front", 5_000, async () => !(await this.notInFront()))
   }
   async state() { await sleep(700); return { pane: await this.title() } }
   async notInFront() { const n = await frontName(); return n === "System Settings" ? null : n }
-  async stop() { if (!this.wasOpen) await osa(`tell application "System Settings" to quit`).catch(() => {}) }
+  async stop() { if (!this.wasOpen) await run("pkill", ["-x", "System Settings"]).catch(() => {}) }
 }
 
 /** `extra`: more Chrome flags, for a check without a window. */
