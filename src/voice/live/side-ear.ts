@@ -70,8 +70,10 @@ export class SideEar {
   }
 }
 
-/** How long the provider's own words for a command already done may take. */
-const ECHO_MS = 4_000
+/** How long the provider's own words for a command already done may take.
+ *  Qwen can keep a short one back until the person speaks again: 4.3 s in
+ *  the bench, and it was done twice (#3597). */
+const ECHO_MS = 15_000
 
 const tokens = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
 const sameCommand = (a: InstantCommand, b: InstantCommand | null): boolean =>
@@ -90,6 +92,20 @@ export class Echoes {
    *  that is all they were. `spokeAt`: when the person last began to speak. */
   rest(words: string, spokeAt: number): string {
     this.list = this.list.filter((e) => this.now() - e.at < ECHO_MS)
+    // Words come in the order said: when they are those of a later command,
+    // the ones before it never came.
+    for (let i = 0; i < this.list.length; i++) {
+      const before = this.list.splice(0, i)
+      const left = this.restOf(words, spokeAt)
+      // What is left can be the next command done, in the same words.
+      if (left !== words) return left && this.list.length ? this.rest(left, spokeAt) : left
+      this.list.unshift(...before)
+    }
+    return words
+  }
+
+  /** The words without those of the first command in the list. */
+  private restOf(words: string, spokeAt: number): string {
     const e = this.list[0]
     const said = tokens(words)
     if (!e || !said.length) return words
