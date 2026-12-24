@@ -745,7 +745,11 @@ export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) =>
 export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => void, engine: string): Pick<LiveSessionDeps, "ear"> {
   const { quickPauseMs } = cfg.voice.live
   if (!quickPauseMs) return {}
-  const ears = liveEars(cfg, keyOf, log, engine)
+  // The default Whisper on this computer takes about 2 s, longer than the
+  // engine's own words: short speech is heard with the fastest one (#3597).
+  const stt = liveSttJob(cfg.voice)
+  const slow = stt.provider === "system" && (!stt.model || stt.model === "mlx-whisper")
+  const ears = liveEars(slow ? { ...cfg, voice: { ...cfg.voice, jobs: { ...cfg.voice.jobs, stt: { ...cfg.voice.jobs?.stt, provider: "system", model: "mlx-whisper-base" } } } } : cfg, keyOf, log, engine)
   if ("refuse" in ears) { log(`[voice-live] quick pause is not used: ${ears.refuse}`); return {} }
   const hear = hearOf(cfg)
   return { ear: { quickPauseMs, transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe } }

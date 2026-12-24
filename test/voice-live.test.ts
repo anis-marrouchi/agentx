@@ -7,6 +7,7 @@ import type { AddressInfo } from "net"
 import { QWEN_NOT_A_SCREEN_ACTION, QWEN_SCREEN_RULE, QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { FAILED_PREFIX, GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, UNSAID_PREFIX,type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { Echoes } from "../src/voice/live/side-ear"
+import { system } from "../src/voice/providers/system"
 import { instantCommand } from "../src/voice/instant"
 import { InstantQueue } from "../src/voice/instant-queue"
 import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
@@ -71,7 +72,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; reconnectMs?: number[]; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -82,6 +83,8 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     unsaidMs: opts.unsaidMs,
+    // One connection per talk here; coming back is tested in live-provider-errors-3797.
+    reconnectMs: opts.reconnectMs ?? [],
     ...(opts.claimEarlyMs ? { claimEarlyMs: opts.claimEarlyMs } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
@@ -638,6 +641,16 @@ describe("a live talk", () => {
       await wait(700)
       expect(x.seen).toEqual(["click Submit", "click Cancel"])
       expect(x.asked).toEqual([])
+      x.t.s.stop("test")
+    })
+
+    it("times a call that beats its words from this sentence, not the one before (#3597)", async () => {
+      const x = await talk()
+      x.speaks(); x.heard("Click Submit."); x.calls("c1", "click Submit"); await wait(10)
+      x.speaks(); x.calls("c2", "scroll down"); await wait(10)
+      const line = x.t.logs.filter((l) => l.startsWith("[voice-timing]")).at(-1)!
+      expect(line).toMatch(/scroll "scroll down": \d{1,2} ms word to action, 12\d\d ms mic to action .*; mic quiet to call 12\d\d ms \(words not in yet\), action \d+ ms$/)
+      expect(x.t.logs.some((l) => l.includes("run on the Mac before its words came: scroll down"))).toBe(true)
       x.t.s.stop("test")
     })
 
@@ -1381,6 +1394,18 @@ describe("sideEar wiring (#3615)", () => {
     expect(sideEar(cfg(150), () => null, log, "Gemini Live")).toEqual({})
     expect(logs[0]).toContain("quick pause is not used: Gemini Live needs the ElevenLabs key")
   })
+
+  it("on this computer hears with the fastest Whisper in place of the 2 s default; another pick stays (#3597)", () => {
+    const picked = vi.spyOn(system, "transcriber").mockReturnValue(async () => "")
+    try {
+      for (const model of ["mlx-whisper", undefined, "mlx-whisper-small"]) {
+        const c = cfg(300)
+        c.voice.jobs = { stt: { provider: "system", ...(model ? { model } : {}) } } as never
+        expect(sideEar(c, () => null, () => {}, "Qwen Live").ear?.quickPauseMs).toBe(300)
+      }
+      expect(picked.mock.calls.map((c) => c[1])).toEqual(["mlx-whisper-base", "mlx-whisper-base", "mlx-whisper-small"])
+    } finally { picked.mockRestore() }
+  })
 })
 
 describe("Echoes (#3615)", () => {
@@ -1405,8 +1430,21 @@ describe("Echoes (#3615)", () => {
   it("does not take another command, words said since, or late ones", () => {
     expect(make().e.rest("Next tab.", 900)).toBe("Next tab.")
     expect(make().e.rest("Thank you.", 1_100)).toBe("Thank you.")
-    const m = make(); m.pass(5_000)
+    const m = make(); m.pass(16_000)
     expect(m.e.rest("Scroll down.", 900)).toBe("Scroll down.")
+  })
+
+  it("takes words the engine kept back until the person spoke again (#3597: 4.3 s, done twice)", () => {
+    const m = make(); m.pass(4_300)
+    expect(m.e.rest("Scroll down.", 5_000)).toBe("")
+  })
+
+  it("takes the words of two commands sent as one, and those of the second when the first's never came", () => {
+    const two = () => { const m = make(); m.pass(2_000); m.e.did("Next tab.", instantCommand("next tab")!); return m.e }
+    expect(two().rest("Scroll down. Next tab.", 2_900)).toBe("")
+    const e = two()
+    expect(e.rest("Next tab.", 2_900)).toBe("")
+    expect(e.rest("Scroll down.", 2_900)).toBe("Scroll down.")
   })
 })
 

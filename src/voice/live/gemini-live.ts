@@ -26,6 +26,7 @@
 import type { Delegation, QwenLiveEvents, WsFactory, WsLike } from "./qwen-live"
 import { defaultWs, LIVE_INSTRUCTIONS } from "./qwen-live"
 import { NEWS_CUE } from "./news-cue"
+import { endReasonOf, liveCloseKind, liveErrorKind, maskKeys, rawClose, rawError, type LiveErrorKind } from "./provider-error"
 
 /** Payload when Gemini misses a task_news cue and the short fallback takes over (#3779). */
 export interface MissedCuePayload {
@@ -60,7 +61,7 @@ export interface GeminiLiveConfig {
 }
 
 export class GeminiLiveError extends Error {
-  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server") { super(message) }
+  constructor(message: string, readonly kind: LiveErrorKind) { super(message) }
 }
 
 /** What the voice is told on top of the talk's own instructions. */
@@ -271,12 +272,14 @@ export class GeminiLive {
       ws.onclose = (e) => {
         const why = this.mask(e?.reason || "")
         if (!settled) {
-          fail(e?.code === 1008 || /401|403|unauthori|forbidden|api.?key|permission/i.test(why)
+          if (!this.closedReason) this.on.note?.(rawClose(e, (t) => this.mask(t)))
+          fail(liveCloseKind(why) === "billing" ? new GeminiLiveError(NO_BALANCE, "billing") : e?.code === 1008 || /401|403|unauthori|forbidden|api.?key|permission/i.test(why)
             ? new GeminiLiveError("Gemini Live refused the key.", "auth")
             : new GeminiLiveError(`Gemini Live closed before the session started${why ? `: ${why}` : ""}.`, "network"))
           return
         }
-        this.finish("connection_lost")
+        if (!this.closedReason) this.on.note?.(rawClose(e, (t) => this.mask(t)))
+        this.finish(endReasonOf(liveCloseKind(why)) ?? "connection_lost")
       }
       ws.onmessage = (m) => {
         const ev = parse(m.data)
@@ -291,9 +294,12 @@ export class GeminiLive {
         }
         if (type === "error") {
           const err = errorOf(ev, (s) => this.mask(s))
+          this.on.note?.(rawError(ev.error, (t) => this.mask(t)))
           if (!settled) { fail(err); this.close(); return }
           this.on.error?.(err.message)
-          if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
+          const reason = endReasonOf(err.kind)
+          // Told at once, not when the socket has gone: the talk can open a new one (#3797).
+          if (reason) { this.closedReason ??= reason; this.close(); this.finish(reason) }
           return
         }
         this.handle(type, ev)
@@ -420,6 +426,15 @@ export class GeminiLive {
    *  the session hands them on another way (#3510). */
   takeHeld(): string[] {
     return this.heldResults.splice(0).map((r) => r.content)
+  }
+
+  /** Everything not yet given to Gemini, for the connection that replaces
+   *  this one (#3797): held results, and news no task_news call took. */
+  takeUntold(): Array<{ text: string; task?: string; sent?: () => void }> {
+    return [
+      ...this.heldResults.splice(0).map((r) => ({ text: r.content, sent: r.sent })),
+      ...this.news.splice(0).filter((n) => !n.step).map((n) => ({ text: n.text, task: n.task, sent: n.sent })),
+    ]
   }
 
   close(): void {
@@ -753,7 +768,7 @@ export class GeminiLive {
   }
 
   private mask(s: string): string {
-    return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
+    return maskKeys(s, this.cfg.apiKey)
   }
 }
 
@@ -832,11 +847,16 @@ function parse(data: unknown): any {
   try { return JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")) } catch { return null }
 }
 
+const NO_BALANCE = "Gemini Live is stopped by billing: the account has no credit left. Check it in Google AI Studio."
+
 function errorOf(ev: any, mask: (s: string) => string): GeminiLiveError {
-  const code = String(ev.error?.code ?? "")
+  const kind = liveErrorKind(ev.error)
   const msg = mask(String(ev.error?.message ?? "unknown error"))
-  if (/resource_exhausted|rate|quota|429/i.test(code + " " + msg)) return new GeminiLiveError("Gemini Live is at its request limit. Try again in a minute.", "rate")
-  if (/unauthenticated|permission|api.?key|401|403/i.test(code + " " + msg)) return new GeminiLiveError("Gemini Live refused the key.", "auth")
-  if (/invalid_argument|400|not.?found|404/i.test(code)) return new GeminiLiveError(`Gemini Live refused the settings: ${msg}`, "config")
-  return new GeminiLiveError(`Gemini Live failed: ${msg}`, "server")
+  switch (kind) {
+    case "billing": return new GeminiLiveError(NO_BALANCE, kind)
+    case "rate": return new GeminiLiveError("Gemini Live is at its request limit. Try again in a minute.", kind)
+    case "auth": return new GeminiLiveError("Gemini Live refused the key.", kind)
+    case "config": return new GeminiLiveError(`Gemini Live refused the settings: ${msg}`, kind)
+    default: return new GeminiLiveError(`Gemini Live failed: ${msg}`, kind)
+  }
 }

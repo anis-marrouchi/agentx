@@ -350,7 +350,7 @@ describe("a leftover delegation log at start (#1961)", () => {
 describe("the daemon builds the delegations after the database opens (#1861)", () => {
   it("creates the manager with the open database, before the server and the channels start", () => {
     const src = readFileSync(join(__dirname, "../src/daemon/index.ts"), "utf-8")
-    const opened = src.indexOf("const db = openDb()")
+    const opened = src.indexOf("const db = openDb({ lockWait")
     const built = src.indexOf("this.delegations = createDelegations(")
     const call = src.slice(built, src.indexOf("})", src.indexOf("onRelayFailed:", built)))
     expect(opened).toBeGreaterThan(0)

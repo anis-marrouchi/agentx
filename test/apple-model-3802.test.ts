@@ -75,6 +75,7 @@ describe("#3802 what the model may pick", () => {
     "the top floor is still empty", "move lower and open the second link", "highlight this whole line",
     "close that page", "lower", "comment descendre dans la page ?", "لا تنزل الصفحة",
     "I would like you to look at all of the pages lower down and write me a report",
+    "leave this window as it is", "laisse la page comme ça", "exit full screen", "sors du plein écran",
   ])("never asks about %j", (w) => { expect(askable(w)).toBeNull() })
 
   it.each(["move the page lower", "Can you take me further down?", "No, move the page higher.", "descends un peu plus la page"])("asks about %j", (w) => {

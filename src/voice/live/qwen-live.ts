@@ -13,6 +13,7 @@
 
 import { WebSocket } from "ws"
 import type { QwenLiveRegion } from "@/voice/live-settings"
+import { endReasonOf, liveCloseKind, liveErrorKind, maskKeys, rawClose, rawError, type LiveErrorKind } from "./provider-error"
 
 export interface QwenLiveConfig {
   apiKey: string
@@ -123,7 +124,7 @@ export interface QwenLiveEvents {
 
 /** Why a session could not open, in words a person can act on. */
 export class QwenLiveError extends Error {
-  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server") { super(message) }
+  constructor(message: string, readonly kind: LiveErrorKind) { super(message) }
 }
 
 export function qwenLiveUrl(c: Pick<QwenLiveConfig, "workspace" | "region" | "model">): string {
@@ -237,13 +238,15 @@ export class QwenLive {
       ws.onclose = (e) => {
         const why = this.mask(e?.reason || "")
         if (!settled) {
+          if (!this.closedReason) this.on.note?.(rawClose(e, (t) => this.mask(t)))
           // The upgrade's 401/403 (a wrong key) reaches a WebSocket client only as a close.
-          fail(e?.code === 1008 || /401|403|unauthori|forbidden|apikey|api key/i.test(why)
+          fail(liveCloseKind(why) === "billing" ? new QwenLiveError(NO_BALANCE, "billing") : e?.code === 1008 || /401|403|unauthori|forbidden|apikey|api key/i.test(why)
             ? new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
             : new QwenLiveError(`Qwen Live closed before the session started${why ? `: ${why}` : ""}.`, "network"))
           return
         }
-        this.finish("connection_lost")
+        if (!this.closedReason) this.on.note?.(rawClose(e, (t) => this.mask(t)))
+        this.finish(endReasonOf(liveCloseKind(why)) ?? "connection_lost")
       }
       ws.onmessage = (m) => {
         const ev = parse(m.data)
@@ -258,6 +261,7 @@ export class QwenLive {
           const tracked = settled && eid ? this.sent.get(eid) : undefined
           if (tracked) this.sent.delete(eid)
           const err = errorOf(ev, (s) => this.mask(s), settled)
+          this.on.note?.(rawError(ev.error, (t) => this.mask(t)))
           if (!settled) { fail(err); this.close(); return }
           if (tracked) {
             const label = sentLabel(tracked)
@@ -268,7 +272,9 @@ export class QwenLive {
             this.on.error?.(err.message)
           }
           // A client error keeps the connection open; a server error ends it.
-          if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
+          const reason = endReasonOf(err.kind)
+          // Told at once, not when the socket has gone: the talk can open a new one (#3797).
+          if (reason) { this.closedReason ??= reason; this.close(); this.finish(reason) }
           return
         }
         this.handle(ev)
@@ -416,7 +422,7 @@ export class QwenLive {
 
   /** Takes the key out of any text before it is shown or logged. */
   private mask(s: string): string {
-    return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
+    return maskKeys(s, this.cfg.apiKey)
   }
 }
 
@@ -461,14 +467,18 @@ function parse(data: unknown): any {
   try { return JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")) } catch { return null }
 }
 
-/** The Live reference documents the error shape but not a rate-limit code,
- *  so a limit is recognised by its code or message words. */
+const NO_BALANCE = "Qwen Live is stopped by billing: no balance, an unpaid bill or a used-up budget. Check the Alibaba Cloud account."
+
 function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
-  const code = String(ev.error?.code ?? "")
+  const kind = liveErrorKind(ev.error)
   const msg = mask(String(ev.error?.message ?? "unknown error"))
-  if (/ConcurrentConnection/i.test(code)) return new QwenLiveError("Qwen Live has too many talks open at once. Close one, or try again in a minute.", "rate")
-  if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
-  if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
-  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config")
-  return new QwenLiveError(`Qwen Live failed: ${msg}`, "server")
+  switch (kind) {
+    case "billing": return new QwenLiveError(NO_BALANCE, kind)
+    case "rate": return new QwenLiveError(/ConcurrentConnection/i.test(String(ev.error?.code ?? ""))
+      ? "Qwen Live has too many talks open at once. Close one, or try again in a minute."
+      : "Qwen Live is at its request limit. Try again in a minute.", kind)
+    case "auth": return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", kind)
+    case "config": return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, kind)
+    default: return new QwenLiveError(`Qwen Live failed: ${msg}`, kind)
+  }
 }
