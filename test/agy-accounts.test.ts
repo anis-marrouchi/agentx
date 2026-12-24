@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { PassThrough } from "node:stream"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
@@ -132,13 +133,16 @@ describe("signed in or not, and how to sign in", () => {
       'sleep 600 & echo $! > "$HOME/sleep.pid"',
       "wait",
     ].join("\n"), { mode: 0o755 })
-    const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+    // An ended process stays a zombie until process 1 reaps it, and kill(pid, 0) finds zombies too.
+    const alive = (pid: number) => /^[^Z]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim())
     const pidIn = (f: string) => Number(readFileSync(join(home, "a1", f), "utf8").trim())
     mkdirSync(join(home, "a1"))
     const v = await startLogin("antigravity", "real", join(home, "a1"), { bin: () => fake, urlWaitMs: 8_000, pollMs: 50 })
     expect(v).toMatchObject({ state: "running", url: "https://accounts.google.com/o/oauth2/auth?a=1" })
     const agy = pidIn("agy.pid")
-    await waitFor(() => existsSync(join(home, "a1", "sleep.pid")))
+    // The shell makes the file empty, then writes it: read in between, the pid is 0,
+    // and kill(0, 0) always succeeds, so the wait below could never end.
+    await waitFor(() => existsSync(join(home, "a1", "sleep.pid")) && pidIn("sleep.pid") > 0)
     const sleeper = pidIn("sleep.pid")
     expect(alive(agy) && alive(sleeper)).toBe(true)
     stopLogin("antigravity", "real")
