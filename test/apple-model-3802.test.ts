@@ -62,6 +62,23 @@ describe("#3802 what the model may pick", () => {
     expect(pickRequest("the tab on the right", app).choices).toContain("next tab")
   })
 
+  it.each([
+    ["take me lower please", ["bottom of the page", "zoom in", "zoom out"]],
+    ["bring the page up a notch", ["zoom in", "zoom out", "top of the page"]],
+    ["go higher on the page", ["top of the page"]],
+    ["let's go over the tab we owe at the cafe", ["previous tab", "next tab", "first tab", "new tab"]],
+  ])("does not offer what no word of %j asks for", (words, not) => {
+    const { choices } = pickRequest(words, app)
+    for (const n of not) expect(choices).not.toContain(n)
+    expect(choices).toEqual(expect.arrayContaining(["scroll down", "scroll up"]))
+  })
+
+  it.each([
+    ["take me all the way back up to the top", "top of the page"], ["show me the very end of this", "bottom of the page"],
+    ["remonte tout en haut", "top of the page"], ["make the text larger", "zoom in"], ["agrandis un peu la page", "zoom in"],
+    ["كبّر الصفحة شوي", "zoom in"], ["the tab before this one", "previous tab"], ["give me another tab", "new tab"],
+  ])("still offers it when the words say it: %j", (words, want) => { expect(pickRequest(words, app).choices).toContain(want) })
+
   it("reads the amount off the words, and refuses a pick that is not on the list", () => {
     const { choices } = pickRequest("move the page a bit lower", app)
     expect(asPhrase("scroll down", "move the page a bit lower", choices, app)).toBe("scroll down a little")

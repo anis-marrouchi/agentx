@@ -28,23 +28,35 @@ const PAGE = /page|site|article|صفح/iu
 const TAB = /\btabs?\b|onglet|تبويب|(?:^|\s)(?:ال)?تاب(?:\s|$)/iu
 const WINDOW = /window|screen|fen[eê]tre|[ée]cran|نافذ|شاش/iu
 
+/** The very start or end, not "higher" or "lower": those only scroll. */
+const TOP = /\b(?:top|start|beginning|all the way|haut|début)\b|أول|بداية|أعلى|اعلى/iu
+const END = /\b(?:bottom|end|all the way|bas|fin)\b|آخر|نهاية|أسفل|اسفل/iu
+const SIZE = /\b(?:zoom\w*|size|big\w*|small\w*|large\w*|enlarge|shrink|tiny|magnif\w+|closer|grand\w*|agrandi\w*|gros\w*|petit\w*|rédui\w+|taille)(?![\p{L}])|كب[ّ]?ر|صغ[ّ]?ر|حجم|زوم/iu
+/** Which tab: "the tab we owe at the cafe" says none. */
+const NEXT = /\b(?:next|after|right|forward|following|suivante?|après|droite)(?![\p{L}])|تالي|بعد|يمين/iu
+const PREVIOUS = /\b(?:previous|before|left|back|last|précédente?|avant|gauche)(?![\p{L}])|سابق|قبل|يسار/iu
+const FIRST = /\b(?:first|première?|premier)(?![\p{L}])|أول|اول/iu
+const NEW = /\b(?:new|another|fresh|extra|blank|empty|nouve\w+|autre|vide)(?![\p{L}])|جديد/iu
+const both = (a: RegExp, b: RegExp): Needs => ({ test: (w) => a.test(w) && b.test(w) })
+type Needs = { test(words: string): boolean }
+
 /** What the model may pick: phrases the rules read, each with what it
  *  means. `needs`: a word that must be there too, so "next slide" is no
  *  next tab and "let's move forward with it" no page forward. */
-export const PHRASES: Record<string, { means: string; needs?: RegExp }> = {
+export const PHRASES: Record<string, { means: string; needs?: Needs }> = {
   "scroll down": { means: "move the page down, see what is below or further on" },
   "scroll up": { means: "move the page up, see what is above" },
-  "top of the page": { means: "the very start of the page" },
-  "bottom of the page": { means: "the very end of the page" },
+  "top of the page": { means: "the very start of the page", needs: TOP },
+  "bottom of the page": { means: "the very end of the page", needs: END },
   "back": { means: "the previous web page", needs: PAGE },
   "forward": { means: "the next web page in the history", needs: PAGE },
-  "next tab": { means: "the tab after this one", needs: TAB },
-  "previous tab": { means: "the tab before this one", needs: TAB },
-  "first tab": { means: "the first tab", needs: TAB },
-  "new tab": { means: "a new empty tab", needs: TAB },
-  "zoom in": { means: "make the page bigger" },
-  "zoom out": { means: "make the page smaller" },
-  "reset zoom": { means: "the normal page size" },
+  "next tab": { means: "the tab after this one", needs: both(TAB, NEXT) },
+  "previous tab": { means: "the tab before this one", needs: both(TAB, PREVIOUS) },
+  "first tab": { means: "the first tab", needs: both(TAB, FIRST) },
+  "new tab": { means: "a new empty tab", needs: both(TAB, NEW) },
+  "zoom in": { means: "make the page bigger", needs: SIZE },
+  "zoom out": { means: "make the page smaller", needs: SIZE },
+  "reset zoom": { means: "the normal page size", needs: SIZE },
   "minimize the window": { means: "put this window away in the Dock, out of sight", needs: WINDOW },
   "maximize the window": { means: "make this window fill the screen's free space", needs: WINDOW },
   "full screen": { means: "this window in full screen mode", needs: WINDOW },
