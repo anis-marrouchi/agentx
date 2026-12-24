@@ -377,7 +377,7 @@ import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
 import { onHelperLetGo } from "@/computer-use/resident"
 import { heldInput } from "@/daemon/held-input"
-import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macFrontWindow, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { macScreenContext } from "@/computer-use/screen-context"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
@@ -2108,6 +2108,7 @@ export class AgentXDaemon {
       // The drawn pointer shows the target: no real-mouse travel (#3410).
       press: actWith(undefined, true),
       frontApp: helperFrontmostApp,
+      frontWindow: process.platform === "darwin" ? macFrontWindow : undefined,
       excludedApps: () => this.config.voice?.excludedApps,
       settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
       state: this.computerState,

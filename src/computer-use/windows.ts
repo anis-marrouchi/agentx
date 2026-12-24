@@ -144,7 +144,11 @@ function run(argv) {
 // the whole display on macOS 15 (1440x900 on the owner's Mac, 2026-12-16),
 // so covering it would blank the shot; each banner inside it is an element
 // whose subrole starts with AXNotificationCenter (Alert, Banner, ...).
-const BANNERS_JS = `
+// Desktop widgets are Notification Center windows too, and walking five of
+// them took 8 s (#3817). They sit on the desktop, under layer 0; banners
+// are above it. Only a window known to be down there is skipped.
+export const BANNERS_JS = `
+ObjC.import('CoreGraphics')
 function run() {
   const se = Application('System Events'), out = []
   const ps = se.processes.whose({ name: 'NotificationCenter' })
@@ -163,9 +167,34 @@ function run() {
       walk(k, d + 1)
     }
   }
-  const ws = ps[0].windows
-  for (let i = 0; i < ws.length; i++) walk(ws[i], 1)
+  const at = (x, y, w, h) => [x, y, w, h].map(Math.round).join()
+  let desktop = new Set()
+  const above = new Set()
+  try {
+    const pid = ps[0].unixId()
+    // 0: every window, also a widget another window covers.
+    for (const w of ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))) {
+      if (w.kCGWindowOwnerPID !== pid) continue
+      const b = w.kCGWindowBounds
+      ;(w.kCGWindowLayer < 0 ? desktop : above).add(at(b.X, b.Y, b.Width, b.Height))
+    }
+  } catch (e) { desktop = new Set() } // layers unknown: walk every window
+  const ws = ps[0].windows, pos = ws.position(), size = ws.size()
+  for (let i = 0; i < pos.length; i++) {
+    const k = at(pos[i][0], pos[i][1], size[i][0], size[i][1])
+    if (!desktop.has(k) || above.has(k)) walk(ws[i], 1)
+  }
   return JSON.stringify(out)
+}`
+
+const FRONT_WINDOW_JS = `
+function run() {
+  const p = Application('System Events').processes.whose({ frontmost: true })[0]
+  let title = null
+  try { title = p.attributes.byName('AXFocusedWindow').value().name() } catch (e) {
+    try { title = p.windows[0].name() } catch (e2) { title = null }
+  }
+  return JSON.stringify({ app: p.name(), title: title })
 }`
 
 const PLACE_JS = `
@@ -192,6 +221,12 @@ export async function macDisplays(): Promise<Display[]> {
 export async function macWindows(apps: string[]): Promise<WindowInfo[]> {
   if (!apps.length) return []
   return JSON.parse(await jxa(WINDOWS_JS, [JSON.stringify(apps)]))
+}
+
+/** The app in front and its focused window's title, read now; null when
+ *  they cannot be told. */
+export async function macFrontWindow(): Promise<{ app: string; title: string | null } | null> {
+  try { return JSON.parse(await jxa(FRONT_WINDOW_JS, [])) } catch { return null }
 }
 
 /** Notification banners and alerts on screen, as windows to cover. */
