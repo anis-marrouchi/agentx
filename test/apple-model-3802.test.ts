@@ -67,10 +67,16 @@ describe("#3802 what the model may pick", () => {
     ["bring the page up a notch", ["zoom in", "zoom out", "top of the page"]],
     ["go higher on the page", ["top of the page"]],
     ["let's go over the tab we owe at the cafe", ["previous tab", "next tab", "first tab", "new tab"]],
+    ["صغّر النافذة", ["zoom in", "zoom out"]],
   ])("does not offer what no word of %j asks for", (words, not) => {
     const { choices } = pickRequest(words, app)
     for (const n of not) expect(choices).not.toContain(n)
     expect(choices).toEqual(expect.arrayContaining(["scroll down", "scroll up"]))
+  })
+
+  it("does not offer a scroll for something to open", () => {
+    expect(pickRequest("ouvre-moi le calendrier", app).choices).toEqual([])
+    expect(pickRequest("open another tab", app).choices).toEqual(["new tab"])
   })
 
   it.each([
@@ -91,7 +97,7 @@ describe("#3802 what the model may pick", () => {
   it.each([
     "how do I scroll with two fingers?", "don't move the page lower", "she said go lower on the page",
     "the top floor is still empty", "move lower and open the second link", "highlight this whole line",
-    "close that page", "lower", "comment descendre dans la page ?", "لا تنزل الصفحة",
+    "close that page", "copy this, switch to Mail, paste", "lower", "comment descendre dans la page ?", "لا تنزل الصفحة",
     "I would like you to look at all of the pages lower down and write me a report",
     "leave this window as it is", "laisse la page comme ça", "exit full screen", "sors du plein écran",
   ])("never asks about %j", (w) => { expect(askable(w)).toBeNull() })
