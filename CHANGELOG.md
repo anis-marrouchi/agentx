@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.487.2](https://github.com/anis-marrouchi/agentx/compare/v0.487.1...v0.487.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **computer:** let the owner's yes write a message draft ([#3819](https://github.com/anis-marrouchi/agentx/issues/3819)) ([#3820](https://github.com/anis-marrouchi/agentx/issues/3820)) ([3fd5270](https://github.com/anis-marrouchi/agentx/commit/3fd5270f11cd8d0f5acfe8008602ec872070b09c))
+
+
+### Performance Improvements
+
+* **computer:** skip desktop widgets before a screenshot, and aim keys at a named window ([#3818](https://github.com/anis-marrouchi/agentx/issues/3818)) ([a5482c6](https://github.com/anis-marrouchi/agentx/commit/a5482c6c2d51a6b4a93d0ca198c9a4c2b0bf0478))
+
 ## [0.487.1](https://github.com/anis-marrouchi/agentx/compare/v0.487.0...v0.487.1) (2026-12-24)
 
 
