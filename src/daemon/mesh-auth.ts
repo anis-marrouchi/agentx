@@ -126,6 +126,10 @@ export function isMeshGatedPath(path: string): boolean {
     path === "/calls" || path.startsWith("/calls/") ||
     // An agent session acting on this host's screen (#2955).
     path === "/computer" ||
+    // An agent run's tool calls, passed on by the light helper (#3811): each
+    // acts in the name of the run it says. The handler also refuses every
+    // caller off this machine.
+    path === "/mcp/rpc" ||
     // An agent watching the phone camera (camera-api.ts): a look runs the
     // agent's turn, and a snapshot writes a picture of the owner's
     // surroundings to disk.

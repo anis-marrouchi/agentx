@@ -294,7 +294,7 @@ import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
 import { issueOfChat, LOCAL_NODE } from "@/channels/run-on"
 import { sshIssueWorktreeState, sshReachable, sshServerOf } from "@/agents/ssh-run"
-import { decideMeshAuth, isLoopback, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
+import { decideMeshAuth, isLoopback, isSameMachine, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
 import { classifyBrowserRequest, isStateChangingOrPreflight } from "@/daemon/browser-origin"
 import { handleMemoryApi } from "@/daemon/memory-api"
 import { AGENT_PICTURE_PATH } from "@/pictures/pictures"
@@ -7771,6 +7771,21 @@ export class AgentXDaemon {
         })
         if (reply.status === 201) this.log(`[notes] ${agentId}${fromPeer ? ` on ${input.node}` : ""} added a note${this.native.notes ? "" : ` on ${peerName}`}`)
         this.json(res, reply.status, reply.body)
+        return
+      }
+
+      // The light helper's tool calls (#3811). Gated by isMeshGatedPath above.
+      if (path === "/mcp/rpc") {
+        if (req.method !== "POST") { this.json(res, 405, { error: "POST only" }); return }
+        const body = await readBody(req)
+        const { handleMcpRpc, mcpRpcRefusal } = await import("@/daemon/mcp-rpc-api")
+        const refusal = mcpRpcRefusal(body, {
+          enabled: this.config.node.lightHelper,
+          local: isSameMachine(req.socket.remoteAddress || "", req.socket.localAddress || ""),
+          cwd: process.cwd(),
+        })
+        if (refusal) { this.json(res, refusal.status, { error: refusal.error }); return }
+        await handleMcpRpc(res, body, (line) => this.log(line))
         return
       }
 
