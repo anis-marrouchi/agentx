@@ -25,6 +25,7 @@ import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
 import { fileLog, logLine, logPath } from "./app-log.js"
 import { showAtLaunch, tourText } from "./welcome.js"
+import { boundsToKeep, keepBounds } from "./window-bounds.js"
 import { openWelcome, readAllowed, setupWelcome } from "./welcome-window.js"
 
 const BASE = dashboardUrl()
@@ -90,7 +91,7 @@ function savedBounds(): Partial<Rectangle> {
 
 function saveBounds(w: BrowserWindow): void {
   try {
-    writeFileSync(stateFile(), JSON.stringify(w.getNormalBounds()))
+    writeFileSync(stateFile(), JSON.stringify(boundsToKeep(w, process.platform)))
   } catch (err) {
     log("could not save the window state", err)
   }
@@ -113,6 +114,7 @@ function createWindow(): BrowserWindow {
   })
   w.on("show", refreshTray)
   w.on("hide", refreshTray)
+  keepBounds(w, saveBounds)
 
   // Other sites open in the browser; the window stays on the dashboard.
   w.webContents.setWindowOpenHandler(({ url }) => {

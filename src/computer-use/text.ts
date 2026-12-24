@@ -42,6 +42,27 @@ export function sameWords(a: string, b: string): boolean {
   return norm(a) !== "" && norm(a) === norm(b)
 }
 
+/** Text as a field may show it back: case, spacing, curly quotes and a
+ *  phone number's own punctuation do not count; a decimal point does. */
+const asTyped = (s: string, points: boolean) =>
+  s.toLowerCase().replace(points ? /(?<!\d)\.|\.(?!\d)|[^\p{L}\p{N}.]/gu : /[^\p{L}\p{N}]/gu, "")
+
+/** Did an edit land (#3612 case 5)? `words` counted in the field before and
+ *  after: typed words must be there once more, deleted ones once less.
+ *  Null when that cannot be told: a field that cannot be read or reads as
+ *  empty (web editors keep their text elsewhere), words with no letters,
+ *  or words that were there already. */
+export function editLanded(words: string, before: string | null, after: string | null, gone = false): boolean | null {
+  const points = /\d\.\d/.test(words)
+  const want = asTyped(words, points)
+  if (!want || after === null) return null
+  const count = (s: string) => asTyped(s, points).split(want).length - 1
+  const n = count(after)
+  if (gone) return n === 0 ? true : before === null ? null : n < count(before)
+  if (n === 0) return after.trim() ? false : null
+  return before !== null && n > count(before) ? true : null
+}
+
 /** Where to double-click to select the first word of `words` inside an
  *  OCR line (`label` over `rect`), and how many words to extend by. */
 export function firstWordAim(label: string, rect: { x: number; y: number; width: number; height: number }, words: string):
@@ -159,5 +180,27 @@ export async function macSelectedText(): Promise<{ text: string | null; role: st
     return JSON.parse(await jxa(SELECTED_JS, [])) as { text: string | null; role: string }
   } catch {
     return { text: null, role: "" }
+  }
+}
+
+// A password field is never read: its subrole says so before its value is asked.
+const FIELD_JS = `
+function run() {
+  const p = Application('System Events').processes.whose({ frontmost: true })[0]
+  const f = p.attributes.byName('AXFocusedUIElement').value()
+  let subrole = '', text = null
+  try { subrole = f.subrole() } catch (e) {}
+  if (subrole === 'AXSecureTextField') return JSON.stringify({ text: null })
+  try { text = f.attributes.byName('AXValue').value() } catch (e) {}
+  return JSON.stringify({ text: typeof text === 'string' ? text : null })
+}`
+
+/** All the text of the focused field; null when it cannot be read or is
+ *  a password (#3612). */
+export async function macFieldText(): Promise<string | null> {
+  try {
+    return (JSON.parse(await jxa(FIELD_JS, [])) as { text: string | null }).text
+  } catch {
+    return null
   }
 }

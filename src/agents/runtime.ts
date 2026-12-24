@@ -123,6 +123,10 @@ export interface AgentTask {
   /** What the person typed, when `message` wraps it in a prompt of the
    *  caller's own. The requests record keeps this text (#401). */
   requestText?: string
+  /** The words the person typed or said in this turn, alone, kept so an
+   *  answer they gave can be proved later (#3727). Set only where a person
+   *  writes or speaks: a run with none proves nothing. */
+  ownerWords?: string
   /** Cacheable text delivered to Claude via --append-system-prompt. Typically
    *  agent.systemPrompt + SOUL/IDENTITY/AGENTS.md. Passing stable content
    *  here (instead of in the user-message body) keeps it inside Claude's
@@ -211,6 +215,11 @@ export interface AgentTask {
    *  waits, so it runs in its own lane, beside the agent's other runs and
    *  the work it handed over (extraSlot), and counts against no slot. */
   liveTalk?: boolean
+  /** Work asked for in a live talk (#3767): "the conversation always comes
+   *  first", so it runs in its own lane, beside every other run of the
+   *  agent, and counts against no slot. Unlike liveTalk it is a normal run,
+   *  not the talk's warm process. Short memory and a full disk still hold it. */
+  voiceWork?: boolean
   /** The quick talk model of a live talk (#3410): it talks and hands real
    *  work over, so a claude-code run starts with no built-in tool and only
    *  the agentx screen tool (talkOnlyClaudeArgs), and its session rotates

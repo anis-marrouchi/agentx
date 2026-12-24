@@ -118,9 +118,10 @@ Start, Stop and Restart act on this computer only. When the app points at a daem
 
 ### The orb
 
-A small round orb floats above your other windows, on every desktop, also over full-screen apps on macOS. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
+A small round orb floats above your other windows, on every desktop, also over full-screen apps on macOS. It floats over the Hub window too. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
 
 - To move the orb, drag the thin ring around it (it shows as a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag the orb itself. Moving never starts a recording. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
+- **Over the Hub** ([#3769](https://github.com/anis-marrouchi/agentx/issues/3769)): the orb stays where you put it, also on top of the Hub window. It never moves or resizes the Hub. If it covers something you need, drag it away.
 - **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words, **Mute** and **End** show while you point at the orb, and the orb window shrinks back to the orb when you move away, so it does not take clicks meant for the app beneath. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the pill opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
 - Hold the orb (or the talk key) to talk. Your words show under the orb as you speak. Let go to send. Once sent, the pill shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
 - The words go to the agent named in the icon's menu under **Orb talks to** (until you pick one: the node's default agent, else its first). They join one Hub conversation, so you can read it in the Hub later.
@@ -212,7 +213,7 @@ Close a toast with its **×** to hide it in this app: it closes at once. These t
 | `AGENTX_CLI` | environment variable | `agentx` | The AgentX command. On macOS and Ubuntu it is found through your login shell. A login shell does not read `~/.zshrc` or `~/.bashrc`: if `agentx` or its Node.js comes from there (for example nvm), set the full path here. |
 | `AGENTX_SERVICE` | environment variable | none | The launchd label or systemd unit that runs your daemon, if its name does not end in `agentx` (such as `tn.noqta.agentx` or `agentx.service`). While it is loaded, Start is off. |
 
-The window remembers its size and position between launches.
+The window remembers its size and position between launches. They are saved about half a second after you move or resize it, and again when you close it.
 
 ## Log file
 
@@ -244,7 +245,8 @@ To read it on a Mac:
 - The icon's menu shows **Daemon: running**. If launchd or systemd runs your daemon, it says **(kept by launchd)** or **(kept by systemd)**, and **Stop** is off.
 - After you allow the microphone, the Hub's microphone button records.
 - On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
-- The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
+- The orb floats at the bottom right of the screen. Drag it to another spot, quit the app and start it again: it is where you left it.
+- Drop the orb on the Hub window: it stays there, on top. Make the Hub window bigger: it keeps the size you gave it, also after you quit the app and start it again.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.

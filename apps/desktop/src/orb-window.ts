@@ -1,6 +1,7 @@
 // The floating orb window (#2265 PR 2): frameless, transparent, above other
 // windows and on every workspace (full-screen apps too on macOS), out of the
 // taskbar, dragged by the orb itself. Its place is kept in orb-state.json.
+// It floats over the Hub too, and never moves or resizes the Hub (#3769).
 //
 // The page is a local file (resources/orb) and holds no token. It records
 // and plays; orb-voice.ts talks to the dashboard (#2265 PR 3).

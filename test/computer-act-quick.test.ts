@@ -48,7 +48,7 @@ describe("act: key bursts and the click's own check (Skydive 2048 run, 12-17)", 
 
   it("passes on whether a click changed the window", async () => {
     const act = actWith(async (argv) => argv[0] === "click" ? { error: null, out: { ok: true, clicked: true, changed: false } } : null, true)
-    expect(await act(step)).toEqual({ error: null, changed: false })
+    expect(await act(step)).toEqual({ error: null, changed: false, via: "pointer" })
   })
 
   it("one key with check asks the helper to compare the window (#3612)", async () => {
@@ -66,7 +66,7 @@ describe("act: a plain click goes through Accessibility first (#3504)", () => {
   it("presses the control where it is and leaves the real pointer alone", async () => {
     const seen: string[][] = []
     const act = actWith(async (argv) => { seen.push(argv); return { error: null, out: { ok: true, clicked: true, via: "ax", changed: true } } }, true)
-    expect(await act(button)).toEqual({ error: null, changed: true })
+    expect(await act(button)).toEqual({ error: null, changed: true, via: "accessibility" })
     expect(seen).toEqual([["press", "--x", "16", "--y", "12", "--settle", "0.1", "--expect", "Equals"]])
   })
 
@@ -74,9 +74,16 @@ describe("act: a plain click goes through Accessibility first (#3504)", () => {
     const seen: string[][] = []
     const logged: string[] = []
     const act = actWith(async (argv) => { seen.push(argv); return argv[0] === "press" ? { error: "no Accessibility press at 16,12", out: {} } : null }, true, (l) => logged.push(l))
-    expect(await act(button)).toEqual({ error: null, changed: null })
+    expect(await act(button)).toEqual({ error: null, changed: null, via: "pointer" })
     expect(seen.map((a) => a[0])).toEqual(["press", "point", "click"])
     expect(logged).toEqual(['[computer] Accessibility press not used for "Equals": no Accessibility press at 16,12; clicking with the pointer'])
+  })
+
+  it.each(["the helper did not answer press within 15000 ms", "the helper stopped (signal SIGKILL) during press"])("#3756: %s: it may have pressed, so the pointer does not click it again", async (error) => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return argv[0] === "press" ? { error, out: {} } : null }, true, () => {})
+    expect(await act(button)).toMatchObject({ error })
+    expect(seen.map((a) => a[0])).toEqual(["press"])
   })
 
   it("keeps the pointer for other clicks, OCR words, typing and lessons", async () => {

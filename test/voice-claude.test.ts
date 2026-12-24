@@ -1647,6 +1647,25 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(briefs).toEqual(["open the page"])
   })
 
+  it("a turn that asks what is running gets the computer's own run list (#3767)", async () => {
+    const asks: string[] = []
+    let words = "what is running right now?"
+    const { s, orb } = session({
+      transcribe: async () => words,
+      ask: async (_a, m) => { asks.push(m); return "Okay." },
+      runs: () => "1 job is running. Coder: Review the open pull requests, running for 6 minutes.",
+    })
+    await s.start()
+    talk(orb)
+    await until(() => asks.length === 1)
+    expect(asks[0]).toContain("Coder: Review the open pull requests, running for 6 minutes.")
+    expect(asks[0].split("\n").pop()).toBe("what is running right now?")
+    words = "and the budget"
+    talk(orb)
+    await until(() => asks.length === 2)
+    expect(asks[1]).not.toContain("1 job is running")
+  })
+
   it("tells the text block's end and the work's first steps from the run's events (#3410)", async () => {
     const tool = (name: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", name } } })
     const r = claudeVoiceRuns({
@@ -2135,7 +2154,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     await s.start()
     talk(orb)
     await until(() => said.length === 1)
-    expect(opts).toEqual([undefined])
+    expect(opts).toEqual([{ words: "what is on my list" }])
     expect(work).toEqual([])
   })
 
@@ -2161,9 +2180,25 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(seen[1].liveTalk).toBeUndefined()
     // The work keeps its tools (#3410): only the talk run is talk-only.
     expect(seen[1].talkOnly).toBeUndefined()
-    expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, extraSlot: true })
+    expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, voiceWork: true })
     expect(seen[1].model).toBeUndefined()
     expect(seen[1].effort).toBeUndefined()
+  })
+
+  it("voice.live.workEffort sets the agent's effort in the talk and for handed-over work, not a talk model's", async () => {
+    const seen: any[] = []
+    let effort: "max" | undefined = "max"
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "ok" } }, cancelChatTasks: () => 0 },
+      append: () => "", owner: (ctx) => ctx, isQueued: () => false, workEffort: () => effort,
+    })
+    const ask = (opts?: { model: string }) => r.ask("ops", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, opts)
+    await ask()
+    await r.work!("ops", "do it")
+    await ask({ model: "claude-haiku-5-5" })
+    effort = undefined
+    await ask()
+    expect(seen.map((t) => t.effort)).toEqual(["max", "max", "low", "low"])
   })
 
   it("work passes its steps on, in plain words, while it runs", async () => {

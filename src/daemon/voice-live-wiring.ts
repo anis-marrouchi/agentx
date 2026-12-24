@@ -4,6 +4,7 @@
 // which engine and key a talk opens with, which agent its tasks go to,
 // and the Settings › Voice test (open a session, then close it).
 
+import type { ClaudeEffort } from "../agents/process-registry"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
 import type { IncomingMessage } from "http"
@@ -27,7 +28,9 @@ import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
 import type { HeldVoice } from "@/daemon/held-input"
-import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
+import { ProgressFeed, WAITING_STEP_MS, type WorkProgress } from "@/voice/live/work-progress"
+import { runLines, type AgentRuns } from "@/voice/live/running"
+import { plainWaitReason } from "@/admission/wait-notice"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
@@ -48,8 +51,12 @@ export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | 
  *  at the end, as Gemini takes it. */
 export function workAsStream(work: NonNullable<ClaudeVoiceRuns["work"]>): NonNullable<LiveSessionDeps["askStream"]> {
   // Gemini hears what each step acted on and found (#3565).
-  return (agent, message, on, signal, opts) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true, opts?.rule)
+  return (agent, message, on, signal, opts) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true, opts?.rule, on.onChat)
 }
+
+/** A Qwen talk's hand-over: the quick streamed run, in a lane of its own (#3767). */
+const inLane = (ask: ClaudeVoiceRuns["ask"]): NonNullable<LiveSessionDeps["askStream"]> =>
+  (agent, message, on, signal, opts) => ask(agent, message, on, signal, { ...opts, lane: true })
 
 /** What another run's end is called in a talk (#3565), by its channel. */
 const RUN_KINDS: Record<string, string> = {
@@ -62,18 +69,17 @@ const RUN_ERROR_MAX = 100
 /** One short line for the voice when another of the owner's runs ends
  *  during a Gemini talk (#3565), or null when it is not news: the talk's
  *  own work (its result comes as the hand-over's answer), another voice
- *  talk, a cut-in, an agent this node does not have. */
-export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; durationMs: number; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
+ *  talk, a cut-in, an agent this node does not have. It never says how long
+ *  the run took (Anis 12-24: "please stop reporting" timings). */
+export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
   if (e.channel === "voice" || e.interrupted || !cfg.agents[e.agentId]) return null
   const name = cfg.agents[e.agentId]?.name || e.agentId
   const job = e.channel === "cron" ? e.chatId.replace(/^cron:/, "") : ""
   const kind = job && /^[\w-]{1,40}$/.test(job) ? `the scheduled job ${job}` : RUN_KINDS[e.channel] ?? "a run"
-  const s = Math.max(1, Math.round(e.durationMs / 1000))
-  const took = s < 120 ? `${s} s` : `${Math.round(s / 60)} min`
-  if (e.stopped) return `${name} stopped ${kind} after ${took}.`
-  if (!e.error) return `${name} finished ${kind} in ${took}.`
+  if (e.stopped) return `${name} stopped ${kind}.`
+  if (!e.error) return `${name} finished ${kind}.`
   const why = withoutPaths(redactSecrets(e.error)).replace(/\s+/g, " ").trim()
-  return `${name} failed ${kind} after ${took}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
+  return `${name} failed ${kind}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
 }
 
 /** What a request's move to each job state is called in a talk (#3565).
@@ -252,7 +258,7 @@ export function liveSessionFactory(o: {
   /** Work's answer to the agent's chat and as a push (#3076); `only`: one of the two (#3346). */
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   /** A short screen command done at once, with no agent run (#3410). */
-  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
   /** Keys and mouse held on this screen (#3718), let go on "stop" and at a talk's end. */
   held?: HeldVoice
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
@@ -261,10 +267,20 @@ export function liveSessionFactory(o: {
   tellRun?: LiveSessionDeps["tellRun"]
   /** The owner's other runs ending, one line each (#3565). */
   otherRuns?: LiveSessionDeps["otherRuns"]
+  /** What the agents are running now, as the answer to say (#3767). */
+  runs?: LiveSessionDeps["runs"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
+  /** The front app, window title and browser tab at the time of speaking (#3779). */
+  screenContext?: LiveSessionDeps["screenContext"]
+  /** Missed-cue short fallback speaker for Gemini Live (#3779), per agent. */
+  speakFallback?: (agent: string) => LiveSessionDeps["speakFallback"]
+  /** Called when a talk ends with the ms timestamp when it opened (#3776). */
+  onTalkEnd?: (startedAt: number) => void
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
+    const startedAt = Date.now()
+    const onEnd = o.onTalkEnd ? () => o.onTalkEnd!(startedAt) : undefined
     const cfg = o.config()
     // An agent's call answered on the orb or the phone (req-01M8R223P80M9HCC81BYYAEPJ1):
     // the talk is with the calling agent, and it opens with the call's opener.
@@ -275,8 +291,8 @@ export function liveSessionFactory(o: {
     if (call) o.log(`[voice-live] answering call ${callId} live (agent ${agent})`)
     // Caption mode is a way of working, not a talk provider: it wins over
     // voice.jobs.live, which picks among the talking engines (#3668).
-    if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, o)
-    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
+    if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, { ...o, onEnd })
+    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), { ...o, onEnd }, call?.opener)
     const gemini = liveJob(cfg.voice).provider === "gemini" ? geminiConfigOf(cfg, o.keyOf) : null
     const qwen = gemini ? null : liveConfigOf(cfg)
     if (gemini && "refuse" in gemini) return gemini
@@ -301,6 +317,7 @@ export function liveSessionFactory(o: {
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
+      ...(onEnd ? { onEnd } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -308,11 +325,17 @@ export function liveSessionFactory(o: {
       // Gemini's hand-over is real work: it runs in the agent's work chat,
       // as Claude voice's hand-overs do, so a voice turn left over in the
       // talk chat cannot hold it in the queue (#3524: 126 s, then lost).
-      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : o.claude.ask } : {}),
+      // Qwen's keeps its quick streamed run, in a free lane of the work
+      // chat too, so a long job never holds the next question (#3767).
+      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : inLane(o.claude.ask) } : {}),
+      // "What is running?" is answered from the daemon's own list (#3767).
+      ...(o.runs ? { runs: o.runs } : {}),
       // Two-way with the running work, and the owner's other runs (#3565).
       ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(screenFeed ? { screenFeed } : {}),
+      ...(o.screenContext ? { screenContext: o.screenContext } : {}),
+      ...(gemini && o.speakFallback ? (() => { const fn = o.speakFallback(agent); return fn ? { speakFallback: fn } : {} })() : {}),
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
@@ -325,7 +348,7 @@ export function liveSessionFactory(o: {
           instantQueue: queue,
           instant: async (words: string[]) => {
             const r = await run(words)
-            return r && (r.error === DROPPED ? `Cancelled: ${r.what}.` : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
+            return r && (r.error === DROPPED ? `Cancelled: ${r.what}.` : r.ask ? r.ask : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
           },
         }
       })() : {}),
@@ -335,8 +358,8 @@ export function liveSessionFactory(o: {
 
 /** A talk's screen commands through its queue (#3612): each waits for the
  *  one before it; one dropped by "cancel all" or a correction is not done. */
-export function queuedInstant(queue: InstantQueue, instant: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>, agent: string) {
-  return async (words: string[]): Promise<{ what: string; error: string | null } | null> => {
+export function queuedInstant(queue: InstantQueue, instant: (agent: string, words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>, agent: string) {
+  return async (words: string[]): Promise<{ what: string; error: string | null; ask?: string } | null> => {
     const cmd = words.map((w) => instantCommand(w)).find((c) => c && c.kind !== "stop" && c.kind !== "queue")
     if (!cmd || cmd.kind === "stop" || cmd.kind === "queue") return null
     const r = await queue.run(cmd.kind === "type" ? "typing" : cmd.what, () => instant(agent, words))
@@ -359,7 +382,8 @@ export function hearOf(cfg: DaemonConfig): ((text: string) => string) | undefine
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
 
 /** The chat handed-over work runs in (#2902): its own, so the talk model's
- *  warm process and the agent model's one do not replace each other. */
+ *  warm process and the agent model's one do not replace each other. Work
+ *  asked for while it is busy runs beside it, in `…#2` and on (#3767). */
 export const claudeVoiceWorkChat = (agent: string) => ({ channel: "voice", chatId: `voice-work:${agent}` })
 
 /** The talk model picked for Claude voice (#2902); undefined: the agent's own. */
@@ -368,8 +392,13 @@ export function talkModelOf(cfg: DaemonConfig): string | undefined {
   return job.provider === "claude" && job.set && job.model && job.model !== AGENT_MODEL ? job.model : undefined
 }
 
-/** How hard a Claude voice turn thinks before it speaks (#2839). */
+/** How hard a Claude voice turn thinks before it speaks (#2839), unless
+ *  voice.live.workEffort says otherwise. */
 export const CLAUDE_VOICE_EFFORT = "low"
+
+/** When the queue names what holds a talk's work (#3767): a little before
+ *  the plain "Not started yet." would go. */
+const HELD_SAID_MS = WAITING_STEP_MS - 2_000
 
 /** What claudeVoiceRuns needs from the agent registry. */
 export interface VoiceRunner {
@@ -377,6 +406,10 @@ export interface VoiceRunner {
   cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
   /** Starts the chat's process before its first turn; returns the let-go (#3410). */
   warmChat?(task: any): () => void
+  /** A run is going or queued in this chat (#3767). */
+  isChatBusy?(agentId: string, channel: string, chatId: string): boolean
+  /** Every agent with its running tasks (#3767). */
+  list?(): AgentRuns[]
 }
 
 /**
@@ -396,6 +429,8 @@ export function claudeVoiceRuns(o: {
   /** Marks the run as the owner's turn (operatorContext). */
   owner: <T extends Record<string, unknown>>(ctx: T) => T
   isQueued: (error: string | undefined) => boolean
+  /** voice.live.workEffort, read per run so a config reload applies. */
+  workEffort?: () => ClaudeEffort | undefined
 }): ClaudeVoiceRuns {
   // What the talk's process is started with: the same for the early start
   // and for every turn, or the turn could not use it.
@@ -408,17 +443,68 @@ export function claudeVoiceRuns(o: {
     // screen tool, and a small session, so a turn reads far less.
     ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
     context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
-    effort: CLAUDE_VOICE_EFFORT,
+    // A talk model only talks: it stays quick whatever the work's effort is.
+    effort: (opts?.model ? undefined : o.workEffort?.()) ?? CLAUDE_VOICE_EFFORT,
   })
+  // "The conversation always comes first" (Anis, #3767): work asked for in a
+  // talk takes the first free lane of the agent's work chat, so it starts
+  // beside a long job instead of queueing behind it. Shared by every talk.
+  const taken = new Set<string>()
+  const takeLane = (agent: string): { channel: string; chatId: string; free: () => void } => {
+    const { channel, chatId: first } = claudeVoiceWorkChat(agent)
+    for (let n = 1; ; n++) {
+      const chatId = n === 1 ? first : `${first}#${n}`
+      if (taken.has(chatId) || o.registry.isChatBusy?.(agent, channel, chatId)) continue
+      taken.add(chatId)
+      return { channel, chatId, free: () => { taken.delete(chatId) } }
+    }
+  }
+  const linesOf = (agent: string) => runLines(o.registry.list?.() ?? [], Date.now(), agent)
+  // Runs side by side must not change the same files, and a follow-up must
+  // know the work it follows: the run is told what else is going.
+  const besides = (agent: string): string => {
+    const lines = linesOf(agent)
+    return lines.length
+      ? `\n\n[Note from the voice session, not the owner's words: other runs of yours are going now. ${lines.join(" ")} ` +
+        "If this follows up on one of them, take that into account. Never change files in a folder another run works in: use your own git worktree.]"
+      : ""
+  }
+  // Still queued: said as a real step (#3524), with what it waits for as
+  // soon as the queue names it (#3767).
+  const waitOf = (agent: string, on?: (p: WorkProgress) => void) => {
+    if (!on) return { task: {}, over: () => {} }
+    let over = false
+    const timer = setTimeout(() => { if (!over) on({ kind: "waiting" }) }, WAITING_STEP_MS)
+    return {
+      task: {
+        heldNoticeMs: HELD_SAID_MS,
+        onHeld: (w: { blockedBy: string[] }) => {
+          if (over) return
+          clearTimeout(timer)
+          // Its own lane waits for a run only while an engine switch does.
+          const run = w.blockedBy.every((b) => b.startsWith("agent busy")) ? linesOf(agent)[0] : undefined
+          on({ kind: "waiting", behind: run ? `it waits for an earlier run to end. ${run.replace(/\.$/, "")}` : plainWaitReason(w.blockedBy) })
+        },
+      },
+      over: () => { over = true; clearTimeout(timer) },
+    }
+  }
   return {
     warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
       // Its steps as they land, for a Gemini talk's hand-over (#3476).
       const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
+      const base = start(agent, opts)
+      const lane = opts?.lane ? takeLane(agent) : null
+      const wait = waitOf(agent, lane ? on.onProgress : undefined)
+      if (lane) on.onChat?.(lane.chatId)
       const r = await o.registry.execute({
-        ...start(agent, opts),
-        message,
+        ...base,
+        ...(lane ? { context: { ...base.context, chatId: lane.chatId } } : {}),
+        ...wait.task,
+        message: lane ? message + besides(agent) : message,
+        ownerWords: opts?.words,
         callerSignal: signal,
         keepProcessOnCancel: true,
         // The person is waiting on a live talk: its own lane, no wait for
@@ -427,12 +513,12 @@ export function claudeVoiceRuns(o: {
         liveTalk: true,
       }, feed ? (d) => { feed.delta(d); on.onText(d) } : on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
-        if (!started) { started = true; on.onStart?.() }
+        if (!started) { started = true; wait.over(); on.onStart?.() }
         feed?.event(event)
         if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
         const e = event as { type?: string; parent_tool_use_id?: string; event?: { type?: string } }
         if (e.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "content_block_stop") on.onTextEnd?.()
-      })
+      }).finally(() => { wait.over(); lane?.free() })
       // What the run read (#2902): the timings line shows it per turn.
       if (r.usage) on.onRead?.(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreateTokens)
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
@@ -441,23 +527,25 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark, onProgress, signal, detail, rule) => {
+    work: async (agent, brief, onStep, onMark, onProgress, signal, detail, rule, onChat) => {
       // Its steps as they land, said by the voice while it works (#3476).
       const feed = onProgress ? new ProgressFeed(onProgress, { detail }) : null
-      // Still queued behind an earlier run: say so, as a real step (#3524).
-      let started = false
-      const waiting = onProgress ? setTimeout(() => { if (!started) onProgress({ kind: "waiting" }) }, WAITING_STEP_MS) : undefined
+      const lane = takeLane(agent)
+      const wait = waitOf(agent, onProgress)
+      onChat?.(lane.chatId)
       // A scroll's wheel turning while it works: end of speech to wheel (#3410).
       const unwheel = onMark ? onWheelTurned(() => onMark("wheel")) : () => {}
       const r = await o.registry.execute({
-        agentId: agent, message: brief,
+        agentId: agent, message: brief + besides(agent),
         // The talk's own rule for its answer (`URGENT:`, #3346).
         systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
-        context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
-        extraSlot: true,
+        context: o.owner({ channel: lane.channel, chatId: lane.chatId, sender: "Voice" }),
+        voiceWork: true,
+        ...wait.task,
+        ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
         ...(signal ? { callerSignal: signal } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
-        started = true
+        wait.over()
         feed?.event(event)
         // Its steps, so a talk turn meanwhile can say where it is (#2902).
         // Its first event: the queue and the process are behind it (#3410).
@@ -466,7 +554,7 @@ export function claudeVoiceRuns(o: {
         if (startsComputerCall(event)) onMark?.("computer")
         const doing = startsToolCall(event) ? stepLabelOf(event) : null
         if (doing) onStep?.(doing)
-      }).finally(() => { clearTimeout(waiting); unwheel() })
+      }).finally(() => { wait.over(); lane.free(); unwheel() })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""
@@ -475,6 +563,66 @@ export function claudeVoiceRuns(o: {
       const c = claudeVoiceChat(agent)
       o.registry.cancelChatTasks(agent, c.channel, c.chatId, "cut in on Claude voice")
     },
+  }
+}
+
+/** How long Gemini's speech model may take to its first sound before another
+ *  voice tells the answer (#3783). */
+const SAME_VOICE_WAIT_MS = 4_000
+
+/** A 24 kHz PCM speaker for Gemini Live's missed-cue fallback (#3779). It
+ *  speaks in the talk's own Gemini voice, so it does not sound like a second
+ *  agent (#3783). Should that fail before any sound, the configured TTS job
+ *  tells it when available, else the local system voice. */
+export function fallbackSpeaker(
+  cfg: DaemonConfig,
+  agent: string,
+  keyOf: KeyOf = (id) => providerKey(cfg.voice, id),
+  log?: (line: string) => void,
+): LiveSessionDeps["speakFallback"] {
+  const other = otherFallbackVoice(cfg, agent, keyOf)
+  const live = liveJob(cfg.voice)
+  const key = live.provider === "gemini" ? keyOf("gemini") : null
+  const same = key ? voiceProvider("gemini")?.pcmSpeaker?.({ key }, "", { id: live.voice ?? "" }) : undefined
+  if (!same) return other
+  return async (text, onPcm, signal) => {
+    if (signal?.aborted) return
+    const ac = new AbortController()
+    const stop = () => ac.abort()
+    signal?.addEventListener("abort", stop, { once: true })
+    const wait = setTimeout(stop, SAME_VOICE_WAIT_MS)
+    let spoke = false
+    try {
+      await same(text, ac.signal, (pcm) => {
+        if (ac.signal.aborted) return
+        spoke = true
+        clearTimeout(wait)
+        onPcm(pcm)
+      })
+    } catch (e: any) {
+      // Half told in one voice is not told again in another.
+      if (signal?.aborted || spoke || !other) throw e
+      log?.(`[voice-live] Gemini's own voice could not tell the answer, another voice does: ${e?.message ?? e}`)
+      await other(text, onPcm, signal)
+    } finally {
+      clearTimeout(wait)
+      signal?.removeEventListener("abort", stop)
+    }
+  }
+}
+
+function otherFallbackVoice(cfg: DaemonConfig, agent: string, keyOf: KeyOf): LiveSessionDeps["speakFallback"] {
+  const tts = liveTtsJob(cfg.voice)
+  const preferred = voiceProvider(tts.provider)
+  const usePreferred = preferred?.pcmSpeaker && (!preferred.keyEnv || keyOf(preferred.id))
+  const provider = usePreferred ? preferred : voiceProvider("system")
+  if (!provider?.pcmSpeaker) return undefined
+  const model = usePreferred ? tts.model : ""
+  const voice = claudeVoiceOf(cfg, agent, usePreferred ? tts : { provider: "system", model: "", voice: "", set: false })
+  const speak = provider.pcmSpeaker({ key: keyOf(provider.id) }, model, voice)
+  return (text, onPcm, signal) => {
+    if (signal?.aborted) return Promise.resolve()
+    return speak(text, signal ?? new AbortController().signal, onPcm)
   }
 }
 
@@ -605,6 +753,7 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   log: (line: string) => void; keyOf?: KeyOf
   caption?: CaptionRuns
   held?: HeldVoice
+  onEnd?: () => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }): CaptionSession | { refuse: string } {
   if (!o.caption) return { refuse: "Caption mode is not available on this daemon." }
@@ -612,10 +761,11 @@ function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: 
   if ("refuse" in ears) return ears
   const hear = hearOf(cfg)
   return new CaptionSession(socket, {
-    agent, ...o.caption, ...(o.held ? { held: o.held } : {}),
+    agent, ...o.caption, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
     log: o.log,
     endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
+    ...(cfg.voice.live.turnPauseSet ? { fullPause: true } : {}),
     // One at a time, in the order said (#3612), as the other engines.
     ...(o.instant ? { instant: queuedCaptionInstant(o.instant, agent, o.log) } : {}),
   })
@@ -631,10 +781,12 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   records?: TalkRecordStore
   held?: HeldVoice
+  onEnd?: () => void
   deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
   tellRun?: ClaudeVoiceDeps["tellRun"]
+  runs?: ClaudeVoiceDeps["runs"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -644,7 +796,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const hear = hearOf(cfg)
   const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}),
+    agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     // "Invite Nadia" said in the talk (#2979): agents of this node only.
@@ -660,6 +812,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(o.otherRuns ? { otherRuns: o.otherRuns } : {}),
     // Two-way with its running hand-over (#3572), as Gemini's tell_run.
     ...(o.tellRun ? { tellRun: o.tellRun } : {}),
+    ...(o.runs ? { runs: o.runs } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {
       // One at a time, in the order said (#3612).

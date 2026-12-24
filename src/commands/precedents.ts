@@ -1,6 +1,6 @@
 import { Command } from "commander"
 import chalk from "chalk"
-import { existsSync, mkdirSync, writeFileSync } from "fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
 import { join, resolve } from "path"
 import { findConfigPath } from "@/daemon/config-mutator"
 import { loadDaemonConfig } from "@/daemon/config"
@@ -9,6 +9,8 @@ import { countsSince, exportFiles } from "@/precedents/export"
 import { createPrecedentGitHub } from "@/precedents/github"
 import { PrecedentService } from "@/precedents/service"
 import { PrecedentStore } from "@/precedents/store"
+import { compareVersions } from "@/publish-stop/compare"
+import { publishStopCounts } from "@/publish-stop/counts"
 import { RequestStore } from "@/requests/store"
 import { openDb } from "@/storage/sqlite"
 
@@ -87,12 +89,35 @@ precedents
     if (!Number.isFinite(until) || until <= since) { console.error(chalk.red("  --until must be a date, YYYY-MM-DD, after --since")); process.exitCode = 1; return }
     const s = store()
     if (!s) return
-    const c = countsSince(s, since, until)
+    const c = { ...countsSince(s, since, until), publishStops: publishStopCounts(openDb({ quiet: true })!, process.cwd(), since, until) }
     if (opts.json) { console.log(JSON.stringify({ ...c, approximate: true }, null, 2)); return }
     console.log(`  From ${opts.since}${opts.until ? ` to ${opts.until}` : ""} (approximate counts):`)
     console.log(`  Regressions (approximate): ${c.regressions}`)
     console.log(`  Reminders about closed items (approximate): ${c.closedReminders}`)
     console.log(`  Rule violations caught in review (approximate): ${c.ruleViolations}`)
+    console.log(`  Publishes stopped: ${c.publishStops.stopped}, for nothing by the owner's word: ${c.publishStops.forNothing}`)
+  })
+
+/** The source of a page: a web address or a file. */
+async function pageSource(at: string): Promise<string> {
+  if (!/^https?:\/\//i.test(at)) return readFileSync(resolve(at), "utf8")
+  const res = await fetch(at, { signal: AbortSignal.timeout(20_000) })
+  if (!res.ok) throw new Error(`the address answered ${res.status}`)
+  return res.text()
+}
+
+precedents
+  .command("compare <approved> <other>")
+  .description("list what differs between two versions of a page: headings, words, images, animations, prices, links (each a file or a web address)")
+  .action(async (approved: string, other: string) => {
+    const read = (at: string) => pageSource(at).catch((e) => { throw new Error(`could not read ${at} (${e?.message ?? e})`) })
+    try {
+      const lines = compareVersions(...await Promise.all([read(approved), read(other)]))
+      console.log(lines.map((l) => `  ${l}`).join("\n") || "  No difference in headings, words, images, animations, prices or links. Look at both all the same.")
+    } catch (e: any) {
+      console.error(chalk.red(`  ${e.message}`))
+      process.exitCode = 1
+    }
   })
 
 precedents

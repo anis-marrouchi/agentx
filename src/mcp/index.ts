@@ -935,10 +935,11 @@ const TOOLS = [
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
       "A held key does not repeat: for a long scroll use scroll with until, for repeats a key sequence. " +
       "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. click, key, a key sequence and a held key answer effect: changed, no change or unknown (not watched); say done only on changed. A click that changed nothing is refused as not done, unless you pass expectNoChange: true for a click meant to change nothing. " +
+      "type and select with edit read the field back: changed means the text is there; refused as not done means it is not, so do not type it again, look and correct it. When a dialog is named as open, say so and deal with it or ask, never click through it. " +
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
-      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome; minimize answers only once the window left the screen. " +
+      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide, close or quit; open takes a target file or address to open in it, and profile for Chrome; minimize and close answer only once the window left the screen, and close with two matching windows asks which one. " +
       "When the name is not one app for sure you get the close matches: ask which, never guess. quit needs the owner's spoken yes: then confirmed: true. " +
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
       "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way, button right or middle to drag with that button (orbit, pan). drag with points [[x,y],…] (2 to 200): mouse down at the first, moved through each, up at the last, to draw a stroke on a canvas. For click, move, click tools: click at x, y, hover at the next x, y, click again. " +
@@ -961,6 +962,7 @@ const TOOLS = [
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "watch: app keeps one live stream of that app's windows open (only them, cropped, up to 4 frames a second, and only frames that changed are kept), ending by itself after seconds; frames: the changed frames of the last seconds as JPEG paths, the first whole and each later one only the area that changed, with no new screenshot wait; unwatch stops it; Notes, Messages, Mail and excluded apps are never watched. Watch when you will look at the same app again and again (a game, a long page), then read frames instead of screenshot. " +
+      "wait: target words (or none: the screen to stop changing) up to seconds; answers ready, or that the page is slow, then say so and ask before pressing anything. When several things read the same, nothing is pressed: ask the person one short question, which one they mean. " +
       "page: changes the web page itself in the agent Chrome's front tab while you animate, client side only (#3027). do annotate: an outline on the element whose words are target, text its label. " +
       "do carry: lifts the element (target) and moves it to to (words) or toRect, your drawn cursor travelling with it. do restore: puts the page back. " +
       "Nothing is clicked, sent or saved; every change is undone after seconds (default 60), by restore, or by a reload. Other windows: point or draw instead. " +
@@ -968,13 +970,13 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "watch", "unwatch", "frames"] },
-        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "steer", "up", "stop", "page", "wait", "watch", "unwatch", "frames"] },
+        do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit", "close", "annotate", "carry"], description: "app: what to do to it. Default open. page: annotate, carry or restore." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right", "middle", "back", "forward"], description: "click, hold, drag, down, move, up: which mouse button. Default left; back and forward are the side buttons." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click, hold or drag: keys held while clicking, holding or dragging, like cmd, alt or cmd+shift." },
-        seconds: { type: "number", description: "page: until the change is undone by itself, 1 to 600. Default 60. hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3. show: how long the panel stays, default 30, 0 until closed." },
+        seconds: { type: "number", description: "page: until the change is undone by itself, 1 to 600. Default 60. hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3. show: how long the panel stays, default 30, 0 until closed. wait: the most to wait, 1 to 30, default 10." },
         until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line. show: the words or emoji on the panel." },
@@ -984,11 +986,12 @@ const TOOLS = [
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
         forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early only when the window stays the same for about a second (or one pass of the sequence, if longer); a few keys that change nothing do not stop it." },
         grid: { type: "object", description: "screenshot: {cols, rows} (each 1 to 32) answers a grid of average colours (hex rrggbb per cell) of the app window or rect, in one fast capture with no text reading, instead of a picture. Use it to read a board with no readable text, like 2048 tiles, between moves. Refused when a private window is in the area." },
+        board: { type: "object", description: "click, key, drag, hold: {cols, rows, rect?} (each 1 to 32) for a board with no words (CAD, a drawing, a map, 2048). A colour grid is read before and after the act, and the answer says which cells changed, where, the new grid and how old that frame is. Decide the next act from it, not from an older look. Refused, and nothing pressed, when a private window is in the area." },
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. click with no target: the place to click. point, scroll, click, hover, drag: a bare {x, y} is that point. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome." },
-        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen: words in the window's title, when the app has several." },
+        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen/close: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },
@@ -1223,6 +1226,11 @@ const TOOLS = [
         followup: { type: "string", enum: ["resurface", "bring-back", "weekly", "cleanup"], description: "create, optional: mark a follow-up card (a parked item coming back, an expired ask brought back, the weekly card, the clean-up card). Follow-up cards share a budget of 5 a day, at most 3 resurface; past it the card is refused until tomorrow." },
         decision: { type: "string", enum: ["client", "internal"], description: "create: whose decision it is. client: it concerns a client (give client); it reaches the operator. internal: not a client decision; it is approved at once under the owner's standing approval and does not reach the operator. Left out: the operator decides. One decision per card: raise one card per client." },
         client: { type: "string", description: "create, with decision client: the one client's name. A list of clients is refused." },
+        version: {
+          type: "object",
+          description: "create, when you ask the operator to approve a design, page or draft: the exact version. Their yes or no is then recorded on it. {work: issue or change link, or owner/repo#12; link: where to see it; hash: full git commit or SHA-256, or file: path to hash}. Not with choices.",
+          properties: { work: { type: "string" }, link: { type: "string" }, hash: { type: "string" }, file: { type: "string" } },
+        },
         draft: { type: "string", description: "create, optional: a suggested message the operator may edit before approving. {choice} is replaced by the pick. On yes you get the final text: send exactly that." },
         say: { type: "string", description: "create, optional: one short line the Mac popup speaks (max 160 characters). Default: the title." },
         context: { type: "string", description: "create, optional: a few lines of background shown above the question, e.g. what the other person said (max 600 characters)." },
@@ -1332,6 +1340,30 @@ const TOOLS = [
         callerAgentId: { type: "string", description: "Your agent id. Ignored when the AgentX runtime already identifies you (AGENTX_AGENT_ID)." },
       },
       required: ["title", "body"],
+    },
+  },
+  {
+    name: "agentx_version",
+    description:
+      "Record which exact version of a piece of work the owner was shown, and what they answered in this chat or talk, so the next agent on it knows. " +
+      "Use answer when the owner says yes or no here to a design, page or draft: words must be their exact words, checked against their recorded message. " +
+      "If they could mean two versions, ask which one; never pick. An edited file is a new version. If you ask with an approval card, give the card the version instead: it records by itself. " +
+      "Actions: shown (you put a version in front of the owner), answer, list (what is recorded for a work item). " +
+      "Example: {action:'answer', work:'acme/pages#7', link:'https://example.com/preview/7', file:'landing.html', answer:'yes', words:'yes, go with this one'}.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["shown", "answer", "list"], description: "shown, answer or list." },
+        work: { type: "string", description: "The issue, merge request or pull request: its link, or owner/repo#12." },
+        link: { type: "string", description: "shown, answer: http(s) link where this version can be seen." },
+        hash: { type: "string", description: "shown, answer: the full git commit (40 characters) or SHA-256 (64) of the version. Or give file." },
+        file: { type: "string", description: "shown, answer: path of the file that was shown, to compute its hash." },
+        maker: { type: "string", description: "shown, answer, optional: who made it. Default: you." },
+        answer: { type: "string", enum: ["yes", "no"], description: "answer: what the owner decided." },
+        words: { type: "string", description: "answer: the owner's exact words, not a summary." },
+        callerAgentId: { type: "string", description: "Your agent id. Ignored when the AgentX runtime already identifies you (AGENTX_AGENT_ID)." },
+      },
+      required: ["action", "work"],
     },
   },
   {
@@ -2546,6 +2578,12 @@ async function handleToolCall(
     case "agentx_note": {
       const { runNoteTool } = await import("@/native/note-tool")
       const text = await runNoteTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      return { content: [{ type: "text", text }] }
+    }
+
+    case "agentx_version": {
+      const { runVersionTool } = await import("@/precedents/version-tool")
+      const text = await runVersionTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
       return { content: [{ type: "text", text }] }
     }
 

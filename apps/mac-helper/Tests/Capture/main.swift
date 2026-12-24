@@ -1,3 +1,5 @@
+import Carbon
+import CoreGraphics
 import Foundation
 
 // Wait-for-change, wait-for-stable and the in-memory ring, on a fake clock:
@@ -281,6 +283,27 @@ do {
     check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
 }
 
+// Typing: the pace, and whole characters whatever the script or layout.
+do {
+    check(TypePace.wpm(nil) == TypePace.task && TypePace.wpm("fast") == TypePace.task && TypePace.wpm("nan") == TypePace.task,
+          "no number: the task pace")
+    check(TypePace.wpm("260") == 260, "a lesson keeps its own pace")
+    check(TypePace.wpm("0") == 60 && TypePace.wpm("-5") == 60 && TypePace.wpm("99999") == 2400, "kept within limits")
+
+    let text = "Écris à Zoë, ça va ? \u{0645}\u{064E}\u{0631}\u{062D}\u{0628}\u{0627} ß ñ e\u{0301} 👩‍💻 €"
+    check(text.flatMap(TypePace.units) == Array(text.utf16), "every unit is sent, in order")
+    check(TypePace.units("e\u{0301}").count == 2, "an accent stays with its letter")
+    check(TypePace.units("\u{0645}\u{064E}").count == 2, "a vowel sign stays with its letter")
+
+    let line = String(repeating: "type this ", count: 10)
+    func seconds(_ wpm: Double, _ jitter: Double) -> Double {
+        line.reduce(0) { $0 + TypePace.delay(after: $1, wpm: wpm, jitter: jitter) }
+    }
+    check(seconds(TypePace.task, 1.05) < 1.3, "100 characters are asked for in under 1.3 s")
+    check(seconds(TypePace.task, TypePace.jitter.lowerBound) > 0.6, "still key by key, not a paste")
+    check(TypePace.delay(after: " ", wpm: 1200, jitter: 1) > TypePace.delay(after: "a", wpm: 1200, jitter: 1), "longer after a space")
+}
+
 // Private apps (#3458): the stream refuses them, the same rule as the daemon.
 do {
     let list = PrivateApps.parse("Notes,Messages, Mail,1Password,")
@@ -408,6 +431,95 @@ do {
     check(h.said == ["the time limit", "another app came to the front"], "each is told to the daemon, once: \(h.said)")
     check(h.held.releaseAll(also: [.key("d"), .button("left")]) == ["d", "left"] && h.take() == ["up left", "up d"],
           "what an earlier helper left down comes up too")
+}
+
+do {
+    // Shortcuts on real layouts (#3752); every Mac has these installed.
+    func layout(_ id: String) -> [KeyLayout] {
+        let want = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(id)"] as CFDictionary
+        let found = TISCreateInputSourceList(want, true)?.takeRetainedValue() as? [TISInputSource]
+        return [KeyLayout(found?.first)].compactMap { $0 }
+    }
+    let us = layout("US"), french = layout("French"), arabic = layout("Arabic")
+    check(us.count == 1 && french.count == 1 && arabic.count == 1, "the layouts are there")
+    func hits(_ name: Character, _ mods: CGEventFlags, _ on: [KeyLayout], _ code: CGKeyCode, _ all: CGEventFlags, line: Int = #line) {
+        let k = KeyLayout.press(name, mods: mods, in: on)
+        check(k?.code == code && k?.mods == all, "\(name): \(String(describing: k))", line: line)
+    }
+    let cmd = CGEventFlags.maskCommand, shift = CGEventFlags.maskShift
+    for (name, onUS, onFrench) in [("z", 6, 13), ("a", 0, 12), ("w", 13, 6), ("q", 12, 0), ("=", 24, 44), ("-", 27, 24)] as [(Character, CGKeyCode, CGKeyCode)] {
+        hits(name, cmd, us, onUS, cmd)
+        hits(name, cmd, french, onFrench, cmd)
+        hits(name, cmd, arabic + us, onUS, cmd)
+    }
+    hits("+", cmd, us, 24, [cmd, shift])
+    hits("+", cmd, french, 44, [cmd, shift])
+    hits("1", cmd, french, 18, cmd)
+    hits("1", [], french, 18, shift)
+    hits("a", [], arabic + us, 0, [])
+    check(KeyLayout.press("漢", mods: [], in: french) == nil, "a character no key has is refused, not guessed")
+    var codes: [UInt16?] = []
+    let held = Held(post: { i, _, _, _ in codes.append(i.code) }, move: { _, _, _, _, _ in }, front: { nil }, now: { 0 })
+    var a = Held.Input.key("a"); a.code = 12
+    _ = held.down([a], asOf: held.stops); held.up([.key("a")])
+    check(codes == [12, 12], "a held key comes up on the key it went down on")
+}
+
+// Which apps keep their pages out of the tree until asked (#3756).
+for id in ["com.google.Chrome", "com.google.Chrome.beta", "com.microsoft.edgemac", "com.brave.Browser"] {
+    check(Target.hidesPages(id), "\(id) hides its pages")
+}
+for id in ["com.apple.Safari", "com.apple.TextEdit", "com.google.ChromeRemoteDesktop", nil] {
+    check(!Target.hidesPages(id), "\(id ?? "no id") is left alone")
+}
+
+// Overlay board timeout and control bar placement (#3776).
+do {
+    // 1320x690 filled rect on 1440x900 (the reported whiteboard) is a board and gets a default fade.
+    check(AnnotateRules.isBoard(kind: "rect", fill: true, width: 1320, height: 690, screenWidth: 1440, screenHeight: 900),
+          "large filled rect is a board")
+    check(AnnotateRules.effectiveFade(kind: "rect", fill: true, width: 1320, height: 690,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 0) == AnnotateRules.defaultBoardFade,
+          "board with fade 0 gets default board fade")
+    check(AnnotateRules.effectiveFade(kind: "rect", fill: true, width: 1320, height: 690,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 45) == 45,
+          "explicit fade is kept")
+    check(!AnnotateRules.isBoard(kind: "rect", fill: false, width: 1320, height: 690, screenWidth: 1440, screenHeight: 900),
+          "unfilled outline is not a board")
+    check(!AnnotateRules.isBoard(kind: "rect", fill: true, width: 200, height: 60, screenWidth: 1440, screenHeight: 900),
+          "small filled badge is not a board")
+    check(AnnotateRules.effectiveFade(kind: "focus", fill: false, width: 200, height: 60,
+                                      screenWidth: 1440, screenHeight: 900, requestedFade: 0) == 0,
+          "focus mark keeps fade 0")
+    // Control bar sits top-center inside each display's visible frame and never clips off-screen.
+    let bar = CGSize(width: 141, height: 30)
+    let p1 = AnnotateRules.barOrigin(barSize: bar, visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875))
+    check(abs(p1.x - (720 - 70.5)) < 0.5 && p1.y == 875 - 12 - 30, "bar centered near top of main display: \(p1)")
+    let p2 = AnnotateRules.barOrigin(barSize: bar, visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1055))
+    check(abs(p2.x - (1440 + 960 - 70.5)) < 0.5 && p2.y == 1055 - 12 - 30, "bar centered on second display: \(p2)")
+}
+
+// #3778: window app lookup matches spoken lowercase, and AgentX main window wins over the orb.
+do {
+    let running: [(localized: String?, bundle: String?)] = [
+        ("AgentX", "AgentX"),
+        ("WhatsApp", "WhatsApp"),
+        ("Google Chrome", "Google Chrome"),
+    ]
+    check(WindowRules.matchApp("AgentX", in: running) == 0, "exact AgentX matches")
+    check(WindowRules.matchApp("agentx", in: running) == 0, "lowercase agentx matches AgentX")
+    check(WindowRules.matchApp("whatsapp", in: running) == 1, "lowercase whatsapp matches WhatsApp")
+    check(WindowRules.matchApp("NoSuchApp", in: running) == nil, "unknown app returns nil")
+
+    let orb = WindowRules.Candidate(subrole: "AXStandardWindow", shown: true, canMinimize: false, title: "AgentX orb")
+    let hub = WindowRules.Candidate(subrole: "AXStandardWindow", shown: true, canMinimize: true, title: "AgentX · Hub")
+    for verb in ["minimize", "maximize", "fullscreen", "close"] {
+        check(WindowRules.pickDocumentWindow([orb, hub], verb: verb) == 1, "\(verb) picks Hub main window over orb")
+    }
+    check(WindowRules.pickDocumentWindow([orb], verb: "minimize") == 0, "minimize with only orb hits cannot-be-minimized refusal")
+    for verb in ["maximize", "fullscreen", "close"] {
+        check(WindowRules.pickDocumentWindow([orb], verb: verb) == nil, "\(verb) never targets the orb when Hub is closed")
+    }
 }
 
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }

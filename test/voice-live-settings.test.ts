@@ -11,7 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import VoicePane from "../src/hub/settings/VoicePane"
-import { choices } from "../src/hub/settings/VoiceJobs"
+import { choices, keptVoice, voicesFor } from "../src/hub/settings/VoiceJobs"
+import { QWEN_40_VOICES, QWEN_LIVE_VOICE_MODEL, qwenVoiceFor } from "../src/voice/live/qwen-live"
+import { voiceProvider } from "../src/voice/providers"
 import { paneDef, rowDef } from "../src/hub/settings/panes"
 import { VOICE_JOBS, VOICE_PROVIDERS } from "../src/voice/providers"
 import { buildSettingsIndex, searchSettings } from "../src/hub/settings/search"
@@ -298,6 +300,29 @@ describe("Settings › Voice pane", () => {
     expect(choices(list, "", "eleven_flash_v2_5").map((o) => o.label)).toEqual(["Default (Flash v2.5)", "Flash v2.5", "Rachel, female"])
     expect(choices(list, "", null)[0]).toEqual({ value: "", label: "The agent's own voice" })
     expect(choices(list, "gone-id", null).at(-1)).toEqual({ value: "gone-id", label: "gone-id" })
+  })
+
+  it("Engine voice lists only the voices the engine model takes, and drops one it refuses", async () => {
+    const p = voiceProvider("qwen")!
+    const models = await p.listModels("live", { key: KEY })
+    const voices = await p.listVoices("live", { key: KEY })
+    const [flash, preview] = models.map((m) => m.id)
+    expect(flash).toBe(QWEN_LIVE_VOICE_MODEL)
+    expect(voicesFor(voices, flash!).map((v) => v.id)).toEqual(["daniel", "eric_v3.1", "hannah", "longanqian_v3.1"])
+    expect(voicesFor(voices, preview!).map((v) => v.id)).toEqual(QWEN_40_VOICES)
+    // What the list offers is what the talk really sends.
+    for (const m of [flash!, preview!]) for (const v of voices) expect(voicesFor(voices, m).includes(v), `${m} ${v.id}`).toBe(qwenVoiceFor(m, v.id) === v.id)
+    expect(keptVoice(voices, preview!, "daniel")).toBeNull()
+    expect(keptVoice(voices, preview!, "maiya")).toBe("maiya")
+    expect(keptVoice(voices, flash!, "david_v3.1")).toBe("david_v3.1")
+
+    const options = { "qwen:live": { models, voices, defaults: { model: flash, voice: null } } }
+    const pane = (model: string, voice?: string) => render({ ...base, engine: "qwen", liveEngine: "qwen", jobs: { ...jobs, live: { provider: "qwen", model, set: true, voice } } }, { keys: { qwen: true }, options })
+    expect(rowsOf(pane(preview!))).toContain("vo-live-voice")
+    expect(rowsOf(pane(flash!, "daniel"))).toContain("vo-live-voice")
+    // The closed list draws no label here, so its first choice is read from choices().
+    expect(models.map((m) => m.agentVoice)).toEqual([undefined, false])
+    expect(choices([], "", null, "The model's default voice")).toEqual([{ value: "", label: "The model's default voice" }])
   })
 
   it("every voice provider with a key has its own key row (Qwen keeps its group)", () => {

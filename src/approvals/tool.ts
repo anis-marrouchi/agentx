@@ -1,6 +1,7 @@
 import { resolveScheduleCaller } from "@/crons/schedule-tool"
 import { callerHeaders } from "@/calls/service"
 import { answerLines } from "./choices"
+import { withFileHash } from "@/precedents/version-ref"
 
 // --- Agent-facing `agentx_approval` tool ---
 //
@@ -79,6 +80,8 @@ export async function runApprovalTool(args: Record<string, unknown>, deps: Appro
   const reply = caller.channel && caller.chatId && !NON_CHAT_CHANNELS.has(caller.channel)
     ? { channel: caller.channel, chatId: caller.chatId, ...(caller.accountId ? { accountId: caller.accountId } : {}) }
     : undefined
+  const version = args.version && typeof args.version === "object" ? withFileHash(args.version as Record<string, unknown>, process.cwd()) : undefined
+  if (version && !version.ok) return `Error: version: ${version.error}.`
   const payload = {
     title: args.title,
     ask: args.ask,
@@ -93,6 +96,7 @@ export async function runApprovalTool(args: Record<string, unknown>, deps: Appro
     followup: args.followup,
     decision: args.decision,
     client: args.client,
+    version: version?.value ?? args.version,
     raised_by: caller.agentId,
     ...(reply ? { reply } : {}),
   }

@@ -625,9 +625,9 @@ const AGENT_PAGE_BODY = `
 
   <div class="ax-td-scenarios">
     <div class="ax-td-scenarios__lbl">Quick scenarios</div>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Who are you?</span>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">What can you help with?</span>
-    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Show me your skills</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Summarise a web page for me: ask me for the link</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Draft a reply to an email: ask me to paste it</span>
+    <span class="ax-td-scenario" onclick="sendScenario(this.textContent)">Plan my week: ask me three questions first</span>
   </div>
 
   <!-- No model yet (#1163): asks for a key or the CLI login, then hides. -->
@@ -1612,15 +1612,16 @@ function removeTdTyping() {
 }
 
 window.sendScenario = function(text) {
-  const inp = $('td-input-el');
-  if (inp) inp.value = text;
+  // The box stays free: the agent asks something back, and the answer goes there.
   dispatchTd(text);
+  $('td-input-el')?.focus();
 };
 window.sendTestMessage = function(e) {
   e.preventDefault();
   const inp = $('td-input-el');
   const text = inp.value.trim();
-  if (!text) return;
+  // While the agent answers, the words stay in the box to send after.
+  if (!text || __tdBusy) return;
   inp.value = '';
   dispatchTd(text);
 };
@@ -1634,7 +1635,7 @@ async function dispatchTd(text) {
   try {
     // Through the dashboard to the local daemon's /task (#1163): the
     // dashboard does not serve /chat or /task itself.
-    const r = await req('POST', '/api/admin/agent-chat', { agent: AGENT_ID, message: text });
+    const r = await req('POST', '/api/admin/agent-chat', { agent: AGENT_ID, message: text, chatId: __tdConvId });
     const reply = r.content || '(empty reply)';
     const queuedTask = null;
     removeTdTyping();

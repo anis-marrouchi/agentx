@@ -199,17 +199,15 @@ const NO_ADAPTER_CHANNELS: ReadonlySet<string> = new Set([
  *  Lives in the cacheable system-prompt prefix. */
 const CODE_FIRST_INSTRUCTION = "[Operating principle]\nAlways investigate the codebase before relying on issue history or comments. The code is the source of truth — start by reading relevant files (CLAUDE.md, then code), and consult conversation context only to clarify intent. Issue threads may contain wrong hypotheses; verify against the source."
 
-/** Claude Code only (Codex has no Edit tool). Without it, about a third of
- *  runs of a six-file bug fix edited with a multi-line `sed`, left a
- *  duplicate line and spent one to three more model calls repairing it.
- *  With it, 0 of 20 runs needed an extra call against 7 of 20, and mean
- *  tokens fell 13 percent; output tokens rise, since an edit spells out
- *  the old and new text, so cost rose about 4 percent (#455,
- *  bench/results/jev-and-edit-followups.md). */
-export const EDIT_TOOL_INSTRUCTION = "Change files with the Edit tool, one exact replacement per edit, not with sed, awk or a shell rewrite: a pattern that misses or matches twice leaves the file broken and costs another round. Several edits can go in one turn, and the tests can run in that same turn."
+/** Claude Code only (the tier it was measured on). Without it, an agent
+ *  asked for six pull requests loops over them one by one inside one Bash
+ *  call. With it the same job took about half the time, and jobs whose
+ *  steps depend on each other still ran in order
+ *  (bench/results/parallel-lookups.md). */
+export const PARALLEL_LOOKUPS_INSTRUCTION = "When several lookups or checks do not depend on each other, run them at the same time, also inside one Bash call: start each with &, write each result to its own file, then wait and read them in order. Do not loop over slow network calls one by one. Check each result for failure. Keep steps in order when they change something or may need an earlier result; if you are not sure, read them first or run them in order."
 
 export function codingInstructions(tier: string): string {
-  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${EDIT_TOOL_INSTRUCTION}`
+  if (tier === "claude-code") return `${CODE_FIRST_INSTRUCTION}\n${PARALLEL_LOOKUPS_INSTRUCTION}`
   if (tier === "codex-cli") return CODE_FIRST_INSTRUCTION
   return ""
 }
@@ -975,11 +973,15 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
   }
 }
 
+/** A live talk's turn, or the work asked for in one: no slot holds it. */
+const ownLane = (task: Pick<AgentTask, "liveTalk" | "voiceWork">): boolean => !!(task.liveTalk || task.voiceWork)
+
 interface AgentState {
   id: string
   def: AgentDef
   activeTasks: number
-  /** Live talk turns among activeTasks: they run in their own lane (#2902). */
+  /** Live talk turns (#2902) and the work asked for in a talk (#3767) among
+   *  activeTasks: they run in their own lane. */
   liveTalks: number
   totalTasks: number
   lastActive?: Date
@@ -1457,6 +1459,13 @@ export class AgentRegistry {
     this.precedentBrief = fn
   }
 
+  /** Where a hand-off's or an issue's work really stands (#3727). */
+  private resumeBrief?: (input: { agentId: string; channel: string; chatId: string; text: string; home?: unknown }, resumed: boolean) => Promise<string | undefined>
+
+  setResumeBrief(fn: AgentRegistry["resumeBrief"]): void {
+    this.resumeBrief = fn
+  }
+
   /** Where an issue's runs go (#2104 B1): the placement store and a
    *  request's home. Read at the start of every execute. */
   setPlacements(deps: RunNodeDeps): void {
@@ -1683,12 +1692,12 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk">): boolean {
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork">): boolean {
     if (state.activeTasks > 0 && this.pendingTiers.has(state.id)) return true
     // A live talk turn has its own lane (#2902): it never waits for the
     // agent's other runs, nor for work it handed over, and takes no slot
-    // from them.
-    if (task?.liveTalk) return false
+    // from them. Work asked for in the talk has one too (#3767).
+    if (task && ownLane(task)) return false
     return state.activeTasks - state.liveTalks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
   }
 
@@ -3794,7 +3803,7 @@ export class AgentRegistry {
         owner: person?.role === "owner",
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
-        live: !!(task.extraSlot || task.liveTalk),
+        live: !!task.extraSlot || ownLane(task),
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
@@ -3839,10 +3848,10 @@ export class AgentRegistry {
               : null,
             claim: () => {
               state.activeTasks++
-              if (task.liveTalk) state.liveTalks++
+              if (ownLane(task)) state.liveTalks++
               return () => {
                 state.activeTasks--
-                if (task.liveTalk) state.liveTalks--
+                if (ownLane(task)) state.liveTalks--
                 this.applyPendingTier(state)
               }
             },
@@ -4523,6 +4532,7 @@ export class AgentRegistry {
       messagePreview: runPreview(task),
       fullMessage: task.message || "",
       requestText: task.requestText,
+      ownerWords: task.ownerWords,
       at: new Date(taskStartedAt).toISOString(),
       taskId: traceTaskId,
       ...(task.workflowId ? { workflowId: task.workflowId } : {}),
@@ -5475,6 +5485,13 @@ export class AgentRegistry {
       if (turnBlocks.skipped.includes("memory")) memoryFacts = []
       if (turnBlocks.skipped.includes("job-state")) task.message = task.message.replace(JOB_STATE_RULE, "")
     }
+    // Where this work really stands (#3727). In a resumed session too, when
+    // it is about another issue than last time: the service keeps count.
+    // Read here, after the last place that may drop the session.
+    const resumeBrief = task.talkOnly || isStructuredOutput
+      ? undefined
+      : await this.resumeBrief?.({ agentId: task.agentId, channel, chatId, text: task.requestText?.trim() || task.message || "", home: task.context?.home }, Boolean(resumeSessionId))
+
     const contextInput: ContextInput = {
       channel,
       chatId,
@@ -5530,6 +5547,7 @@ export class AgentRegistry {
       rotationMemo,
       ownerDecisions,
       precedents,
+      resumeBrief,
       rulesBlock: runRules.block,
       // Checked here, after the planner may have dropped the session.
       eventDigest: !resumeSessionId ? buildEventDigest(task.agentId, this.config.agents[task.agentId]?.subscriptions ?? state.def.subscriptions) : undefined,

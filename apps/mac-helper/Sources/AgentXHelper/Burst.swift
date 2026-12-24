@@ -57,3 +57,28 @@ enum Burst {
         }
     }
 }
+
+/// How fast the `type` verb goes, and what each key press carries.
+enum TypePace {
+    /// Doing a task: about 12 ms a character. A caller whose typing is
+    /// there to be read, such as a recorded lesson, passes `--wpm 260`.
+    static let task = 1200.0
+    static let limits = 60.0...2400.0
+    /// Uneven spacing, and a little more after a space.
+    static let jitter = 0.65...1.45
+
+    /// The `--wpm` flag, kept within `limits`; `task` without a number.
+    static func wpm(_ flag: String?) -> Double {
+        guard let n = flag.flatMap(Double.init), n.isFinite else { return task }
+        return min(max(n, limits.lowerBound), limits.upperBound)
+    }
+
+    static func delay(after ch: Character, wpm: Double, jitter: Double) -> TimeInterval {
+        let base = 60.0 / (wpm * 5.0)
+        return base * (jitter + (ch == " " ? 0.9 : 0))
+    }
+
+    /// One press carries one whole visible character: an accent or an
+    /// Arabic vowel sign never travels apart from its letter.
+    static func units(_ ch: Character) -> [UInt16] { Array(String(ch).utf16) }
+}

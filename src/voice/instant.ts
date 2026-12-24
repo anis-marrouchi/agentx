@@ -7,8 +7,7 @@
 // longer ("scroll down to the pricing table and click Buy") is a task for
 // the planner. English, French and Arabic (with common Darija words).
 
-import { existsSync } from "fs"
-import { join } from "path"
+import { macInstalledApps, resolveApp } from "@/computer-use/apps"
 
 export type InstantCommand =
   | { kind: "stop" }
@@ -18,9 +17,10 @@ export type InstantCommand =
   | { kind: "app"; name: string; what: string }
   /** The big text panel (#3415): only when one is up, else the turn goes on. */
   | { kind: "panel"; step: "bigger" | "smaller" | "close"; what: string }
-  /** The window in front (#3476): minimized, closed or made full screen,
-   *  and checked it happened. */
-  | { kind: "window"; verb: WindowVerb; what: string; /** A named app's window, else the front app's. */ app?: string }
+  /** The window in front (#3476): minimized, closed, maximized or made full
+   *  screen, and checked it happened. `unclear` lists close installed apps
+   *  when the spoken name matched several (#3778). */
+  | { kind: "window"; verb: WindowVerb; what: string; /** A named app's window, else the front app's. */ app?: string; unclear?: string[] }
   /** "Type hello world" (#3476): the words go where the cursor is, as said. */
   | { kind: "type"; text: string; what: string }
   /** "Click Send" (#3476): the one control that reads it, by the computer
@@ -34,8 +34,8 @@ export type WindowVerb = "minimize" | "close" | "fullscreen" | "maximize"
 /** A command the next word could change and that cannot be taken back:
  *  closing a window, typing, clicking (pm-agent review of #3584). It waits
  *  a longer quiet before it is done. */
-export const careful = (cmd: { kind: string; verb?: string }): boolean =>
-  cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && cmd.verb === "close")
+export const careful = (cmd: { kind: string; verb?: string; unclear?: string[] }): boolean =>
+  cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && (cmd.verb === "close" || !!cmd.unclear?.length))
 
 /** Politeness and fillers that do not change the command. */
 const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|also|slowly|slightly|gently|a little bit|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
@@ -121,7 +121,14 @@ const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
 const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
   { re: whole("(make )?(it|the text|your text|the panel|the words) (bigger|larger)", "bigger", "larger", "(even )?bigger", "(en )?plus grand", "plus gros", "agrandis(-le| le texte)", "أكبر", "اكبر", "كبرها", "كبّرها", "كبرو", "كبر الكتيبة", "كبر الكتابة"), step: "bigger" },
   { re: whole("(make )?(it|the text|your text|the panel|the words) smaller", "smaller", "(en )?plus petit", "rétrécis(-le| le texte)", "أصغر", "اصغر", "صغرها", "صغّرها", "صغرو", "صغر الكتابة"), step: "smaller" },
-  { re: whole("(close|hide|remove) (it|the text|the panel|the words|that)", "ferme(-le| le texte| le panneau)", "cache(-le| le texte| le panneau)", "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها"), step: "close" },
+  { re: whole(
+    "(close|hide|remove|clear|wipe) (it|the text|the panel|the words|that|the screen|the board|the whiteboard|the drawing|the drawings|the marks|the overlay)",
+    "clear screen", "wipe screen",
+    "ferme(-le| le texte| le panneau| le tableau| le dessin)",
+    "cache(-le| le texte| le panneau| le tableau| le dessin)",
+    "efface( l'écran| le tableau| le dessin| les marques| tout ça)",
+    "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها", "امسح الشاشة", "امسح اللوحة", "نحي الشاشة",
+  ), step: "close" },
 ]
 
 /** The window in front. Close needs the word "window": "close it" may
@@ -159,15 +166,27 @@ const OPEN = /^(open|launch|start|go to|switch to|bring up|focus(?: on)?|ouvre|p
 /** Apps named in Arabic script, by their usual spoken names. */
 const APP_ALIASES: Record<string, string> = { "سفاري": "Safari", "كروم": "Google Chrome", "الرسائل": "Messages", "ميساجات": "Messages", "الملاحظات": "Notes", "الخرائط": "Maps", "الحاسبة": "Calculator", "التقويم": "Calendar", "البريد": "Mail", "واتساب": "WhatsApp", "فايندر": "Finder", "الإعدادات": "System Settings" }
 
-const APP_DIRS = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities"]
-
-/** The installed app with this name (any case), or null. Exported for tests. */
-export function findApp(name: string, dirs = APP_DIRS, exists: (p: string) => boolean = existsSync): string | null {
+/** Exact installed app name (any case, on-disk spelling returned), or null. */
+function exactApp(name: string, installed: readonly string[]): string | null {
   const n = (APP_ALIASES[name] ?? name).trim()
   if (!n || /[/\\]|\.\./.test(n)) return null
-  const variants = [n, n.replace(/\b\p{L}/gu, (c) => c.toUpperCase())]
-  for (const dir of dirs) for (const v of variants) if (exists(join(dir, `${v}.app`))) return v
-  return null
+  const low = n.toLowerCase()
+  return installed.find((a) => a.toLowerCase() === low) ?? null
+}
+
+/** Resolve a spoken app name (or Arabic alias) against the installed apps
+ *  via `resolveApp` (#3778), rejecting path fragments. */
+export function resolveNamedApp(name: string, installed?: readonly string[]): { app: string } | { near: string[] } {
+  const n = (APP_ALIASES[name] ?? name).trim()
+  if (!n || /[/\\]|\.\./.test(n)) return { near: [] }
+  const list = installed ? [...installed] : macInstalledApps()
+  return resolveApp(n, list)
+}
+
+/** The installed app with this exact name (any case, on-disk spelling returned),
+ *  or null. Exported for tests. */
+export function findApp(name: string, dirs?: string[]): string | null {
+  return exactApp(name, macInstalledApps(dirs))
 }
 
 /** "Type …" / "écris …" / "اكتب …": the rest is typed as said, so it is
@@ -227,9 +246,10 @@ const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(
 
 /**
  * The instant command a spoken request is, or null when it needs the
- * planner. `app` finds an installed app by name (tests pass their own).
+ * planner. `app` finds an installed app by name (tests may pass a lookup
+ * function or an installed-app list).
  */
-export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
+export function instantCommand(text: string, app: ((name: string) => string | null) | readonly string[] = findApp): InstantCommand | null {
   const corrected = correction(text)
   if (corrected) return instantCommand(corrected, app)
   const unnamed = text.replace(TAB_NAME, "$1")
@@ -279,27 +299,66 @@ const SMALL_SCROLL_LINES = 3
 const PAGE = /(?<=^|\s)(by )?((a|one) (full )?(page|screen)(ful)?|une page|d'une page)(?=\s|$)/u
 const PAGE_SCROLL_LINES = 25
 
-/** "minimize also the Telegram window" (#3476, live-25cfd3e1): an
- *  installed app named by the person. Close still needs the word "window". */
-const NAMED_WINDOW = /^(minimi[sz]e|close|réduis|ferme)\s+(?:the |my |la fenêtre (?:de |d')?)?(.+?)(?:\s+(window|app|fenêtre))?$/u
+/** "minimize also the Telegram window" (#3476, live-25cfd3e1), or
+ *  maximize / full screen / close a named app (#3778). Close still needs
+ *  the word "window" / "app" / "fenêtre". */
+const NAMED_WINDOW = /^(minimi[sz]e|maximi[sz]e|close|full ?screen|réduis|minimise|maximise|agrandis|ferme|plein écran)\s+(?:the |my |la fenêtre (?:de |d')?)?(.+?)(?:\s+(window|app|fenêtre))?$/u
+const NAMED_FULLSCREEN = /^(?:(?:make|put)\s+(?:the |my )?(.+?)(?:\s+(?:window|app))?\s+(?:in(?:to)?\s+)?full ?screen|mets\s+(?:la fenêtre (?:de |d')?)?(.+?)(?:\s+fenêtre)?\s+en plein écran)$/u
 
-function oneCommand(text: string, app: (name: string) => string | null, small: boolean): InstantCommand | null {
+export function windowWhat(verb: WindowVerb, app: string): string {
+  return verb === "fullscreen" ? `make the ${app} window full screen` : `${verb} the ${app} window`
+}
+
+function lookupApp(name: string, app: ((name: string) => string | null) | readonly string[]): { app: string } | { near: string[] } {
+  if (app === findApp) return resolveNamedApp(name)
+  if (Array.isArray(app)) return resolveNamedApp(name, app)
+  const hit = (app as (name: string) => string | null)(name)
+  return hit ? { app: hit } : { near: [] }
+}
+
+/** Exact-name lookup for open / go to / start: partial names stay with the agent. */
+function lookupExactApp(name: string, app: ((name: string) => string | null) | readonly string[]): string | null {
+  if (Array.isArray(app)) return exactApp(name, app)
+  return (app as (name: string) => string | null)(name)
+}
+
+function oneCommand(text: string, app: ((name: string) => string | null) | readonly string[], small: boolean): InstantCommand | null {
   const said = clean(text)
   // These are whole phrases, so their length needs no limit ("do a zoom in to the current page").
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
-  if (!said || said.split(" ").length > 6) return null
+  if (!said) return null
+  // Named fullscreen phrases ("put the WhatsApp window in full screen") can run 7-8 words.
+  if (said.split(" ").length > 6) {
+    const nf = said.split(" ").length <= 8 ? NAMED_FULLSCREEN.exec(said) : null
+    if (!nf) return null
+    const target = (nf[1] ?? nf[2]).trim()
+    const found = lookupApp(target, app)
+    if ("app" in found) return { kind: "window", verb: "fullscreen", app: found.app, what: windowWhat("fullscreen", found.app) }
+    if (found.near.length > 1) return { kind: "window", verb: "fullscreen", app: target, unclear: found.near, what: windowWhat("fullscreen", target) }
+    return null
+  }
   if (STOPS.test(said)) return { kind: "stop" }
   if (QUEUE.test(said)) return { kind: "queue", what: "what's queued" }
   const combo = keyCombo(said)
   if (combo === false) return null
   if (combo) return { kind: "key", ...combo }
-  for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
+  for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? (/^(?:clear|wipe|efface|امسح|نحي الشاشة)/u.test(said) ? "clear the screen" : "close the panel") : `make it ${p.step}` }
   for (const w of WINDOW) if (w.re.test(said)) return { kind: "window", verb: w.verb, what: w.what }
   const nw = NAMED_WINDOW.exec(said)
-  if (nw && (nw[3] || !/^(?:close|ferme)$/.test(nw[1]))) {
-    const name = app(nw[2])
-    const verb: WindowVerb = /^(?:close|ferme)$/.test(nw[1]) ? "close" : "minimize"
-    if (name) return { kind: "window", verb, app: name, what: `${verb} the ${name} window` }
+  const nf = !nw ? NAMED_FULLSCREEN.exec(said) : null
+  if (nw || nf) {
+    const verb: WindowVerb = nf ? "fullscreen"
+      : /^(?:close|ferme)$/.test(nw![1]) ? "close"
+      : /^(?:maximi[sz]e|maximise|agrandis)$/.test(nw![1]) ? "maximize"
+      : /^(?:full ?screen|plein écran)$/.test(nw![1]) ? "fullscreen"
+      : "minimize"
+    if (verb !== "close" || nw?.[3]) {
+      const target = (nf ? (nf[1] ?? nf[2]) : nw![2]).trim()
+      const found = lookupApp(target, app)
+      if ("app" in found) return { kind: "window", verb, app: found.app, what: windowWhat(verb, found.app) }
+      // Ambiguous across multiple installed apps (#3778): ask which app instead of saying "not running".
+      if (found.near.length > 1) return { kind: "window", verb, app: target, unclear: found.near, what: windowWhat(verb, target) }
+    }
   }
   const page = PAGE.test(said)
   const scrolled = page ? said.replace(PAGE, " ").replace(/\s+/g, " ").trim() : said
@@ -315,7 +374,7 @@ function oneCommand(text: string, app: (name: string) => string | null, small: b
   if (o) {
     const target = o[2].replace(/^(the|l'|le|la|تطبيق|برنامج)\s*/u, "").replace(/\s+(app|application)$/u, "").trim()
     if (looksLikeAddress(target)) return { kind: "open", target, what: `open ${target}` }
-    const name = app(target)
+    const name = lookupExactApp(target, app)
     if (name) return { kind: "app", name, what: `open ${name}` }
   }
   const c = CLICK.exec(said)

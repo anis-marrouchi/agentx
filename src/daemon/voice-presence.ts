@@ -6,6 +6,7 @@
 import { execFile } from "child_process"
 import { promisify } from "util"
 import type { DaemonConfig } from "@/daemon/config"
+import { heldInput } from "@/daemon/held-input"
 import { askSeat, getSeatMode } from "@/decisions/seat"
 import {
   PRESENCE_MODE_SEAT, asksToBeShown, presenceModeQuestions, presenceModeState, toPresence,
@@ -16,8 +17,9 @@ import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, 
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked, scrollFront } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
-import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
-import type { InstantCommand, WindowVerb } from "@/voice/instant"
+import { macAppBehind, macInstalledApps, macWindowVerb } from "@/computer-use/apps"
+import { resolveNamedApp, windowWhat, type InstantCommand, type WindowVerb } from "@/voice/instant"
+import type { Annotator } from "@/computer-use/annotate"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp, riskyKey } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
@@ -75,6 +77,10 @@ export interface PresenceHostDeps {
   computer?: (agentId: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
+  /** On-screen marks (#3414/#3776): "close it", "hide it" or "clear the screen" clears them too. */
+  annotate?: () => Annotator | undefined
+  /** Installed app names for resolving named window commands (#3778). */
+  installedApps?: () => string[]
   /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
   onStop?: (how: string) => void
 }
@@ -195,16 +201,33 @@ export class PresenceHost {
    * the app, closes a window, or sends or deletes (#3714: the turn asks for
    * a yes first). Null when this agent may not: the turn goes on as usual.
    */
-  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
-    // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
-    // panel; it touches no app, so any agent may. With none up, panel words
-    // go to the turn and zoom words zoom.
+  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string; ask?: string } | null> {
+    // A text panel (#3415) or drawn marks (#3776) are up: "close it", "hide it"
+    // or "clear the screen" dismisses both with no model; "bigger"/"smaller"
+    // (and zoom words) resize a shown panel. It touches no app, so any agent may.
     const panel = this.deps.panel?.()
+    const annotator = this.deps.annotate?.()
     const step = cmd.kind === "panel" ? cmd.step : cmd.kind === "key" && cmd.what === "zoom in" ? "bigger" : cmd.kind === "key" && cmd.what === "zoom out" ? "smaller" : null
-    if (step && panel?.up) {
+    if (step === "close" && (panel?.up || annotator?.hasMarks)) {
       const t0 = Date.now()
-      const r = step === "close" ? { error: panel.close() ? null : "nothing is shown" } : await panel.resize(step)
-      const what = step === "close" ? "close the panel" : `make it ${step}`
+      const hadPanel = !!panel?.up
+      const hadMarks = !!annotator?.hasMarks
+      if (annotator) {
+        panel?.forget()
+        annotator.clear()
+      } else {
+        panel?.close()
+      }
+      this.slots.get(agentId)?.presence.clear()
+      const what = hadMarks && !hadPanel ? "clear the screen" : "close the panel"
+      const ms = Date.now() - t0
+      this.log(`[presence] ${agentId} instant ${what} in ${ms} ms`)
+      return { error: null, ms, what }
+    }
+    if (step && step !== "close" && panel?.up) {
+      const t0 = Date.now()
+      const r = await panel.resize(step)
+      const what = `make it ${step}`
       const ms = Date.now() - t0
       this.log(`[presence] ${agentId} instant ${what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
       return { error: r.error, ms, what }
@@ -217,13 +240,26 @@ export class PresenceHost {
     if (cmd.kind === "type" || cmd.kind === "click") {
       if (!this.deps.computer) return null
       const body = cmd.kind === "type" ? { agentId, action: "type", text: cmd.text } : { agentId, action: "click", target: cmd.target }
+      const stops = heldInput.stops
       const r = await this.deps.computer(agentId, body)
       const ms = Date.now() - t0
+      // The person stopped it: never handed on, or the agent would do it.
+      if (r.status !== 200 && heldInput.stops !== stops) {
+        this.log(`[presence] ${agentId} instant ${cmd.what} stopped after ${ms} ms`)
+        return { error: "stopped", ms }
+      }
       // Pressed, and nothing changed (#3612): said, never handed on to be
       // pressed a second time.
       if ((r.body as { effect?: unknown } | null)?.effect === "no change") {
         this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms changed nothing`)
         return { error: "it was clicked, but nothing changed on screen", ms }
+      }
+      // It may have happened (#3756): handed on, the agent would do it again.
+      // The reply can quote the field, so only that much is said and logged.
+      if (r.status !== 200 && (r.body as { effect?: unknown } | null)?.effect === "unknown") {
+        const [done, again] = cmd.kind === "type" ? ["typed", "type"] : ["clicked", "click"]
+        this.log(`[presence] ${agentId} instant ${cmd.what} not confirmed after ${ms} ms, not handed on`)
+        return { error: `it may already be ${done}, but that could not be confirmed. Do not ${again} it again: ask the person to look`, ms }
       }
       if (r.status !== 200) {
         this.log(`[presence] ${agentId} instant ${cmd.what} not done in ${ms} ms, left to the agent: ${String((r.body as { error?: unknown } | null)?.error ?? r.status).slice(0, 160)}`)
@@ -237,11 +273,26 @@ export class PresenceHost {
     const quietAct = this.deps.screen?.act ?? actWith(undefined, true)
     const excluded = this.deps.voiceSettings?.().excludedApps
     let front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
-    // A window command acts on the app named, else the one in front; with
-    // AgentX itself in front (the orb took the focus), the app behind it.
+    let what: string | undefined
+    // A window command acts on the app named (resolved against installed apps
+    // first so spoken case matches the real bundle name, #3778), else the one
+    // in front; with AgentX itself in front (the orb took the focus), the app
+    // behind it.
     if (cmd.kind === "window") {
-      if (cmd.app) front = cmd.app
-      else if (front && AGENTX_APP.test(front)) {
+      if (cmd.app) {
+        const found = resolveNamedApp(cmd.app, (this.deps.installedApps ?? macInstalledApps)())
+        if ("near" in found) {
+          const ask = found.near.length > 1
+            ? `Which app did you mean: ${found.near.slice(0, -1).join(", ")} or ${found.near[found.near.length - 1]}?`
+            : found.near.length === 1
+              ? `Which app did you mean — did you mean ${found.near[0]}?`
+              : `Which app did you mean? No installed app matches "${cmd.app}".`
+          this.log(`[presence] ${agentId} instant ${cmd.what} unclear: ${ask}`)
+          return { error: ask, ask, ms: Date.now() - t0 }
+        }
+        front = found.app
+        what = windowWhat(cmd.verb, found.app)
+      } else if (front && AGENTX_APP.test(front)) {
         const behind = await (this.deps.appBehind ?? macAppBehind)(front)
         this.log(`[presence] ${agentId} instant ${cmd.what}: ${front} is in front, so the app behind it (${behind ?? "none found"})`)
         if (!behind) return { error: "no window behind the AgentX orb was found", ms: Date.now() - t0 }
@@ -251,12 +302,12 @@ export class PresenceHost {
     // No instant command reads the screen, so the front app is its only
     // check: unknown is a no, as in the computer API.
     if (front === null) {
-      this.log(`[presence] ${agentId} instant ${cmd.what} refused: the app in front could not be read`)
+      this.log(`[presence] ${agentId} instant ${what ?? cmd.what} refused: the app in front could not be read`)
       return { error: "the app in front could not be read", ms: Date.now() - t0 }
     }
     const off =[front, cmd.kind === "app" ? cmd.name : null].find((a) => isExcludedApp(a, excluded))
     if (off) {
-      this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
+      this.log(`[presence] ${agentId} instant ${what ?? cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
     const scrollOlder = (text: string) => scrollChecked(text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) })
@@ -268,8 +319,8 @@ export class PresenceHost {
       : cmd.kind === "scroll" ? { error: await (this.deps.screen?.act ? scrollOlder(cmd.text) : scrollFront(cmd.text, residentCall, () => scrollOlder(cmd.text))) }
       : await act({ action: "open", target: cmd.target })
     const ms = Date.now() - t0
-    this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
-    return { error: r.error, ms }
+    this.log(`[presence] ${agentId} instant ${what ?? cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
+    return { error: r.error, ms, ...(what ? { what } : {}) }
   }
 
   /** Whether a voice turn may become a lesson at all: the seat is active. */
@@ -283,20 +334,25 @@ export class PresenceHost {
   }
 
   /** A live lesson on this screen, in the agent's voice and cursor, about
-   *  `app`; without one, about the app in front when the lesson starts. */
-  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string): LiveTeach {
+   *  `app`; without one, about the app in front when the lesson starts.
+   *  `bubble` takes the bubble's text; the bubble itself then stays empty
+   *  (caption mode, #3765). */
+  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string, bubble?: (text: string) => void): LiveTeach {
     const agents = this.agents()
     const settings = this.deps.voiceSettings?.()
     const speaker = talkSpeaker(agentId, agents, false, settings)
     const listener = settings?.listener ?? DEFAULT_LISTENER
     const look = presenceLook(agentId, agents[agentId])
+    // With `voice.pointer` off the lesson is spoken only.
+    const pointer = settings?.pointer === false ? NO_POINTER : this.lessonPointer(agentId)
+    // The overlay may still hold a line from an earlier turn.
+    if (bubble) pointer.say("")
     return new LiveTeach(
       { goal, mode, speaker, actionsAllowed: look.allowActions, app, listener, excludedApps: settings?.excludedApps },
       {
         readScreen: this.deps.screen?.readScreen ?? readScreenView,
         act: this.deps.screen?.act ?? helperAct,
-        // With `voice.pointer` off the lesson is spoken only.
-        presence: settings?.pointer === false ? NO_POINTER : this.lessonPointer(agentId),
+        presence: bubble ? { ...pointer, say: bubble } : pointer,
         speech,
         model: model(teachSystemPrompt(speaker.persona, listener)),
       },

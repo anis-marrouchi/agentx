@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { findApp, instantCommand } from "../src/voice/instant"
+import { mkdirSync, mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { careful, findApp, instantCommand } from "../src/voice/instant"
 import { LiveTeach, type TeachDeps } from "../src/voice/live-teach"
 import { NO_POINTER } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
@@ -163,12 +166,56 @@ describe("instantCommand (#3382)", () => {
   })
 
   it("finds an installed app by name, any case, never by a path", () => {
-    const have = new Set(["/Applications/Safari.app", "/System/Applications/Notes.app"])
-    const exists = (p: string) => have.has(p)
-    expect(findApp("safari", ["/Applications", "/System/Applications"], exists)).toBe("Safari")
-    expect(findApp("Notes", ["/Applications", "/System/Applications"], exists)).toBe("Notes")
-    expect(findApp("../Safari", ["/Applications"], exists)).toBeNull()
-    expect(findApp("Photoshop", ["/Applications"], exists)).toBeNull()
+    const dir = mkdtempSync(join(tmpdir(), "instant-apps-"))
+    try {
+      mkdirSync(join(dir, "AgentX.app"))
+      mkdirSync(join(dir, "WhatsApp.app"))
+      mkdirSync(join(dir, "Safari.app"))
+      mkdirSync(join(dir, "Notes.app"))
+      mkdirSync(join(dir, "Google Chrome.app"))
+      mkdirSync(join(dir, "Google Chrome Canary.app"))
+      mkdirSync(join(dir, "Adobe Photoshop 2025", "Adobe Photoshop 2025.app"), { recursive: true })
+      // #3778: on a case-insensitive Mac disk, spoken lowercase must still return the real bundle name.
+      expect(findApp("agentx", [dir])).toBe("AgentX")
+      expect(findApp("whatsapp", [dir])).toBe("WhatsApp")
+      expect(findApp("safari", [dir])).toBe("Safari")
+      expect(findApp("Notes", [dir])).toBe("Notes")
+      expect(findApp("واتساب", [dir])).toBe("WhatsApp")
+      expect(findApp("adobe photoshop 2025", [dir])).toBe("Adobe Photoshop 2025")
+      expect(findApp("photoshop", [dir])).toBeNull()
+      expect(findApp("chrome", [dir])).toBeNull()
+      expect(findApp("../Safari", [dir])).toBeNull()
+      expect(findApp("Excel", [dir])).toBeNull()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("#3778: open / go to / start requires the exact app name (any case, on-disk spelling); partial names go to the agent", () => {
+    const installed = ["AgentX", "WhatsApp", "Font Book", "Time Machine", "Activity Monitor", "Google Chrome"]
+    expect(instantCommand("go to the book", installed)).toBeNull()
+    expect(instantCommand("open the time", installed)).toBeNull()
+    expect(instantCommand("open the monitor", installed)).toBeNull()
+    expect(instantCommand("start chrome", installed)).toBeNull()
+    expect(instantCommand("open agentx", installed)).toMatchObject({ kind: "app", name: "AgentX", what: "open AgentX" })
+    expect(instantCommand("start whatsapp", installed)).toMatchObject({ kind: "app", name: "WhatsApp", what: "open WhatsApp" })
+    expect(instantCommand("go to font book", installed)).toMatchObject({ kind: "app", name: "Font Book", what: "open Font Book" })
+    expect(instantCommand("open time machine", installed)).toMatchObject({ kind: "app", name: "Time Machine", what: "open Time Machine" })
+  })
+
+  it("#3778: named window commands (minimize, close, maximize, full screen) resolve case and keep ambiguous names for asking", () => {
+    const installed = ["AgentX", "WhatsApp", "Safari", "Notes", "Google Chrome", "Google Chrome Canary", "1Password", "Keychain Access"]
+    expect(instantCommand("minimize agentx", installed as any)).toMatchObject({ kind: "window", verb: "minimize", app: "AgentX", what: "minimize the AgentX window" })
+    expect(instantCommand("minimize the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "minimize", app: "WhatsApp", what: "minimize the WhatsApp window" })
+    expect(instantCommand("close the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "close", app: "WhatsApp", what: "close the WhatsApp window" })
+    expect(instantCommand("maximize agentx", installed as any)).toMatchObject({ kind: "window", verb: "maximize", app: "AgentX", what: "maximize the AgentX window" })
+    expect(instantCommand("maximize the whatsapp window", installed as any)).toMatchObject({ kind: "window", verb: "maximize", app: "WhatsApp", what: "maximize the WhatsApp window" })
+    expect(instantCommand("full screen whatsapp", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("make agentx full screen", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "AgentX", what: "make the AgentX window full screen" })
+    expect(instantCommand("put the whatsapp window in full screen", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("mets whatsapp en plein écran", installed as any)).toMatchObject({ kind: "window", verb: "fullscreen", app: "WhatsApp", what: "make the WhatsApp window full screen" })
+    expect(instantCommand("close whatsapp", installed as any)).toBeNull()
+    const ambig = instantCommand("minimize chrome", installed as any)
+    expect(ambig).toMatchObject({ kind: "window", verb: "minimize", app: "chrome", unclear: ["Google Chrome", "Google Chrome Canary"] })
+    expect(careful(ambig!)).toBe(true)
   })
 })
 
@@ -266,6 +313,7 @@ describe("PresenceHost.instant (#3382)", () => {
       const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, (m) => logs.push(m), {
         frontmostApp: async () => front,
         appBehind: async (skip) => { done.push(`behind ${skip}`); return behind },
+        installedApps: () => ["AgentX", "Google Chrome", "Telegram"],
         windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
       })
       return { h, done, logs }
@@ -280,6 +328,57 @@ describe("PresenceHost.instant (#3382)", () => {
     const named = await run("AgentX", "Google Chrome")
     expect(await named.h.instant("a", { kind: "window", verb: "minimize", app: "Telegram", what: "minimize the Telegram window" })).toMatchObject({ error: null })
     expect(named.done).toEqual(["minimize Telegram"])
+  })
+
+  it("#3778: named window commands resolve through resolveApp, ask when unclear, and check excluded apps on the resolved name", async () => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const installed = ["AgentX", "WhatsApp", "Google Chrome", "Google Chrome Canary", "1Password", "Keychain Access"]
+    const setup = (excludedApps?: string[]) => {
+      const done: string[] = []
+      const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, () => {}, {
+        frontmostApp: async () => "AgentX",
+        appBehind: async (skip) => { done.push(`behind ${skip}`); return "Safari" },
+        installedApps: () => installed,
+        ...(excludedApps ? { voiceSettings: () => ({ excludedApps }) as any } : {}),
+        windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
+      })
+      return { h, done }
+    }
+    // Lowercase "agentx" and "whatsapp" resolve to exact installed names across all 4 verbs.
+    for (const verb of ["minimize", "close", "maximize", "fullscreen"] as const) {
+      const s = setup()
+      expect(await s.h.instant("a", { kind: "window", verb, app: "agentx", what: `${verb} the agentx window` })).toMatchObject({ error: null })
+      expect(await s.h.instant("a", { kind: "window", verb, app: "whatsapp", what: `${verb} the whatsapp window` })).toMatchObject({ error: null })
+      expect(s.done).toEqual([`${verb} AgentX`, `${verb} WhatsApp`])
+    }
+    // Unclear names ask which app is meant; never call windowVerb, never say "not running".
+    const ambig = setup()
+    const rAmbig = await ambig.h.instant("a", { kind: "window", verb: "minimize", app: "chrome", what: "minimize the chrome window" })
+    expect(rAmbig?.error).toContain("Google Chrome")
+    expect(rAmbig?.error).toContain("Google Chrome Canary")
+    expect(rAmbig?.error?.toLowerCase()).not.toContain("not running")
+    expect(ambig.done).toEqual([])
+    const typo = setup()
+    const rTypo = await typo.h.instant("a", { kind: "window", verb: "minimize", app: "whatsap", what: "minimize the whatsap window" })
+    expect(rTypo?.error).toContain("WhatsApp")
+    expect(rTypo?.error?.toLowerCase()).not.toContain("not running")
+    expect(typo.done).toEqual([])
+    const unknown = setup()
+    const rUnknown = await unknown.h.instant("a", { kind: "window", verb: "minimize", app: "foobar", what: "minimize the foobar window" })
+    expect(rUnknown?.error?.toLowerCase()).toContain("which app")
+    expect(rUnknown?.error?.toLowerCase()).not.toContain("not running")
+    expect(unknown.done).toEqual([])
+    // Excluded-app check runs on the resolved name (lowercase and partial match).
+    const exclDefault = setup()
+    expect(await exclDefault.h.instant("a", { kind: "window", verb: "minimize", app: "1password", what: "minimize the 1password window" }))
+      .toMatchObject({ error: "1Password is an excluded app" })
+    expect(await exclDefault.h.instant("a", { kind: "window", verb: "minimize", app: "keychain", what: "minimize the keychain window" }))
+      .toMatchObject({ error: "Keychain Access is an excluded app" })
+    expect(exclDefault.done).toEqual([])
+    const exclCustom = setup(["WhatsApp"])
+    expect(await exclCustom.h.instant("a", { kind: "window", verb: "minimize", app: "whatsapp", what: "minimize the whatsapp window" }))
+      .toMatchObject({ error: "WhatsApp is an excluded app" })
+    expect(exclCustom.done).toEqual([])
   })
 
   it("closes a window only for an agent allowed to act (#3584 review)", async () => {
@@ -300,6 +399,94 @@ describe("PresenceHost.instant (#3382)", () => {
     // A refusal (a risky button, several matches) leaves the words to the agent's turn.
     expect(await on.h.instant("a", { kind: "click", target: "delete", what: "click delete" })).toBeNull()
     expect(on.done).toEqual(["click send", "type Hello", "click delete"])
+  })
+
+  // The real handleComputer, with only the screen and the hands faked.
+  const checked = async (during: { read?: () => void; field?: () => void; press?: () => void; pressError?: string; typeError?: string; fieldReads?: string[] } = {}) => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const { handleComputer } = await import("../src/daemon/computer-api")
+    const pressed: string[] = [], logs: string[] = [], bodies: Record<string, unknown>[] = [], errors: string[] = []
+    const button = (id: number, label: string) => ({ id, role: "AXButton", label, rect: { x: 100, y: 100 * id, width: 80, height: 24 } })
+    const deps = {
+      isRunningTurn: () => true, allowActions: () => true, floorHeldByOther: () => null, pointer: () => NO_POINTER,
+      read: async ({ ocr }: { ocr: boolean }) => {
+        during.read?.()
+        return { app: "Safari", window: "Form", ocr, items: ["Next page", "Submit", "Send", "Delete account", "Pay now"].map((l, i) => button(i + 1, l)) }
+      },
+      scroll: async () => null, open: async (t: string) => ({ opened: t, error: null }),
+      press: async (s: { action: string; label?: string }) => { pressed.push(`${s.action} ${s.label}`); during.press?.(); return { error: during.pressError ?? (during.press ? "the helper was ended" : null) } },
+      text: { field: async () => { during.field?.(); return during.fieldReads?.shift() ?? null }, typeHere: async (t: string) => { pressed.push(`type ${t}`); return { error: during.typeError ?? null } },
+        zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null },
+      log: () => {},
+    }
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, (m) => logs.push(m), {
+      frontmostApp: async () => "Safari",
+      computer: async (_id, body) => {
+        bodies.push(body)
+        const r = await handleComputer(deps as any, "POST", body)
+        errors.push(String((r.body as { error?: string }).error ?? ""))
+        return r
+      },
+    })
+    const say = (words: string) => h.instant("a", instantCommand(words, () => null) as any)
+    return { say, pressed, logs, bodies, errors }
+  }
+
+  it("#3756: spoken words reach the real computer checks: a plain click and typing are done", async () => {
+    const t = await checked()
+    expect(await t.say("click Next page")).toMatchObject({ error: null })
+    expect(await t.say("type hello")).toMatchObject({ error: null })
+    expect(t.pressed).toEqual(["click Next page", "type hello"])
+  })
+
+  it.each(["click Submit", "click Send", "click Delete account", "click Pay now"])("#3756: \"%s\" is not pressed at once: it needs a yes, so the agent's turn asks", async (words) => {
+    const t = await checked()
+    expect(await t.say(words)).toBeNull()
+    expect(t.pressed).toEqual([])
+    expect(t.errors[0]).toMatch(/commits something: ask the person/)
+    // The voice never vouches for a yes itself.
+    expect(t.bodies.every((b) => !("confirmed" in b))).toBe(true)
+  })
+
+  it("#3756: a stop while the screen is being read presses and types nothing, and is not handed on", async () => {
+    const { heldInput } = await import("../src/daemon/held-input")
+    const stop = () => { void heldInput.release("stop said") }
+    const click = await checked({ read: stop })
+    expect(await click.say("click Next page")).toMatchObject({ error: "stopped" })
+    expect(click.pressed).toEqual([])
+    const type = await checked({ field: stop })
+    expect(await type.say("type hello")).toMatchObject({ error: "stopped" })
+    expect(type.pressed).toEqual([])
+    // Stopped mid-press: whatever the helper says, the agent does not press again.
+    const mid = await checked({ press: stop })
+    expect(await mid.say("click Next page")).toMatchObject({ error: "stopped" })
+    expect(mid.pressed).toEqual(["click Next page"])
+  })
+
+  it("#3756: words that were typed but do not read back are never handed on to be typed twice", async () => {
+    // The field reformats what it takes: "march 5" reads "03/05".
+    const t = await checked({ fieldReads: ["", "03/05", "03/05"] })
+    const r = await t.say("type march 5")
+    expect(t.pressed).toEqual(["type march 5"])
+    expect(r).toMatchObject({ error: expect.stringMatching(/may already be typed.*do not type it again/i) })
+    // What the field holds stays out of what is said and logged.
+    expect(JSON.stringify([r, t.logs])).not.toContain("03/05")
+  })
+
+  it.each([
+    ["click Next page", { pressError: "the helper did not answer click within 15000 ms" }, /may already be clicked.*do not click it again/i],
+    ["type hello", { typeError: "the helper stopped (signal SIGKILL) during type" }, /may already be typed.*do not type it again/i],
+  ])("#3756: %s: an error that can come after the act is said, never handed on", async (words, during, said) => {
+    const t = await checked(during)
+    expect(await t.say(words)).toMatchObject({ error: expect.stringMatching(said) })
+    expect(t.pressed).toHaveLength(1)
+  })
+
+  it("#3756: what the helper refused before acting is still left to the agent", async () => {
+    const t = await checked({ typeError: "refusing to type: nothing has keyboard focus" })
+    expect(await t.say("type hello")).toBeNull()
+    const c = await checked({ pressError: "refusing to click: Safari shows AXButton \"Buy\" at the cursor" })
+    expect(await c.say("click Next page")).toBeNull()
   })
 
   it("a click that changed nothing is said, never handed to the agent to press again (#3612)", async () => {
@@ -370,6 +557,65 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(await h.instant("a", { kind: "panel", step: "close", what: "close the panel" })).toMatchObject({ error: null })
     expect(panel.up).toBeNull()
     expect(done).toEqual([])
+  })
+
+  it("close it, hide it and clear the screen remove drawn marks as well as the panel with no model (#3776)", async () => {
+    for (const phrase of ["close it", "hide it", "clear the screen", "wipe the board", "close the drawing", "efface l'écran", "امسح الشاشة"]) {
+      expect(instantCommand(phrase, () => null), phrase).toMatchObject({ kind: "panel", step: "close" })
+    }
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const { PanelHost } = await import("../src/computer-use/panel")
+    let marksUp = true
+    let clears = 0
+    const annotator = {
+      alive: true,
+      runs: 1,
+      get hasMarks() { return marksUp },
+      draw: async () => ({ ids: ["agentx-panel"] }),
+      clear() { clears++; marksUp = false },
+      share() {},
+      close() {},
+    }
+    const panel = new PanelHost(() => annotator)
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: false } } }) as any, () => {}, {
+      frontmostApp: async () => "Safari",
+      panel: () => panel,
+      annotate: () => annotator,
+    })
+
+    // Only marks up (no panel): "clear the screen" clears them at once.
+    expect(await h.instant("a", instantCommand("clear the screen", () => null) as any)).toMatchObject({ error: null, what: "clear the screen" })
+    expect(clears).toBe(1)
+    expect(marksUp).toBe(false)
+
+    // Nothing up: returns null so normal conversation is untouched.
+    expect(await h.instant("a", instantCommand("close it", () => null) as any)).toBeNull()
+
+    // Both panel and marks up: "hide it" clears both in one call.
+    marksUp = true
+    await panel.show({ text: "Hi", size: "L", at: "center", seconds: 0 })
+    expect(await h.instant("a", instantCommand("hide it", () => null) as any)).toMatchObject({ error: null })
+    expect(clears).toBe(2)
+    expect(panel.up).toBeNull()
+    expect(marksUp).toBe(false)
+  })
+
+  it("closes a panel that is still being drawn, and keeps the later of two (#3765)", async () => {
+    const { PanelHost } = await import("../src/computer-use/panel")
+    const drawn: Array<() => void> = []
+    let cleared = 0
+    const panel = new PanelHost(() => ({ alive: true, runs: 1, draw: () => new Promise((r) => drawn.push(() => r({ ids: ["p"] }))), clear() { cleared++ }, share() {}, close() {} }) as any)
+    const text = (t: string) => panel.show({ text: t, size: "M", at: "bottom", seconds: 0 })
+    const first = text("one")
+    expect(panel.close()).toBe(true)
+    expect(cleared).toBe(1)
+    drawn[0]()
+    await first
+    expect(panel.up).toBeNull()
+    const both = [text("two"), text("three")]
+    drawn[2](); drawn[1]()
+    await Promise.all(both)
+    expect(panel.up?.text).toBe("three")
   })
 
   it("does nothing when the app in front is unknown", async () => {

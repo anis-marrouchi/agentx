@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { daemonConfigSchema, literalSecretProblems } from "../src/daemon/config"
-import { claudeVoiceIo, cloudEarsCap, liveConfigOf, sturdyTranscriber, testLive } from "../src/daemon/voice-live-wiring"
+import { claudeVoiceIo, cloudEarsCap, fallbackSpeaker, liveConfigOf, sturdyTranscriber, testLive } from "../src/daemon/voice-live-wiring"
 import { wavOf } from "../src/voice/live/endpointer"
 import { providerOptions, ProviderOptionsError } from "../src/daemon/voice-providers-api"
 import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
@@ -376,5 +376,60 @@ describe("speech to text in a Claude voice talk survives a failed request (#2902
     if ("refuse" in io) throw new Error(io.refuse)
     await expect(io.transcribe(Buffer.alloc(10), signal())).rejects.toThrow()
     expect((fetch as any).mock.calls).toHaveLength(2)
+  })
+})
+
+describe("the missed-answer fallback speaks in Gemini's own voice (#3783)", () => {
+  const talk = { jobs: { live: { provider: "gemini", voice: "Puck" }, tts: { provider: "openai" } } }
+  const both = keys({ gemini: KEY, openai: KEY })
+  const event = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`
+  const sound = (...bytes: number[]) => event({ event_type: "step.delta", delta: { type: "audio", data: Buffer.from(bytes).toString("base64") } })
+
+  /** Gemini answers with these stream pieces; OpenAI with two bytes of sound. */
+  function speech(gemini: () => Response | Promise<Response>) {
+    const calls: Array<{ url: string; init: any }> = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: any = {}) => {
+      calls.push({ url: String(url), init })
+      return String(url).includes("googleapis.com") ? gemini() : new Response(Buffer.from([9, 9]))
+    }))
+    return calls
+  }
+  const stream = (...parts: string[]) => () => new Response(new ReadableStream({
+    start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); c.close() },
+  }))
+  async function tell(log: string[] = []) {
+    const heard: number[] = []
+    await fallbackSpeaker(parse(talk), "pm", both, (l) => log.push(l))!("Done.", (pcm) => heard.push(...pcm), signal())
+    return heard
+  }
+
+  it("speaks with the talk's voice, a stream cut anywhere", async () => {
+    const all = sound(1, 2) + sound(3, 4) + "data: [DONE]\n\n"
+    const calls = speech(stream(all.slice(0, 25), all.slice(25)))
+    expect(await tell()).toEqual([1, 2, 3, 4])
+    expect(calls).toHaveLength(1)
+    const body = JSON.parse(calls[0].init.body)
+    expect(body.generation_config.speech_config).toEqual([{ voice: "Puck" }])
+    expect(body.input[0].content[0].text).toBe("Done.")
+    expect(calls[0].url).not.toContain(KEY)
+  })
+
+  it("another voice tells it when Gemini's fails before any sound", async () => {
+    for (const bad of [() => new Response("no", { status: 429 }), stream("data: [DONE]\n\n")]) {
+      const log: string[] = []
+      speech(bad)
+      expect(await tell(log)).toEqual([9, 9])
+      expect(log.join()).toContain("another voice does")
+    }
+  })
+
+  it("an answer half told is not told again in another voice", async () => {
+    const calls = speech(stream(sound(1, 2), event({ event_type: "error", error: { message: "broke" } })))
+    await expect(tell()).rejects.toThrow("broke")
+    expect(calls).toHaveLength(1)
+  })
+
+  it("Gemini speech is no pick for Text to speech", async () => {
+    expect(voiceProvider("gemini")!.jobs).toEqual(["live"])
   })
 })

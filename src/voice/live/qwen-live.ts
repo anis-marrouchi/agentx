@@ -11,6 +11,7 @@
 // The key is sent only in the Authorization header of the upgrade. It is
 // never logged, and every error message is passed through mask() first.
 
+import { WebSocket } from "ws"
 import type { QwenLiveRegion } from "@/voice/live-settings"
 
 export interface QwenLiveConfig {
@@ -38,13 +39,53 @@ export interface WsLike {
   onmessage: ((e: { data: unknown }) => void) | null
   onerror: ((e: unknown) => void) | null
   onclose: ((e: { code: number; reason: string }) => void) | null
+  /** Drops the connection without waiting for the other side. */
+  terminate?(): void
 }
 export type WsFactory = (url: string, headers: Record<string, string>) => WsLike
 
 export const defaultWs: WsFactory = (url, headers) =>
   new (globalThis as any).WebSocket(url, { headers }) as WsLike
 
+/** Qwen's own socket: Node's global one cannot be dropped, and Qwen never
+ *  answers the close of a session it refused. Each such socket stayed open and
+ *  counted, until every new talk was refused with
+ *  Throttling.ConcurrentConnectionQuota (#3767). A refused upgrade (a wrong
+ *  key) is told as a close, as the global one does. */
+export const qwenWs: WsFactory = (url, headers) => {
+  const ws = new WebSocket(url, { headers })
+  const like = ws as unknown as WsLike
+  ws.on("unexpected-response", (req, res) => {
+    req.destroy()
+    like.onclose?.({ code: 1008, reason: `${res.statusCode} ${res.statusMessage ?? ""}`.trim() })
+  })
+  return like
+}
+/** How long Qwen has to answer our close before the socket is dropped. */
+const CLOSE_MS = 2_000
+
 export interface Delegation { id: string; summary: string; context: string }
+
+/** What kind of outbound message Qwen refused (#3775). */
+export type QwenSentKind = "text" | "result" | "commentary" | "screen"
+
+/** A message Qwen refused (#3775), handed back to the talk, which alone decides
+ *  when it goes again: the engine cannot see when Qwen's reply is over. */
+export interface QwenRefused {
+  kind: QwenSentKind
+  /** Task id (delegation id, guard task id, or screen call id), when known. */
+  task?: string
+  content: string
+  /** Qwen's error message (key masked). */
+  reason: string
+  /** The delegation is closed: Qwen never takes this id again, so the result
+   *  must go another way. False when Qwen is only busy with its reply. */
+  closed: boolean
+  /** How many times this message was refused, this time included. */
+  tries: number
+  /** Sends the same message once more. */
+  resend: () => void
+}
 
 export interface QwenLiveEvents {
   audio?: (pcm24k: Buffer) => void
@@ -62,12 +103,22 @@ export interface QwenLiveEvents {
   error?: (message: string) => void
   /** A line for the talk's log: what the engine saw that is no error (#3476). */
   note?: (message: string) => void
+  /** A tracked message was refused (#3775): the talk holds it until Qwen
+   *  finishes its reply, or sends it another way. */
+  refused?: (info: QwenRefused) => void
+  /** Qwen started or finished a reply (`response.created` / `response.done`, #3775). */
+  replyStart?: () => void
+  replyDone?: () => void
   /** The voice passes a question or an instruction to the running work
    *  (Gemini Live's tell_run, #3565): what to tell the voice back. */
   toRun?: (message: string) => Promise<string>
-  /** A direct screen action (Gemini Live's screen tool, #3590): done on the
-   *  Mac with no run; what to tell the voice once it returned. */
+  /** A direct screen action (the screen tool: Gemini #3590, Qwen #3756): done
+   *  on the Mac with no run; what to tell the voice once it returned. Qwen is
+   *  offered the tool only when this is set. */
   screen?: (command: string) => Promise<string>
+  /** Whether handed-over work still runs, the session's own hand-overs
+   *  included (#3476): an empty task_news answer says so. */
+  working?: () => boolean
 }
 
 /** Why a session could not open, in words a person can act on. */
@@ -85,10 +136,32 @@ export const LIVE_INSTRUCTIONS =
   "Hand every real question or request over as a task at once: anything about their agents, work, files, issues, status or the web, anything to see or do on their screen, and anything you are not sure of. Never say you cannot see or act on the screen: the task does it. While a task runs, say only a few words that you are on it. " +
   "When a task's result arrives, tell it plainly; a result can come in parts, tell each new part without repeating. Never invent figures or status."
 
+/** Direct screen actions (#3756), after the talk's own instructions, which
+ *  say to hand every screen request over. */
+export const QWEN_SCREEN_RULE =
+  "There is one exception to handing screen requests over: for one short screen command (click a control by its name, type exact words, scroll, press a key, next tab, open or switch to an app, minimize or close the window), call the screen tool with the user's words instead, and hand nothing over for it. " +
+  "Say it is done only when the tool's answer says so. When the answer says it is no quick screen action, hand the request over as a task at once."
+
+/** The screen tool's answer for words that are no quick screen action. */
+export const QWEN_NOT_A_SCREEN_ACTION = "Not a quick screen action, and nothing was done: hand it over as a task now."
+
+/** The screen tool's answer when the person has not asked for anything new (#3775). */
+export const QWEN_NO_NEW_REQUEST = "Nothing was done: the user has not asked for anything new. Do not hand this over as a task."
+
+const SCREEN_TOOL = {
+  type: "function", name: "screen",
+  description: "Do one quick screen action on the user's Mac at once: click a button, link or field by its name, type exact words where the cursor is, " +
+    "scroll, press a key (back, next tab, reload, arrows), open or switch to an app, minimize, close or maximize the window, copy, paste, undo. " +
+    "Its answer comes when it is done. One call per action. Anything else on the screen is a task to hand over.",
+  parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'click Submit', 'type hello world', 'scroll down'." } }, required: ["command"] },
+}
+
 const OPEN_MS = 10_000
-/** A message Qwen refused goes again after this long, this many times (#3597). */
-const RESEND_MS = 700
-const RESENDS = 3
+/** Qwen's words for a result on a delegation it has closed (talk live-ca68d407,
+ *  #3775). It has the same code as a busy refusal, so only the words tell. */
+const DELEGATION_CLOSED = /delegation is closed/i
+/** How many of our own messages are told apart from the person's words. */
+const OWN_KEPT = 200
 
 /**
  * The voice model inside a Live session. session.update must name it
@@ -99,9 +172,23 @@ const RESENDS = 3
  * the 4.0 preview failed at TTS setup with the provider's GPU out of memory.
  */
 export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-3.1-realtime-flash"
-/** 3.1 flash refuses "duplex" ("does not support the requested turn mode");
- *  server VAD is the turn mode it takes. */
-export const QWEN_LIVE_TURN_MODE = "server_vad"
+/** The turn mode each voice model takes (#3767). 3.1 flash refuses "duplex"
+ *  ("does not support the requested turn mode"); the 4.0 real-time preview
+ *  refuses "server_vad" ("Unsupported value", talk live-ec26754c) and takes
+ *  "duplex", as its docs say:
+ *  https://help.aliyun.com/en/model-studio/qwen-audio-live-client-events */
+export const qwenTurnMode = (model: string): "duplex" | "server_vad" =>
+  model.startsWith("qwen-audio-4.0-") ? "duplex" : "server_vad"
+
+/** The voices the 4.0 real-time preview takes, from the page above. It refuses
+ *  every 3.1 voice ("Unsupported value 'daniel' for 'session.voice'", talk
+ *  live-846233f7), and the page does not say which are men's or women's. */
+export const QWEN_40_VOICES = ["zhixia", "yunshu", "xiaoman", "wanfeng", "qingyou", "poxiao", "maiya", "wulong", "xuesong"]
+
+/** The voice to send: a 3.1 voice is left out on 4.0, so its default speaks
+ *  and the talk opens; a 4.0 voice is left out on 3.1 (#3767). */
+export const qwenVoiceFor = (model: string, voice?: string): string | undefined =>
+  voice && model.startsWith("qwen-audio-4.0-") === QWEN_40_VOICES.includes(voice) ? voice : undefined
 
 let seq = 0
 /** session.update and session.close need a non-empty event_id (max 128 chars). */
@@ -112,13 +199,20 @@ export class QwenLive {
   /** Why it ended, once known: the server's session.closed reason, ours, or an error. */
   private closedReason: string | null = null
   private done = false
-  /** Messages sent, by event id: a refusal names the one it is about. */
-  private texts = new Map<string, { content: string; resends: number }>()
+  /** Messages sent, by event id: a refusal names the one it is about (#3597, #3775). */
+  private sent = new Map<string, { kind: QwenSentKind; task?: string; content: string; event: Record<string, unknown>; tries: number }>()
 
-  constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
+  /** What we sent for the voice to tell: Qwen lists it as the person's words (#3740). */
+  private own: string[] = []
+  /** Tool calls taken: Live says to run each at most once per call_id. */
+  private calls = new Set<string>()
+
+  constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = qwenWs) {}
 
   /** Connect and configure. Resolves once the session is set up. */
   open(): Promise<void> {
+    const model = this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL
+    const voice = qwenVoiceFor(model, this.cfg.voice)
     const ws = this.makeWs(qwenLiveUrl(this.cfg), { Authorization: `Bearer ${this.cfg.apiKey}` })
     this.ws = ws
     return new Promise((resolve, reject) => {
@@ -129,13 +223,14 @@ export class QwenLive {
         type: "session.update",
         event_id: eventId(),
         session: {
-          model: this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL,
-          instructions: this.cfg.instructions || LIVE_INSTRUCTIONS,
-          ...(this.cfg.voice ? { voice: this.cfg.voice } : {}),
-          turn_detection: { type: QWEN_LIVE_TURN_MODE },
+          model,
+          instructions: `${this.cfg.instructions || LIVE_INSTRUCTIONS}${this.on.screen ? `\n\n${QWEN_SCREEN_RULE}` : ""}`,
+          ...(voice ? { voice } : {}),
+          turn_detection: { type: qwenTurnMode(model) },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
           delegation: { type: "client" },
+          ...(this.on.screen ? { tools: [SCREEN_TOOL] } : {}),
         },
       }))
       ws.onerror = () => fail(new QwenLiveError("Could not reach Qwen Live. Check the workspace and region.", "network"))
@@ -158,10 +253,20 @@ export class QwenLive {
           return
         }
         if (ev.type === "error") {
-          if (settled && this.resend(ev)) return
+          if (settled && this.refusal(ev)) return
+          const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
+          const tracked = settled && eid ? this.sent.get(eid) : undefined
+          if (tracked) this.sent.delete(eid)
           const err = errorOf(ev, (s) => this.mask(s), settled)
           if (!settled) { fail(err); this.close(); return }
-          this.on.error?.(err.message)
+          if (tracked) {
+            const label = sentLabel(tracked)
+            const msg = this.mask(String(ev.error?.message ?? "unknown error"))
+            this.on.note?.(`refused ${label}: ${msg}`)
+            this.on.error?.(tracked.task ? `Qwen Live refused ${label}: ${msg}` : err.message)
+          } else {
+            this.on.error?.(err.message)
+          }
           // A client error keeps the connection open; a server error ends it.
           if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
           return
@@ -178,43 +283,69 @@ export class QwenLive {
 
   /** A task's result, for the voice to tell. */
   sendResult(delegationId: string, content: string): void {
-    this.send({ type: "session.commentary.append", delegation_id: delegationId, content })
+    this.keepOwn(content)
+    this.sendTracked("result", content, { type: "session.commentary.append", delegation_id: delegationId, content }, delegationId)
   }
 
   /** More for the voice to tell, with no task id: Qwen takes one result per
    *  task, and refuses a second append on the same id (CONFLICT, live
    *  endpoint 12-01), but takes and tells one without an id. */
-  sendCommentary(content: string): void {
-    this.send({ type: "session.commentary.append", content })
+  sendCommentary(content: string, task?: string): void {
+    this.keepOwn(content)
+    this.sendTracked("commentary", content, { type: "session.commentary.append", content }, task)
   }
 
   /** Words for the voice to answer, as a message in the talk. A result of a
    *  task Qwen never handed over goes this way: commentary without a
    *  delegation id is taken and never said, and a made-up id is refused
    *  with CONFLICT (live endpoint 12-03); this one is said. */
-  sendText(content: string): void { this.text(content, RESENDS) }
+  sendText(content: string, task?: string): void {
+    this.keepOwn(content)
+    this.sendTracked("text", content, { type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } }, task)
+  }
 
-  private text(content: string, resends: number): void {
-    const id = this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
-    this.texts.set(id, { content, resends })
+  private keepOwn(content: string): void {
+    this.own.push(content)
+    if (this.own.length > OWN_KEPT) this.own.shift()
+  }
+
+  private sendTracked(kind: QwenSentKind, content: string, event: Record<string, unknown>, task?: string, tries = 0): string {
+    const id = this.send(event)
+    this.sent.set(id, { kind, task, content, event, tries })
+    if (this.sent.size > OWN_KEPT) {
+      const oldest = this.sent.keys().next().value
+      if (oldest !== undefined) this.sent.delete(oldest)
+    }
+    return id
   }
 
   /** Qwen refuses a message (invalid_value) that comes while it makes up its
    *  own reply, after the person's words and before its first one, and takes
-   *  the same message a moment later (live endpoint 12-22, #3597). */
-  private resend(ev: any): boolean {
-    const t = ev.error?.code === "invalid_value" ? this.texts.get(ev.error.event_id) : undefined
-    if (!t?.resends) return false
-    this.texts.delete(ev.error.event_id)
-    setTimeout(() => { if (this.isOpen) this.text(t.content, t.resends - 1) }, RESEND_MS).unref?.()
-    this.on.note?.("refused a message while it made up its reply: sent again")
+   *  the same message once that is over (live endpoint 12-22, #3597). It
+   *  refuses a result on a closed delegation with the same code, for good.
+   *  Nothing is sent again from here: that is the talk's to time (#3775). */
+  private refusal(ev: any): boolean {
+    const eid = typeof ev.error?.event_id === "string" ? ev.error.event_id : ""
+    const t = ev.error?.code === "invalid_value" && eid ? this.sent.get(eid) : undefined
+    if (!t) return false
+    this.sent.delete(eid)
+    const reason = this.mask(String(ev.error?.message ?? "unknown error"))
+    const tries = t.tries + 1
+    this.on.note?.(`refused ${sentLabel(t)} (${tries}): ${reason}`)
+    this.on.refused?.({
+      kind: t.kind, task: t.task, content: t.content, reason, tries,
+      closed: t.kind === "result" && DELEGATION_CLOSED.test(reason),
+      resend: () => { if (this.isOpen) this.sendTracked(t.kind, t.content, t.event, t.task, tries) },
+    })
     return true
   }
 
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"
-    try { this.send({ type: "session.close" }); this.ws.close(1000) } catch { /* already gone */ }
+    const ws = this.ws
+    try { this.send({ type: "session.close" }); ws.close(1000) } catch { /* already gone */ }
+    setTimeout(() => { if (ws.readyState !== 3) ws.terminate?.() }, CLOSE_MS).unref?.()
   }
 
   get isOpen(): boolean { return !!this.ws && this.ws.readyState === 1 && !this.closedReason }
@@ -231,7 +362,21 @@ export class QwenLive {
         if (typeof ev.delta === "string") this.on.voiceSpeech?.(ev.delta)
         break
       case "session.delegation.created":
-        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context) })
+        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context, this.own) })
+        break
+      case "session.event":
+        // The voice model's own events come wrapped; a call is whole once its item is done.
+        if (ev.event?.type === "response.output_item.done" && ev.event.item?.type === "function_call") this.call(ev.event.item)
+        else if (ev.event?.type === "response.created") this.on.replyStart?.()
+        else if (ev.event?.type === "response.done") this.on.replyDone?.()
+        break
+      case "response.created":
+      case "session.response.created":
+        this.on.replyStart?.()
+        break
+      case "response.done":
+      case "session.response.done":
+        this.on.replyDone?.()
         break
       case "session.usage.updated":
         if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
@@ -240,6 +385,21 @@ export class QwenLive {
         this.closedReason = String(ev.reason ?? "closed")
         break
     }
+  }
+
+  private call(item: any): void {
+    const callId = String(item.call_id ?? "")
+    if (!callId || this.calls.has(callId)) return
+    this.calls.add(callId)
+    // The voice tells the output by itself: nothing more to send.
+    const answer = (output: string) => {
+      this.keepOwn(output)
+      this.sendTracked("screen", output, { type: "session.item.create", item: { type: "function_call_output", call_id: callId, output } }, callId)
+    }
+    const command = String(parse(item.arguments)?.command ?? "").trim()
+    if (item.name !== "screen" || !this.on.screen) { answer(QWEN_NOT_A_SCREEN_ACTION); return }
+    if (!command) { answer("Nothing was done: say the screen command."); return }
+    this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
   }
 
   private finish(fallback: string): void {
@@ -262,16 +422,39 @@ export class QwenLive {
 
 /** A delegation's context as text. Live sends an object ({summary,
  *  messages:[{role, content}]}, live endpoint 12-03), which String() made
- *  "[object Object]"; its summary and the person's own words are kept. */
-export function contextText(ctx: unknown): string {
+ *  "[object Object]"; its summary and the person's own words are kept.
+ *  `own` is what AgentX sent: Qwen lists it under the person's role too, and
+ *  it must not reach the agent as their words (#3740). */
+export function contextText(ctx: unknown, own: readonly string[] = []): string {
   if (typeof ctx === "string") return ctx
   if (!ctx || typeof ctx !== "object") return ""
   const c = ctx as { summary?: unknown; messages?: Array<{ role?: unknown; content?: unknown }> }
   const words = (Array.isArray(c.messages) ? c.messages : [])
     .filter((m) => m?.role === "user" && typeof m.content === "string" && m.content.trim())
-    .map((m) => String(m.content).trim())
+    .map((m) => withoutOwn(String(m.content), own))
+    .filter(Boolean)
   return [typeof c.summary === "string" ? c.summary.trim() : "", words.length ? `The user said: ${words.join(" ")}` : ""]
     .filter(Boolean).join("\n")
+}
+
+/** Our text shorter than this is taken out only as a whole message: the
+ *  person can say "Done." too. */
+const OWN_MIN_CHARS = 20
+
+/** A message of the person without the text AgentX sent; line breaks may differ. */
+function withoutOwn(message: string, own: readonly string[]): string {
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim()
+  let left = flat(message)
+  // The longest first: one text can hold another.
+  for (const o of own.map(flat).sort((a, b) => b.length - a.length)) {
+    if (left === o) return ""
+    if (o.length >= OWN_MIN_CHARS) left = flat(left.split(o).join(" "))
+  }
+  return left
+}
+
+function sentLabel(t: { kind: QwenSentKind; task?: string }): string {
+  return t.task ? `${t.kind} for task ${t.task}` : `${t.kind} message`
 }
 
 function parse(data: unknown): any {
@@ -283,6 +466,7 @@ function parse(data: unknown): any {
 function errorOf(ev: any, mask: (s: string) => string, opened: boolean): QwenLiveError {
   const code = String(ev.error?.code ?? "")
   const msg = mask(String(ev.error?.message ?? "unknown error"))
+  if (/ConcurrentConnection/i.test(code)) return new QwenLiveError("Qwen Live has too many talks open at once. Close one, or try again in a minute.", "rate")
   if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
   if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
   if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused ${opened ? "a message" : "the settings"}: ${msg}`, "config")

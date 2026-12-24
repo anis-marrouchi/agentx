@@ -313,9 +313,9 @@ describe("the voice hears the run, with times, and can talk to it (#3565)", () =
       ws: () => (made = new FakeGemini()),
     })
     expect(await s.start()).toBe(true)
-    push!("Reviewer finished the scheduled job nightly-check in 42 s.")
+    push!("Reviewer finished the scheduled job nightly-check.")
     made.call("n1", "task_news")
-    expect(made.result("n1")).toMatch(/^\[\d\d:\d\d:\d\d\] Reviewer finished the scheduled job nightly-check in 42 s\.$/)
+    expect(made.result("n1")).toMatch(/^\[\d\d:\d\d:\d\d\] Reviewer finished the scheduled job nightly-check\.$/)
     made.call("r1", "received")
     expect(made.result("r1")).toContain("Reviewer finished the scheduled job nightly-check")
     s.stop("close_requested")
@@ -326,10 +326,10 @@ describe("the voice hears the run, with times, and can talk to it (#3565)", () =
     // Only the agents' names are read.
     const cfg = { agents: { reviewer: { name: "Reviewer" }, helper: { name: "" } } } as unknown as DaemonConfig
     const base = { agentId: "reviewer", channel: "cron", chatId: "cron:nightly-check", durationMs: 42_000 }
-    expect(otherRunLine(cfg, base)).toBe("Reviewer finished the scheduled job nightly-check in 42 s.")
-    expect(otherRunLine(cfg, { ...base, channel: "a2a", chatId: "a2a:x", durationMs: 300_000, stopped: true })).toBe("Reviewer stopped a hand-off from another agent after 5 min.")
+    expect(otherRunLine(cfg, base)).toBe("Reviewer finished the scheduled job nightly-check.")
+    expect(otherRunLine(cfg, { ...base, channel: "a2a", chatId: "a2a:x", durationMs: 300_000, stopped: true })).toBe("Reviewer stopped a hand-off from another agent.")
     const failed = otherRunLine(cfg, { ...base, channel: "workflow", chatId: "w", error: `auth failed with ${TOKEN} at /Users/someone/.env` })!
-    expect(failed).toMatch(/^Reviewer failed a workflow step after 42 s: auth failed with/)
+    expect(failed).toMatch(/^Reviewer failed a workflow step: auth failed with/)
     expect(failed).not.toContain(TOKEN)
     expect(failed).not.toContain("/Users")
     expect(otherRunLine(cfg, { ...base, channel: "voice", chatId: "voice-work:helper" })).toBeNull()

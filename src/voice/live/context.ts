@@ -66,10 +66,29 @@ export function claimOnly(answer: string): boolean {
  *  up the repo", "still loading", "almost there" (#3524). */
 const CLAIMS_ACTION = /\b(?:(?:i'?m|i am|we'?re|let me|i'?ll)\s+(?:now\s+|just\s+|right\s+)?(?:open(?:ing)?|check(?:ing)?|pull(?:ing)? up|look(?:ing)?(?: at| into| up)?|load(?:ing)?|run(?:ning)?|search(?:ing)?|fetch(?:ing)?|send(?:ing)?|creat(?:e|ing)|start(?:ing)?|working on|pass(?:ing)?|hand(?:ing)?|minimi[sz](?:e|ing)|clos(?:e|ing)|scroll(?:ing)?|click(?:ing)?|press(?:ing)?|switch(?:ing)?)|(?:still|now)\s+(?:loading|checking|opening|working|running|searching)|almost (?:there|done)|on it)\b/i
 
+/** The same with any verb ("I'm adding the dome on top now", #3740: a list
+ *  of verbs missed "adding", so the request was lost), but not the words of
+ *  plain talk: "I'm doing well", "I'll be here", "let me know". */
+const DOING_ANY = /\b(?:(?:i['’]?m|i am|we['’]?re|we are)\s+(?:(?:now|just|right|already)\s+)?(?!(?:be|do|go|feel|hop|think|wonder|hear|listen|talk|speak|say|tell|ask|wait|stay|look|see|enjoy|miss|gett|try|guess|assum|kidd|jok|us|hav|know|lov|lik|morn|even)ing\b|(?:no|some|any|every)?thing\b)[a-z]+(?:-[a-z]+)?ing|(?:i['’]?ll|i will|we['’]?ll|let me)\s+(?:now\s+|just\s+)?(?:add|draw|put|make|build|place|paint|move|change|set|write|type|find|get|do|update|remove|delete|zoom|show|take|turn|go ahead))\b/i
+
+/** The agent will do it: "I'll have the agent look into that" (#3767). */
+const AGENT_WILL = /\b(?:i['’]?ll|i will|i['’]?m going to|let me|i['’]?m)\s+(?:now\s+|just\s+)?(?:have|having|get|getting|ask|asking|let|letting|tell|telling)\s+(?:the|my|our)\s+(?:\w+\s+)?agent\b/i
+
+/** It is with the agent already: "I've handed both issues over to the
+ *  agent", "I'm still waiting on the agent's report" (#3767). */
+const WITH_AGENT = /\b(?:(?:i['’]?ve|i have|i)\s+(?:just\s+|already\s+)?(?:(?:handed|passed)\b[^.!?]{0,60}\b(?:over|on|agent)|(?:sent|given|gave)\b[^.!?]{0,60}\bagent)\b|waiting\s+(?:on|for)\s+(?:the|my|our)\s+(?:\w+\s+)?agent\b|(?:get|hear|have)\s+word back\b)/i
+
+/** True when the voice says the work is with the agent and it waits: true
+ *  while that work runs, else a claim. */
+export function saysWithAgent(said: string): boolean {
+  return WITH_AGENT.test(said.replace(/\s+/g, " "))
+}
+
 /** True when the voice said it is doing something: with nothing handed
  *  over and no work running, a claim the log flags (#3524). */
 export function claimsAction(said: string): boolean {
-  return CLAIMS_ACTION.test(said.replace(/\s+/g, " "))
+  const words = said.replace(/\s+/g, " ")
+  return CLAIMS_ACTION.test(words) || DOING_ANY.test(words) || AGENT_WILL.test(words) || WITH_AGENT.test(words)
 }
 
 /** One sentence, with its end mark and the spaces after it. */
@@ -156,7 +175,10 @@ const GEMINI_VOICE_RULES =
   // #3524 (Anis 12-18: "the agent is saying things not true").
   "Say only what has really happened. Never say you are opening, checking or doing something unless you called hand_over for it. " +
   "While work runs, tell only the steps task_news gave you, as they were; with no new step, say it is still being worked on. " +
-  "Never say a result, a page loading or the work being almost done before a step or the result says so. Never invent figures or status."
+  "Never say a result, a page loading or the work being almost done before a step or the result says so. Never invent figures or status. " +
+  // #3767 ("Everything is completely idle", while a review ran).
+  "You cannot see what is running, nor any log: never say that nothing is running, that all is idle or that a log confirms something unless a result just told you. " +
+  "When task_news says that work has not started yet, say so with the reason it gives."
 
 /** A Gemini talk's instructions: the agent's prompt, the rules, its memory
  *  and the chat so far, kept as it was said. */

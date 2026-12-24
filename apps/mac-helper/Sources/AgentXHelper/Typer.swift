@@ -8,40 +8,33 @@ import AppKit
 /// they go wherever focus happens to be, and nothing downstream can tell
 /// them from a person. There is no undo.
 ///
-/// Two consequences are built in rather than left to callers. Typing is
-/// paced like a hand, so a field with its own debouncing or autocomplete
-/// behaves the way it would for a person instead of receiving a paste-like
-/// burst it never sees in production. And `submit` is a separate verb from
+/// Two consequences are built in rather than left to callers. Typing goes
+/// one character at a time, so a field with its own autocomplete sees keys
+/// instead of a paste; how fast is `TypePace`. And `submit` is a separate verb from
 /// `type`, so committing a form is always its own deliberate call — never
 /// a trailing newline that slipped into some text.
 enum Typer {
 
-    /// Type text at human cadence.
+    /// Type text, `wpm` words of five characters a minute.
     ///
     /// CGEventKeyboardSetUnicodeString rather than keycodes: keycodes are
     /// layout-dependent, so the same call produces different characters on
     /// an AZERTY machine, and this host is French.
-    static func type(_ text: String, wpm: Double = 260) {
-        // A character every ~46ms at 260wpm — brisk but visibly typed, so
-        // someone watching a lesson can read along.
-        let base = 60.0 / (wpm * 5.0)
+    static func type(_ text: String, wpm: Double = TypePace.task) {
         let source = CGEventSource(stateID: .combinedSessionState)
 
         for ch in text {
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
             else { continue }
-            var utf16 = Array(String(ch).utf16)
+            var utf16 = TypePace.units(ch)
             down.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
             up.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
             down.post(tap: .cghidEventTap)
             up.post(tap: .cghidEventTap)
 
-            // Jitter, and a longer pause after a space — real typing is
-            // bursty at word boundaries, and a metronome is the tell.
-            var delay = base * Double.random(in: 0.65...1.45)
-            if ch == " " { delay += base * 0.9 }
-            Thread.sleep(forTimeInterval: delay)
+            // Burst.wait: Thread.sleep runs 3-4 times long here.
+            Burst.wait(TypePace.delay(after: ch, wpm: wpm, jitter: .random(in: TypePace.jitter)))
         }
     }
 
@@ -87,7 +80,7 @@ enum Typer {
     ]
 
     /// Whether the helper can press this key at all.
-    static func known(_ name: String) -> Bool { code(name) != nil || mediaKeys[name.lowercased()] != nil }
+    static func known(_ name: String) -> Bool { key(name, mods: []) != nil || mediaKeys[name.lowercased()] != nil }
 
     /// Press a media key: down, then up, as the keyboard sends it.
     private static func media(_ key: Int) {
@@ -128,7 +121,20 @@ enum Typer {
         return f
     }
 
-    /// The key code for a name; nil when the key is unknown.
+    /// The key for a name in the layout in use, with the modifiers its
+    /// character needs there (#3752); nil when no key has it.
+    static func key(_ name: String, mods: CGEventFlags) -> (code: CGKeyCode, mods: CGEventFlags)? {
+        let n = name.lowercased()
+        guard let ch = n == "plus" ? "+" : n.first, n == "plus" || n.count == 1 else { return code(n).map { ($0, mods) } }
+        let layouts = KeyLayout.active()
+        // No layout to read: the US places, as before.
+        guard !layouts.isEmpty else { return code(n).map { ($0, n == "plus" ? mods.union(.maskShift) : mods) } }
+        return KeyLayout.press(ch, mods: mods, in: layouts)
+    }
+
+    /// The key code for a name by its place on a US keyboard; nil when the
+    /// key is unknown. Keys held with no cmd, ctrl or alt use it: games read
+    /// W, A, S, D by place.
     static func code(_ name: String) -> CGKeyCode? { keyCodes[name.lowercased()] ?? letterCode(name) }
 
     /// Press a named key with optional modifiers, e.g. cmd+a. `hold` is
@@ -138,10 +144,8 @@ enum Typer {
     /// are `Burst.wait`: `Thread.sleep` ran 3-4 times long here.
     static func press(_ name: String, modifiers: [String] = [], hold: TimeInterval = 0.025, pid: pid_t? = nil) -> Bool {
         if let m = mediaKeys[name.lowercased()] { media(m); return true }
-        guard let code = code(name) else { return false }
+        guard let (code, mods) = key(name, mods: flags(from: modifiers)) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
-        var mods = flags(from: modifiers)
-        if name.lowercased() == "plus" { mods.insert(.maskShift) }
         func post(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags, gap: TimeInterval = 0.012) {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             e?.flags = flags
@@ -170,8 +174,8 @@ enum Typer {
 
     /// One held key (#3718) going down or coming up, with the modifiers
     /// held beside it. No wait: `Held` decides the pace.
-    static func heldKey(_ name: String, down: Bool, mods: [String], pid: pid_t?) {
-        guard let code = code(name) else { return }
+    static func heldKey(_ name: String, code: CGKeyCode? = nil, down: Bool, mods: [String], pid: pid_t?) {
+        guard let code = code ?? self.code(name) else { return }
         var f = flags(from: mods).union(marks(code))
         if name.lowercased() == "plus" { f.insert(.maskShift) }
         if down { f.formUnion(modifierOfCode[code] ?? []) }
@@ -210,9 +214,8 @@ enum Typer {
     /// there, or let `up`, so it is held across other actions, like space
     /// held to pan while the mouse drags. A media key has no halves.
     static func step(_ name: String, modifiers: [String] = [], down: Bool, pid: pid_t? = nil) -> Bool {
-        guard let code = code(name) else { return false }
+        guard let (code, mods) = key(name, mods: flags(from: modifiers)) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
-        let mods = flags(from: modifiers)
         let used = modifierCodes.filter { mods.contains($0.0) }
         func post(_ code: CGKeyCode, _ isDown: Bool, _ flags: CGEventFlags) {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: isDown)

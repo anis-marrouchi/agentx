@@ -69,12 +69,17 @@ enum AXTree {
         // tree only once an assistive client asks for it; until then the
         // window is empty. Other apps reject the attribute, harmlessly.
         let asked = AXUIElementSetAttributeValue(axApp, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        // Chrome itself refuses that attribute and answers to the one below.
+        // Until it is set, the page is one empty box: no button can be found
+        // in it, and a click on one is refused as covered (#3756).
+        let opened = !asked && Target.hidesPages(app.bundleIdentifier) && showPages(axApp)
         var elements: [Element] = []
         var truncated = false
         // The first time, Chromium fills the tree in over a moment.
         for attempt in 0..<6 {
             (elements, truncated) = walk(root, maxElements: maxElements, find: find)
-            if !asked || elements.count >= 3 || attempt == 5 { break }
+            let ready = opened ? elements.contains { $0.role == "AXWebArea" } : (!asked || elements.count >= 3)
+            if ready || attempt == 5 { break }
             Thread.sleep(forTimeInterval: 0.25)
         }
         let windowTitle = string(root, kAXTitleAttribute)
@@ -88,6 +93,15 @@ enum AXTree {
             note: elements.count < 3
                 ? "this app exposes almost no accessibility information — the tree is not usable here"
                 : nil)
+    }
+
+    /// Asks a browser for its pages' content. True when this call switched
+    /// it on, so the page still has to fill in; false when it was on already.
+    private static func showPages(_ axApp: AXUIElement) -> Bool {
+        let attribute = "AXEnhancedUserInterface" as CFString
+        var on: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axApp, attribute, &on) == .success, (on as? Bool) == true { return false }
+        return AXUIElementSetAttributeValue(axApp, attribute, kCFBooleanTrue) == .success
     }
 
     private static func walk(_ root: AXUIElement, maxElements: Int, find: String? = nil) -> ([Element], Bool) {

@@ -283,11 +283,21 @@ enum Press {
     }
 
     /// The app in front, and with --skip the app of the first window that
-    /// is not that one's (the app behind AgentX's orb, #3476).
+    /// is not that one's (the app behind AgentX's orb, #3476), along with
+    /// the front window's title for voice hand-over context (#3779).
     static func front(_ a: Argv) throws -> [String: Any] {
         guard let app = NSWorkspace.shared.frontmostApplication?.localizedName else { throw Refusal(message: "no app in front") }
         var reply: [String: Any] = ["ok": true, "app": app]
-        if let skip = a.flag("skip") { reply["behind"] = Target.behind(Target.onScreen(), skip: skip) ?? "" }
+        let wins = Target.onScreen()
+        if let top = wins.first(where: { $0.layer == 0 && $0.owner == app && $0.bounds.width >= 100 && $0.bounds.height >= 100 }),
+           let title = top.title, !title.isEmpty {
+            reply["title"] = title
+        }
+        if let skip = a.flag("skip") {
+            let behind = wins.first { $0.layer == 0 && !$0.owner.isEmpty && $0.owner != skip && $0.bounds.width >= 100 && $0.bounds.height >= 100 }
+            reply["behind"] = behind?.owner ?? ""
+            if let title = behind?.title, !title.isEmpty { reply["behindTitle"] = title }
+        }
         return reply
     }
 

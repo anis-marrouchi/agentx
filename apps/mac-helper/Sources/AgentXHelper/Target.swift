@@ -58,6 +58,17 @@ enum Target {
         let underOrb: Bool
     }
 
+    /// Browsers built on Chromium: they keep a page's content out of the
+    /// tree until AXEnhancedUserInterface is set (#3756). Beta and Canary
+    /// builds add a suffix to the id.
+    static let chromiumBrowsers = ["com.google.Chrome", "org.chromium.Chromium", "com.microsoft.edgemac",
+                                   "com.brave.Browser", "com.vivaldi.Vivaldi", "company.thebrowser.Browser"]
+
+    static func hidesPages(_ bundleId: String?) -> Bool {
+        guard let id = bundleId else { return false }
+        return chromiumBrowsers.contains { id == $0 || id.hasPrefix($0 + ".") }
+    }
+
     static func resolve() -> Resolved? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         let axFront = AXUIElementCreateApplication(front.processIdentifier)

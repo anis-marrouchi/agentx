@@ -2,6 +2,139 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.5](https://github.com/anis-marrouchi/agentx/compare/v0.486.4...v0.486.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **voice:** run news in a live talk no longer says how long the run took ([#3801](https://github.com/anis-marrouchi/agentx/issues/3801)) ([69ef7cc](https://github.com/anis-marrouchi/agentx/commit/69ef7cc43cd92d47eef0381da2bfc9955eb8aef5))
+
+## [0.486.4](https://github.com/anis-marrouchi/agentx/compare/v0.486.3...v0.486.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **voice:** engine voice list follows the engine model ([#3795](https://github.com/anis-marrouchi/agentx/issues/3795)) ([2e290cb](https://github.com/anis-marrouchi/agentx/commit/2e290cb6f45b94e534872b39e490be7ae313578a))
+
+## [0.486.3](https://github.com/anis-marrouchi/agentx/compare/v0.486.2...v0.486.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live busy vs closed delegation, no fixed give-up ([#3775](https://github.com/anis-marrouchi/agentx/issues/3775)) ([#3792](https://github.com/anis-marrouchi/agentx/issues/3792)) ([4c38189](https://github.com/anis-marrouchi/agentx/commit/4c38189f27fded848259373e8bde171a3b701bde))
+
+## [0.486.2](https://github.com/anis-marrouchi/agentx/compare/v0.486.1...v0.486.2) (2026-12-23)
+
+
+### Performance Improvements
+
+* **agents:** stop telling Claude Code agents to make one edit at a time ([#3790](https://github.com/anis-marrouchi/agentx/issues/3790)) ([3ec7e03](https://github.com/anis-marrouchi/agentx/commit/3ec7e0347df84e74b4040a25a0dca62b283b5a03))
+
+## [0.486.1](https://github.com/anis-marrouchi/agentx/compare/v0.486.0...v0.486.1) (2026-12-23)
+
+
+### Performance Improvements
+
+* **agents:** tell Claude Code agents to run independent lookups at the same time ([#3788](https://github.com/anis-marrouchi/agentx/issues/3788)) ([f1584f6](https://github.com/anis-marrouchi/agentx/commit/f1584f6ee25277c2e49594b89d8adf9ba902905a))
+
+## [0.486.0](https://github.com/anis-marrouchi/agentx/compare/v0.485.2...v0.486.0) (2026-12-23)
+
+
+### Features
+
+* **hub:** Waiting on you says what need you means and puts Start here on the most urgent item (noqta[#999](https://github.com/anis-marrouchi/agentx/issues/999)) ([#3785](https://github.com/anis-marrouchi/agentx/issues/3785)) ([c2d7a2c](https://github.com/anis-marrouchi/agentx/commit/c2d7a2c5c5939c85733a4c089ed0784ec3296d4e))
+
+
+### Bug Fixes
+
+* **voice:** one voice at a time when Gemini Live's missed answer is told directly ([#3783](https://github.com/anis-marrouchi/agentx/issues/3783)) ([#3784](https://github.com/anis-marrouchi/agentx/issues/3784)) ([356e167](https://github.com/anis-marrouchi/agentx/commit/356e167c9a40ba51f086f66aff00b25dba0e7b2b))
+
+## [0.485.2](https://github.com/anis-marrouchi/agentx/compare/v0.485.1...v0.485.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **voice:** resolve named window apps via resolveApp and match case-insensitively ([#3778](https://github.com/anis-marrouchi/agentx/issues/3778)) ([#3781](https://github.com/anis-marrouchi/agentx/issues/3781)) ([041805b](https://github.com/anis-marrouchi/agentx/commit/041805ba842cbf636b98a0de601560eb16dec78f))
+
+## [0.485.1](https://github.com/anis-marrouchi/agentx/compare/v0.485.0...v0.485.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **computer:** clicks by name work in a normal Chrome window ([#3756](https://github.com/anis-marrouchi/agentx/issues/3756)) ([#3772](https://github.com/anis-marrouchi/agentx/issues/3772)) ([8bae1e5](https://github.com/anis-marrouchi/agentx/commit/8bae1e536fe4875003dbac90e173dcf80705580d))
+* **computer:** overlay Hide/Close bar, Esc-twice exit, board timeout and talk-end clear ([#3776](https://github.com/anis-marrouchi/agentx/issues/3776)) ([#3777](https://github.com/anis-marrouchi/agentx/issues/3777)) ([4c30a1c](https://github.com/anis-marrouchi/agentx/commit/4c30a1c06e9751bfd28765313b6f0125ed2f5f18))
+* **voice:** Gemini Live newest-first delivery, missed-cue fallback, screen context and verified window close ([#3779](https://github.com/anis-marrouchi/agentx/issues/3779)) ([#3782](https://github.com/anis-marrouchi/agentx/issues/3782)) ([f02de76](https://github.com/anis-marrouchi/agentx/commit/f02de7658526215e16269ba15baab8c9b462da85))
+* **voice:** Qwen 4.0 opens, and a refused talk drops its connection ([#3767](https://github.com/anis-marrouchi/agentx/issues/3767)) ([#3774](https://github.com/anis-marrouchi/agentx/issues/3774)) ([6a0834a](https://github.com/anis-marrouchi/agentx/commit/6a0834abf325a8bc7206a39967e2f692e368d994))
+* **voice:** Qwen Live refused messages go back to the talk, and no request runs without new user words ([#3775](https://github.com/anis-marrouchi/agentx/issues/3775)) ([#3780](https://github.com/anis-marrouchi/agentx/issues/3780)) ([6ed92ab](https://github.com/anis-marrouchi/agentx/commit/6ed92abac724e8ef8c5b43261c891c062ec8c801))
+
+## [0.485.0](https://github.com/anis-marrouchi/agentx/compare/v0.484.0...v0.485.0) (2026-12-23)
+
+
+### Features
+
+* **voice:** Qwen Live clicks, types and scrolls directly, and Gemini is told it can ([#3756](https://github.com/anis-marrouchi/agentx/issues/3756)) ([#3760](https://github.com/anis-marrouchi/agentx/issues/3760)) ([649c6ea](https://github.com/anis-marrouchi/agentx/commit/649c6ea040ec6c1cd11cf340865b2440c6a63504))
+
+
+### Bug Fixes
+
+* **desktop:** the Hub window keeps its size, the orb floats over it ([#3769](https://github.com/anis-marrouchi/agentx/issues/3769)) ([#3770](https://github.com/anis-marrouchi/agentx/issues/3770)) ([36fb74a](https://github.com/anis-marrouchi/agentx/commit/36fb74adf472dec989ec06a8cb86cfe4c02a63a5))
+
+## [0.484.0](https://github.com/anis-marrouchi/agentx/compare/v0.483.1...v0.484.0) (2026-12-23)
+
+
+### Features
+
+* **agent-page:** test-drive chips ask for real work and keep one conversation ([#3673](https://github.com/anis-marrouchi/agentx/issues/3673)) ([#3764](https://github.com/anis-marrouchi/agentx/issues/3764)) ([8590419](https://github.com/anis-marrouchi/agentx/commit/85904193fddc05d8c39486fd12f9a33c3436de66))
+
+
+### Bug Fixes
+
+* **voice:** caption mode shows the bubble's short text, once ([#3765](https://github.com/anis-marrouchi/agentx/issues/3765)) ([#3766](https://github.com/anis-marrouchi/agentx/issues/3766)) ([d39d9c8](https://github.com/anis-marrouchi/agentx/commit/d39d9c8333c90c5e4e8c2475ee8c661b689f1350))
+* **voice:** the conversation comes first in a live talk ([#3767](https://github.com/anis-marrouchi/agentx/issues/3767)) ([#3768](https://github.com/anis-marrouchi/agentx/issues/3768)) ([522c792](https://github.com/anis-marrouchi/agentx/commit/522c792434e241acd38b592a0d79722ca80b2c9b))
+
+## [0.483.1](https://github.com/anis-marrouchi/agentx/compare/v0.483.0...v0.483.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **publish-stop:** only the owner clears the stop, and listed deploy commands are checked ([#3750](https://github.com/anis-marrouchi/agentx/issues/3750), [#3749](https://github.com/anis-marrouchi/agentx/issues/3749)) ([#3751](https://github.com/anis-marrouchi/agentx/issues/3751)) ([2a19eec](https://github.com/anis-marrouchi/agentx/commit/2a19eecedbd74f947aa1f5cda019e6aa53074b08))
+
+## [0.483.0](https://github.com/anis-marrouchi/agentx/compare/v0.482.2...v0.483.0) (2026-12-22)
+
+
+### Features
+
+* **agents:** a hand-off starts from where the work really stands ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3739](https://github.com/anis-marrouchi/agentx/issues/3739)) ([3d57836](https://github.com/anis-marrouchi/agentx/commit/3d57836d08aefcb7b54ed6939ce3a90e34496213))
+* **computer:** board read before and after an act, wait for a slow page, ask when unclear ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3742](https://github.com/anis-marrouchi/agentx/issues/3742)) ([c4e7706](https://github.com/anis-marrouchi/agentx/commit/c4e7706845b359881c8bc0b7f00bf0df57e289c6))
+* **computer:** read typed text back, name the dialog in the way, retry a refused click on the words ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3735](https://github.com/anis-marrouchi/agentx/issues/3735)) ([9378ca6](https://github.com/anis-marrouchi/agentx/commit/9378ca6cda2890bebff4008b29f74af3fe5191ef))
+* **hub:** first page is the default agent's Hub chat, mic lit (Orbit piece 5) ([#3734](https://github.com/anis-marrouchi/agentx/issues/3734)) ([b0fa43c](https://github.com/anis-marrouchi/agentx/commit/b0fa43ca027b597bc64784c3be5f104271d2f4fb))
+* **precedents:** record which version the owner saw and what they answered ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727)) ([#3745](https://github.com/anis-marrouchi/agentx/issues/3745)) ([7e255b6](https://github.com/anis-marrouchi/agentx/commit/7e255b6f211fb56b54fa64871c01382ac539b175))
+* **publish-stop:** an unapproved version cannot go live on listed projects ([#3727](https://github.com/anis-marrouchi/agentx/issues/3727), PR 3 of 3) ([#3748](https://github.com/anis-marrouchi/agentx/issues/3748)) ([2745161](https://github.com/anis-marrouchi/agentx/commit/2745161fe45725b7ceea21838172b1d256001f57))
+* **voice:** voice.live.workEffort sets how hard the agent thinks in a live talk ([#3753](https://github.com/anis-marrouchi/agentx/issues/3753)) ([8f5cac6](https://github.com/anis-marrouchi/agentx/commit/8f5cac62b0031e883fcc73b54f92862993c2a8d6))
+
+
+### Bug Fixes
+
+* **desktop:** keep the orb and voice card off the Hub window ([#3743](https://github.com/anis-marrouchi/agentx/issues/3743)) ([79d9ef6](https://github.com/anis-marrouchi/agentx/commit/79d9ef687af9267818c0253ec948f8c747eb1aea))
+* **mac-helper:** press shortcuts by the keyboard layout in use ([#3752](https://github.com/anis-marrouchi/agentx/issues/3752)) ([#3754](https://github.com/anis-marrouchi/agentx/issues/3754)) ([d9a2b38](https://github.com/anis-marrouchi/agentx/commit/d9a2b381b2895d795baa4439d0af3aa0d28e8400))
+* **voice:** a finished answer reaches Gemini Live without a task_news call ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3746](https://github.com/anis-marrouchi/agentx/issues/3746)) ([4baeded](https://github.com/anis-marrouchi/agentx/commit/4baededdf1703b1bfc4c8ce1909d6cc0ecd09d7e))
+* **voice:** hand over a spoken request the voice only claims to do, resend an unsaid answer ([#3740](https://github.com/anis-marrouchi/agentx/issues/3740)) ([#3741](https://github.com/anis-marrouchi/agentx/issues/3741)) ([48afb5f](https://github.com/anis-marrouchi/agentx/commit/48afb5f0346bf59794490e1c279aeb79525a9c07))
+* **voice:** one request gives one run, and a failed run is told as failed ([#3740](https://github.com/anis-marrouchi/agentx/issues/3740)) ([#3747](https://github.com/anis-marrouchi/agentx/issues/3747)) ([d2bb429](https://github.com/anis-marrouchi/agentx/commit/d2bb429d05faeeca2eb3118508f3f1547819b2d3))
+
+
+### Performance Improvements
+
+* **mac-helper:** type 100 characters in about 1.3 s, not 11.6 s ([#3759](https://github.com/anis-marrouchi/agentx/issues/3759)) ([46bd5bd](https://github.com/anis-marrouchi/agentx/commit/46bd5bd86eb569da1419cde2733033f66dc8c3ca)), closes [#3410](https://github.com/anis-marrouchi/agentx/issues/3410)
+* **orb:** listen from the press while the live talk opens ([#3757](https://github.com/anis-marrouchi/agentx/issues/3757)) ([4861b06](https://github.com/anis-marrouchi/agentx/commit/4861b06626bbf8886120440bb5edb37aff772c00)), closes [#3597](https://github.com/anis-marrouchi/agentx/issues/3597)
+* **voice:** caption mode acts on a short pause, not after 2 s ([#3758](https://github.com/anis-marrouchi/agentx/issues/3758)) ([fac6e4f](https://github.com/anis-marrouchi/agentx/commit/fac6e4f476b7bd550baeeeb69df30674665b3c74))
+
+## [0.482.2](https://github.com/anis-marrouchi/agentx/compare/v0.482.1...v0.482.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **voice:** zoom, reset zoom and first tab go direct; a refused Qwen result is sent again ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3737](https://github.com/anis-marrouchi/agentx/issues/3737)) ([383720a](https://github.com/anis-marrouchi/agentx/commit/383720a94d078138161e81341323d41d9dae4b1b))
+
 ## [0.482.1](https://github.com/anis-marrouchi/agentx/compare/v0.482.0...v0.482.1) (2026-12-22)
 
 

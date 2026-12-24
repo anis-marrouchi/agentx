@@ -18,6 +18,9 @@ final class Held {
         let name: String
         /// The app a key went down in: it is let go in the same one.
         var pid: pid_t?
+        /// The key it went down on, when that depends on the layout (#3752):
+        /// it is let go on the same one.
+        var code: UInt16?
         /// Modifiers said with a button: they mark its drag, no key goes down.
         var with: [String] = []
         static func == (a: Input, b: Input) -> Bool { a.kind == b.kind && a.name == b.name }

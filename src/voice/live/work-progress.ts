@@ -39,8 +39,9 @@ export type WorkProgress =
   | { kind: "text"; text: string }
   // The work is handed over but the agent has not started it yet: it is
   // finishing an earlier run (#3524). A real step, so the voice has
-  // something true to say instead of inventing progress.
-  | { kind: "waiting" }
+  // something true to say instead of inventing progress. `behind`: what it
+  // waits for, in plain words, when the queue knows it (#3767).
+  | { kind: "waiting"; behind?: string }
 
 /** No first event this long after a hand-over: the voice is told the agent
  *  has not started yet (#3524). */
@@ -250,7 +251,7 @@ export function progressSaid(p: WorkProgress): string {
 export function progressLine(p: WorkProgress): string {
   if (p.kind === "step") return `${p.doing}.`
   if (p.kind === "done") return p.failed ? `${p.doing} did not work.` : p.said ? `${p.said}.` : `${p.doing}: done.`
-  if (p.kind === "waiting") return "Not started yet."
+  if (p.kind === "waiting") return p.behind ? `Not started yet: ${p.behind}.` : "Not started yet."
   return p.text
 }
 
@@ -259,6 +260,6 @@ export function progressLog(p: WorkProgress): string {
   if (p.kind === "text") return `text (${p.text.length} chars)`
   const detail = "detail" in p && p.detail ? ` (detail ${p.detail.length} chars)` : ""
   if (p.kind === "step") return `start "${p.doing}"${detail}`
-  if (p.kind === "waiting") return "waiting for the agent, not started"
+  if (p.kind === "waiting") return `waiting for the agent, not started${p.behind ? `: ${p.behind}` : ""}`
   return `${p.failed ? "failed" : "done"} "${p.doing}"${detail}${p.said ? ` (result ${p.said.length} chars)` : ""}${p.found ? ` (found ${p.found.length} chars)` : ""}`
 }

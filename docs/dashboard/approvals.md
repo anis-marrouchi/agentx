@@ -7,6 +7,7 @@ The list brings together these kinds of item:
 | Kind | What it is | Yes does | No does |
 |---|---|---|---|
 | **Card** | A question an agent asked you directly (a *decision card*, explained below) | Tells the agent yes | Tells the agent no |
+| **Publish this version** | A decision card for a merge, push or deploy that was stopped, as you had not approved that version ([stop an unapproved version](../jobs/publish-stop.md)). It has the links to the versions | Lets the agent publish this version | Keeps it unpublished |
 | **Schedule** | A schedule an agent asked to create or remove ([schedules from chat](../automations/schedules-from-chat.md)) | Turns it on, or removes it | Drops the request, or keeps the schedule |
 | **Memory fact** | Something an agent learned from an outside source ([review what agents learn](../jobs/agent-memory.md)) | Lets the agent use it | Keeps it out for good |
 | **Wiki lesson** | A lesson proposed for the shared wiki | Writes the article | Declines it |
@@ -315,6 +316,7 @@ A card can also offer ready-made answers. The popup and `agentx approvals approv
 | `draft` | A suggested message you can edit. `{choice}` is replaced by your pick |
 | `say` | The short line the popup speaks. Default: the title |
 | `context` | A few lines of background shown above the question, such as what the other person wrote (up to 600 characters) |
+| `version` | The exact version the question is about: the work item, a link, and its hash or file. Your yes or no is [recorded on it](/jobs/work-versions). Not together with `choices` or `decision: internal` |
 
 For example, with two choices and a message:
 
@@ -328,7 +330,7 @@ agentx approvals request --agent helper --title "New meeting date" \
 
 When you answer yes, the agent's result message includes **Chosen:** and the approved message. The agent sends exactly that text.
 
-The daemon also accepts cards over its local API, `POST /approvals` with the fields `title`, `ask`, `recommend`, `if_silent`, `expires`, `source`, `choices`, `draft`, `say`, `context`, `decision` and `client`, plus `raised_by` (the agent id). While a card from an agent is still waiting, a second card from the same agent on the same machine with the same `source` is refused, and the reply names the open card. A card from another machine of the mesh also carries `node`, that machine's name; the daemon keeps it only for a name in its peer list. `GET /approvals` lists what is waiting. `POST /approvals/checkin` starts a check-in. `POST /approvals/<id>/resolve` closes a card its own agent already handled ([When you answer in chat instead](#when-you-answer-in-chat-instead)). `POST /approvals/result` is how the machine that answered a forwarded card hands the answer back; it needs a mesh token. Answering is refused on that API on purpose.
+The daemon also accepts cards over its local API, `POST /approvals` with the fields `title`, `ask`, `recommend`, `if_silent`, `expires`, `source`, `choices`, `draft`, `say`, `context`, `decision`, `client` and `version`, plus `raised_by` (the agent id). While a card from an agent is still waiting, a second card from the same agent on the same machine with the same `source` is refused, and the reply names the open card. A card from another machine of the mesh also carries `node`, that machine's name; the daemon keeps it only for a name in its peer list. `GET /approvals` lists what is waiting. `POST /approvals/checkin` starts a check-in. `POST /approvals/<id>/resolve` closes a card its own agent already handled ([When you answer in chat instead](#when-you-answer-in-chat-instead)). `POST /approvals/result` is how the machine that answered a forwarded card hands the answer back; it needs a mesh token. Answering is refused on that API on purpose.
 
 ### When you answer in chat instead
 

@@ -40,7 +40,10 @@ describe("agentx start: first config (#1163)", () => {
     expect(cfg.dashboard.port).toBe(4212)
     expect(cfg.dashboard.daemonUrl).toBe("http://localhost:18810")
     expect(pickAgent(cfg)).toBe(FIRST_AGENT_ID)
-    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/admin/agents/assistant#chat")
+    expect(chatUrl(cfg, FIRST_AGENT_ID)).toBe("http://127.0.0.1:4212/hub#page=home&agent=assistant")
+    // An install that keeps the old Hub opens the old Hub's chat.
+    expect(chatUrl({ dashboard: { hub: { react: false } } }, "ops")).toBe("http://127.0.0.1:4202/hub#page=chat&agent=ops")
+    expect(chatUrl({ dashboard: { hub: { legacyPages: ["home"] } } }, "ops")).toContain("#page=chat&agent=ops")
     expect(existsSync(join(dir, "agents", FIRST_AGENT_ID, "CLAUDE.md"))).toBe(true)
   })
 
@@ -291,6 +294,20 @@ describe("agent page chat through the dashboard (#1163)", () => {
     expect(seen.init.headers.Authorization).toBe("Bearer tok")
     expect(JSON.parse(seen.init.body)).toMatchObject({ agent: "assistant", message: "hi", context: { channel: "test-drive" } })
     expect(res.body).toEqual({ content: "hello" })
+  })
+
+  it("keeps one conversation per page visit, so the answer to a scenario's question reaches the run that asked (#3673)", async () => {
+    const contexts: any[] = []
+    const f = async (_url: string, init: any) => {
+      contexts.push(JSON.parse(init.body).context)
+      return new Response(JSON.stringify({ content: "ok" }), { status: 200 })
+    }
+    await call({ agent: "a", message: "Plan my week", chatId: " td-abc " }, f)
+    await call({ agent: "a", message: "hi" }, f)
+    expect(contexts[0]).toEqual({ channel: "test-drive", sender: "admin-ui", chatId: "td-abc" })
+    expect(contexts[1]).toEqual({ channel: "test-drive", sender: "admin-ui" })
+    const page = readFileSync(new URL("../src/daemon/ui/pages/agent.ts", import.meta.url), "utf-8")
+    expect(page).toContain("message: text, chatId: __tdConvId }")
   })
 
   it("passes on the agent's error, and says when the daemon is down", async () => {

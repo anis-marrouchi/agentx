@@ -12,12 +12,13 @@ enum Window {
     static func run(_ argv: Argv) throws -> [String: Any] {
         let verb = argv.list.dropFirst().first ?? ""
         guard let name = argv.flag("app"), !name.isEmpty else { throw Refusal(message: "window needs --app") }
-        guard let app = NSWorkspace.shared.runningApplications.first(where: {
-            $0.localizedName == name || $0.bundleURL?.deletingPathExtension().lastPathComponent == name
-        }) else { throw Refusal(message: "\(name) is not running.") }
+        let running = NSWorkspace.shared.runningApplications
+        let names = running.map { ($0.localizedName, $0.bundleURL?.deletingPathExtension().lastPathComponent) }
+        guard let idx = WindowRules.matchApp(name, in: names) else { throw Refusal(message: "\(name) is not running.") }
+        let app = running[idx]
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         let windows = (value(ax, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        guard let w = documentWindow(windows) else { throw Refusal(message: "\(name) has no window on screen.") }
+        guard let w = documentWindow(windows, verb: verb) else { throw Refusal(message: "\(name) has no window on screen.") }
         let title = (value(w, kAXTitleAttribute) as? String) ?? ""
         switch verb {
         case "minimize":
@@ -90,12 +91,17 @@ enum Window {
 
     /// The orb reports itself a standard window; only its AXMinimized is not
     /// settable (checked live on AgentX 0.446.1).
-    static func documentWindow(_ ws: [AXUIElement]) -> AXUIElement? {
-        let open = ws.filter { w in
-            let sub = (value(w, kAXSubroleAttribute) as? String) ?? ""
-            return (sub.isEmpty || sub == kAXStandardWindowSubrole) && shown(w)
+    static func documentWindow(_ ws: [AXUIElement], verb: String = "minimize") -> AXUIElement? {
+        let candidates = ws.map { w in
+            WindowRules.Candidate(
+                subrole: (value(w, kAXSubroleAttribute) as? String) ?? "",
+                shown: shown(w),
+                canMinimize: canMinimize(w),
+                title: (value(w, kAXTitleAttribute) as? String) ?? ""
+            )
         }
-        return open.first(where: canMinimize) ?? open.first
+        guard let idx = WindowRules.pickDocumentWindow(candidates, verb: verb) else { return nil }
+        return ws[idx]
     }
 
     /// Read back for up to 1.5 s: the attribute turns true when the

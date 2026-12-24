@@ -112,6 +112,29 @@ export const LIVE_SAID_MAX = 400
 
 export type LiveStart ={ ok: true } | { ok: false; note: string }
 
+/** What a press must know before its talk opens, read side by side: a slow
+ *  answer costs its own time, not the sum. `wanted` decides: when live is
+ *  off its answer is returned at once. `stopped`: the person cancelled
+ *  meanwhile, so no talk may open. `opening` runs once live is wanted. */
+export async function liveNeeds<A>(d: {
+  wanted: () => Promise<{ on: boolean; note: string }>
+  token: () => Promise<string>
+  agent: () => Promise<A>
+  stopped: () => boolean
+  opening: () => void
+}): Promise<{ token: string; agent: A } | { ok: false; note: string }> {
+  const off = { ok: false as const, note: "" }
+  const rest = Promise.all([d.token(), d.agent()])
+  // Live off: nobody waits for these, and their failure is not an error.
+  rest.catch(() => {})
+  const w = await d.wanted()
+  if (d.stopped()) return off
+  if (!w.on) return { ok: false, note: w.note }
+  d.opening()
+  const [token, agent] = await rest
+  return d.stopped() ? off : { token, agent }
+}
+
 const LOST_NOTE = "The live link to AgentX closed. I'll carry on turn by turn."
 
 /** One live talk at a time, over the daemon's /voice/live. */

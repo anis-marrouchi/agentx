@@ -162,7 +162,7 @@ export async function sayAnswer(threadId: string, node: string | undefined, text
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status)
 }
 
-export function Composer({ agent, node, busy, onSend, onStop, pause, spaceTalk, children }: {
+export function Composer({ agent, node, busy, onSend, onStop, pause, spaceTalk, micLit, children }: {
   agent?: ComposerAgent
   /** The node that holds the conversation, so files go up where the agent runs. */
   node?: string
@@ -176,6 +176,8 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, spaceTalk, 
   /** Hold Space in the empty box to talk, as Option-Space (#2108): the
    *  agent Chat only. `onTurn` hears each spoken turn's outcome. */
   spaceTalk?: { onTurn?: (t: HubVoiceTurn) => void }
+  /** Outline the mic: the chat is empty and talking is the first thing to do. */
+  micLit?: boolean
   /** Lines under the card (the machine, a send error). */
   children?: ReactNode
 }) {
@@ -385,7 +387,7 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, spaceTalk, 
           <span className="ml-auto" />
           {recorder.canRecord ? (
             <>
-              <MicButton recorder={recorder} disabled={off} className={round} />
+              <MicButton recorder={recorder} disabled={off} className={cn(round, micLit && "border-[var(--ax-accent)] text-[var(--ax-accent)]")} />
               <button
                 type="button" className={cn(round, checkFirst && "border-transparent bg-[var(--ax-blue-t)] text-[var(--ax-blue-d)]")}
                 aria-label="Check before sending" aria-pressed={checkFirst} onClick={toggleCheck}

@@ -35,6 +35,20 @@ export interface RawElement {
   found?: Array<{ x: number; y: number; width: number; height: number }> | null
 }
 
+const DIALOG_SUBROLE = /^AX(System|Application)?(Alert)?Dialog$/
+
+/** The open dialog or sheet, by its title or its first words: a macOS sheet
+ *  or alert, or a web page's own dialog. The last one is the one on top. */
+export function dialogIn(elements: RawElement[]): string | null {
+  const d = elements.filter((e) => e.role === "AXSheet" || DIALOG_SUBROLE.test(e.subrole ?? "")).at(-1)
+  if (!d) return null
+  const inside = new Set([d.id])
+  // A parent always comes before its children in a read.
+  for (const e of elements) if (inside.has(e.parent)) inside.add(e.id)
+  const words = elements.find((e) => inside.has(e.id) && e.role === "AXStaticText" && (e.label || e.value))
+  return (d.label || words?.label || words?.value || "A dialog").slice(0, 60)
+}
+
 export const INTERESTING_ROLE =
   /^AX(Button|MenuItem|MenuButton|TextField|TextArea|CheckBox|RadioButton|PopUpButton|Link|Tab(?!le)|Row|Cell|ComboBox|SearchField|Slider|Disclosure|Toolbar|StaticText|Image|ColorWell)/
 

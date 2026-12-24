@@ -10,6 +10,7 @@ import { daemonConfigSchema } from "../src/daemon/config"
 import { redactSecrets } from "../src/agents/memory-trust"
 import { RequestStore } from "../src/requests/store"
 import { PlanStore } from "../src/requests/plan-store"
+import { WorkVersionStore } from "../src/precedents/work-versions"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { listCards, saveCard, type DecisionCard } from "../src/approvals/cards"
 import { recordTraceStart, recordTraceEnd } from "../src/storage/traces"
@@ -183,6 +184,17 @@ describe("posts", () => {
     const post = wallPost(r3, deps())
     expect(post.evidence).toContain("https://gitlab.example.com/acme/api/-/merge_requests/9")
     expect(post.evidence).not.toContain("supersecretvalue123")
+  })
+
+  it("the opened post names the last approved version of its issue; the list does not (#3727)", () => {
+    expect(wallPost(store.get("r1")!, deps()).resumedFrom).toBeNull()
+    const version = { work: "acme/web#42", link: "https://acme.example/draft", hash: "a".repeat(40), maker: "coder" }
+    new WorkVersionStore(db).answer({ ...version, approved: true, words: "yes, this one", saidWhere: "telegram", saidAt: Date.UTC(2026, 11, 12) })
+    expect(wallPost(store.get("r1")!, deps()).resumedFrom).toEqual({
+      text: "version aaaaaaaaaa, approved 12 Dec",
+      versions: [{ text: 'Version aaaaaaaaaa, approved 12 Dec: "yes, this one" (telegram)', link: version.link }],
+    })
+    expect(wallPosts(deps(), 7).map((p) => p.resumedFrom)).toEqual([null, null, null])
   })
 })
 
