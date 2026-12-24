@@ -481,7 +481,7 @@ async function computer(
     const dialog = await openDialog(deps, excluded)
     const r = refuse(`${what}, but nothing in the window changed, so it is not done. ${dialog ? inTheWay(dialog)
       : "Something may be in the way, like a dialog, or it missed: look before going on."} When nothing is meant to change, pass expectNoChange: true.`)
-    return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
+    return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change", ...(source ? { source } : {}) } }
   }
   // An edit the field does not show is not done (#3612 case 5). What the
   // field reads goes to the agent only, never to the log.

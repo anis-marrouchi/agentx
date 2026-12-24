@@ -1195,7 +1195,7 @@ describe("something in the way (#3612 case 7)", () => {
   it("with no dialog, or a window that cannot be read, it still says nothing changed", async () => {
     let n = 0
     const s = setup({ allow: true, read: async () => { if (n++) throw new Error("no window"); return TREE }, press: async () => ({ error: null, changed: false }) })
-    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ effect: "no change", error: expect.stringContaining("Something may be in the way") })
+    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ effect: "no change", source: "tree", error: expect.stringContaining("Something may be in the way") })
   })
 })
 
