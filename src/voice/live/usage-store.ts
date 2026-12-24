@@ -22,7 +22,7 @@ export interface LiveUsageRow {
   seconds: number
   model: string
   agent: string
-  /** close_requested, expired, connection_lost, rate_limited, settings_changed … */
+  /** close_requested, expired, connection_lost, rate_limited, no_balance, settings_changed … */
   reason: string
   /** Where the talk came from (#2823): the phone's Talk call through the
    *  dashboard, else the desktop orb. Rows written before it count as orb. */

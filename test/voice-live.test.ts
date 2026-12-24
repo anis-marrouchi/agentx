@@ -72,7 +72,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; reconnectMs?: number[]; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -83,6 +83,8 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     unsaidMs: opts.unsaidMs,
+    // One connection per talk here; coming back is tested in live-provider-errors-3797.
+    reconnectMs: opts.reconnectMs ?? [],
     ...(opts.claimEarlyMs ? { claimEarlyMs: opts.claimEarlyMs } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
