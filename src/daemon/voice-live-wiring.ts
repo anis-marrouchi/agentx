@@ -69,18 +69,17 @@ const RUN_ERROR_MAX = 100
 /** One short line for the voice when another of the owner's runs ends
  *  during a Gemini talk (#3565), or null when it is not news: the talk's
  *  own work (its result comes as the hand-over's answer), another voice
- *  talk, a cut-in, an agent this node does not have. */
-export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; durationMs: number; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
+ *  talk, a cut-in, an agent this node does not have. It never says how long
+ *  the run took (Anis 12-24: "please stop reporting" timings). */
+export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
   if (e.channel === "voice" || e.interrupted || !cfg.agents[e.agentId]) return null
   const name = cfg.agents[e.agentId]?.name || e.agentId
   const job = e.channel === "cron" ? e.chatId.replace(/^cron:/, "") : ""
   const kind = job && /^[\w-]{1,40}$/.test(job) ? `the scheduled job ${job}` : RUN_KINDS[e.channel] ?? "a run"
-  const s = Math.max(1, Math.round(e.durationMs / 1000))
-  const took = s < 120 ? `${s} s` : `${Math.round(s / 60)} min`
-  if (e.stopped) return `${name} stopped ${kind} after ${took}.`
-  if (!e.error) return `${name} finished ${kind} in ${took}.`
+  if (e.stopped) return `${name} stopped ${kind}.`
+  if (!e.error) return `${name} finished ${kind}.`
   const why = withoutPaths(redactSecrets(e.error)).replace(/\s+/g, " ").trim()
-  return `${name} failed ${kind} after ${took}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
+  return `${name} failed ${kind}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
 }
 
 /** What a request's move to each job state is called in a talk (#3565).
