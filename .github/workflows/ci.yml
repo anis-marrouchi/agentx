@@ -20,9 +20,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A PR that changes only pages, pictures or the apps skips the four test
+  # parts and the build, and runs the tests that read those files here
+  # (#2227). Everything else, and every push to main, runs it all. The rule
+  # is in scripts/ci-scope.mjs.
+  scope:
+    # Own runner (#3520): used when repo variable CI_SELF_HOSTED is 'true' and
+    # the code is ours (not a fork PR). Set the variable to 'false' to fall
+    # back to GitHub-hosted at once.
+    runs-on: ${{ fromJSON(vars.CI_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","agentx-ci"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then scope=$(node scripts/ci-scope.mjs); else scope=full=true; fi
+          echo "$scope" | tee -a "$GITHUB_OUTPUT"
+
+      - if: steps.scope.outputs.full == 'false'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - if: steps.scope.outputs.full == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Tests that read the changed kind of file
+        if: steps.scope.outputs.full == 'false'
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          pnpm install --frozen-lockfile
+          node scripts/hub-name-check.mjs
+          tests=$(node scripts/ci-scope.mjs --tests)
+          pnpm exec vitest run $tests
+
   # The suite split in four parts that run at the same time (#2227). One
   # runner took about 4.5 minutes for `pnpm test`; four take a bit over one.
   unit:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: unit (${{ matrix.shard }}/4)
     # Own runner (#3520): used when repo variable CI_SELF_HOSTED is 'true' and
     # the code is ours (not a fork PR). Set the variable to 'false' to fall
@@ -71,6 +115,8 @@ jobs:
 
   # Everything that is not the test suite, at the same time as it.
   build:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     # Own runner (#3520): used when repo variable CI_SELF_HOSTED is 'true' and
     # the code is ours (not a fork PR). Set the variable to 'false' to fall
     # back to GitHub-hosted at once.
@@ -102,9 +148,9 @@ jobs:
       - run: node scripts/check-package.mjs
 
   # The one check the main branch requires. It passes only when every part
-  # above passed, so the branch rule keeps its name and its meaning.
+  # that had to run passed: a skipped part counts only when `scope` said so.
   test:
-    needs: [unit, build]
+    needs: [scope, unit, build]
     if: ${{ always() }}
     # Own runner (#3520): used when repo variable CI_SELF_HOSTED is 'true' and
     # the code is ours (not a fork PR). Set the variable to 'false' to fall
@@ -114,8 +160,11 @@ jobs:
     steps:
       - name: Every part passed
         env:
+          SCOPE: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
           UNIT: ${{ needs.unit.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "unit: $UNIT, build: $BUILD"
-          [ "$UNIT" = "success" ] && [ "$BUILD" = "success" ]
+          echo "scope: $SCOPE, full: $FULL, unit: $UNIT, build: $BUILD"
+          [ "$SCOPE" = success ] || exit 1
+          [ "$FULL" = false ] || { [ "$UNIT" = success ] && [ "$BUILD" = success ]; }
