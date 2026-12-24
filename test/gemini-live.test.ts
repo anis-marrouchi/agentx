@@ -1264,6 +1264,109 @@ describe("#3666: the person's words go to the agent as Gemini's voice starts ans
     t.s.stop("close_requested")
   })
 
+  // #3410, live-e243f695: "Right." came in the middle of the sentence, and
+  // its two halves ran as two tasks on the same screen.
+  const half = "Can you open up the Google Map and show me the"
+  const rest = " drive from Tunis to Tozeur?"
+  const hangs = () => {
+    const stopped: string[] = []
+    const t = talk(async () => "", {
+      claimGuardMs: 5_000,
+      askStream: (_a, m, _on, signal) => new Promise((_r, no) => { t.asked.push(m); signal.addEventListener("abort", () => { stopped.push(m); no(new Error("cancelled")) }) }),
+    })
+    return Object.assign(t, { stopped })
+  }
+
+  it("#3410: a sentence that goes on after the hand-over is one run with all its words", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", half)
+    voiceStarts(t.made)
+    says(t.made, "m1", "model", "Right.")
+    await wait(60)
+    expect(t.asked).toEqual([half])
+    // The rest comes in pieces, with the voice's tail between them.
+    says(t.made, "u2", "user", " drive from")
+    says(t.made, "m2", "model", " Sure.")
+    await wait(60)
+    expect(t.stopped).toEqual([half])
+    expect(t.asked).toHaveLength(1)
+    says(t.made, "u3", "user", " Tunis to Tozeur?")
+    // No sound from the voice: it goes all the same.
+    await wait(60)
+    expect(t.asked).toHaveLength(2)
+    expect(t.asked[1].split("\n")[0]).toBe(half + rest)
+    expect(t.asked[1]).toContain("a run may have begun on the first part")
+    // Gemini's own call for it runs nothing more.
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Show the drive from Tunis to Tozeur in Google Maps" } })
+    await wait(30)
+    expect(t.asked).toHaveLength(2)
+    // The person is not told that the first half was stopped or failed.
+    expect(JSON.stringify(t.made.sent)).not.toMatch(/stopped|did not work/i)
+    t.s.stop("close_requested")
+  })
+
+  it("#3410: words that come one by one, with pauses, still end in one run of them all", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    for (const w of half.split(" ")) says(t.made, "u1", "user", ` ${w}`)
+    voiceStarts(t.made)
+    await wait(60)
+    for (const w of rest.trim().split(" ")) { says(t.made, "u1", "user", ` ${w}`); await wait(w === "from" ? 1_100 : 5) }
+    await wait(60)
+    expect(t.asked.length - t.stopped.length).toBe(1)
+    expect(t.asked.at(-1)!.split("\n")[0]).toBe(half + rest)
+    t.s.stop("close_requested")
+  })
+
+  it("#3410: another sentence after a whole one leaves the work running", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Open the release notes for the phone app.")
+    voiceStarts(t.made)
+    await wait(60)
+    says(t.made, "u2", "user", " I never touched the keyboard for any of this.")
+    await wait(100)
+    expect(t.stopped).toEqual([])
+    t.s.stop("close_requested")
+  })
+
+  it("#3410: a second sentence right after the first goes with it; thanks and a later request do not", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Type the title A Weekend in Tozeur.")
+    voiceStarts(t.made)
+    await wait(60)
+    says(t.made, "u2", "user", " And make it a heading.")
+    await wait(60)
+    expect(t.asked.map((m) => m.split("\n")[0])).toEqual(["Type the title A Weekend in Tozeur.", "Type the title A Weekend in Tozeur. And make it a heading."])
+    says(t.made, "u3", "user", " Thank you.")
+    await wait(60)
+    expect(t.stopped).toHaveLength(1)
+    await wait(3_100)
+    says(t.made, "u4", "user", " Open the release notes for the phone app.")
+    await wait(700)
+    voiceStarts(t.made)
+    await wait(60)
+    expect(t.stopped).toHaveLength(1)
+    expect(t.asked).toHaveLength(3)
+    t.s.stop("close_requested")
+  })
+
+  it("#3410: \"stop\" in the middle of a joined sentence starts nothing", async () => {
+    const t = hangs()
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", half)
+    voiceStarts(t.made)
+    await wait(60)
+    says(t.made, "u2", "user", " drive from")
+    says(t.made, "u3", "user", " Stop.")
+    await wait(1_200)
+    expect(t.asked).toHaveLength(1)
+    expect(t.stopped).toHaveLength(1)
+    t.s.stop("close_requested")
+  })
+
   it("review 2: a claim consumed for Gemini's hand_over does not stop the guard for the next words", async () => {
     const t = talk(() => new Promise(() => {}))
     expect(await t.s.start()).toBe(true)

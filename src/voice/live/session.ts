@@ -287,6 +287,22 @@ const GUARD_MIN_WORDS = 3
  *  Gemini's voice starts a median 383 ms after the last words (63 turns in
  *  the Mac's daemon log, 12-21); the claim guard came seconds after it spoke. */
 const EARLY_MS = 250
+/** Gemini (#3410, live-e243f695): it answers "Right." in the middle of a
+ *  sentence, so half of it was handed over, and the rest as a second run.
+ *  Words this soon after the last ones go on with what was just handed over:
+ *  both go as one run. Waiting for them instead would slow every request, and
+ *  miss 21 of the 47 such pauses in the Mac's daemon logs (12-21 to 12-24)
+ *  even at 2 s. */
+const GOES_ON_MS = 3_000
+/** The person paused in that sentence once: quiet before it goes, when its
+ *  words do not end one. */
+const JOINED_QUIET_MS = 1_000
+/** After a whole sentence, only words that carry on from it join it: a person
+ *  who just keeps talking must not stop the work again and again. */
+const CARRIES_ON = /^\W*(and|then|also|but|or|with)\b/i
+const SENTENCE_OVER = /[.!?…]["'”’)]*\s*$/
+/** Said to the run that takes the whole sentence, after a stopped start on its first half. */
+const JOINED_NOTE = "\n\n[Note from the voice session, not the owner's words: a run may have begun on the first part of this. Look at what is already done before you do it again.]"
 /** Words that only greet, thank or agree: not a request for the agent. */
 const SMALL_TALK = new Set(("ok okay yes yeah yep yup no nope sure right alright fine cool great nice perfect good " +
   "thanks thank you hi hello hey morning afternoon evening night bye goodbye see later got it uh um so well and " +
@@ -631,6 +647,12 @@ export class LiveSession {
   private claimTimer: ReturnType<typeof setTimeout> | null = null
   /** Gemini (#3666): hands the person's words over once its voice answers. */
   private earlyTimer: ReturnType<typeof setTimeout> | null = null
+  /** The words last handed over early: the person may go on with them (#3410). */
+  private early: { id: string; words: string } | null = null
+  /** `ask` starts with words taken back from a task: it must go, whole. */
+  private joining = false
+  /** Tasks whose words went on in a later one. */
+  private readonly joined = new Set<string>()
   /** What the voice said in the exchange before, as the context of words
    *  the session hands over itself ("yes, go ahead"). */
   private lastAnswer = ""
@@ -761,7 +783,7 @@ export class LiveSession {
       this.abortFallback()
       this.hearGemini()
       // Their words are not whole yet: no early hand-over of a part of them.
-      this.clearEarly()
+      this.stopEarlyTimer()
       // Audio still playing counts too: Gemini sends it faster than it plays.
       if (!this.flushed && (now() - this.lastAudioAt < TALKING_MS || now() < this.playsUntil)) {
         this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
@@ -788,6 +810,7 @@ export class LiveSession {
         // Stand-in words (no final ones came) are not a new turn of the person:
         // the voice is already answering, so no cut-in or exchange reset, and
         // the time is that of their last interim words, not of the answer.
+        const gap = now() - this.lastHeardAt
         this.lastHeardAt = standIn?.heardAt ?? now()
         // The end of the person's speech, as the clock of every hop after it (#3476).
         this.d.log(`[voice-live] ${this.id} heard "${clipLog(words)}" at +${this.lastHeardAt - this.startedAt}ms into the talk`)
@@ -819,7 +842,9 @@ export class LiveSession {
         const taken = pendingTaken || (!standIn && this.takenEarly())
         // What the voice said just now can be its claim for these words.
         const claim = standIn || taken ? "" : this.claimBefore()
-        if (!taken && (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply()))) { this.ask = ""; this.reply = claim; this.replyOpen = !!claim; this.delegated = false }
+        const begun = standIn || taken ? "" : this.goesOn(words, gap)
+        if (begun) { this.ask = `${begun} `; this.reply = ""; this.replyOpen = false; this.delegated = false; this.joining = true }
+        else if (!taken && !this.joining && (over || (this.reply && !claimed(this.reply) && !this.uncheckedReply()))) { this.ask = ""; this.reply = claim; this.replyOpen = !!claim; this.delegated = false }
         // What the voice had not begun to say gives way to the new words (#3740).
         if (!standIn && !taken) for (const u of this.unvoiced) if (u.sentAt !== undefined && !u.started) u.why ??= "the person spoke before the voice said it"
         if (!standIn) {
@@ -829,11 +854,15 @@ export class LiveSession {
           this.clearClaim(); this.personOn = false
         }
         if (!taken) this.ask += part
+        if (this.joining) this.armJoined()
         // Words first (#3590): a whole screen command is done as soon as the
         // person is quiet, whether or not the voice calls its screen tool.
         if (!standIn && !taken && d.instant) this.armQuick(words)
         // Held keys (#3718) do not wait for the pause, a task or the voice.
-        if ([words, this.quick].some(isStop)) this.letGo()
+        if ([words, this.quick].some(isStop)) {
+          if (this.joining) { this.ask = ""; this.clearEarly() }
+          this.letGo()
+        }
         else d.held?.heard(d.agent, this.speechEndAt())
         // A question about the run (#3570): what is held goes now, so the
         // voice answers it with the latest step, not the one before.
@@ -1197,9 +1226,48 @@ export class LiveSession {
     this.earlyTimer = setTimeout(() => { this.earlyTimer = null; this.earlyHandOver() }, this.d.earlyHandOverMs ?? EARLY_MS)
   }
 
-  private clearEarly(): void {
+  private stopEarlyTimer(): void {
     if (this.earlyTimer) clearTimeout(this.earlyTimer)
     this.earlyTimer = null
+  }
+
+  private clearEarly(): void {
+    this.stopEarlyTimer()
+    this.joining = false
+  }
+
+  /** The person goes on with words handed over a moment ago (#3410): that
+   *  task is stopped and its words come back, so the whole goes as one run.
+   *  "" when these words are their own: the task answered or acted already,
+   *  Gemini asked for it too, or they are "stop", thanks or a question about it. */
+  private goesOn(words: string, gap: number): string {
+    const e = this.early
+    if (!e || gap > GOES_ON_MS || isStop(words) || smallTalk(words, this.d.name || this.d.agent) || asksAboutRun(words)) return ""
+    this.early = null
+    if (SENTENCE_OVER.test(e.words) && !CARRIES_ON.test(words)) return ""
+    const task = this.tasks.get(e.id)
+    const pick = [...this.picking].find((p) => p.words === e.words)
+    if ((!task && !pick) || this.answered.has(e.id) || this.stopped.has(e.id) || this.tied.has(e.id)) return ""
+    this.joined.add(e.id)
+    if (pick) pick.dropped = "joined"
+    if (task) {
+      this.stopped.add(e.id)
+      task.abort()
+      this.parts = this.parts.filter((p) => { if (p.task === e.id) p.done?.(false); return p.task !== e.id })
+      if ("dropSteps" in this.q) this.q.dropSteps(e.id)
+    }
+    this.handed--
+    this.d.log(`[voice-live] ${this.id} the person goes on ${gap}ms after task ${e.id}'s words: stopped, its words go with the rest as one task`)
+    return e.words
+  }
+
+  /** Words joined to a stopped task's go once the person is quiet, whether
+   *  or not the voice says something. */
+  private armJoined(): void {
+    this.stopEarlyTimer()
+    const wait = this.d.earlyHandOverMs ?? EARLY_MS
+    this.earlyTimer = setTimeout(() => { this.earlyTimer = null; this.earlyHandOver(); this.joining = false },
+      SENTENCE_OVER.test(this.ask) ? wait : Math.max(wait, JOINED_QUIET_MS))
   }
 
   /** Hands the person's words over in parallel with the voice's answer; its
@@ -1209,11 +1277,13 @@ export class LiveSession {
    *  work, and words while the voice tells a result. */
   private earlyHandOver(): void {
     const words = this.ask.replace(/\s+/g, " ").trim()
-    if (this.ended || this.guarded || this.told || !words) return
+    const joined = this.joining
+    if (this.ended || this.guarded || (this.told && !joined) || !words) return
     if (words.split(" ").length < GUARD_MIN_WORDS || smallTalk(words, this.d.name || this.d.agent)) return
     const lists = !!this.d.runs && asksWhatRuns(words)
-    if (instantCommand(words) || (!lists && this.liveTasks() && asksAboutRun(words))) return
+    if (!joined && (instantCommand(words) || (!lists && this.liveTasks() && asksAboutRun(words)))) return
     this.ask = ""; this.delegated = true
+    this.clearEarly()
     this.clearClaim()
     this.dropQuick()
     const id = `${GUARD_TASK}${++this.guardNo}`
@@ -1222,8 +1292,9 @@ export class LiveSession {
     const runs = this.runsAnswer(id, words)
     if (runs) { this.guarded.answer = runs; this.toQwen(id, runs, true); return }
     this.d.log(`[voice-live] ${this.id} task ${id} handed over by the session as the voice answers, ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
+    this.early = { id, words }
     const before = this.lastAnswer ? `\n\nWhat you said just before these words: "${clipLog(this.lastAnswer)}"` : ""
-    const brief = words + before
+    const brief = words + before + (joined ? JOINED_NOTE : "")
     const message = this.d.hear ? this.d.hear(brief) : brief
     // Words the short path did not take can still be a screen action (#3476).
     if (this.d.instant) void this.instantOr(id, [words], message)
@@ -1327,7 +1398,8 @@ export class LiveSession {
     const words = this.quick.replace(/\s+/g, " ").trim()
     if (this.ended || this.guarded || !words) return
     const cmd = instantCommand(words)
-    if (!cmd) return
+    // The end of a longer sentence goes with it (#3410).
+    if (!cmd || (this.joining && cmd.kind !== "stop")) return
     // Nothing running: the voice itself stops talking. Its words are
     // used up, so the next command is not read after them (#3612 soak).
     if (cmd.kind === "stop" && !this.liveTasks()) { this.quick = ""; return }
@@ -1485,6 +1557,9 @@ export class LiveSession {
     const mine = this.guarded?.id === id ? this.guarded : null
     if (mine) mine.done = done
     const said = await done
+    // Its words went on: they are another task's now (#3410).
+    if (this.joined.has(id)) return
+    if (said !== null && this.early?.id === id) this.early = null
     if (said === null) { this.queueTask(id, message); return }
     const open = this.tied.get(id)
     if (tellMs && !mine?.byTool && !open) await new Promise((r) => { setTimeout(r, tellMs).unref?.() })
