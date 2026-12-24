@@ -87,6 +87,9 @@ export interface LiveSessionDeps {
    *  voice hears as the result. Null: not one, or not allowed; the agent
    *  runs the task. */
   instant?: (words: string[]) => Promise<string | null>
+  /** A second try at words the rules do not read (#3802): one phrase they
+   *  do read, or null. Off unless voice.live.appleModel is on. */
+  pick?: (words: string) => Promise<string | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
@@ -620,10 +623,12 @@ export class LiveSession {
    *  takes a result only on an open call; live-ab8430e8 closed it with
    *  "already running" and the answer then waited 80 s for a task_news call. */
   private tied = new Map<string, string>()
+  /** Words waiting for the on-device model (#3802), each with why it is not done after all. */
+  private readonly picking = new Set<{ words: string; dropped?: string }>()
   /** The last screen commands done with no agent run, each with its result
    *  (#3756): told once to a hand-over, and a late screen call for one is
    *  answered from it. */
-  private handled: Array<{ id: string; command: string; said: string; at: number; told?: boolean }> = []
+  private handled: Array<{ id: string; command: string; /** The person's own words, when a model read them (#3802). */ asked?: string; said: string; at: number; told?: boolean }> = []
   /** Tasks a screen call of the voice was already answered from: one more
    *  call is one more action, not the same one late (#3756). */
   private called = new Set<string>()
@@ -1323,6 +1328,19 @@ export class LiveSession {
   /** Runs the words as a screen action on the Mac; what is done, or null
    *  when they are none or it failed. */
   private async runInstant(id: string, words: string[]): Promise<string | null> {
+    let asked: string | undefined
+    if (this.d.pick && !words.some((w) => instantCommand(w))) {
+      // Only the hand-over's own words: two from one sentence are two requests.
+      const wait: { words: string; dropped?: string } = { words: words[0] ?? "" }
+      this.picking.add(wait)
+      const phrase = await this.d.pick(wait.words).catch(() => null)
+      this.picking.delete(wait)
+      if (wait.dropped) return wait.dropped
+      if (!phrase) return null
+      this.d.log(`[voice-live] ${this.id} task ${id} read by the on-device model as "${phrase}": ${clipLog(wait.words)}`)
+      asked = wait.words
+      words = [phrase]
+    }
     const t0 = this.now()
     const wordsAt = this.lastHeardAt
     let wheelAt = 0
@@ -1337,7 +1355,7 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
-    if (cmd) this.handled = [...this.handled, { id, command: words.find((w) => instantCommand(w))!, said, at: this.now() }].slice(-HANDLED_KEPT)
+    if (cmd) this.handled = [...this.handled, { id, command: words.find((w) => instantCommand(w))!, ...(asked ? { asked } : {}), said, at: this.now() }].slice(-HANDLED_KEPT)
     return said
   }
 
@@ -1487,7 +1505,7 @@ export class LiveSession {
     // Qwen's context quotes earlier words too: what was done of them is said (#3756).
     const news = this.handled.filter((h) => !h.told && now() - h.at < LATE_CALL_MS)
     for (const h of news) h.told = true
-    const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.command}" (${h.said})`).join("; ")}` : ""
+    const part = news.length ? `Screen commands already handled, only do what is still asked: ${news.map((h) => `"${h.asked ?? h.command}" (${h.said})`).join("; ")}` : ""
     const brief = [t.summary, t.context, part].filter(Boolean).join("\n\n")
     const message = this.d.hear ? this.d.hear(brief) : brief
     if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
@@ -1795,10 +1813,16 @@ export class LiveSession {
     return this.mic.lastBefore(this.lastHeardAt) ?? this.lastHeardAt
   }
 
+  /** Words waiting for the on-device model (#3802) are not done after all. */
+  private dropPicking(why: string, except = ""): void {
+    for (const p of this.picking) if (p.words !== except) p.dropped = why
+  }
+
   /** "Stop": held keys and the mouse up (#3718), and the screen commands still
    *  waiting dropped, with or without an agent task running (#3756). */
   private letGo(): void {
     this.stops++
+    this.dropPicking(STOPPED_SAID)
     const wasFallback = !!this.fallbackAc
     this.abortFallback()
     this.hearGemini()
@@ -1813,6 +1837,7 @@ export class LiveSession {
    *  (only "stop" ends it). */
   private newestWins(words: string, by: string): void {
     if (!correction(words)) return
+    this.dropPicking("Cancelled: the person said something else.", words)
     const waiting = [...this.tasks.keys()].filter((t) => !this.begun.has(t) && !this.stopped.has(t))
     for (const t of waiting) { this.stopped.add(t); this.tasks.get(t)!.abort() }
     const presses = this.d.instantQueue?.cancel() ?? []
@@ -2366,6 +2391,7 @@ export class LiveSession {
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    this.dropPicking("The talk ended.")
     this.abortFallback()
     // First: nobody is left to say stop (#3718).
     void this.d.held?.release("the talk ended")

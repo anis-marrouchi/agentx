@@ -10,19 +10,25 @@
  *   slow     no match: the words wait for an agent turn
  *   false    a sentence that must do nothing caused an action
  *
- *   npx tsx bench/voice-unseen.ts [--file <cases.json>] [--list]
+ *   npx tsx bench/voice-unseen.ts [--file <cases.json>] [--list] [--apple]
+ *
+ * --apple: words the rules do not read get the second try of
+ * voice.live.appleModel (#3802), on this Mac's own model.
  */
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
+import { AppleModel } from "../src/voice/apple-model"
 import { instantCommand } from "../src/voice/instant"
 
 interface Case { say: string; lang: string; kind: string; expect: string; accept?: string }
 /** The apps on every Mac, not the ones on this disk: same result everywhere. */
 const APPS = new Set(["safari", "notes", "mail", "music", "calculator", "calendar", "finder", "terminal", "photos", "messages", "maps", "reminders", "preview", "system settings"])
-type Mark ="right" | "wrong" | "slow" | "false" | "quiet"
+type Mark = "right" | "wrong" | "slow" | "false" | "quiet"
 
-export function mark(c: Case): Mark {
-  const got = instantCommand(c.say, (name) => APPS.has(name.toLowerCase()) ? name : null)
+const app = (name: string) => APPS.has(name.toLowerCase()) ? name : null
+
+export function mark(c: Case, words = c.say): Mark {
+  const got = instantCommand(words, app)
   if (c.kind === "none") return got ? "false" : "quiet"
   if (!got) return "slow"
   return c.accept !== undefined && "what" in got && got.what === c.accept ? "right" : "wrong"
@@ -34,11 +40,28 @@ const file = at >= 0 ? args[at + 1] : fileURLToPath(new URL("./voice-unseen.json
 const cases = JSON.parse(readFileSync(file, "utf8")) as Case[]
 const table: Record<string, Partial<Record<Mark, number>>> = {}
 const total: Partial<Record<Mark, number>> = {}
+const waits: number[] = []
+let apple: AppleModel | null = null
+if (args.includes("--apple")) apple = await new Promise((ok, no) => {
+  const a: AppleModel = new AppleModel({ app, log: (l) => { if (/ready in/.test(l)) ok(a); else if (/not used|did not start|ended early/.test(l)) no(new Error(l)) } })
+})
 for (const c of cases) {
-  const m = mark(c)
+  let picked: string | null = null
+  if (apple && !instantCommand(c.say, app)) {
+    const t0 = performance.now()
+    picked = await apple.pick(c.say)
+    if (performance.now() - t0 > 20) waits.push(performance.now() - t0)
+  }
+  const m = mark(c, picked ?? c.say)
   const row = (table[c.kind] ??= {})
   row[m] = (row[m] ?? 0) + 1
   total[m] = (total[m] ?? 0) + 1
-  if (args.includes("--list")) console.log(`${m.padEnd(6)} ${c.kind.padEnd(9)} ${c.say}  (${c.expect})`)
+  if (args.includes("--list")) console.log(`${m.padEnd(6)} ${c.kind.padEnd(9)} ${c.say}  (${c.expect})${picked ? `  -> ${picked}` : ""}`)
 }
 console.table({ ...table, all: total })
+if (apple) {
+  apple.close()
+  waits.sort((a, b) => a - b)
+  const at = (q: number) => Math.round(waits[Math.min(waits.length - 1, Math.floor(waits.length * q))] ?? 0)
+  console.log(`model asked ${waits.length} times: median ${at(0.5)} ms, 95% ${at(0.95)} ms, slowest ${at(1)} ms`)
+}
