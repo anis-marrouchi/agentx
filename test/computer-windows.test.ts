@@ -3,7 +3,7 @@ import { describeComputer, handleComputer, type ComputerDeps, type DeskDeps } fr
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { maskBoxes, pickDisplay, sweepShots, tileRect, type Display, type WindowInfo } from "../src/computer-use/windows"
+import { BANNERS_JS, maskBoxes, pickDisplay, sweepShots, tileRect, type Display, type WindowInfo } from "../src/computer-use/windows"
 import type { Presence, Rect } from "../src/voice/presence"
 
 // #3412: window placement, layout, drag and screenshots for agentx_computer.
@@ -318,5 +318,40 @@ describe("window, layout and drag change the screen (#3407)", () => {
     s.events.length = 0
     const r = await s.call({ action: "point", target: "Archive" })
     expect((r.body as any).ms ?? {}).not.toHaveProperty("settleMs")
+  })
+})
+
+describe("banners beside desktop widgets (#3817)", () => {
+  type El = { sub: string; rect: number[]; kids: El[] }
+  const el = (sub: string, rect: number[], kids: El[] = []): El => ({ sub, rect, kids })
+  /** Runs the osascript text against a made-up Notification Center;
+   *  `walked` lists the windows whose inside was read. */
+  function banners(windows: Array<El & { layer: number }>, listFails = false) {
+    const walked: number[] = []
+    const wrap = (e: El, top?: number): any => ({
+      subrole: () => e.sub, position: () => e.rect.slice(0, 2), size: () => e.rect.slice(2),
+      get uiElements() { if (top !== undefined) walked.push(top); return e.kids.map((k) => wrap(k)) },
+    })
+    const ws = Object.assign(windows.map((w, i) => wrap(w, i)), { position: () => windows.map((w) => w.rect.slice(0, 2)), size: () => windows.map((w) => w.rect.slice(2)) })
+    const Application = () => ({ processes: { whose: () => [{ unixId: () => 7, windows: ws }] } })
+    const list = windows.map((w) => ({ kCGWindowOwnerPID: 7, kCGWindowLayer: w.layer, kCGWindowBounds: { X: w.rect[0], Y: w.rect[1], Width: w.rect[2], Height: w.rect[3] } }))
+    const ObjC = { import() {}, castRefToObject: (v: unknown) => v, deepUnwrap: (v: unknown) => v }
+    const $ = { CGWindowListCopyWindowInfo: () => { if (listFails) throw new Error("no list"); return list } }
+    const out = new Function("Application", "ObjC", "$", `${BANNERS_JS}\nreturn run()`)(Application, ObjC, $)
+    return { rects: JSON.parse(out), walked }
+  }
+  const DESKTOP = -2147483601
+  const widget = (x: number, y: number) => ({ ...el("AXUnknown", [x, y, 180, 180], [el("AXHostingView", [x, y, 180, 180])]), layer: DESKTOP })
+  const banner = { ...el("AXSystemDialog", [0, 0, 1440, 900], [el("AXHostingView", [0, 0, 1440, 900], [el("AXNotificationCenterBanner", [1080, 42, 344, 58])])]), layer: 23 }
+  const covered = [{ x: 1080, y: 42, width: 344, height: 58 }]
+
+  it("never reads inside a widget, and still finds the banner", () => {
+    expect(banners([banner, widget(8, 38), widget(188, 38)])).toEqual({ rects: covered, walked: [0] })
+    expect(banners([widget(8, 38), widget(188, 38)])).toEqual({ rects: [], walked: [] })
+  })
+
+  it("reads every window when the layers cannot be told, or a banner window has a widget's place", () => {
+    expect(banners([banner, widget(8, 38)], true)).toEqual({ rects: covered, walked: [0, 1] })
+    expect(banners([banner, { ...widget(0, 0), rect: [0, 0, 1440, 900] }]).rects).toEqual(covered)
   })
 })

@@ -1911,7 +1911,7 @@ async function screenshot(desk: DeskDeps, body: Record<string, unknown>, exclude
   // leaves no file. Banners belong to Notification Center, not to the app
   // whose message they preview, so all of them are covered.
   let privateWins: WindowInfo[]
-  try { privateWins = [...await desk.windows(hidden), ...await desk.banners()] } catch (e: any) {
+  try { privateWins = (await Promise.all([desk.windows(hidden), desk.banners()])).flat() } catch (e: any) {
     return refuse(`No screenshot: the private apps' windows or notification banners could not be listed (${e?.message ?? e}), so they could not be covered.`, 502)
   }
   // A colour grid (#3476): cells of average colour, no picture file. Colours
