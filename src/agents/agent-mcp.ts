@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "fs"
-import { resolve } from "path"
+import { accessSync, constants, existsSync, readFileSync, unlinkSync, writeFileSync } from "fs"
+import { dirname, join, resolve } from "path"
 import { placeholderHeaders } from "@/agent/mcp-policy"
 
 // --- Agent MCP config: per-agent .mcp.json sync ---
@@ -56,6 +56,32 @@ export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig
 
 export type McpServerMap = Record<string, McpServerConfig>
 
+// The daemon address the light helper (#3811) posts to; null while it is off.
+let lightHelperDaemon: string | null = null
+
+/** Follow `node.lightHelper`, at boot and on each config reload. */
+export function configureLightHelper(node: { lightHelper: boolean; bind: string }): void {
+  const [host, port] = node.bind.split(":")
+  const local = !host || host === "0.0.0.0" ? "127.0.0.1" : host
+  lightHelperDaemon = node.lightHelper ? `${local}:${port || 18800}` : null
+}
+
+/** The light helper shipped for this machine, or null when there is none
+ *  (Windows, or an install built from source without it). */
+export function lightHelperBinary(cli: string): string | null {
+  const file = join(dirname(cli), "..", "bin", "mcp-helper", `${process.platform}-${process.arch}`, "agentx-mcp-helper")
+  try { accessSync(file, constants.X_OK); return file } catch { return null }
+}
+
+/** The command that starts an agent run's tool helper: the light one when it
+ *  is on and installed, with the Node one behind it as its fallback. */
+export function withLightHelper(node: { command: string; args: string[] }, cli: string, cwd: string): { command: string; args: string[] } {
+  const light = lightHelperDaemon && lightHelperBinary(cli)
+  return light
+    ? { command: light, args: ["--daemon", lightHelperDaemon!, "--cwd", cwd, "--", node.command, ...node.args] }
+    : node
+}
+
 /** This install's own MCP server (`agentx serve --stdio`), as a stanza an
  *  agent's session can load: the node binary and CLI file this daemon runs
  *  from, pointed at this install folder so the server finds the daemon. */
@@ -64,9 +90,9 @@ export function agentxToolServer(
 ): McpStdioServerConfig {
   const cli = proc.argv[1] ? resolve(proc.argv[1]) : ""
   const viaNode = /\.[cm]?js$/.test(cli)
-  return viaNode
-    ? { type: "stdio", command: proc.execPath, args: [cli, "serve", "--stdio", "--cwd", proc.cwd()] }
-    : { type: "stdio", command: "agentx", args: ["serve", "--stdio", "--cwd", proc.cwd()] }
+  const args = ["serve", "--stdio", "--cwd", proc.cwd()]
+  const node = viaNode ? { command: proc.execPath, args: [cli, ...args] } : { command: "agentx", args }
+  return { type: "stdio", ...withLightHelper(node, cli, proc.cwd()) }
 }
 
 /** `mcp` with this install's tool server added as `agentx`, unless the

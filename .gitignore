@@ -1,5 +1,7 @@
 dist
 dist*
+/bin/mcp-helper
+/apps/mcp-helper/target
 node_modules/
 .turbo
 .DS_Store

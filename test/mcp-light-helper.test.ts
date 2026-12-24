@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { spawn, type ChildProcess } from "child_process"
 import { createServer, type Server } from "http"
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs"
+import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join, resolve } from "path"
 import { createInterface } from "readline"
 import type { AddressInfo } from "net"
-import { envForCaller } from "../src/mcp/caller"
+import { CALLER_ENV_KEYS, envForCaller } from "../src/mcp/caller"
 import { handleMcpRpc, mcpRpcRefusal } from "../src/daemon/mcp-rpc-api"
 import { _resetDaemonUrlForTesting } from "../src/mcp"
 import { isMeshGatedPath } from "../src/daemon/mesh-auth"
@@ -130,6 +130,11 @@ describe("the light helper's calls (#3811)", () => {
   it("take only the caller's own values, and never the daemon's", () => {
     const env = envForCaller({ AGENTX_TASK_ID: "t", MESH_TOKEN: "sent", PATH: "/x" }, { AGENTX_AGENT_ID: "daemon", MESH_TOKEN: "own", PATH: "/bin" })
     expect(env).toEqual({ AGENTX_TASK_ID: "t", MESH_TOKEN: "own", PATH: "/bin" })
+  })
+
+  it("carry the same caller values from the Rust helper", () => {
+    const list = readFileSync(join(cwd0, "apps/mcp-helper/src/main.rs"), "utf8").match(/CALLER_ENV_KEYS: [^=]*= \[([^\]]*)\]/)![1]
+    expect([...list.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...CALLER_ENV_KEYS].sort())
   })
 
   it("are refused when off, from another machine, or for another install", () => {

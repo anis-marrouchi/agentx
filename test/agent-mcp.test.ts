@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs"
-import { resolve } from "path"
-import { agentxToolServer, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "../src/agents/agent-mcp"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join, resolve } from "path"
+import { agentxToolServer, configureLightHelper, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "../src/agents/agent-mcp"
 
 const ROOT = resolve(__dirname, "../.test-agent-mcp")
 
@@ -116,6 +117,29 @@ describe("this install's own tool server (#400)", () => {
   it("falls back to the agentx command when the daemon was not started from a CLI file", () => {
     const stanza = agentxToolServer({ execPath: "/opt/node/bin/node", argv: ["agentx"], cwd: () => "/srv/install" })
     expect(stanza).toEqual({ type: "stdio", command: "agentx", args: ["serve", "--stdio", "--cwd", "/srv/install"] })
+  })
+
+  it("is the light helper only when it is on and installed, with the Node one behind it (#3811)", () => {
+    const root = mkdtempSync(join(tmpdir(), "light-helper-"))
+    const bin = join(root, "bin", "mcp-helper", `${process.platform}-${process.arch}`)
+    const cli = join(root, "dist", "cli.js")
+    const stanza = () => agentxToolServer({ execPath: "/node", argv: ["/node", cli], cwd: () => "/srv" })
+    const node = [cli, "serve", "--stdio", "--cwd", "/srv"]
+    try {
+      configureLightHelper({ lightHelper: true, bind: "0.0.0.0:19000" })
+      expect(stanza()).toEqual({ type: "stdio", command: "/node", args: node })
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, "agentx-mcp-helper"), "", { mode: 0o755 })
+      expect(stanza()).toEqual({
+        type: "stdio", command: join(bin, "agentx-mcp-helper"),
+        args: ["--daemon", "127.0.0.1:19000", "--cwd", "/srv", "--", "/node", ...node],
+      })
+      configureLightHelper({ lightHelper: false, bind: "0.0.0.0:19000" })
+      expect(stanza()).toEqual({ type: "stdio", command: "/node", args: node })
+    } finally {
+      configureLightHelper({ lightHelper: false, bind: "" })
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("is added as agentx unless the operator declared one, or none is wanted", () => {

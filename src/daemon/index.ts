@@ -343,7 +343,7 @@ import { AgentMemory } from "@/agents/agent-memory"
 import { ContactDirectory } from "@/agents/contacts"
 import { mcpAllowListDenial } from "@/agent/mcp-policy"
 import { mcpWriteDenial } from "@/agent/mcp-confirm"
-import { agentxToolServer, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
+import { agentxToolServer, configureLightHelper, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
 import { bootstrapCodegraphIndexes, effectiveMcpConfig } from "@/agents/codegraph-bootstrap"
 import { REMEMBER_SKILL_FILENAME, rememberSkillBody, upgradeRememberSkill } from "@/agents/skills/remember-skill"
 import { HeartbeatManager } from "@/agents/heartbeat"
@@ -807,6 +807,7 @@ export class AgentXDaemon {
     this.log("Loading configuration...")
     this.configPath = configPath
     this.config = loadDaemonConfig(configPath)
+    configureLightHelper(this.config.node)
     getAgentEventBus().configure({ node: this.config.node.name || this.config.node.id, ringSize: this.config.events.ringSize })
     setFetchAllow(fetchAllowFromConfig(this.config))
 
@@ -3498,6 +3499,7 @@ export class AgentXDaemon {
       applied.push(n ? `voice-live (${n} talk${n === 1 ? "" : "s"} closed)` : "voice-live")
     }
     this.config = next
+    configureLightHelper(next.node)
     // agentx.json subscriptions are the locked rows of the listeners table.
     try { this.listenerStore?.syncConfig(next.agents) } catch (e: any) { this.log(`[events] listeners not synced: ${e?.message ?? e}`) }
     getAgentEventBus().configure({ node: next.node.name || next.node.id, ringSize: next.events.ringSize })
