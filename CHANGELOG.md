@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.486.6](https://github.com/anis-marrouchi/agentx/compare/v0.486.5...v0.486.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **daemon:** wait for a locked database at start, and say which stores stayed off ([#3800](https://github.com/anis-marrouchi/agentx/issues/3800)) ([#3803](https://github.com/anis-marrouchi/agentx/issues/3803)) ([b86e0ce](https://github.com/anis-marrouchi/agentx/commit/b86e0ce1dc0d19b4b298de9bc99f54e2a4d6b747))
+* **voice:** a live talk that loses its provider comes back with the cut-off answer ([#3797](https://github.com/anis-marrouchi/agentx/issues/3797)) ([#3799](https://github.com/anis-marrouchi/agentx/issues/3799)) ([2171cb6](https://github.com/anis-marrouchi/agentx/commit/2171cb60d33eec84a8fde84da20ce93da974bbf6))
+* **voice:** time Qwen commands from their own sentence; side ear hears fast and once ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3807](https://github.com/anis-marrouchi/agentx/issues/3807)) ([02ca95b](https://github.com/anis-marrouchi/agentx/commit/02ca95b285453d5a31e787c83633172da48597ef))
+
 ## [0.486.5](https://github.com/anis-marrouchi/agentx/compare/v0.486.4...v0.486.5) (2026-12-24)
 
 
