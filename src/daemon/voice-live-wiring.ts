@@ -547,7 +547,9 @@ export function claudeVoiceRuns(o: {
         voiceWork: true,
         ...wait.task,
         ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
-        ...(signal ? { callerSignal: signal } : {}),
+        // Stopped with Claude's own interrupt, as a talk's turn is: the next
+        // request finds the process warm (#3410).
+        ...(signal ? { callerSignal: signal, keepProcessOnCancel: true } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
         wait.over()
         feed?.event(event)
