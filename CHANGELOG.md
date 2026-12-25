@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.489.1](https://github.com/anis-marrouchi/agentx/compare/v0.489.0...v0.489.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **voice:** "click minimize on AgentX" minimizes that app's window ([#3778](https://github.com/anis-marrouchi/agentx/issues/3778)) ([#3836](https://github.com/anis-marrouchi/agentx/issues/3836)) ([275f56f](https://github.com/anis-marrouchi/agentx/commit/275f56feef58c74fa6e96a3a090000dd2c316e19))
+
 ## [0.489.0](https://github.com/anis-marrouchi/agentx/compare/v0.488.1...v0.489.0) (2026-12-25)
 
 
