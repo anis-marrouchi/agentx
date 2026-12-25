@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.490.0](https://github.com/anis-marrouchi/agentx/compare/v0.489.1...v0.490.0) (2026-12-25)
+
+
+### Features
+
+* **voice:** choose the talk model and its effort in Settings ([#3833](https://github.com/anis-marrouchi/agentx/issues/3833)) ([#3838](https://github.com/anis-marrouchi/agentx/issues/3838)) ([d1ec999](https://github.com/anis-marrouchi/agentx/commit/d1ec9992e12f09a808791f526d1814a8fa4cd548))
+
 ## [0.489.1](https://github.com/anis-marrouchi/agentx/compare/v0.489.0...v0.489.1) (2026-12-25)
 
 
