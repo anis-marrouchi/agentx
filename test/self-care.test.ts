@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ResourceSample } from "../src/native/resources"
 import {
-  SelfCare, agentCli, isScratchName, parseDuration, parsePs, parentless, procName, readingLine, freedLine,
+  SelfCare, agentCli, isScratchName, parseDuration, parseIostatMB, parsePs, parseTopMem, parentless, procName, readingLine, freedLine, startSelfCare,
   type SelfCareDeps, type SelfCarePaths,
 } from "../src/daemon/self-care"
 
@@ -32,6 +32,9 @@ function deps(o: Partial<SelfCareDeps> & { disk?: number[] } = {}): SelfCareDeps
   return {
     lines, killed, runs,
     sample: async () => sample(disks.length > 1 ? disks.shift()! : disks[0]),
+    swapLimitMB: () => 6144,
+    topMem: async () => null,
+    iostat: async () => null,
     ps: async () => "",
     isAgentx: async () => true,
     kill: (pid) => { killed.push(pid) },
@@ -79,6 +82,75 @@ describe("self-care parsing", () => {
     expect(line).toContain("worst stall 3.2s")
     expect(line).toContain("top memory Chrome 2100 MB")
     expect(line).toContain("leftover claude/codex 0 (+1 not AgentX's)")
+  })
+})
+
+describe("self-care swap snapshot (#3846)", () => {
+  const ANE = "/System/Library/PrivateFrameworks/AppleNeuralEngine.framework/XPCServices/ANECompilerService.xpc/Contents/MacOS/ANECompilerService"
+  const swap = (swapUsedMB: number, diskFreeMB: number): ResourceSample => ({ ...sample(diskFreeMB), swapTotalMB: 8192, swapUsedMB })
+  const ps = (aneTime: string, anePid = 70) => async () => [
+    "10 1 102400 3.0 1:00 9:00 /usr/bin/node x.js",
+    "11 1 204800 1.0 1:00 9:00 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    `${anePid} 1 20480 99.0 ${aneTime} 9:00 ${ANE}`,
+  ].join("\n")
+  const io = (mb: number) => async () => `              disk0 \n    KB/t xfrs   MB \n   16.84 65278991 ${mb} \n`
+
+  it("reads top and iostat output", () => {
+    expect([...parseTopMem("PhysMem: 15G used\n\nPID    MEM \n3867   918M+\n192    1.5G\n7  5120K-\n")]).toEqual([[3867, 918], [192, 1536], [7, 5]])
+    expect(parseIostatMB("  disk0  disk4 \n KB/t xfrs MB KB/t xfrs MB \n 16.84 65278991 1073247.47 5.0 2 0.01\n")).toBe(1073247.47)
+    expect(parseIostatMB("")).toBeNull()
+  })
+  it("writes nothing at or under the limit, and does not run ps or top", async () => {
+    const read = vi.fn(async () => "")
+    const d = deps({ sample: async () => swap(6144, 9000), ps: read, topMem: read })
+    await new SelfCare(settings(), paths, d).snapshot()
+    expect(d.lines).toEqual([])
+    expect(read).not.toHaveBeenCalled()
+  })
+  it("over the limit: names the processes by real memory, then the changes since the last line", async () => {
+    let t = 0
+    const d = deps({ now: () => t, sample: async () => swap(6490, 9612), ps: ps("0:10.00"), iostat: io(1000), topMem: async () => "10 3000M\n11 250M\n70 22M\n" })
+    const sc = new SelfCare(settings(), paths, d)
+    await sc.snapshot()
+    expect(d.lines[0]).toContain("[self-care] swap snapshot: swap 6490 MB used, limit 6144 MB; disk 9612 MB free; memory")
+    expect(d.lines[0]).toContain("top memory node[10] 3000 MB, Google Chrome[11] 250 MB")
+    expect(d.lines[0]).toContain("ANECompilerService[70] 20 MB rss, cpu 10.0s")
+    t = 60_000
+    d.sample = async () => swap(7672, 5000)
+    d.ps = ps("0:55.50")
+    d.iostat = io(9590)
+    await sc.snapshot()
+    expect(d.lines[1]).toContain("swap 7672 MB used, limit 6144 MB (+1182 MB in 60s); disk 5000 MB free (-4612 MB); disk read+written 8590 MB")
+    expect(d.lines[1]).toContain("cpu 55.5s (+45.5s)")
+    // A restarted compiler: all of its CPU time is new.
+    d.ps = ps("0:04.00", 71)
+    await sc.snapshot()
+    expect(d.lines[2]).toContain("ANECompilerService[71] 20 MB rss, cpu 4.0s (+4.0s)")
+  })
+  it("falls back to rss without top, and starts over after swap was back under the limit", async () => {
+    const d = deps({ sample: async () => swap(6490, 9000), ps: ps("0:10.00") })
+    const sc = new SelfCare(settings(), paths, d)
+    await sc.snapshot()
+    expect(d.lines[0]).toContain("top memory (rss) Google Chrome[11] 200 MB, node[10] 100 MB")
+    d.sample = async () => swap(100, 9000)
+    await sc.snapshot()
+    d.sample = async () => swap(7000, 9000)
+    await sc.snapshot()
+    expect(d.lines).toHaveLength(2)
+    expect(d.lines[1]).toContain("swap 7000 MB used, limit 6144 MB; disk")
+  })
+  it("the loop checks every minute and stops", async () => {
+    vi.useFakeTimers()
+    try {
+      const d = deps({ sample: async () => swap(6490, 9000) })
+      const count = () => d.lines.filter((l) => l.includes("swap snapshot")).length
+      const loop = startSelfCare(settings(), paths, d)
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(count()).toBe(3)
+      loop.stop()
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(count()).toBe(3)
+    } finally { vi.useRealTimers() }
   })
 })
 

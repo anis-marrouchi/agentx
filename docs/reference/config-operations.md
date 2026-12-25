@@ -553,6 +553,8 @@ Self-care: every few minutes the daemon reads its machine and does the routine c
 
 **What it reads:** free disk, memory and swap, load, the 5 processes using the most memory and CPU, the longest main-thread stall, the number of workflow run files, the database size and leftover `claude`/`codex` processes. One line each time in the daemon log: `[self-care] disk 4383 MB free; memory …`.
 
+**While swap is over its limit** (the admission gate's `admission.maxSwapUsedMB`), it also writes one line a minute: `[self-care] swap snapshot: swap 6906 MB used, limit 6144 MB …`. The line names the 8 processes using the most memory and the 5 using the most CPU, with their process ids, and how much swap and free disk changed since the line before. On macOS the memory figure includes compressed and swapped memory, and the line adds how much the first disk read and wrote, and the memory and CPU time of `ANECompilerService` (Apple's model compiler, which can write gigabytes) while it runs. macOS does not let the daemon read how much that process wrote; when it writes too much, macOS saves a report in `/Library/Logs/DiagnosticReports/ANECompilerService*.diag`.
+
 **What it does on its own**, each logged as `[self-care] <action>: <what>, freed <N> MB`:
 
 - A log in `~/.agentx/logs` or `.agentx/logs` over 100 MB keeps its last 10 MB in `<log>.1` and starts empty.

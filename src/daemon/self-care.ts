@@ -3,6 +3,8 @@
 // Every 5 minutes: free disk, memory and swap, load, the top processes,
 // main-thread stalls, workflow run files, database size and leftover
 // claude/codex processes. One `[self-care]` line says what it read.
+// Every minute while swap is over the admission gate's limit: one more line
+// with the processes holding the memory (#3846), so a hang leaves a proof.
 //
 // Safe fixes run on their own, each logged as
 // `[self-care] <action>: <what>, freed <N> MB`:
@@ -154,6 +156,65 @@ export function parentless(procs: ReadonlyArray<Proc>): Proc[] {
   })
 }
 
+/** Apple's Neural Engine model compiler: small in memory, but it can write
+ *  gigabytes to disk (#3846). It runs as root, so its written bytes cannot be
+ *  read from here; its CPU time shows when it compiles. */
+const ANE_COMPILER = "ANECompilerService"
+export const SNAPSHOT_EVERY_MS = 60_000
+
+/** pid → MB from macOS `top -l 1 -stats pid,mem`: memory with its compressed
+ *  and swapped part, which the RSS of `ps` leaves out. */
+export function parseTopMem(out: string): Map<number, number> {
+  const toMB: Record<string, number> = { B: 1 / MB, K: 1 / 1024, M: 1, G: 1024 }
+  const mem = new Map<number, number>()
+  for (const line of out.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+([\d.]+)([BKMG])[+-]?$/)
+    if (m) mem.set(Number(m[1]), Math.round(Number(m[2]) * toMB[m[3]]))
+  }
+  return mem
+}
+
+/** MB read and written on the first disk since boot, from macOS `iostat -Id`. */
+export function parseIostatMB(out: string): number | null {
+  const last = out.trim().split("\n").pop()?.trim().split(/\s+/).map(Number) ?? []
+  return last.length >= 3 && Number.isFinite(last[2]) ? last[2] : null
+}
+
+export interface SwapSnapshot {
+  at: number
+  res: ResourceSample
+  limitMB: number
+  /** "real" counts compressed and swapped memory; "rss" does not. */
+  memoryKind: "real" | "rss"
+  topMemory: { name: string; pid: number; mb: number }[]
+  topCpu: { name: string; pid: number; pct: number }[]
+  diskIoMB: number | null
+  ane: Proc | null
+}
+
+/** One line; the changes are since `prev`, the snapshot before it. */
+export function snapshotLine(s: SwapSnapshot, prev: SwapSnapshot | null): string {
+  const signed = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n)}`
+  const secs = prev ? Math.round((s.at - prev.at) / 1000) : 0
+  const disk = s.res.diskFreeMB, prevDisk = prev?.res.diskFreeMB ?? null
+  const parts = [
+    `swap ${s.res.swapUsedMB} MB used, limit ${s.limitMB} MB${prev ? ` (${signed(s.res.swapUsedMB - prev.res.swapUsedMB)} MB in ${secs}s)` : ""}`,
+    `disk ${disk ?? "?"} MB free${disk !== null && prevDisk !== null ? ` (${signed(disk - prevDisk)} MB)` : ""}`,
+  ]
+  if (s.diskIoMB !== null && prev?.diskIoMB != null) parts.push(`disk read+written ${Math.round(s.diskIoMB - prev.diskIoMB)} MB`)
+  parts.push(
+    `memory ${s.res.memAvailableMB}/${s.res.memTotalMB} MB available`,
+    `top memory${s.memoryKind === "rss" ? " (rss)" : ""} ${s.topMemory.map((p) => `${p.name}[${p.pid}] ${p.mb} MB`).join(", ") || "-"}`,
+    `top cpu ${s.topCpu.map((p) => `${p.name}[${p.pid}] ${p.pct}%`).join(", ") || "-"}`,
+  )
+  if (s.ane) {
+    // A new pid started since the last snapshot, so all its CPU time is new.
+    const before = prev?.ane?.pid === s.ane.pid ? prev.ane.cpuSec : 0
+    parts.push(`${ANE_COMPILER}[${s.ane.pid}] ${s.ane.rssMB} MB rss, cpu ${s.ane.cpuSec.toFixed(1)}s${prev ? ` (+${(s.ane.cpuSec - before).toFixed(1)}s)` : ""}`)
+  }
+  return `[self-care] swap snapshot: ${parts.join("; ")}`
+}
+
 export interface Freed { action: string; what: string; freedMB: number }
 
 export function freedLine(f: Freed): string {
@@ -164,6 +225,11 @@ export function freedLine(f: Freed): string {
 
 export interface SelfCareDeps {
   sample: () => Promise<ResourceSample>
+  /** The admission gate's swap limit for this reading, MB. */
+  swapLimitMB: (r: ResourceSample) => number
+  /** macOS `top` and `iostat` output; null elsewhere or when unreadable. */
+  topMem: () => Promise<string | null>
+  iostat: () => Promise<string | null>
   ps: () => Promise<string>
   /** Whether this process carries AGENTX_AGENT_ID (started by an AgentX daemon). */
   isAgentx: (pid: number) => Promise<boolean>
@@ -213,9 +279,13 @@ async function isAgentxProc(pid: number): Promise<boolean> {
   return /(^|\s)AGENTX_AGENT_ID=/.test(out ?? "")
 }
 
-export function realDeps(o: { sample: () => Promise<ResourceSample>; takeWorstStallMs: () => number; log: (s: string) => void }): SelfCareDeps {
+export function realDeps(o: { sample: () => Promise<ResourceSample>; swapLimitMB: (r: ResourceSample) => number; takeWorstStallMs: () => number; log: (s: string) => void }): SelfCareDeps {
+  const mac = platform() === "darwin"
   return {
     sample: o.sample,
+    swapLimitMB: o.swapLimitMB,
+    topMem: async () => mac ? runCmd("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], 20_000) : null,
+    iostat: async () => mac ? runCmd("/usr/sbin/iostat", ["-Id"], 5000) : null,
     takeWorstStallMs: o.takeWorstStallMs,
     log: o.log,
     ps: async () => (await runCmd("ps", ["-axww", "-o", "pid=,ppid=,rss=,pcpu=,time=,etime=,command="], 10_000)) ?? "",
@@ -241,6 +311,8 @@ export class SelfCare {
   private lastFolders: { path: string; mb: number }[] = []
   private lastSuggestAt = 0
   private running = false
+  private snapping = false
+  private lastSnapshot: SwapSnapshot | null = null
   latest: SelfCareReading | null = null
 
   constructor(
@@ -270,6 +342,37 @@ export class SelfCare {
       return []
     } finally {
       this.running = false
+    }
+  }
+
+  /** While swap is over the gate's limit: one line naming the processes that
+   *  hold the memory. Reads only. Apart from tick(), whose fixes can take
+   *  minutes. Never throws; never runs twice at once. */
+  async snapshot(): Promise<void> {
+    if (this.snapping || !this.settings().enabled) return
+    this.snapping = true
+    try {
+      const res = await this.d.sample()
+      const limitMB = this.d.swapLimitMB(res)
+      if (res.swapTotalMB <= 0 || res.swapUsedMB <= limitMB) { this.lastSnapshot = null; return }
+      const [psOut, topOut, ioOut] = await Promise.all([this.d.ps(), this.d.topMem(), this.d.iostat()])
+      const procs = parsePs(psOut)
+      const real = parseTopMem(topOut ?? "")
+      const memOf = (p: Proc) => real.size ? real.get(p.pid) ?? 0 : p.rssMB
+      const snap: SwapSnapshot = {
+        at: this.d.now(), res, limitMB,
+        memoryKind: real.size ? "real" : "rss",
+        topMemory: procs.map((p) => ({ name: procName(p.command), pid: p.pid, mb: memOf(p) })).sort((a, b) => b.mb - a.mb).slice(0, 8),
+        topCpu: [...procs].sort((a, b) => b.cpuPct - a.cpuPct).slice(0, 5).map((p) => ({ name: procName(p.command), pid: p.pid, pct: p.cpuPct })),
+        diskIoMB: parseIostatMB(ioOut ?? ""),
+        ane: procs.find((p) => procName(p.command) === ANE_COMPILER) ?? null,
+      }
+      this.d.log(snapshotLine(snap, this.lastSnapshot))
+      this.lastSnapshot = snap
+    } catch (e) {
+      this.d.log(`[self-care] swap snapshot failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      this.snapping = false
     }
   }
 
@@ -474,7 +577,8 @@ export class SelfCare {
 
 export interface SelfCareLoop { stop(): void; instance: SelfCare }
 
-/** Start the 5-minute loop. The first tick runs a minute after boot. */
+/** Start the 5-minute loop and the one-minute swap check. The first of each
+ *  runs a minute after boot. */
 export function startSelfCare(settings: () => SelfCareSettings, paths: SelfCarePaths, deps: SelfCareDeps): SelfCareLoop {
   const sc = new SelfCare(settings, paths, deps)
   let timer: NodeJS.Timeout | undefined
@@ -486,7 +590,9 @@ export function startSelfCare(settings: () => SelfCareSettings, paths: SelfCareP
     timer.unref?.()
   }
   schedule(60_000)
-  return { stop() { if (timer) clearTimeout(timer) }, instance: sc }
+  const snapTimer = setInterval(() => { void sc.snapshot() }, SNAPSHOT_EVERY_MS)
+  snapTimer.unref?.()
+  return { stop() { if (timer) clearTimeout(timer); clearInterval(snapTimer) }, instance: sc }
 }
 
 export function defaultPaths(cwd: string, liveRelease: string): SelfCarePaths {
