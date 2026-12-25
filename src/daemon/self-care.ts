@@ -32,7 +32,7 @@ import { existsSync } from "fs"
 import { open, readdir, readFile, rename, rm, stat, truncate, writeFile } from "fs/promises"
 import { homedir, platform, tmpdir } from "os"
 import { basename, dirname, join } from "path"
-import type { ResourceSample } from "@/native/resources"
+import { readDiskIoMB, readMemByPid, type ResourceSample } from "@/native/resources"
 import { choosePrune, inUseText, listReleaseFolders, textNamesDir } from "@/daemon/upgrade-prune"
 import { collectOld, runArchive, type ArchiveSettings } from "@/daemon/self-care-archive"
 
@@ -162,24 +162,6 @@ export function parentless(procs: ReadonlyArray<Proc>): Proc[] {
 const ANE_COMPILER = "ANECompilerService"
 export const SNAPSHOT_EVERY_MS = 60_000
 
-/** pid → MB from macOS `top -l 1 -stats pid,mem`: memory with its compressed
- *  and swapped part, which the RSS of `ps` leaves out. */
-export function parseTopMem(out: string): Map<number, number> {
-  const toMB: Record<string, number> = { B: 1 / MB, K: 1 / 1024, M: 1, G: 1024 }
-  const mem = new Map<number, number>()
-  for (const line of out.split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+([\d.]+)([BKMG])[+-]?$/)
-    if (m) mem.set(Number(m[1]), Math.round(Number(m[2]) * toMB[m[3]]))
-  }
-  return mem
-}
-
-/** MB read and written on the first disk since boot, from macOS `iostat -Id`. */
-export function parseIostatMB(out: string): number | null {
-  const last = out.trim().split("\n").pop()?.trim().split(/\s+/).map(Number) ?? []
-  return last.length >= 3 && Number.isFinite(last[2]) ? last[2] : null
-}
-
 export interface SwapSnapshot {
   at: number
   res: ResourceSample
@@ -227,9 +209,10 @@ export interface SelfCareDeps {
   sample: () => Promise<ResourceSample>
   /** The admission gate's swap limit for this reading, MB. */
   swapLimitMB: (r: ResourceSample) => number
-  /** macOS `top` and `iostat` output; null elsewhere or when unreadable. */
-  topMem: () => Promise<string | null>
-  iostat: () => Promise<string | null>
+  /** Memory per pid with its swapped part; empty where the OS has no such reading. */
+  memByPid: () => Promise<Map<number, number>>
+  /** MB read and written since boot; null when unreadable. */
+  diskIoMB: () => Promise<number | null>
   ps: () => Promise<string>
   /** Whether this process carries AGENTX_AGENT_ID (started by an AgentX daemon). */
   isAgentx: (pid: number) => Promise<boolean>
@@ -280,12 +263,11 @@ async function isAgentxProc(pid: number): Promise<boolean> {
 }
 
 export function realDeps(o: { sample: () => Promise<ResourceSample>; swapLimitMB: (r: ResourceSample) => number; takeWorstStallMs: () => number; log: (s: string) => void }): SelfCareDeps {
-  const mac = platform() === "darwin"
   return {
     sample: o.sample,
     swapLimitMB: o.swapLimitMB,
-    topMem: async () => mac ? runCmd("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], 20_000) : null,
-    iostat: async () => mac ? runCmd("/usr/sbin/iostat", ["-Id"], 5000) : null,
+    memByPid: readMemByPid,
+    diskIoMB: readDiskIoMB,
     takeWorstStallMs: o.takeWorstStallMs,
     log: o.log,
     ps: async () => (await runCmd("ps", ["-axww", "-o", "pid=,ppid=,rss=,pcpu=,time=,etime=,command="], 10_000)) ?? "",
@@ -355,16 +337,15 @@ export class SelfCare {
       const res = await this.d.sample()
       const limitMB = this.d.swapLimitMB(res)
       if (res.swapTotalMB <= 0 || res.swapUsedMB <= limitMB) { this.lastSnapshot = null; return }
-      const [psOut, topOut, ioOut] = await Promise.all([this.d.ps(), this.d.topMem(), this.d.iostat()])
+      const [psOut, real, diskIoMB] = await Promise.all([this.d.ps(), this.d.memByPid(), this.d.diskIoMB()])
       const procs = parsePs(psOut)
-      const real = parseTopMem(topOut ?? "")
       const memOf = (p: Proc) => real.size ? real.get(p.pid) ?? 0 : p.rssMB
       const snap: SwapSnapshot = {
         at: this.d.now(), res, limitMB,
         memoryKind: real.size ? "real" : "rss",
         topMemory: procs.map((p) => ({ name: procName(p.command), pid: p.pid, mb: memOf(p) })).sort((a, b) => b.mb - a.mb).slice(0, 8),
         topCpu: [...procs].sort((a, b) => b.cpuPct - a.cpuPct).slice(0, 5).map((p) => ({ name: procName(p.command), pid: p.pid, pct: p.cpuPct })),
-        diskIoMB: parseIostatMB(ioOut ?? ""),
+        diskIoMB,
         ane: procs.find((p) => procName(p.command) === ANE_COMPILER) ?? null,
       }
       this.d.log(snapshotLine(snap, this.lastSnapshot))

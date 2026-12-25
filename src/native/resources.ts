@@ -75,10 +75,39 @@ export function parseMeminfo(out: string): { availableMB: number; swapTotalMB: n
   }
 }
 
-function run(cmd: string, args: string[]): Promise<string> {
+/** pid → MB from macOS `top -l 1 -stats pid,mem`: memory with its compressed
+ *  and swapped part, which the RSS of `ps` leaves out. */
+export function parseTopMem(out: string): Map<number, number> {
+  const toMB: Record<string, number> = { B: 1 / MB, K: 1 / 1024, M: 1, G: 1024 }
+  const mem = new Map<number, number>()
+  for (const line of out.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+([\d.]+)([BKMG])[+-]?$/)
+    if (m) mem.set(Number(m[1]), Math.round(Number(m[2]) * toMB[m[3]]))
+  }
+  return mem
+}
+
+/** MB read and written on the first disk since boot, from macOS `iostat -Id`. */
+export function parseIostatMB(out: string): number | null {
+  const last = out.trim().split("\n").pop()?.trim().split(/\s+/).map(Number) ?? []
+  return last.length >= 3 && Number.isFinite(last[2]) ? last[2] : null
+}
+
+function run(cmd: string, args: string[], timeoutMs = 3000): Promise<string> {
   return new Promise((res) => {
-    execFile(cmd, args, { timeout: 3000 }, (err, stdout) => res(err ? "" : String(stdout)))
+    execFile(cmd, args, { timeout: timeoutMs }, (err, stdout) => res(err ? "" : String(stdout)))
   })
+}
+
+/** Memory per pid, MB, with its compressed and swapped part. Empty off macOS
+ *  or when unreadable. Slow under memory pressure, so it has its own timeout. */
+export async function readMemByPid(): Promise<Map<number, number>> {
+  return parseTopMem(platform() === "darwin" ? await run("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], 20_000) : "")
+}
+
+/** MB read and written on the first disk since boot; null off macOS. */
+export async function readDiskIoMB(): Promise<number | null> {
+  return platform() === "darwin" ? parseIostatMB(await run("/usr/sbin/iostat", ["-Id"])) : null
 }
 
 /** One fresh reading of the node. Never throws: a part it cannot read
