@@ -41,6 +41,9 @@ export interface UICandidate {
    *  control is never pressed, or pointed at, unless the request asks to
    *  close something (`closeBlocked`). */
   closes?: true
+  /** Named by the on-device icon model (#3806), not by the app: how sure it
+   *  is, 0 to 1. A guess, so it is never pressed without the checks for one. */
+  guessed?: number
 }
 
 /** Something already attempted on this screen, and what came of it. */

@@ -37,6 +37,9 @@ done
 lipo -create "${SLICES[@]}" -output "$BIN/agentx-mac-helper"
 rm -rf build/slices
 
+# The network that names icons (#3806); see icon-model/README.md.
+cp Resources/icons.bin "$APP/Contents/Resources/icons.bin"
+
 case "$ICON" in
   *.icns) cp "$ICON" "$APP/Contents/Resources/AppIcon.icns" ;;
   *)

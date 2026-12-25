@@ -107,6 +107,9 @@ case "hittest":
     guard let hd = try? JSONEncoder().encode(hit) else { fail("failed to encode hit") }
     FileHandle.standardOutput.write(hd)
 
+case "icons":
+    answer { try Icons.look($0) }
+
 case "ocr":
     // Reads the focused window unless a rect is given. Coordinates come
     // back in the SAME convention as `read`, so a caller can point at an
@@ -492,5 +495,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, type, key, window, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, type, key, window, scroll, drag, ocr, icons, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }

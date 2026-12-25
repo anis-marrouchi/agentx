@@ -89,7 +89,8 @@
 //
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
-import { asksToClose, closeBlocked } from "@/computer-use/candidates"
+import { asksToClose, closeBlocked, guessedCandidate } from "@/computer-use/candidates"
+import { chooseIcon, iconsFor, iconsMeant, ICON_WORDS, type IconGuess, type IconLook } from "@/computer-use/icons"
 import { diffBoard, parseBoard } from "@/computer-use/board"
 import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, STOPPED, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
@@ -121,6 +122,8 @@ export interface ComputerItem {
   /** Accessibility: what the control holds, to check typing into it
    *  landed (#3612). Kept off the look's items: it can be long or private. */
   value?: string
+  /** Named by the icon model, not by the app (#3806): how sure, 0 to 1. */
+  guessed?: number
 }
 export interface ComputerScreen {
   app: string; window: string | null; items: ComputerItem[]; ocr: boolean
@@ -138,6 +141,9 @@ export interface ComputerDeps {
   /** The front window; with `ocr`, text read off it is added even when
    *  the accessibility tree is rich. */
   read(opts: { ocr: boolean; request?: string }): Promise<ComputerScreen>
+  /** The front window's icons, named by a small model on this computer
+   *  (#3806), never of an app in `refuse`. Unset: not here. */
+  icons?(refuse: string[]): Promise<IconLook>
   scroll(text: string, rect: Rect | null): Promise<string | null>
   open(target: string): Promise<{ opened: string | null; error: string | null }>
   press(step: Extract<Parameters<TeachDeps["act"]>[0], { action: "click" | "type" | "key" | "keys" | "hover" | "hold" }>): Promise<ActResult>
@@ -475,7 +481,7 @@ async function computer(
     const dialog = await openDialog(deps, excluded)
     const r = refuse(`${what}, but nothing in the window changed, so it is not done. ${dialog ? inTheWay(dialog)
       : "Something may be in the way, like a dialog, or it missed: look before going on."} When nothing is meant to change, pass expectNoChange: true.`)
-    return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
+    return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change", ...(source ? { source } : {}) } }
   }
   // An edit the field does not show is not done (#3612 case 5). What the
   // field reads goes to the agent only, never to the log.
@@ -492,7 +498,7 @@ async function computer(
   }
   // Where the target was found: a control in the accessibility tree, or
   // text read off the window (#3625).
-  let source: "tree" | "ocr" | null = null
+  let source: "tree" | "ocr" | "icon" | null = null
   const done = (out: Record<string, unknown>, timings: Record<string, number>): Reply => {
     if (state && state.front && (action === "click" || action === "type" || action === "key" || action === "zoom" || action === "select" || action === "menu")) {
       state.last = { app: state.front, what: `${action}${target ? ` "${target.slice(0, 60)}"` : ""}${action === "key" ? ` ${String(body.keys ?? "")}` : ""}${action === "type" ? ` "${text.slice(0, 40)}"` : ""}` }
@@ -1185,7 +1191,13 @@ async function computer(
     const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, value: _v, ...i }) => i)
     // With target: every place its words are written, each its own rect.
     const matches = target ? matchesOf(target, screen.items) : null
-    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}) }, { ...waited, readMs })
+    // Neither the app nor its words name it: the icons that may be it (#3806).
+    const t1 = now()
+    const seen = matches && !matches.length && screen.ocr ? await lookAtIcons(deps, target, excluded) : null
+    if (seen && isExcludedApp(seen.app, excluded)) return off(seen.app)
+    const guesses = seen?.app === screen.app ? iconsFor(target, seen.icons).slice(0, MAX_GUESSES).map(asGuess) : []
+    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}), ...(guesses.length ? { guesses } : {}) },
+      { ...waited, readMs, ...(seen ? { iconMs: now() - t1 } : {}) })
   }
   if (!target) return refuse("target: the words on the control or text to find", 400)
   let found = pick(target, screen.items)
@@ -1235,14 +1247,54 @@ async function computer(
       found = chosen.found
     } else if (chosen && coversMost(target, chosen.found)) found = chosen.found
   }
+  // A button that is only a picture (#3806): the last thing tried, so a
+  // named control is never slower for it.
+  let iconMs = 0
+  let under: Hit | null = null
+  if (!found && (action === "point" || action === "click" || action === "hover" || action === "hold")) {
+    const t1 = now()
+    const seen = await lookAtIcons(deps, target, excluded)
+    if (seen && isExcludedApp(seen.app, excluded)) return off(seen.app)
+    if (seen?.error) deps.log(`[computer] ${agentId} icons not read: ${seen.error}`)
+    if (seen && seen.app === screen.app) {
+      const chosen = chooseIcon(target, seen.icons, given)
+      if ("ask" in chosen) {
+        if (chosen.ask.length) {
+          const list = chosen.ask.slice(0, 5).map((g) => `"${g.name}" (${Math.round(g.confidence * 100)}% sure) at ${JSON.stringify(g.rect)}`).join("; ")
+          return refuse(`Nothing in ${screen.app} is named "${target}". Going by the pictures, it may be: ${list}. These are guesses, so nothing was pressed: ` +
+            `ask the person one short question, which one they mean, or point at one by its rect. Then call again with the same target and rect: the one they chose.`)
+        }
+      } else {
+        const g = chosen.found
+        if (action === "click" || action === "hold") {
+          // What the app itself says is there: the guess must be in this
+          // app, and not on a word. Without an answer, nothing is pressed.
+          under = await deps.text?.under(middleOf(g.rect)) ?? null
+          if (under && isExcludedApp(under.app, excluded)) return off(under.app)
+          const why = !under ? "what is under it could not be checked"
+            : under.app !== screen.app ? `${under.app || "another app"} is on top of it`
+            : under.role === "AXStaticText" && /\p{L}{2}/u.test(under.label) ? "there is text at that place" : null
+          if (why) return refuse(`The picture of a "${g.name}" icon at ${JSON.stringify(g.rect)} in ${screen.app} may be "${target}", but ${why}, so nothing was pressed. Look first.`)
+        }
+        found = { ...guessedCandidate(g, -1), rect: g.rect } as ComputerItem
+      }
+    }
+    iconMs = now() - t1
+  }
   if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   // Text read off the window often carries an icon read as a letter ("E
   // Files changed"): aim at the words asked for, not the whole line.
   const rect = tight(target, found as ComputerItem & { rect: Rect })
   const name = nameOf(found)
-  source = found.role === "OCRText" ? "ocr" : "tree"
+  const guess = found.guessed === undefined ? {} : { guessed: found.guessed }
+  source = found.guessed !== undefined ? "icon" : found.role === "OCRText" ? "ocr" : "tree"
+  // A guess is checked by every word for that icon, and by the name of the
+  // control under it: a picture must not hide a Send or a Close.
+  const commits = (f: ComputerItem) => riskyClick(f.label, f.role) ??
+    (f.guessed !== undefined ? riskyClick(ICON_WORDS[f.label] ?? "") ?? (under && !PAGE_ROLES.has(under.role) ? riskyClick(under.label, under.role) : null) : null)
+  if (under && !PAGE_ROLES.has(under.role) && CLOSE_NAME.test(under.label)) found = { ...found, closes: true }
   // findMs: from the first read to the target in hand, OCR included.
-  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}), findMs: now() - tRead }
+  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}), ...(iconMs ? { iconMs } : {}), findMs: now() - tRead }
 
   if (action === "point") {
     const t2 = now()
@@ -1250,7 +1302,7 @@ async function computer(
     p.moveTo(rect, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || name)
     const spoken = !!text && deps.speak?.(agentId, text) === true
-    return done({ pointed: { label: name, rect, at: center(rect) }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...timings, overlayMs: now() - t2 })
+    return done({ pointed: { label: name, rect, at: center(rect), ...guess }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...timings, overlayMs: now() - t2 })
   }
   if (action === "scroll") {
     if (until) return scrollUntil(deps, { ...scrollCtx, until, step: text || "down", over: rect })
@@ -1269,13 +1321,13 @@ async function computer(
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ hovered: { label: name, rect } }, { ...timings, actMs: now() - t2 })
+    return done({ hovered: { label: name, rect, ...guess } }, { ...timings, actMs: now() - t2 })
   }
 
   if (action === "hold") {
     if (!hold || "error" in hold) return refuse("seconds: how long to hold", 400)
     if (closeBlocked(found, `${target} ${text}`)) return refuse(`"${found.label}" closes a window, tab or app; only when the person asked to close it.`)
-    if (riskyClick(found.label, found.role) && !confirmed) {
+    if (commits(found) && !confirmed) {
       return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)
     }
     deps.pointer(agentId).moveTo(rect, { highlight: true })
@@ -1286,7 +1338,7 @@ async function computer(
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ held: { label: name, rect, seconds: hold.seconds } }, { ...timings, actMs: now() - t3 })
+    return done({ held: { label: name, rect, seconds: hold.seconds, ...guess } }, { ...timings, actMs: now() - t3 })
   }
 
   // click or type
@@ -1302,7 +1354,7 @@ async function computer(
   if (action === "type" && found.role === "AXButton" && riskyClick(found.label, found.role)) {
     return refuse(`"${found.label}" is a button that commits something, not a field to type into. Name the field; pressing the button is a click, with its own yes.`)
   }
-  if (action === "click" && riskyClick(found.label, found.role) && !confirmed) {
+  if (action === "click" && commits(found) && !confirmed) {
     return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)
   }
   if (stopped()) return refuse(STOPPED)
@@ -1312,14 +1364,15 @@ async function computer(
   const t3 = now()
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
-  const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  let r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text, draft: confirmed } : {}) })
+  // A guess is checked by what the app says is there, its name or its role.
+  const label = under ? under.label : found.role === "OCRText" ? wordsOf(found.label, target) : found.label
+  let r = await deps.press({ action, rect, label, role: under?.role ?? found.role, ...how, ...(action === "type" ? { text, draft: confirmed } : {}) })
   let pressedAt = rect
   // The helper refused before pressing anything (#3612 case 8): try the
   // words on the window once, unless they are where it was just refused.
   // A press that happened is never repeated, nor one with a dialog open.
   if (action === "click" && r.error && NOT_PRESSED.test(r.error)) {
-    const words = found.role === "OCRText" ? null : await wordsAt(deps, target, rect, given, excluded)
+    const words = found.role === "OCRText" || under ? null : await wordsAt(deps, target, rect, given, excluded)
     if (stopped()) { drop(); changed(); return refuse(STOPPED) }
     const dialog = words ? words.dialog : await openDialog(deps, excluded)
     const at = words?.at
@@ -1356,8 +1409,22 @@ async function computer(
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
   const none = await noEffect(r.changed, `Clicked "${name}"`)
   if (none) return none
-  return done({ clicked: { label: name, rect: pressedAt }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { ...timings, actMs: now() - t3 })
+  return done({ clicked: { label: name, rect: pressedAt, ...guess, ...(under && /\p{L}{2}/u.test(under.label) && !PAGE_ROLES.has(under.role) ? { control: under.label.slice(0, 80) } : {}) }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { ...timings, actMs: now() - t3 })
 }
+
+/** Roles that name the page or the window, not the control at a point. */
+const PAGE_ROLES = new Set(["AXWebArea", "AXWindow", "AXApplication"])
+const CLOSE_NAME = /^(close|quit)\b/i
+/** Icons a look offers as guesses, at most. */
+const MAX_GUESSES = 20
+
+/** The icons in front, asked for only when the request can mean one, and
+ *  never of an app whose picture is private. */
+async function lookAtIcons(deps: ComputerDeps, target: string, excluded: string[]): Promise<IconLook | null> {
+  return deps.icons && iconsMeant(target).size ? deps.icons([...new Set([...PRIVATE_SHOT_APPS, ...excluded])]) : null
+}
+
+const asGuess = (g: IconGuess) => ({ label: g.name, confidence: g.confidence, rect: g.rect })
 
 /** The helper's own check refused the click, so nothing was pressed. Any
  *  other error (a timeout) may have come after the press. */
@@ -1972,7 +2039,8 @@ export function describeComputer(data: any, status: number): string {
   if (!data || data.ok !== true) return `Not done (${status}): ${data?.error ?? "no answer from the daemon"}`
   // Where the target was found, so the agent knows a text match from a
   // declared control (#3625).
-  const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"] : []
+  const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"]
+    : data.source === "icon" ? [`a guess from the icon's picture, ${Math.round(100 * ((data.clicked ?? data.pointed ?? data.hovered ?? data.held)?.guessed ?? 0))}% sure: say which icon it was`] : []
   if (data.action === "click" && data.via) via.push(data.via === "accessibility" ? "pressed through Accessibility" : "clicked with the pointer")
   const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
   const ms = parts.length ? ` (${parts.join(", ")})` : ""
@@ -1989,7 +2057,8 @@ export function describeComputer(data: any, status: number): string {
     case "look": {
       const items = (data.items ?? []) as ComputerItem[]
       return [`${data.app}${data.window ? ` — "${data.window}"` : ""}: ${items.length} items${data.ocr ? " (with text read off the window)" : ""}${ms}`,
-        ...items.map((i) => `${i.role} "${(i.shown ?? i.label).slice(0, 80)}"${i.rect ? ` @ ${r(i.rect)}` : ""}${i.closes ? " [closes]" : ""}`)].join("\n")
+        ...items.map((i) => `${i.role} "${(i.shown ?? i.label).slice(0, 80)}"${i.rect ? ` @ ${r(i.rect)}` : ""}${i.closes ? " [closes]" : ""}`),
+        ...((data.guesses ?? []) as Array<{ label: string; confidence: number; rect: Rect }>).map((g) => `Guess from its picture: ${g.label} icon, ${Math.round(g.confidence * 100)}% sure @ ${r(g.rect)}. Ask before pressing it.`)].join("\n")
     }
     case "point": return `Pointing at ${data.pointed?.label ? `"${data.pointed.label}"` : r(data.pointed.rect)}${ms}.`
     case "scroll": return data.found

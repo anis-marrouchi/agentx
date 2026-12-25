@@ -140,6 +140,16 @@ export function namesRequest(request: string, candidates: Array<{ label: string;
   return words.length > 0 && candidates.some((c) => overlap(`${c.label} ${c.shown ?? ""}`, words) === words.length)
 }
 
+/** An icon named by its picture (#3806), as something to choose. Marked as
+ *  a guess, with how sure it is. An x may close anything, so it always counts
+ *  as one that closes. */
+export function guessedCandidate(g: { name: string; confidence: number }, id: number): UICandidate & { guessed: number } {
+  return {
+    id, role: "AXImage", label: g.name, shown: `${g.name} icon (guessed from its picture, ${Math.round(g.confidence * 100)}% sure)`,
+    value: null, enabled: true, guessed: g.confidence, ...(g.name === "close" ? { closes: true as const } : {}),
+  }
+}
+
 export interface CandidateOptions {
   /** What the person asked for. Lets labels that share its words survive
    *  the cap on a long page. */

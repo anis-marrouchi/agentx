@@ -306,7 +306,8 @@ export async function openOnScreen(raw: string, platform = process.platform): Pr
 
 const STOP = new Set(["the", "a", "an", "to", "on", "in", "of", "for", "me", "my", "it", "this", "that", "button", "link", "field", "click", "press", "point", "show", "highlight", "where", "is", "find", "at", "please"])
 
-const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w))
+/** A request's own words, without "the", "button", "click" and the like. */
+export const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w))
 
 /**
  * The control a request names, by its words, when no decision seat is

@@ -536,5 +536,36 @@ do {
     }
 }
 
+// The icon network (#3806): the same answers as the one that was trained.
+do {
+    let net = (try? Data(contentsOf: URL(fileURLWithPath: "Resources/icons.bin"))).flatMap { IconNet(data: $0) }
+    check(net != nil, "the network loads")
+    check(IconNet(data: Data([1, 2, 3])) == nil, "a broken file is no network")
+    let raw = [UInt8]((try? Data(contentsOf: URL(fileURLWithPath: "Tests/Capture/icon-sample.bin"))) ?? Data())
+    let sample = raw.withUnsafeBytes { p in (0..<(raw.count / 4)).map { p.loadUnaligned(fromByteOffset: $0 * 4, as: Float.self) } }
+    if let net {
+        let inputs = IconNet.side * IconNet.side, each = inputs + net.names.count
+        check(!sample.isEmpty && sample.count % each == 0, "the sample fits the network")
+        for i in 0..<(sample.count / each) {
+            let got = net.scores(Array(sample[(i * each)..<(i * each + inputs)]))
+            let want = Array(sample[(i * each + inputs)..<((i + 1) * each)])
+            check(zip(got, want).allSatisfy { abs($0 - $1) < 0.01 }, "picture \(i) gets the trained answer")
+        }
+        // A drawn window: a menu's three lines, and a lone line.
+        let ctx = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 1600, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1))
+        for y in [90, 102, 114] { ctx.fill(CGRect(x: 60, y: y, width: 36, height: 4)) }
+        ctx.fill(CGRect(x: 250, y: 100, width: 60, height: 4))
+        let found = IconFinder(ctx.makeImage()!, scale: 2)!.named(by: net)
+        check(found.count == 1 && found.first?.name == "menu" && found.first!.confidence > 0.8, "three lines are one menu, a line is none: \(found)")
+        check(found.first.map { $0.box.contains(CGPoint(x: 39, y: 48)) } == true, "in points, from the top left")
+    }
+    func at(_ c: Double, _ r: CGRect) -> IconFinder.Found { .init(name: "n", confidence: c, box: r) }
+    let whole = at(0.9, CGRect(x: 0, y: 0, width: 20, height: 20)), part = at(0.6, CGRect(x: 5, y: 5, width: 8, height: 8)), far = at(0.5, CGRect(x: 90, y: 0, width: 9, height: 9))
+    check(IconFinder.apart([part, far, whole]) == [whole, far], "one answer per place, the surest")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

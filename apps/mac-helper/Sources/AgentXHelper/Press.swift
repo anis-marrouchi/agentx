@@ -363,12 +363,13 @@ enum Press {
             case "window": return try Window.run(argv)
             case "read": return try read(argv)
             case "press": return try press(argv, resident: true)
+            case "icons": return try Icons.look(argv)
             case "scroll": return try scroll(argv, resident: true)
             case "glide": return try glide(argv)
             case "front": return try front(argv)
             case "held": return try HeldInput.act(argv, asOf: asOf)
             case "ping": return ["ok": true]
-            default: throw Refusal(message: "serve answers key, click, press, point, window, read, scroll, glide, front and held; run \"\(argv.list.first ?? "")\" on its own")
+            default: throw Refusal(message: "serve answers key, click, press, point, window, read, icons, scroll, glide, front and held; run \"\(argv.list.first ?? "")\" on its own")
             }
         } catch {
             // Something went wrong while input is held (#3718): let go. Not

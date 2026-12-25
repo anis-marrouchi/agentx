@@ -508,7 +508,7 @@ opened.
   target was there.
 - **Found by** says what named the target: `tree` is the app's own list of
   its controls, `text` is words read from a picture of the screen, `pixels`
-  is the picture itself. No release uses pixels yet, so that column is 0.
+  is the picture itself: a button with no name, found by the icon model.
 - Time has four parts: **reading** the screen, **finding** the target,
   **acting** (until the app has the press) and **checking** what changed.
   Finder and System Settings cannot say when they got the press, so acting

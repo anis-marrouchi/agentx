@@ -1195,7 +1195,7 @@ describe("something in the way (#3612 case 7)", () => {
   it("with no dialog, or a window that cannot be read, it still says nothing changed", async () => {
     let n = 0
     const s = setup({ allow: true, read: async () => { if (n++) throw new Error("no window"); return TREE }, press: async () => ({ error: null, changed: false }) })
-    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ effect: "no change", error: expect.stringContaining("Something may be in the way") })
+    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ effect: "no change", source: "tree", error: expect.stringContaining("Something may be in the way") })
   })
 })
 
@@ -1255,5 +1255,87 @@ describe("a refused click (#3612 case 8)", () => {
     const s = refusing(words("People", 100, 300), { second: "refusing to click: nothing there" })
     expect((await s.click()).body).toMatchObject({ error: expect.stringMatching(/Banner.*nothing there/) })
     expect(s.at).toHaveLength(2)
+  })
+})
+
+describe("an icon with no name (#3806)", () => {
+  const STAR = { name: "star", confidence: 0.93, rect: { x: 300, y: 50, width: 20, height: 20 } }
+  const setupIcons = (icons: Array<typeof STAR>, over: { hit?: Record<string, unknown> | null; excluded?: string[]; app?: string } = {}) => {
+    const asked: string[][] = []
+    const steps: any[] = []
+    const s = setup({
+      allow: true,
+      excludedApps: () => over.excluded ?? ["Vault"],
+      icons: async (refuse) => { asked.push(refuse); return { app: over.app ?? "Safari", icons, error: null } },
+      text: { under: async () => over.hit === null ? null : { role: "AXGroup", label: "", app: "Safari", ancestors: [], ...over.hit } } as any,
+      press: async (step) => { steps.push(step); return { error: null } },
+    })
+    return { ...s, asked, steps }
+  }
+
+  it("is found by its picture, marked as a guess, and pressed at its place", async () => {
+    const s = setupIcons([STAR])
+    const r = await s.call({ action: "click", target: "the star" })
+    expect(r.body).toMatchObject({ ok: true, source: "icon", clicked: { label: "star", guessed: 0.93, rect: STAR.rect } })
+    // The helper checks what the app says is there, not the guessed name.
+    expect(s.steps).toEqual([expect.objectContaining({ rect: STAR.rect, label: "", role: "AXGroup" })])
+    expect(describeComputer(r.body, 200)).toContain("a guess from the icon's picture, 93% sure")
+  })
+
+  it("is never looked for when the control has a name, or the words mean no icon", async () => {
+    const s = setupIcons([STAR])
+    await s.call({ action: "click", target: "People" })
+    await s.call({ action: "click", target: "Pinned repositories" })
+    await s.call({ action: "click", target: "Archive all" })
+    expect(s.asked).toEqual([])
+  })
+
+  it("asks instead of pressing when unsure or when two look alike", async () => {
+    const other = { ...STAR, confidence: 0.6, rect: { x: 500, y: 50, width: 20, height: 20 } }
+    for (const icons of [[other], [STAR, other]]) {
+      const s = setupIcons(icons)
+      const r = await s.call({ action: "click", target: "the star" })
+      expect(r.status).not.toBe(200)
+      expect((r.body as any).error).toMatch(/guesses, so nothing was pressed: ask the person/)
+      expect(s.steps).toEqual([])
+    }
+    // The person chose one: that one, though it is the less sure.
+    const s = setupIcons([STAR, other])
+    expect((await s.call({ action: "click", target: "the star", rect: other.rect })).body).toMatchObject({ ok: true, clicked: { rect: other.rect } })
+  })
+
+  it("presses nothing it cannot check, that is covered, or that is text", async () => {
+    for (const hit of [null, { app: "Notes" }, { role: "AXStaticText", label: "Total" }]) {
+      const s = setupIcons([STAR], { hit })
+      expect((await s.call({ action: "click", target: "the star" })).status).not.toBe(200)
+      expect(s.steps).toEqual([])
+    }
+  })
+
+  it("needs the same yes as a named control that sends, deletes or closes", async () => {
+    const is = (name: string) => [{ ...STAR, name }]
+    for (const [target, icons, hit] of [
+      ["the paper plane", is("send"), {}], ["the trash can", is("trash"), {}], ["the star", is("star"), { role: "AXButton", label: "Send" }],
+      ["the x", is("close"), {}], ["the star", is("star"), { role: "AXButton", label: "Close tab" }],
+    ] as const) {
+      const s = setupIcons(icons as any, { hit })
+      expect((await s.call({ action: "click", target })).status, target).not.toBe(200)
+      expect(s.steps, target).toEqual([])
+    }
+  })
+
+  it("never reads a private app, and stops if one came to the front", async () => {
+    const s = setupIcons([STAR], { app: "Vault" })
+    const r = await s.call({ action: "click", target: "the star" })
+    expect(s.asked[0]).toEqual(["Notes", "Messages", "Mail", "Vault"])
+    expect(r.status).not.toBe(200)
+    expect(s.steps).toEqual([])
+  })
+
+  it("a look lists what it may be, as a guess", async () => {
+    const s = setupIcons([STAR])
+    const r = await s.call({ action: "look", target: "the star", ocr: true })
+    expect(r.body).toMatchObject({ matches: [], guesses: [{ label: "star", confidence: 0.93, rect: STAR.rect }] })
+    expect(describeComputer(r.body, 200)).toContain("Guess from its picture: star icon, 93% sure")
   })
 })

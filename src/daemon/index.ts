@@ -375,6 +375,7 @@ import { cdpPage } from "@/computer-use/page-dom"
 import { CAPTION_SIZE, PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
+import { macIcons } from "@/computer-use/icons"
 import { onHelperLetGo } from "@/computer-use/resident"
 import { heldInput } from "@/daemon/held-input"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macFrontWindow, macGrid, macKeyStep, macLaunch, macMouse, macPath, macPlaceWindow, macReleaseHeld, macSteer, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
@@ -2100,6 +2101,7 @@ export class AgentXDaemon {
         talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
       }),
       read: readFront,
+      icons: process.platform === "darwin" ? macIcons : undefined,
       // Over the front window when no target is named, and checked (#3410).
       scroll: (text, rect) => scrollChecked(text, rect, {
         act: (t, r) => actWith(undefined, true)({ action: "scroll", text: t, rect: r }).then((x) => x.error),

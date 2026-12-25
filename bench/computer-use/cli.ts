@@ -13,6 +13,7 @@ import { promisify } from "util"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { screenSettings } from "@/computer-use/capture-settings"
+import { macIcons } from "@/computer-use/icons"
 import { macMenu } from "@/computer-use/menu"
 import { residentCall } from "@/computer-use/resident"
 import { HELPER } from "@/computer-use/screen"
@@ -43,6 +44,7 @@ const deps: ComputerDeps = {
   floorHeldByOther: () => null,
   pointer: () => NO_POINTER,
   read: async (o) => { const r = await readFront(o); seen.read ??= Date.now(); return r },
+  icons: (refuse) => macIcons(refuse),
   press: (step) => { seen.press ??= Date.now(); seen.role = "role" in step ? step.role ?? null : null; return act(step) },
   scroll: (text, rect) => scrollChecked(text, rect, { act: (t, r) => act({ action: "scroll", text: t, rect: r }).then((x) => x.error), settings }),
   open: (target) => openOnScreen(target),
@@ -94,7 +96,7 @@ async function one(s: Session, cmd: Command): Promise<Result> {
   const after = await s.state()
   return {
     id: cmd.id, app: cmd.app, kind: cmd.kind, target: cmd.target, outcome: judge(cmd, before, after, reply),
-    source: seen.press === null ? null : seen.role === "OCRText" ? "text" : "tree",
+    source: seen.press === null ? null : (reply as { source?: string }).source === "icon" ? "pixels" : seen.role === "OCRText" ? "text" : "tree",
     totalMs: end - start, ...split(marks), after, said: reply.error ?? `pressed, effect: ${reply.effect ?? "?"}`,
   }
 }
