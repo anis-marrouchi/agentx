@@ -194,6 +194,8 @@ export class LiveTeach {
   private seen: { dialog: string | null; over: string | null } | null = null
   /** Steps in a row the listener left undone. */
   private idleSteps = 0
+  /** The last step of a hands-free task only showed something (#3841). */
+  private showed = false
   /** A step is waiting on the listener, and whether they pressed Skip. */
   private waiting = false
   private skipped = false
@@ -540,7 +542,10 @@ export class LiveTeach {
    *  come; otherwise the one step, once the reply has ended. */
   private async *plans(screen: ScreenView, several: boolean, signal: AbortSignal, stream: { finished: boolean }): AsyncGenerator<Plan> {
     const said = this.doorQueue.splice(0)
-    if (said.length) this.history.push(`${this.listener} said: "${said.join(" / ")}" — answer that first.`)
+    if (said.length) {
+      this.history.push(`${this.listener} said: "${said.join(" / ")}" — answer that first.`)
+      this.showed = false
+    }
     const modeLine = {
       teach: `You lead: say the next step, show where, and ${this.listener} does it.`,
       watch: `${this.listener} is driving. Coach briefly: where things are and what to try next. Prefer wait_for_user.`,
@@ -549,7 +554,8 @@ export class LiveTeach {
           (this.opts.captions ? "" : "Keep SAY under twelve words: the voice must keep up with the clicks. ") +
           "Typing clicks its field first, so never click a field before typing into it. " +
           "When several steps already follow for sure from what is on screen now (filling several fields, typing then pressing return), give up to five, in order, each as its own TARGET, ACTION, TEXT and SAY lines. End the list before a step that depends on what an earlier one shows; never put done or wait_for_user after another step. " +
-          "In a game, or whenever the next move depends on the last, give one step only. 'So far' says what each step changed: read it first, and never call a step done that changed nothing. Go on until the goal is reached."
+          "In a game, or whenever the next move depends on the last, give one step only. 'So far' says what each step changed: read it first, and never call a step done that changed nothing. Go on until the goal is reached. " +
+          "When the goal only asks what the screen says or shows, put the answer in SAY with ACTION done, never point or wait_for_user."
         : `You may not click or type here; show where and let ${this.listener} do it.`,
     }[this.opts.mode]
     const prompt = [
@@ -717,10 +723,23 @@ export class LiveTeach {
       }
       this.typedIn = null
       this.idleSteps = 0
+      this.showed = false
+      return "next"
+    }
+
+    // Hands-free, pointing leaves the listener nothing to do: plan on at
+    // once, and end when that only shows something again (#3841). A
+    // question still waits, and so does a click held back above.
+    if (this.acts() && (plan.action === "point" || plan.action === "highlight") && !/\?\s*$/.test(plan.say)) {
+      if (this.showed) { this.stop("answered", true); return "stopped" }
+      this.showed = true
+      this.history.push(`Step ${n}: you said "${plan.say}"${label ? ` about "${label}"` : ""}. ` +
+        `${this.listener} has nothing to do for it. If that was all the goal asked, ACTION is done with SAY left empty; else do the next step yourself.`)
       return "next"
     }
 
     // Everything else waits for the listener to act on the step.
+    this.showed = false
     const result = await this.waitForChange()
     // The listener may have moved the cursor: the field typed in is unknown.
     this.typedIn = null
@@ -763,6 +782,7 @@ export class LiveTeach {
       this.noteEffect(n, did, stepEffect(r.changed, posted.changedAt !== null, action === "key" ? plan.text : null), diff)
     }
     this.idleSteps = 0
+    this.showed = false
     return "next"
   }
 
