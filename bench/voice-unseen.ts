@@ -5,7 +5,8 @@
  * matcher: a set that was tuned for is a seen set, and a release is judged on
  * a new one.
  *
- *   right    the short path does what was asked (its `what` equals `accept`)
+ *   right    the short path does what was asked (its `what` equals `accept`,
+ *            and its `text`, how far to scroll, when the case gives one)
  *   wrong    it does something else; a match nobody reviewed counts here
  *   slow     no match: the words wait for an agent turn
  *   false    a sentence that must do nothing caused an action
@@ -16,13 +17,15 @@
  * voice.live.appleModel (#3802), on this Mac's own model.
  * voice-unseen-2.json was written for #3802 and opened once, after its code
  * was committed; it is a seen set now.
+ * voice-unseen-3.json: 100 orders, one for each action the model can pick,
+ * written by an author who had not seen the code or the first two sets.
  */
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { AppleModel } from "../src/voice/apple-model"
 import { instantCommand } from "../src/voice/instant"
 
-interface Case { say: string; lang: string; kind: string; expect: string; accept?: string }
+interface Case { say: string; lang: string; kind: string; expect: string; accept?: string; text?: string }
 /** The apps on every Mac, not the ones on this disk: same result everywhere. */
 const APPS = new Set(["safari", "notes", "mail", "music", "calculator", "calendar", "finder", "terminal", "photos", "messages", "maps", "reminders", "preview", "system settings"])
 type Mark = "right" | "wrong" | "slow" | "false" | "quiet"
@@ -33,7 +36,7 @@ export function mark(c: Case, words = c.say): Mark {
   const got = instantCommand(words, app)
   if (c.kind === "none") return got ? "false" : "quiet"
   if (!got) return "slow"
-  return c.accept !== undefined && "what" in got && got.what === c.accept ? "right" : "wrong"
+  return c.accept !== undefined && "what" in got && got.what === c.accept && (c.text === undefined || ("text" in got && got.text === c.text)) ? "right" : "wrong"
 }
 
 const args = process.argv.slice(2)
