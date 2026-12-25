@@ -17,8 +17,9 @@
  * voice.live.appleModel (#3802), on this Mac's own model.
  * voice-unseen-2.json was written for #3802 and opened once, after its code
  * was committed; it is a seen set now.
- * voice-unseen-3.json: 100 orders, one for each action the model can pick,
- * written by an author who had not seen the code or the first two sets.
+ * voice-unseen-3.json: 100 orders, each for an action the model can pick, by
+ * an author who had not seen the code or the first two sets. Scored once its
+ * wording was committed (78 right with --apple); it is a seen set now.
  */
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
