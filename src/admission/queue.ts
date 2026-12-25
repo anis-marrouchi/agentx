@@ -908,7 +908,8 @@ export class AdmissionQueue {
   private pass(s: AdmissionSettings, sample: ResourceSample): void {
     const now = this.now()
     const cap = effectiveMaxSessions(s, sample.memTotalMB)
-    const reasons = this.gateMemory.apply(gateReasons(sample, s), sample)
+    const raw = gateReasons(sample, s)
+    const reasons = this.gateMemory.apply(raw, sample)
     if (reasons.join() !== this.lastReasons.join()) {
       this.log(reasons.length ? `[admission] gate closed: ${reasons.join("; ")}` : `[admission] gate open`)
       this.lastReasons = reasons
@@ -1005,7 +1006,9 @@ export class AdmissionQueue {
       }
       this.admitEntry(e, waitedMs, passed)
     }
-    this.closeIdleRound(s, heldByResources ? reasons : [], now)
+    // Raw reasons: while the gate only waits for calm readings, memory is
+    // already back, so no session is closed for it (#3846).
+    this.closeIdleRound(s, heldByResources ? raw : [], now)
   }
 
   /** Tells the caller once that its run has waited long (longWait). The
