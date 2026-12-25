@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.490.1](https://github.com/anis-marrouchi/agentx/compare/v0.490.0...v0.490.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **voice:** end a request that only asks for information after its answer ([#3841](https://github.com/anis-marrouchi/agentx/issues/3841)) ([#3842](https://github.com/anis-marrouchi/agentx/issues/3842)) ([327912e](https://github.com/anis-marrouchi/agentx/commit/327912e23b61a3b1627b716c921e87d467de303d))
+
 ## [0.490.0](https://github.com/anis-marrouchi/agentx/compare/v0.489.1...v0.490.0) (2026-12-25)
 
 
