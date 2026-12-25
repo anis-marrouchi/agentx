@@ -59,6 +59,7 @@ import type { RunPriority } from "../agents/plan-priority"
 import type { RunFacts } from "./card"
 import { estimateStarts, RunTimes } from "./estimate"
 import { agentStatuses, type AgentStatus } from "./status"
+import { GateMemory } from "./gate-memory"
 import { reservedOf, roomReasons, type HeavyReserve, type Reserved } from "./heavy"
 
 export type AdmissionPriority = "owner" | "critical" | "normal" | "background"
@@ -555,6 +556,7 @@ export class AdmissionQueue {
   private timer: ReturnType<typeof setTimeout> | null = null
   private closedAt: number | null = null
   private lastReasons: string[] = []
+  private gateMemory = new GateMemory()
   private lastCloseRoundAt: number | null = null
   private saidNothingToClose = false
   private hold: { by: string; since: number; until: number } | null = null
@@ -906,7 +908,8 @@ export class AdmissionQueue {
   private pass(s: AdmissionSettings, sample: ResourceSample): void {
     const now = this.now()
     const cap = effectiveMaxSessions(s, sample.memTotalMB)
-    const reasons = gateReasons(sample, s)
+    const raw = gateReasons(sample, s)
+    const reasons = this.gateMemory.apply(raw, sample)
     if (reasons.join() !== this.lastReasons.join()) {
       this.log(reasons.length ? `[admission] gate closed: ${reasons.join("; ")}` : `[admission] gate open`)
       this.lastReasons = reasons
@@ -1003,7 +1006,9 @@ export class AdmissionQueue {
       }
       this.admitEntry(e, waitedMs, passed)
     }
-    this.closeIdleRound(s, heldByResources ? reasons : [], now)
+    // Raw reasons: while the gate only waits for calm readings, memory is
+    // already back, so no session is closed for it (#3846).
+    this.closeIdleRound(s, heldByResources ? raw : [], now)
   }
 
   /** Tells the caller once that its run has waited long (longWait). The
@@ -1196,7 +1201,9 @@ export class AdmissionQueue {
     const classes: AdmissionSnapshot["caps"]["classes"] = {}
     for (const [name, c] of Object.entries(s.classes)) classes[name] = { max: c.max, running: this.classCount(name) }
     const warmUntil = this.bootAt + s.boot.windowSeconds * 1000
-    const reasons = r ? gateReasons(r, s) : []
+    // Plus the holds the gate keeps past one reading (swap not yet calm, disk falling).
+    const raw = r ? gateReasons(r, s) : []
+    const reasons = r ? [...raw, ...this.lastReasons.filter((x) => !raw.some((y) => y.startsWith(x.slice(0, 5))))] : []
     return {
       enabled: s.enabled,
       mode: s.mode,
