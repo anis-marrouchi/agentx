@@ -31,7 +31,7 @@ To turn it on:
 
 AgentX reads the change by itself, with no restart. Runs that start after this use the light helper. To go back, set it to `false`.
 
-If the helper file is not on this machine, the daemon log shows `node.lightHelper is on, but this install has no light helper` and runs keep the usual helper. This happens when AgentX is built from source. Add the file, then reload the config (`curl -X POST http://127.0.0.1:18800/reload`, or save `agentx.json` again).
+If the helper file is not on this machine, the daemon log shows `node.lightHelper is on, but this install has no light helper` and runs keep the usual helper. This happens when AgentX is built from source: take `bin/mcp-helper` from the npm package of the same version (`npm pack agentix-cli@<version>`) and put it in your AgentX folder. `agentx daemon upgrade` copies the file to the next release folder by itself while the helper's source is the same; when it can't, its `RESULT` line says `light helper NOT carried over`. After you add the file, reload the config (`curl -X POST http://127.0.0.1:18800/reload`, or save `agentx.json` again).
 
 ## providers
 

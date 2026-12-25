@@ -195,6 +195,9 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   const native = ensureNativeModules(o.dir, daemonNode, log)
   if (!native.ok) return finish("refused", `${native.detail}; nothing changed`)
   log(`better-sqlite3 with ${daemonNode}: ${native.detail}`)
+  // Loaded here: it would slow the start of every `daemon` command.
+  const { carryLightHelper } = await import("@/daemon/upgrade-helper")
+  const helperLost = carryLightHelper(oldDir, o.dir, log)
 
   // 1. Drain (#2360): hold new run starts, so the running count can reach 0
   // on a busy node. Queued runs stay queued. An older daemon cannot hold;
@@ -303,7 +306,7 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
     Object.assign(outcome, checks)
     const summary = checksSummary(checks.peerSkew, checks.hub)
     const skipped = checks.checksSkipped ? `peer and Hub checks skipped (${checks.checksSkipped})` : ""
-    const reasons = [failed.length ? `could not reload ${failed.join(", ")}` : "", summary, skipped].filter(Boolean)
+    const reasons = [failed.length ? `could not reload ${failed.join(", ")}` : "", summary, skipped, helperLost ?? ""].filter(Boolean)
     const hubBroken = checks.hub.some((h) => !h.ok)
     // 3c. After a fully ok upgrade the global CLI link follows the live
     // release, then old release folders go (#2495).

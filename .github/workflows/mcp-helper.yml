@@ -3,10 +3,14 @@ name: Light helper
 # Builds apps/mcp-helper for each machine AgentX ships it to, and checks that
 # it gives the same answers as the Node helper (#3811). The release calls this
 # to add the binaries to the npm package.
+#
+# The Mac ones are cross-compiled on Linux: 0.490.1 and 0.491.0 shipped with no
+# helper because no macOS runner was free within 15 minutes. The Mac check
+# needs one, so it runs on pull requests only and never holds a release.
 
 on:
   pull_request:
-    paths: ['apps/mcp-helper/**', 'src/mcp/**', 'src/daemon/mcp-rpc-api.ts', 'test/mcp-light-helper.test.ts', '.github/workflows/mcp-helper.yml']
+    paths: ['apps/mcp-helper/**', 'src/mcp/**', 'src/daemon/mcp-rpc-api.ts', 'test/mcp-light-helper.test.ts', '.github/workflows/mcp-helper.yml', '.github/workflows/release.yml']
   workflow_call:
     inputs:
       ref:
@@ -25,19 +29,25 @@ jobs:
         include:
           - { machine: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, run: true }
           - { machine: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, run: true }
-          - { machine: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin, run: true }
-          - { machine: darwin-x64, os: macos-latest, target: x86_64-apple-darwin, run: false }
+          - { machine: darwin-arm64, os: ubuntu-latest, target: aarch64-apple-darwin, run: false }
+          - { machine: darwin-x64, os: ubuntu-latest, target: x86_64-apple-darwin, run: false }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+      - name: Install the cross-compiler
+        if: ${{ !matrix.run }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install -q cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - name: Build
         working-directory: apps/mcp-helper
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-          cargo +stable build --release --locked --target ${{ matrix.target }}
+          cargo +stable ${{ matrix.run && 'build' || 'zigbuild' }} --release --locked --target ${{ matrix.target }}
           mkdir -p "$RUNNER_TEMP/out/${{ matrix.machine }}"
           cp "target/${{ matrix.target }}/release/agentx-mcp-helper" "$RUNNER_TEMP/out/${{ matrix.machine }}/"
           ls -l "$RUNNER_TEMP/out/${{ matrix.machine }}"
@@ -67,3 +77,31 @@ jobs:
           name: mcp-helper-${{ matrix.machine }}
           path: ${{ runner.temp }}/out
           if-no-files-found: error
+
+  mac-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcp-helper-darwin-arm64
+          path: helper
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Same answers as the Node helper
+        env:
+          AGENTX_LIGHT_HELPER: ${{ github.workspace }}/helper/darwin-arm64/agentx-mcp-helper
+        run: |
+          chmod +x "$AGENTX_LIGHT_HELPER"
+          codesign --verify --verbose "$AGENTX_LIGHT_HELPER"
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          pnpm install --frozen-lockfile
+          pnpm exec vitest run test/mcp-light-helper.test.ts

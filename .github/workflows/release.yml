@@ -64,7 +64,7 @@ jobs:
           fi
 
   # The light tool helper (#3811). Off by default, so a failed build does not
-  # hold the release: that version then runs the Node helper.
+  # hold the release: a machine without its helper runs the Node one.
   mcp-helper:
     needs: version
     if: ${{ always() && (needs.version.outputs.released == 'true' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && !cancelled() }}
@@ -142,23 +142,26 @@ jobs:
         env:
           AGENTX_DOCS_SKIP_UNKERNEL: "1"
       - run: pnpm build
+      # Whatever was built ships: one failed machine must not drop the others.
       - name: Add the light helper
-        if: ${{ needs.mcp-helper.result == 'success' }}
         uses: actions/download-artifact@v4
         with:
           pattern: mcp-helper-*
           path: bin/mcp-helper
           merge-multiple: true
       - name: Check packed files
-        env:
-          AGENTX_CHECK_MCP_HELPER: ${{ needs.mcp-helper.result == 'success' && '1' || '' }}
         run: |
-          if [ -n "$AGENTX_CHECK_MCP_HELPER" ]; then
-            chmod +x bin/mcp-helper/*/agentx-mcp-helper # an artifact loses it
-          else
-            echo "::warning::The light helper was not built; this version runs the Node helper."
-          fi
-          node scripts/check-package.mjs
+          built=""
+          for machine in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            helper=bin/mcp-helper/$machine/agentx-mcp-helper
+            if [ -f "$helper" ]; then
+              chmod +x "$helper" # an artifact loses it
+              built="$built $machine"
+            else
+              echo "::error::No light helper for $machine in this version; it runs the Node helper there."
+            fi
+          done
+          AGENTX_CHECK_MCP_HELPER="$built" node scripts/check-package.mjs
       # A run started by hand for a tag that npm already has (to retry the
       # phone APK, for one) skips only the publish. npm refuses a version it
       # already has, and the failed publish would skip android-apk too.
