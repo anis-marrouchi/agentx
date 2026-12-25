@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.491.0](https://github.com/anis-marrouchi/agentx/compare/v0.490.1...v0.491.0) (2026-12-25)
+
+
+### Features
+
+* **self-care:** process snapshot every minute while swap is over the limit ([#3846](https://github.com/anis-marrouchi/agentx/issues/3846)) ([#3849](https://github.com/anis-marrouchi/agentx/issues/3849)) ([f081bad](https://github.com/anis-marrouchi/agentx/commit/f081bad679dd2388e0bac0ecd6616c84adaf48b0))
+
+
+### Bug Fixes
+
+* **admission:** gate reopens only after calm readings; fast disk fall closes it ([#3846](https://github.com/anis-marrouchi/agentx/issues/3846)) ([#3847](https://github.com/anis-marrouchi/agentx/issues/3847)) ([b2fd508](https://github.com/anis-marrouchi/agentx/commit/b2fd508193ab5a3210cc5a80f316b47cbc30515a))
+* **agents:** apply node.lightHelper and agents' MCP config on reload ([#3843](https://github.com/anis-marrouchi/agentx/issues/3843)) ([#3851](https://github.com/anis-marrouchi/agentx/issues/3851)) ([f9642fd](https://github.com/anis-marrouchi/agentx/commit/f9642fd1ec9196fcb88a61fec6c543233032bd99))
+* **computer-use:** helper OCR one at a time, skipped while gate is closed ([#3846](https://github.com/anis-marrouchi/agentx/issues/3846)) ([#3848](https://github.com/anis-marrouchi/agentx/issues/3848)) ([d88d5fe](https://github.com/anis-marrouchi/agentx/commit/d88d5fe39d9d554b668ed5fcab6c88d9bb949618))
+
 ## [0.490.1](https://github.com/anis-marrouchi/agentx/compare/v0.490.0...v0.490.1) (2026-12-25)
 
 
