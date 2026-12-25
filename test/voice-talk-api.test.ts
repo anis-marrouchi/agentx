@@ -38,6 +38,35 @@ describe("talkSpeaker", () => {
   })
 })
 
+describe("the lesson planner started in advance (#3833)", () => {
+  it("is used while the model and effort stay the same, and closed when either changes", () => {
+    const talk: { model?: string; effort?: "low" | "high" } = { model: "opus" }
+    const made: Array<LineModel & { closed: boolean }> = []
+    const svc = new VoiceTalkService(() => agents, new VoiceIntroTracker(), () => {}, {
+      speech: new SpeechOut(async () => null), stopSpeakers: () => {}, voiceSettings: () => ({ talk }),
+      model: () => { const m = Object.assign(new Model("x"), { closed: false, close() { this.closed = true } }); made.push(m); return m },
+    })
+    const id = "marketing-agent"
+    const take = () => (svc as any).takeModel(svc.presence.lessonSystem(id))
+
+    svc.warmLesson(id)
+    svc.warmLesson(id)
+    expect(made).toHaveLength(1)
+    expect(take()).toBe(made[0])
+
+    svc.warmLesson(id)
+    talk.model = "sonnet"
+    expect(take()).toBe(made[2])
+    expect(made[1].closed).toBe(true)
+
+    svc.warmLesson(id)
+    talk.effort = "high"
+    svc.warmLesson(id)
+    expect(made[3].closed).toBe(true)
+    expect(take()).toBe(made[4])
+  })
+})
+
 describe("VoiceTalkService", () => {
   it("validates, runs one talk at a time, and records introductions", async () => {
     const { svc, intros } = service()

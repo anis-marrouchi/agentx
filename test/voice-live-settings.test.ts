@@ -233,12 +233,36 @@ describe("Settings › Voice pane", () => {
       expect(rowsOf(html).filter((r) => rows.includes(r))).toEqual(rows)
       expect(html).toContain('data-disclosure="talk-more"')
       expect(html).toContain('data-disclosure="talk-answers"')
-      expect(html).toContain("A live talk that is open ends when you change one.")
+      expect(html).toContain("Changing one ends an open live talk, except the talk model and its effort.")
     }
     // A daemon from before #3802 sends none of them.
     expect(rowsOf(render(base)).filter((r) => rows.includes(r))).toEqual([])
     for (const id of rows) expect(rowDef("voice", id).open).toBe(rows.indexOf(id) < 4 ? "talk-more" : "talk-answers")
     for (const [words, row] of [["appleModel", "vo-apple-model"], ["fast hearing", "vo-quick-pause"], ["workEffort", "vo-work-effort"], ["turn pause", "vo-turn-pause"]]) {
+      expect(searchSettings(buildSettingsIndex(), words).some((h) => h.row === row), words).toBe(true)
+    }
+  })
+
+  it("shows the talk model with Captions only, in the fold elsewhere, and says what is wrong with it (#3833)", () => {
+    const list = { models: [{ id: "opus", label: "Opus 9", effort: true }], fallback: { label: "Haiku 4.5", effort: false } }
+    const page = (over: Record<string, unknown>) => {
+      const client = new QueryClient()
+      client.setQueryData(["voice-talk-models"], list)
+      client.setQueryData(["settings", "voice"], { general: { ...base, quickPause: 0, talkModel: "", talkEffort: "", ...over }, providers: providersOf() })
+      return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(VoicePane))))
+    }
+    const fold = 'data-disclosure="talk-more"'
+    const caption = page({ engine: "claude", liveEngine: "caption", talkModel: "opus" })
+    expect(caption.indexOf('data-row="vo-talk-model"')).toBeLessThan(caption.indexOf(fold))
+    expect(caption.indexOf('data-row="vo-talk-effort"')).toBeGreaterThan(caption.indexOf(fold))
+    expect(caption).not.toMatch(/no longer offers|has no effort level/)
+    const classic = page({})
+    expect(classic.indexOf('data-row="vo-talk-model"')).toBeGreaterThan(classic.indexOf(fold))
+    expect(classic).toContain("Haiku 4.5 has no effort level")
+    expect(page({ talkModel: "sonnet" })).toContain("Claude Code no longer offers Sonnet. Haiku 4.5 is used until you pick another.")
+    // A daemon from before #3833 sends neither.
+    expect(render({ ...base, quickPause: 0 })).not.toContain("vo-talk-")
+    for (const [words, row] of [["planner", "vo-talk-model"], ["captions only", "vo-talk-model"], ["talk model effort", "vo-talk-effort"]]) {
       expect(searchSettings(buildSettingsIndex(), words).some((h) => h.row === row), words).toBe(true)
     }
   })

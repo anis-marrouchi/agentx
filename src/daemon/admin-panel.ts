@@ -200,6 +200,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       // which holds the keys.
       "POST /api/admin/voice/provider-key": () => saveProviderKey(String(body?.provider ?? ""), body, voiceKeyDeps()),
       "GET /api/admin/voice/options":   () => proxyDaemonJson(`/voice/providers/options?provider=${encodeURIComponent(queryParam(req, "provider"))}&job=${encodeURIComponent(queryParam(req, "job"))}`),
+      "GET /api/admin/voice/talk-models": () => proxyDaemonJson("/voice/talk-models"),
       "POST /api/admin/voice/test":     () => proxyDaemonPostJson("/voice/live/test", {}),
       "GET /api/admin/voice/usage":     () => proxyDaemonJson("/voice/live/usage"),
     }

@@ -17,7 +17,18 @@ import { spawn, type ChildProcessWithoutNullStreams } from "child_process"
 import { createInterface } from "readline"
 import { stripAnthropicApiKey } from "@/utils/workspace-env"
 
+/** Used when Settings › Voice names no talk model, and when the named one is
+ *  refused. This line is the default. */
 export const TALK_MODEL = "claude-haiku-4-5-20251001"
+export const TALK_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
+export type TalkEffort = (typeof TALK_EFFORTS)[number]
+export const TALK_EFFORT: TalkEffort = "medium"
+
+/** `voice.talk`: the model (opus, sonnet, haiku) and effort a person picked. */
+export interface TalkChoice { model?: string; effort?: TalkEffort }
+
+/** Two equal keys run the same model at the same effort. */
+export const talkKey = (c: TalkChoice = {}): string => `${c.model || TALK_MODEL} ${c.effort ?? TALK_EFFORT}`
 
 export interface TurnUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number | null }
 
@@ -30,10 +41,11 @@ export interface LineModel {
   lastUsage?: TurnUsage
 }
 
-export interface LineModelOpts {
+export interface LineModelOpts extends TalkChoice {
   system: string
-  model?: string
   backend?: "cli" | "api"
+  /** Told which model and effort really run, and when the default steps in. */
+  log?: (msg: string) => void
 }
 
 export function createLineModel(opts: LineModelOpts): LineModel {
@@ -41,35 +53,56 @@ export function createLineModel(opts: LineModelOpts): LineModel {
   return backend === "api" ? new ApiLineModel(opts) : new CliLineModel(opts)
 }
 
+/** `claude -p` over stream-json with tools, MCP, hooks and settings off. */
+export const BARE_CLI_ARGS = [
+  "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+  "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+  "--settings", '{"disableAllHooks":true}', "--setting-sources", "", "--no-session-persistence",
+]
+
+export function talkEnv(): NodeJS.ProcessEnv {
+  const env = stripAnthropicApiKey({ ...process.env })
+  delete env.CLAUDECODE
+  // It wins over --effort, so the effort picked in Settings would not run.
+  delete env.CLAUDE_CODE_EFFORT_LEVEL
+  // No thinking before a spoken line: the CLI's default spent 4 to 14 s
+  // of a lesson step on it (#500). Models from 5 on think by effort instead.
+  env.MAX_THINKING_TOKENS = "0"
+  return env
+}
+
+/** What Claude Code and the API say about a model that is gone or not ours. */
+const REFUSED = /issue with the selected model|not_found_error/i
+
 /** A warm `claude -p` process holding one speaker's side of the talk. */
 export class CliLineModel implements LineModel {
-  private child: ChildProcessWithoutNullStreams
-  private lines: AsyncIterator<string>
+  private child!: ChildProcessWithoutNullStreams
+  private lines!: AsyncIterator<string>
   /** Turns run one at a time: each waits for the previous result line. */
   private queue: Promise<void> = Promise.resolve()
   private dead: string | null = null
   private seq = 0
+  private model = ""
+  private logged = false
   lastUsage?: TurnUsage
 
-  constructor(opts: LineModelOpts, binary = "claude") {
-    const env = stripAnthropicApiKey({ ...process.env })
-    delete env.CLAUDECODE
-    // No thinking before a spoken line: the CLI's default spent 4 to 14 s
-    // of a lesson step on it (#500). The api backend never thinks either.
-    env.MAX_THINKING_TOKENS = "0"
-    this.child = spawn(binary, [
-      "-p", "--model", opts.model ?? TALK_MODEL,
-      "--input-format", "stream-json", "--output-format", "stream-json",
-      "--verbose", "--include-partial-messages",
-      "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-      "--settings", '{"disableAllHooks":true}', "--setting-sources", "",
-      "--no-session-persistence", "--system-prompt", opts.system,
-    ], { env, stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams
-    this.child.on("error", (e) => { this.dead = e.message })
-    this.child.on("exit", (code) => { this.dead ??= `claude exited (${code})` })
-    this.child.stdin.on("error", () => {})
-    this.child.stderr.resume()
-    this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]()
+  constructor(private opts: LineModelOpts, private binary = "claude") {
+    this.start(opts.model || TALK_MODEL)
+  }
+
+  private start(model: string): void {
+    this.model = model
+    this.logged = false
+    const child = spawn(this.binary, [
+      ...BARE_CLI_ARGS, "--include-partial-messages",
+      "--model", model, "--effort", this.opts.effort ?? TALK_EFFORT, "--system-prompt", this.opts.system,
+    ], { env: talkEnv(), stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams
+    child.on("error", (e) => { if (this.child === child) this.dead = e.message })
+    child.on("exit", (code) => { if (this.child === child) this.dead ??= `claude exited (${code})` })
+    child.stdin.on("error", () => {})
+    child.stderr.resume()
+    this.child = child
+    this.lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   }
 
   reply(message: string, signal?: AbortSignal): AsyncIterable<string> {
@@ -83,12 +116,24 @@ export class CliLineModel implements LineModel {
       await prev
       if (this.dead) throw new Error(this.dead)
       if (signal?.aborted) return out.end()
-      this.child.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: message } }) + "\n")
+      const send = () => this.child.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: message } }) + "\n")
+      send()
       const interrupt = () => this.child.stdin.write(JSON.stringify({
         type: "control_request", request_id: `interrupt-${++this.seq}`, request: { subtype: "interrupt" },
       }) + "\n")
       signal?.addEventListener("abort", interrupt, { once: true })
-      try { await this.readTurn(out, signal) } finally { signal?.removeEventListener("abort", interrupt) }
+      try {
+        await this.readTurn(out, signal).catch((e) => {
+          // A refused model says nothing first, so the same turn can run again.
+          if (this.dead || signal?.aborted || this.model === TALK_MODEL || !REFUSED.test(e.message)) throw e
+          this.opts.log?.(`[talk-model] ${this.model} is not available, using ${TALK_MODEL}`)
+          const old = this.child
+          this.start(TALK_MODEL)
+          old.kill()
+          send()
+          return this.readTurn(out, signal)
+        })
+      } finally { signal?.removeEventListener("abort", interrupt) }
     })().catch((e) => out.fail(e))
     this.queue = turn.then(() => {}, () => {})
     return out.read(signal)
@@ -100,6 +145,11 @@ export class CliLineModel implements LineModel {
       if (next.done) throw new Error(this.dead ?? "claude closed its output")
       let ev: any
       try { ev = JSON.parse(next.value) } catch { continue }
+      if (ev.type === "system" && ev.subtype === "init" && !this.logged) {
+        this.logged = true
+        const effort = ev.per_turn_effort_active === false ? "no effort level" : `effort ${this.opts.effort ?? TALK_EFFORT}`
+        this.opts.log?.(`[talk-model] ${ev.model ?? this.model}, ${effort}`)
+      }
       if (ev.type === "result") {
         const u = ev.usage ?? {}
         this.lastUsage = {
@@ -127,24 +177,52 @@ export class CliLineModel implements LineModel {
 export class ApiLineModel implements LineModel {
   private history: Array<{ role: "user" | "assistant"; content: string }> = []
 
+  private picked?: { model: string; effort?: TalkEffort }
+
   constructor(private opts: LineModelOpts) {}
 
   async *reply(message: string, signal?: AbortSignal): AsyncIterable<string> {
     const { createProvider } = await import("@/agent/providers")
     const provider = createProvider("claude") as any
     this.history.push({ role: "user", content: message })
+    const picked = this.picked ??= await this.resolve()
     let said = ""
     try {
       for await (const ev of provider.generateRawStream(this.history, this.opts.system, [], {
-        model: this.opts.model ?? TALK_MODEL, maxTokens: 400, abortSignal: signal,
+        // Thinking counts against maxTokens on a model that takes an effort.
+        ...picked, maxTokens: picked.effort ? 4096 : 400, abortSignal: signal,
       })) {
         if (ev.type === "error") { if (signal?.aborted) return; throw new Error(ev.error) }
         if (ev.type === "text_delta") { said += ev.text; yield ev.text }
       }
+    } catch (e) {
+      if (said || signal?.aborted || picked.model === TALK_MODEL || !REFUSED.test((e as Error).message)) throw e
+      this.use({ model: TALK_MODEL }, `${picked.model} is not available, using ${TALK_MODEL}`)
+      this.history.pop()
+      yield* this.reply(message, signal)
+      return
     } finally {
       // Keep the turn order valid for the next call, even when cut short.
-      this.history.push({ role: "assistant", content: said || "…" })
+      if (this.history.at(-1)?.role === "user") this.history.push({ role: "assistant", content: said || "…" })
     }
+  }
+
+  private use(picked: { model: string; effort?: TalkEffort }, note: string) {
+    this.opts.log?.(`[talk-model] ${note}`)
+    return this.picked = picked
+  }
+
+  /** The API takes full ids, and an effort only on a model that has one. */
+  private async resolve() {
+    const { readTalkModels } = await import("./talk-models")
+    const want = this.opts.model
+    if (!want) return this.use({ model: TALK_MODEL }, `${TALK_MODEL}, no effort level`)
+    const found = await readTalkModels().then((l) => l.models.find((m) => m.id === want), () => undefined)
+    // A full id written in the settings file is sent as it is.
+    const model = found?.resolved ?? (want.startsWith("claude-") ? want : undefined)
+    if (!model) return this.use({ model: TALK_MODEL }, `${want} is not available, using ${TALK_MODEL}`)
+    const effort = found?.effort ? this.opts.effort ?? TALK_EFFORT : undefined
+    return this.use({ model, effort }, `${model}, ${effort ? `effort ${effort}` : "no effort level"}`)
   }
 
   close(): void {}

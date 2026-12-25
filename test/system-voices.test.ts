@@ -198,7 +198,7 @@ describe("config", () => {
       readySound: "Pop",
       listOnHover: true,
       live: { engine: "classic", turnPauseMs: 2000, quickPauseMs: 0, appleModel: false, screen: false, qwen: { model: "qwen-audio-3.1-live", region: "ap-southeast-1" } },
-      jobs: {},
+      talk: {}, jobs: {},
       providers: {},
       stroll: false,
       animations: "sometimes",

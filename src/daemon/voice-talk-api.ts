@@ -34,7 +34,7 @@ import { Talk, isStop, type TalkSpeaker } from "@/voice/talk"
 import { Narrator } from "@/voice/narrator"
 import { stopAllSpeakers, type Utterance } from "@/voice/speaker"
 import { SpeechOut, type QueueView } from "@/voice/speaking-queue"
-import { createLineModel, type LineModel } from "@/voice/talk-model"
+import { createLineModel, talkKey, type LineModel } from "@/voice/talk-model"
 import { resolveAgentVoice, talkSpeaker, voiceRef, type VoiceIntroTracker, type VoiceSettings } from "@/voice/agent-voice"
 import { LiveTeach, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { CharacterPresence, GuideFeed } from "@/voice/guide"
@@ -99,7 +99,7 @@ export class VoiceTalkService {
   private turnLines = new Set<string>()
   private model: (system: string) => LineModel
   /** A lesson planner started while the presence seat decides (#3382). */
-  private warm: { system: string; model: LineModel; timer: NodeJS.Timeout } | null = null
+  private warm: { system: string; key: string; model: LineModel; timer: NodeJS.Timeout } | null = null
   private remote: NonNullable<VoiceTalkDeps["remote"]>
   private settings: () => VoiceSettings
   private stopSpeakers: () => void
@@ -121,7 +121,7 @@ export class VoiceTalkService {
     // is otherwise indistinguishable from one that was short (#357).
     this.speech.events.onStopped = (u, reason, ms) =>
       this.log(`[voice] ${u.kind ?? "line"}${u.agentId ? ` (${u.agentId})` : ""} ${reason} after ${(ms / 1000).toFixed(1)}s, ${u.text.length} chars`)
-    this.model = deps.model ?? ((system) => createLineModel({ system }))
+    this.model = deps.model ?? ((system) => createLineModel({ system, ...this.settings().talk, log: this.log }))
     this.remote = deps.remote ?? (() => undefined)
     this.stopSpeakers = deps.stopSpeakers ?? (() => stopAllSpeakers())
     this.onStop = deps.onStop ?? (() => {})
@@ -156,6 +156,7 @@ export class VoiceTalkService {
     this.narrator = new Narrator({
       speech: this.speech,
       model: () => this.model(NARRATOR_SYSTEM),
+      modelKey: () => talkKey(settings().talk),
       voiceOf: (id) => {
         const agent = this.agents()[id]
         if (!agent) return null
@@ -329,11 +330,12 @@ export class VoiceTalkService {
   warmLesson(agentId: string): void {
     if (this.live) return
     const system = this.presence.lessonSystem(agentId)
-    if (this.warm?.system === system) return
+    const key = talkKey(this.settings().talk)
+    if (this.warm?.system === system && this.warm.key === key) return
     this.dropWarm()
     const timer = setTimeout(() => this.dropWarm(), WARM_MS)
     timer.unref?.()
-    this.warm = { system, model: this.model(system), timer }
+    this.warm = { system, key, model: this.model(system), timer }
   }
 
   private dropWarm(): void {
@@ -343,10 +345,12 @@ export class VoiceTalkService {
     this.warm = null
   }
 
-  /** The warm planner when it was started for this prompt, else a new one. */
+  /** The warm planner when it was started for this prompt, on the model and
+   *  effort set now (#3833), else a new one. */
   private takeModel(system: string): LineModel {
     const w = this.warm
-    if (w?.system !== system) return this.model(system)
+    if (w && w.key !== talkKey(this.settings().talk)) this.dropWarm()
+    if (!this.warm || w?.system !== system) return this.model(system)
     clearTimeout(w.timer)
     this.warm = null
     return w.model

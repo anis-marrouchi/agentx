@@ -1103,7 +1103,7 @@ If you hold **Option–Space** and then say nothing, the talk carries on by itse
 
 **Why the agents can't hear you by themselves.** The microphone is only on while you hold **Option–Space**. The agents' voices come out of the same speakers the microphone would listen to, so an open microphone would hear the agents and interrupt them with their own words.
 
-**Which model writes the lines.** To keep the pauses short, each line comes from a fast model (Claude Haiku 4.5) with no tools, not from a full agent turn. It runs through the `claude` command-line program with your existing sign-in. To call the model's API directly instead, set `AGENTX_TALK_BACKEND=api` in the daemon's environment. This is faster, but needs an API key or sign-in token that AgentX can find.
+**Which model writes the lines.** To keep the pauses short, each line comes from a fast model (Claude Haiku 4.5 unless you pick another) with no tools, not from a full agent turn. To pick another, open **Settings › Voice › More talk settings** and change **Talk model** ([what it does](settings.md#live-talk-settings)). It runs through the `claude` command-line program with your existing sign-in. To call the model's API directly instead, set `AGENTX_TALK_BACKEND=api` in the daemon's environment. This is faster, but needs an API key or sign-in token that AgentX can find.
 
 ## Stop every voice at once
 

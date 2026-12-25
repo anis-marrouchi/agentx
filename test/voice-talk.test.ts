@@ -204,6 +204,29 @@ describe("CliLineModel", () => {
     expect(Date.now() - t0).toBeLessThan(400)
     m.close()
   })
+
+  const said = async (opts: { model?: string; effort?: "low" | "high" }) => {
+    const { CliLineModel } = await import("../src/voice/talk-model")
+    const logs: string[] = []
+    const m = new CliLineModel({ system: "x", ...opts, log: (l) => logs.push(l) }, fake)
+    const text: string[] = []
+    for (const q of ["one", "two"]) { let t = ""; for await (const d of m.reply(q)) t += d; text.push(t) }
+    m.close()
+    return { text, logs }
+  }
+  const both = ["You said one. That is all.", "You said two. That is all."]
+
+  it("runs the picked model and effort, logged once; medium when none is picked (#3833)", async () => {
+    expect(await said({ model: "opus", effort: "high" })).toEqual({ text: both, logs: ["[talk-model] opus, effort high"] })
+    expect(await said({})).toEqual({ text: both, logs: ["[talk-model] claude-haiku-4-5-20251001, effort medium"] })
+  })
+
+  it("answers on the default when the picked model is gone, and says so (#3833)", async () => {
+    const { text, logs } = await said({ model: "gone" })
+    expect(text).toEqual(both)
+    expect(logs[1]).toBe("[talk-model] gone is not available, using claude-haiku-4-5-20251001")
+    expect(logs).toHaveLength(3)
+  })
 })
 
 // #3545: a reply written for reading comes out as plain spoken sentences.

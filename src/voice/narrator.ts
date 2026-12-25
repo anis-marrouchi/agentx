@@ -28,6 +28,8 @@ export interface NarratorOpts {
   speech: SpeechOut
   /** Created on first use, closed after `idleMs` without a line. */
   model: () => LineModel
+  /** Changes when `model` would now give another one; an open one is then closed. */
+  modelKey?: () => string
   voiceOf: (agentId: string) => NarratorVoice | null
   minGapMs?: number
   firstDelayMs?: number
@@ -64,6 +66,7 @@ export class Narrator {
   private agentSwitch = new Map<string, boolean>()
   private taskSwitch = new Map<string, boolean>()
   private model: LineModel | null = null
+  private openKey?: string
   private idleTimer?: NodeJS.Timeout
   private readonly minGap: number
   private readonly firstDelay: number
@@ -185,6 +188,9 @@ export class Narrator {
   }
 
   private useModel(): LineModel {
+    const key = this.opts.modelKey?.()
+    if (this.model && key !== this.openKey) this.closeModel()
+    this.openKey = key
     this.model ??= this.opts.model()
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => this.closeModel(), this.opts.idleMs ?? 180_000)
