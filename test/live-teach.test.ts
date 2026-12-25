@@ -171,6 +171,44 @@ describe("LiveTeach", () => {
     expect(denied.log).toContain("move 10 highlight")
   })
 
+  describe("act: a request that only asks for information (#3841)", () => {
+    const SHOW = "TARGET: 1\nACTION: point\nSAY: It is empty."
+    const waits = (s: { log: string[] }) => s.log.filter((l) => l.startsWith("wait ") && l !== "wait 0")
+    const ends = (t: LiveTeach) => { const r: string[] = []; t.on((e) => { if (e.type === "end") r.push(e.reason) }); return r }
+
+    it("ends after an answer given by pointing, without waiting for the listener", async () => {
+      const s = setup("act", [SHOW, "TARGET: none\nACTION: done\nTEXT: none\nSAY:"], { actionsAllowed: true })
+      const end = ends(s.t)
+      await s.t.run()
+      expect([s.said, waits(s), end]).toEqual([["It is empty."], [], ["goal reached"]])
+      expect(s.model.prompts[0]).toContain("put the answer in SAY with ACTION done")
+      expect(s.model.prompts[1]).toContain('you said "It is empty." about "New"')
+    })
+
+    it("ends when the planner only points again", async () => {
+      const s = setup("act", [SHOW, SHOW, SHOW], { actionsAllowed: true })
+      const end = ends(s.t)
+      await s.t.run()
+      expect([s.model.prompts.length, waits(s), end]).toEqual([2, [], ["answered"]])
+    })
+
+    it("goes on with a task that points on the way", async () => {
+      const s = setup("act", [SHOW, STEP1, SHOW, DONE], { actionsAllowed: true })
+      const end = ends(s.t)
+      await s.t.run()
+      expect([s.acted, waits(s), end]).toEqual([["click New"], [], ["goal reached"]])
+    })
+
+    it("still waits after a question, and when it may not act", async () => {
+      const asks = setup("act", ["TARGET: 1\nACTION: point\nSAY: This one?", DONE], { actionsAllowed: true })
+      await asks.t.run()
+      expect(waits(asks)).toHaveLength(1)
+      const denied = setup("act", [SHOW, DONE])
+      await denied.t.run()
+      expect(waits(denied)).toHaveLength(1)
+    })
+  })
+
   it("act: clicks first, then says the line, and the next line waits for it to end", async () => {
     const s = setup("act", [STEP1, DONE], { actionsAllowed: true, speakMs: 80 })
     const order: string[] = []
