@@ -6,7 +6,6 @@ import { launchdDomain, launchdPlistPath } from "@/daemon/restart-host"
 import { jobPid, loadedJobsNaming, plistValid, readPlistJson, reloadJob, type LaunchdJob } from "@/native/macos/launchd"
 import { writeShutdownRequest } from "@/daemon/shutdown"
 import { ensureNativeModules } from "@/daemon/upgrade-native"
-import { carryLightHelper } from "@/daemon/upgrade-helper"
 import { MAX_HOLD_MINUTES } from "@/daemon/restart-api"
 import { loadOperatorKey, OPERATOR_HEADER } from "@/requests/operator"
 import { QUEUE_AT_CLOSE_FILE, readQueueAtClose } from "@/daemon/upgrade-queue-record"
@@ -196,6 +195,8 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   const native = ensureNativeModules(o.dir, daemonNode, log)
   if (!native.ok) return finish("refused", `${native.detail}; nothing changed`)
   log(`better-sqlite3 with ${daemonNode}: ${native.detail}`)
+  // Loaded here: it would slow the start of every `daemon` command.
+  const { carryLightHelper } = await import("@/daemon/upgrade-helper")
   const helperLost = carryLightHelper(oldDir, o.dir, log)
 
   // 1. Drain (#2360): hold new run starts, so the running count can reach 0
