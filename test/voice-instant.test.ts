@@ -217,6 +217,51 @@ describe("instantCommand (#3382)", () => {
     expect(ambig).toMatchObject({ kind: "window", verb: "minimize", app: "chrome", unclear: ["Google Chrome", "Google Chrome Canary"] })
     expect(careful(ambig!)).toBe(true)
   })
+
+  it("#3778 live-80e62555: 'click minimize on <app>' is the window's button, not a click on those words", () => {
+    const installed = ["AgentX", "WhatsApp", "Font Book", "Tor Browser", "Google Chrome", "Google Chrome Canary"]
+    const win = (verb: string, app: string) => ({ kind: "window", verb, app, what: `${verb} the ${app} window` })
+    const cases: Array<[string, object]> = [
+      ["click Minimize on AgentX", win("minimize", "AgentX")],
+      ["Click on minimize for WhatsApp.", win("minimize", "WhatsApp")],
+      ["press the minimize button on the whatsapp window", win("minimize", "WhatsApp")],
+      ["hit maximise of agentx", win("maximize", "AgentX")],
+      ["press close on whatsapp", win("close", "WhatsApp")],
+      ["click close on the WhatsApp window", win("close", "WhatsApp")],
+      ["click minimize on the browser window", win("minimize", "browser")],
+      ["minimize the browser window", win("minimize", "browser")],
+      ["close the browser window", win("close", "browser")],
+      ["click minimize on chrome", { kind: "window", verb: "minimize", app: "chrome", unclear: ["Google Chrome", "Google Chrome Canary"] }],
+    ]
+    for (const [said, want] of cases) expect(instantCommand(said, installed), said).toMatchObject(want)
+    // No app for sure: still a click on the words, and partial names still open nothing.
+    expect(instantCommand("click close on the book", installed)).toMatchObject({ kind: "click" })
+    expect(instantCommand("click close on the dialog", installed)).toMatchObject({ kind: "click" })
+    expect(instantCommand("click minimize", installed)).toMatchObject({ kind: "click", target: "minimize" })
+    expect(instantCommand("open the browser", installed)).toBeNull()
+    expect(instantCommand("close the browser", installed)).toBeNull()
+    // A lesson stays in its own app.
+    expect(instantCommand("minimize the browser window", () => null)).toBeNull()
+  })
+
+  it("#3778: the browser window is the default browser's, and an excluded browser is refused", async () => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const run = async (browser: string | null, excludedApps: string[] = []) => {
+      const done: string[] = []
+      const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, () => {}, {
+        frontmostApp: async () => "AgentX",
+        installedApps: () => ["Safari", "Google Chrome", "Tor Browser", "Brave Browser"],
+        defaultBrowser: async () => browser,
+        voiceSettings: () => ({ excludedApps }) as any,
+        windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
+      })
+      const r = await h.instant("a", { kind: "window", verb: "minimize", app: "browser", what: "minimize the browser window" })
+      return { r, done }
+    }
+    expect(await run("Google Chrome")).toMatchObject({ r: { error: null, what: "minimize the Google Chrome window" }, done: ["minimize Google Chrome"] })
+    expect(await run("Safari", ["Safari"])).toMatchObject({ r: { error: "Safari is an excluded app" }, done: [] })
+    expect(await run(null)).toMatchObject({ r: { ask: expect.stringContaining("Which app") }, done: [] })
+  })
 })
 
 class SlowModel implements LineModel {

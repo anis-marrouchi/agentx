@@ -305,11 +305,21 @@ const PAGE_SCROLL_LINES = 25
 const NAMED_WINDOW = /^(minimi[sz]e|maximi[sz]e|close|full ?screen|réduis|minimise|maximise|agrandis|ferme|plein écran)\s+(?:the |my |la fenêtre (?:de |d')?)?(.+?)(?:\s+(window|app|fenêtre))?$/u
 const NAMED_FULLSCREEN = /^(?:(?:make|put)\s+(?:the |my )?(.+?)(?:\s+(?:window|app))?\s+(?:in(?:to)?\s+)?full ?screen|mets\s+(?:la fenêtre (?:de |d')?)?(.+?)(?:\s+fenêtre)?\s+en plein écran)$/u
 
+/** "Click minimize on AgentX" / "press the close button of the WhatsApp
+ *  window" (#3778, live-80e62555): the window's own button by its name. */
+const CLICK_WINDOW = /^(?:click|press|hit)(?: on)?(?: the)? (minimi[sz]e|maximi[sz]e|close)(?: button)? (?:on|of|for) (?:the |my )?(.+?)(?: (window|app))?$/u
+
+/** "The browser": the person's default one, found when the command runs. */
+export const BROWSER = "browser"
+const BROWSER_NAME = /^(?:(?:web |default )?browser|navigateur)$/u
+
 export function windowWhat(verb: WindowVerb, app: string): string {
   return verb === "fullscreen" ? `make the ${app} window full screen` : `${verb} the ${app} window`
 }
 
 function lookupApp(name: string, app: ((name: string) => string | null) | readonly string[]): { app: string } | { near: string[] } {
+  // Not with a test or lesson lookup, which decides alone what is an app.
+  if ((app === findApp || Array.isArray(app)) && BROWSER_NAME.test(name)) return { app: BROWSER }
   if (app === findApp) return resolveNamedApp(name)
   if (Array.isArray(app)) return resolveNamedApp(name, app)
   const hit = (app as (name: string) => string | null)(name)
@@ -322,20 +332,34 @@ function lookupExactApp(name: string, app: ((name: string) => string | null) | r
   return (app as (name: string) => string | null)(name)
 }
 
+/** The command on a named app's window. Null when the name is no installed
+ *  app; several matches are asked about instead of saying "not running" (#3778). */
+function namedWindow(verb: WindowVerb, target: string, app: ((name: string) => string | null) | readonly string[]): InstantCommand | null {
+  const found = lookupApp(target, app)
+  if ("app" in found) return { kind: "window", verb, app: found.app, what: windowWhat(verb, found.app) }
+  if (found.near.length > 1) return { kind: "window", verb, app: target, unclear: found.near, what: windowWhat(verb, target) }
+  return null
+}
+
 function oneCommand(text: string, app: ((name: string) => string | null) | readonly string[], small: boolean): InstantCommand | null {
   const said = clean(text)
   // These are whole phrases, so their length needs no limit ("do a zoom in to the current page").
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   if (!said) return null
+  // Whole phrases too: "press the minimize button on the WhatsApp window" is 8 words.
+  const cw = CLICK_WINDOW.exec(said)
+  if (cw) {
+    const verb: WindowVerb = cw[1] === "close" ? "close" : cw[1].startsWith("max") ? "maximize" : "minimize"
+    // Closing without the word "window" needs the app's exact name:
+    // "click close on the book" is a button, not Font Book.
+    const c = verb !== "close" || cw[3] || lookupExactApp(cw[2], app) ? namedWindow(verb, cw[2], app) : null
+    if (c) return c
+  }
   // Named fullscreen phrases ("put the WhatsApp window in full screen") can run 7-8 words.
   if (said.split(" ").length > 6) {
     const nf = said.split(" ").length <= 8 ? NAMED_FULLSCREEN.exec(said) : null
     if (!nf) return null
-    const target = (nf[1] ?? nf[2]).trim()
-    const found = lookupApp(target, app)
-    if ("app" in found) return { kind: "window", verb: "fullscreen", app: found.app, what: windowWhat("fullscreen", found.app) }
-    if (found.near.length > 1) return { kind: "window", verb: "fullscreen", app: target, unclear: found.near, what: windowWhat("fullscreen", target) }
-    return null
+    return namedWindow("fullscreen", (nf[1] ?? nf[2]).trim(), app)
   }
   if (STOPS.test(said)) return { kind: "stop" }
   if (QUEUE.test(said)) return { kind: "queue", what: "what's queued" }
@@ -353,11 +377,8 @@ function oneCommand(text: string, app: ((name: string) => string | null) | reado
       : /^(?:full ?screen|plein écran)$/.test(nw![1]) ? "fullscreen"
       : "minimize"
     if (verb !== "close" || nw?.[3]) {
-      const target = (nf ? (nf[1] ?? nf[2]) : nw![2]).trim()
-      const found = lookupApp(target, app)
-      if ("app" in found) return { kind: "window", verb, app: found.app, what: windowWhat(verb, found.app) }
-      // Ambiguous across multiple installed apps (#3778): ask which app instead of saying "not running".
-      if (found.near.length > 1) return { kind: "window", verb, app: target, unclear: found.near, what: windowWhat(verb, target) }
+      const c = namedWindow(verb, (nf ? (nf[1] ?? nf[2]) : nw![2]).trim(), app)
+      if (c) return c
     }
   }
   const page = PAGE.test(said)

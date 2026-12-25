@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "fs"
+import { rm } from "fs/promises"
 import { tmpdir } from "os"
 import { join } from "path"
 import { AnnotateOverlay, BOARD_DEFAULT_FADE_SECONDS, MAX_SHAPES, isBoardShape, layered, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
@@ -253,7 +254,9 @@ describe("layered: what one draw paints first (#3537)", () => {
 describe("AnnotateOverlay waits for the helper (#3414)", () => {
   const dirs: string[] = []
   const overlays: AnnotateOverlay[] = []
-  afterEach(() => { overlays.splice(0).forEach((o) => o.close()); dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })) })
+  // A closed helper may still be writing its log: the delete is tried again (ENOTEMPTY on CI).
+  // Not rmSync: on Node 22 it does not retry this error.
+  afterEach(async () => { overlays.splice(0).forEach((o) => o.close()); await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))) })
 
   // A new script can take over 100 ms to start: only a test of the limit sets a short one.
   function helper(script: string | null, limit = 3000) {

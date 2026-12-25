@@ -100,6 +100,15 @@ export function macInstalledApps(dirs = APP_DIRS): string[] {
   return [...out].sort()
 }
 
+/** The default browser's app name ("Google Chrome"), or null when it cannot be read. */
+export function macDefaultBrowser(): Promise<string | null> {
+  const js = "ObjC.import('AppKit'); ObjC.unwrap($.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('https://example.com')).path)"
+  return new Promise((resolve) => {
+    execFile("osascript", ["-l", "JavaScript", "-e", js], { timeout: 3_000 }, (err, out) =>
+      resolve(err ? null : /([^/]+)\.app\/?\s*$/.exec(String(out))?.[1] ?? null))
+  })
+}
+
 /** Chrome's profiles, from its Local State file. */
 export function macChromeProfiles(app: string): { dir: string; name: string }[] {
   const base = PROFILE_APPS[app]
