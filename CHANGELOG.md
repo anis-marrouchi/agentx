@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.489.0](https://github.com/anis-marrouchi/agentx/compare/v0.488.1...v0.489.0) (2026-12-25)
+
+
+### Features
+
+* **computer:** find a button that is only a picture, by an on-device icon model ([#3806](https://github.com/anis-marrouchi/agentx/issues/3806)) ([#3831](https://github.com/anis-marrouchi/agentx/issues/3831)) ([5ae51d2](https://github.com/anis-marrouchi/agentx/commit/5ae51d258d8556f164978d5dbb5c676d7030a01e))
+* **mcp:** a light tool helper that passes calls to the daemon, off by default ([#3811](https://github.com/anis-marrouchi/agentx/issues/3811)) ([#3829](https://github.com/anis-marrouchi/agentx/issues/3829)) ([2d609d3](https://github.com/anis-marrouchi/agentx/commit/2d609d34a40c4d6afe68daa39d08798e840ff107))
+
 ## [0.488.1](https://github.com/anis-marrouchi/agentx/compare/v0.488.0...v0.488.1) (2026-12-24)
 
 
