@@ -73,6 +73,12 @@ export function lightHelperBinary(cli: string): string | null {
   try { accessSync(file, constants.X_OK); return file } catch { return null }
 }
 
+/** `node.lightHelper` is on and `cli`'s install has no light helper: runs
+ *  use the Node one, so the daemon says it at boot and on reload (#3843). */
+export function lightHelperMissing(cli = process.argv[1] ? resolve(process.argv[1]) : ""): boolean {
+  return lightHelperDaemon !== null && !lightHelperBinary(cli)
+}
+
 /** The command that starts an agent run's tool helper: the light one when it
  *  is on and installed, with the Node one behind it as its fallback. */
 export function withLightHelper(node: { command: string; args: string[] }, cli: string, cwd: string): { command: string; args: string[] } {
@@ -105,6 +111,7 @@ export function withAgentXToolServer(mcp: McpServerMap, server: McpServerConfig 
 export type SyncResult =
   | "installed"            // wrote a fresh .mcp.json (no prior file)
   | "updated"              // overwrote an agentx-managed file
+  | "unchanged"            // our file already says this; not written
   | "removed"              // deleted an agentx-managed file (config now empty)
   | "skipped-operator-owned" // file exists without our marker — left alone
   | "noop"                 // no config + no file — nothing to do
@@ -129,8 +136,9 @@ export function syncMcpToWorkspace(workspacePath: string, mcp: McpServerMap): Sy
     return "removed"
   }
 
-  const next = { [MARKER]: true, mcpServers: toWorkspaceMcp(mcp) }
-  writeFileSync(mcpPath, JSON.stringify(next, null, 2) + "\n")
+  const next = JSON.stringify({ [MARKER]: true, mcpServers: toWorkspaceMcp(mcp) }, null, 2) + "\n"
+  if (fileExists && readFileSync(mcpPath, "utf-8") === next) return "unchanged"
+  writeFileSync(mcpPath, next)
   return fileExists ? "updated" : "installed"
 }
 

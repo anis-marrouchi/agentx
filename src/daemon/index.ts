@@ -343,7 +343,7 @@ import { AgentMemory } from "@/agents/agent-memory"
 import { ContactDirectory } from "@/agents/contacts"
 import { mcpAllowListDenial } from "@/agent/mcp-policy"
 import { mcpWriteDenial } from "@/agent/mcp-confirm"
-import { agentxToolServer, configureLightHelper, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
+import { agentxToolServer, configureLightHelper, lightHelperMissing, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
 import { bootstrapCodegraphIndexes, effectiveMcpConfig } from "@/agents/codegraph-bootstrap"
 import { REMEMBER_SKILL_FILENAME, rememberSkillBody, upgradeRememberSkill } from "@/agents/skills/remember-skill"
 import { HeartbeatManager } from "@/agents/heartbeat"
@@ -3441,9 +3441,11 @@ export class AgentXDaemon {
     }
 
     if (!meshHandled) restartRequired.push("mesh")
-    if (JSON.stringify(this.config.node) !== JSON.stringify(next.node)) {
+    // node.lightHelper is applied below, with the agents' .mcp.json files.
+    if (JSON.stringify({ ...this.config.node, lightHelper: false }) !== JSON.stringify({ ...next.node, lightHelper: false })) {
       restartRequired.push("node")
     }
+    if (this.config.node.lightHelper !== next.node.lightHelper) applied.push("node.lightHelper")
     // Channels: hot-handle telegram, everything else is still restart-required.
     const channelsPrevMinusTg = { ...this.config.channels, telegram: undefined }
     const channelsNextMinusTg = { ...next.channels, telegram: undefined }
@@ -3503,6 +3505,10 @@ export class AgentXDaemon {
     }
     this.config = next
     configureLightHelper(next.node)
+    // The files name the helper and the agents' servers, so runs that start
+    // after this reload follow the new config (#3843).
+    const rewritten = this.installAgentMcpConfig(true)
+    if (rewritten) applied.push(`.mcp.json(${rewritten})`)
     // agentx.json subscriptions are the locked rows of the listeners table.
     try { this.listenerStore?.syncConfig(next.agents) } catch (e: any) { this.log(`[events] listeners not synced: ${e?.message ?? e}`) }
     getAgentEventBus().configure({ node: next.node.name || next.node.id, ringSize: next.events.ringSize })
@@ -12856,10 +12862,15 @@ export class AgentXDaemon {
     }
   }
 
-  /** Boot-time: sync each agent's `mcp` config block to
-   *  <workspace>/.mcp.json. Mirrors installAgentMemorySurface — same
-   *  ownership semantics, marker-based to preserve operator edits. */
-  private installAgentMcpConfig(): void {
+  /** At boot and on each config reload: sync each agent's `mcp` config
+   *  block to <workspace>/.mcp.json. Mirrors installAgentMemorySurface — same
+   *  ownership semantics, marker-based to preserve operator edits.
+   *  Returns how many files changed. */
+  private installAgentMcpConfig(reload = false): number {
+    if (lightHelperMissing()) {
+      this.log(`  mcp: WARNING node.lightHelper is on, but this install has no light helper for ${process.platform}-${process.arch} (bin/mcp-helper). Runs use the Node helper. Add the file, then reload the config.`)
+    }
+    let changed = 0
     for (const [agentId, def] of Object.entries(this.config.agents)) {
       const ws = def.workspace
       if (!ws || !existsSync(ws)) continue
@@ -12875,6 +12886,7 @@ export class AgentXDaemon {
       const mcp = withAgentXToolServer(effectiveMcpConfig(def), this.config.requests.enabled || jobsOn(this.config.requests) || followUp ? agentxToolServer() : null)
       try {
         const result = syncMcpToWorkspace(ws, mcp)
+        if (result === "installed" || result === "updated" || result === "removed") changed++
         switch (result) {
           case "installed":
             this.log(`  mcp: installed ${Object.keys(mcp).length} server(s) → ${agentId}`)
@@ -12887,11 +12899,12 @@ export class AgentXDaemon {
             break
           case "skipped-operator-owned":
             // Only worth surfacing when there's a config the operator
-            // is silently overriding. Otherwise stay quiet.
-            if (Object.keys(mcp).length > 0) {
+            // is silently overriding, and once: not on every reload.
+            if (!reload && Object.keys(mcp).length > 0) {
               this.log(`  mcp: ${agentId} has operator-owned .mcp.json — skipping (delete file or marker to let agentx manage)`)
             }
             break
+          case "unchanged":
           case "noop":
             break
         }
@@ -12899,6 +12912,7 @@ export class AgentXDaemon {
         this.log(`  mcp: ${agentId} install failed — ${e?.message ?? e}`)
       }
     }
+    return changed
   }
 
   /** Look up an agent's workspace from the live registry. Returns null

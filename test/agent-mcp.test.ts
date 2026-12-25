@@ -46,6 +46,11 @@ describe("syncMcpToWorkspace", () => {
     expect(written.mcpServers.gitlab.env.GITLAB_TOKEN).toBe("t")
   })
 
+  it("leaves a managed file that already says the same alone (#3843)", () => {
+    syncMcpToWorkspace(ws, cfg)
+    expect(syncMcpToWorkspace(ws, cfg)).toBe("unchanged")
+  })
+
   it("removes a managed file when the config is emptied", () => {
     syncMcpToWorkspace(ws, cfg)
     expect(existsSync(resolve(ws, ".mcp.json"))).toBe(true)
