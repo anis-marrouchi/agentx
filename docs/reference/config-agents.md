@@ -28,9 +28,10 @@ To turn it on:
 
 1. Open `agentx.json` in a text editor.
 2. Inside `node`, add `"lightHelper": true`, and save the file.
-3. In a terminal, run `agentx daemon restart`.
 
-Runs that start after this use the light helper. To go back, set it to `false` and restart again.
+AgentX reads the change by itself, with no restart. Runs that start after this use the light helper. To go back, set it to `false`.
+
+If the helper file is not on this machine, the daemon log shows `node.lightHelper is on, but this install has no light helper` and runs keep the usual helper. This happens when AgentX is built from source. Add the file, then reload the config (`curl -X POST http://127.0.0.1:18800/reload`, or save `agentx.json` again).
 
 ## providers
 
@@ -704,7 +705,7 @@ A process is not stopped for being quiet while it still has work of its own: a b
 
 ## If something is wrong
 
-- **`node.lightHelper` is on but `ps ax | grep agentx-mcp-helper` shows nothing while an agent works:** either no run has started since you turned it on, or this machine has no light helper (Windows, or AgentX built from source). Runs work as before with the usual helper.
+- **`node.lightHelper` is on but `ps ax | grep agentx-mcp-helper` shows nothing while an agent works:** either no run has started since you turned it on, or this machine has no light helper (Windows, or AgentX built from source), which the daemon log says at start and on each config reload. Runs work as before with the usual helper.
 - **The daemon log shows `[org] <card id>: failed: …`:** the chart changed between the card and your yes, and the change no longer held. Nothing was saved. Ask the agent again.
 - **`agentx doctor` says `MCP server "<name>" of <agent>: header variable(s) not set`:** add the named variable to `.env` and restart the daemon. Without it the server gets no key and refuses every call.
 - **An agent says a tool call `writes data and was not run`:** the tool was treated as a write and nobody said yes within 3 minutes, or you said no. Ask the agent to try again and answer the card in **Approvals**. If the tool only reads, add it to that server's `readTools` and restart the daemon.

@@ -357,7 +357,7 @@ export const agentConfigSchema = z.object({
     .strict()
     .optional(),
   /** MCP servers this agent's Claude Code session should load. Synced
-   *  to <workspace>/.mcp.json at daemon boot via agent-mcp.ts. Operator
+   *  to <workspace>/.mcp.json at boot and on config reload (agent-mcp.ts). Operator
    *  edits to .mcp.json are respected (see SyncResult.skipped-operator-owned). */
   mcp: z
     .record(z.string(), mcpServerSchema)
