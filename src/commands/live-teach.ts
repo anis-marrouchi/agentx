@@ -66,7 +66,7 @@ export async function runLiveTeach(goal: string, opts: { agent?: string; mode?: 
       readScreen: readScreenView,
       presence: config.voice.pointer ? new PresenceOverlay(look, HELPER, agentId) : NO_POINTER,
       speech: new SpeechOut(),
-      model: createLineModel({ system: teachSystemPrompt(speaker.persona, listener) }),
+      model: createLineModel({ system: teachSystemPrompt(speaker.persona, listener), ...config.voice.talk }),
       act: helperAct,
     },
   )

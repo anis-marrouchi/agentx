@@ -47,6 +47,7 @@ export function isMeshGatedPath(path: string): boolean {
     // A voice provider's models and voices (#2859): read with this node's
     // key, and an ElevenLabs list names the account's own voices.
     path === "/voice/providers/options" ||
+    path === "/voice/talk-models" ||
     // Guests in the owner's live talk (#3075): a guest hears what the owner
     // says and speaks in the talk, so who joins or leaves is the operator's.
     path === "/voice/live/guests" ||

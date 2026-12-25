@@ -31,6 +31,8 @@ import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { voiceProvider, VOICE_JOBS, type VoiceJob, type VoiceProviderId } from "@/voice/providers"
+import { TALK_EFFORTS, type TalkEffort } from "@/voice/talk-model"
+import { readTalkModels } from "@/voice/talk-models"
 import { engineOf, type JobChoice } from "@/voice/providers/jobs"
 import { JOB_LABEL, jobsView, providersView } from "./voice-providers-api"
 
@@ -88,6 +90,9 @@ export interface VoiceSettingsPatch {
     appleModel?: boolean
     /** voice.live.workEffort; null or "" is "not set". */
     workEffort?: WorkEffort | "" | null
+    /** voice.talk (#3833): opus, sonnet or haiku; null or "" is the default. */
+    talkModel?: string | null
+    talkEffort?: TalkEffort | "" | null
     /** Say or show the first sentence before the work is done: voice.firstLine. */
     firstLine?: boolean
     /** The longest answer said aloud, in characters: voice.spokenMaxChars. */
@@ -169,6 +174,8 @@ export interface VoiceSettingsView {
     appleModelAvailable: boolean
     /** How hard the agent thinks in a live talk; "" when not set. */
     workEffort: WorkEffort | ""
+    talkModel: string
+    talkEffort: TalkEffort | ""
     firstLine: boolean
     spokenMaxChars: number
     /** What agents call the person; "" when not set. */
@@ -251,6 +258,8 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       appleModel: v.live?.appleModel ?? false,
       appleModelAvailable: onDeviceModel,
       workEffort: v.live?.workEffort ?? "",
+      talkModel: v.talk?.model ?? "",
+      talkEffort: v.talk?.effort ?? "",
       firstLine: v.firstLine ?? true,
       spokenMaxChars: v.spokenMaxChars ?? SPOKEN_MAX_CHARS,
       listener: v.listener ?? "",
@@ -314,7 +323,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -334,6 +343,8 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.quickPause !== undefined && !between(g.quickPause, QUICK_PAUSE_LIMITS)) err("general.quickPause", `Fast hearing is ${QUICK_PAUSE_LIMITS.join(" to ")} ms; 0 is off`)
   if (g.appleModel !== undefined && typeof g.appleModel !== "boolean") err("general.appleModel", "Short commands in your own words must be on or off")
   if (g.workEffort !== undefined && !clear(g.workEffort) && !(WORK_EFFORTS as readonly unknown[]).includes(g.workEffort)) err("general.workEffort", `The effort must be ${WORK_EFFORTS.join(", ")}, or empty for not set`)
+  if (g.talkModel !== undefined && !clear(g.talkModel) && !(typeof g.talkModel === "string" && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(g.talkModel))) err("general.talkModel", "The talk model is a name such as opus, sonnet or haiku, or empty for the default")
+  if (g.talkEffort !== undefined && !clear(g.talkEffort) && !(TALK_EFFORTS as readonly unknown[]).includes(g.talkEffort)) err("general.talkEffort", `The effort must be ${TALK_EFFORTS.join(", ")}, or empty for the default`)
   if (g.firstLine !== undefined && typeof g.firstLine !== "boolean") err("general.firstLine", "First sentence early must be on or off")
   if (g.spokenMaxChars !== undefined && !between(g.spokenMaxChars, SPOKEN_LIMITS)) err("general.spokenMaxChars", `The longest spoken answer is ${SPOKEN_LIMITS.join(" to ")} characters`)
   if (g.fallback !== undefined && !["system", "none"].includes(g.fallback)) err("general.fallback", "When ElevenLabs cannot speak must be system or none")
@@ -498,6 +509,12 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
       if (clear(g.workEffort)) delete raw.voice.live.workEffort
       else raw.voice.live.workEffort = g.workEffort
     }
+    for (const [key, value] of [["model", g.talkModel], ["effort", g.talkEffort]] as const) {
+      if (value === undefined) continue
+      raw.voice.talk ??= {}
+      if (clear(value)) delete raw.voice.talk[key]
+      else raw.voice.talk[key] = value
+    }
     if (g.firstLine !== undefined) raw.voice.firstLine = g.firstLine
     if (g.spokenMaxChars !== undefined) raw.voice.spokenMaxChars = g.spokenMaxChars
     if (g.fallback !== undefined) raw.voice.fallback = g.fallback
@@ -590,14 +607,20 @@ export type SaveResult =
 let saving: Promise<unknown> = Promise.resolve()
 
 /** Check, write agentx.json in place, and read it back. One save at a time. */
-export function saveVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConfig, configPath?: string): Promise<SaveResult> {
-  const run = saving.then(() => save(patch, config, configPath))
+export function saveVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConfig, configPath?: string, talkModels = readTalkModels): Promise<SaveResult> {
+  const run = saving.then(() => save(patch, config, configPath, talkModels))
   saving = run.catch(() => {})
   return run
 }
 
-async function save(patch: VoiceSettingsPatch, config: DaemonConfig, configPath?: string): Promise<SaveResult> {
+async function save(patch: VoiceSettingsPatch, config: DaemonConfig, configPath: string | undefined, talkModels: typeof readTalkModels): Promise<SaveResult> {
   const errors = checkVoiceSettings(patch, config)
+  const talkModel = patch?.general?.talkModel
+  if (!errors.length && talkModel) {
+    // With no list to check against, the name is kept: a refused model falls back.
+    const list = await talkModels().catch(() => null)
+    if (list && !list.models.some((m) => m.id === talkModel)) errors.push({ path: "general.talkModel", message: `Claude Code does not offer "${talkModel}". Pick one of ${list.models.map((m) => m.label).join(", ")}` })
+  }
   if (errors.length) return { ok: false, status: 400, error: errors.map((e) => e.message).join("\n"), errors }
 
   const path = findConfigPath(configPath)

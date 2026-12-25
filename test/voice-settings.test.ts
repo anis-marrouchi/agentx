@@ -242,6 +242,20 @@ describe("applyVoiceSettings", () => {
     expect(daemonConfigSchema.parse(raw).voice.live.turnPauseSet).toBeUndefined()
   })
 
+  it("saves the talk model and its effort, and clears them, leaving the live talk alone (#3833)", () => {
+    const raw = { ...rawConfig(), voice: { live: { engine: "caption" } } } as any
+    const patch = { general: { talkModel: "opus", talkEffort: "high" } } as const
+    expect(checkVoiceSettings(patch, config())).toEqual([])
+    applyVoiceSettings(raw, patch)
+    expect(raw.voice).toEqual({ live: { engine: "caption" }, talk: { model: "opus", effort: "high" } })
+    expect(voiceSettingsView(daemonConfigSchema.parse(raw), []).general).toMatchObject(patch.general)
+    applyVoiceSettings(raw, { general: { talkModel: null, talkEffort: null } })
+    expect(raw.voice.talk).toEqual({})
+    for (const [k, v] of [["talkModel", "--resume"], ["talkModel", 3], ["talkEffort", "huge"]]) {
+      expect(checkVoiceSettings({ general: { [k]: v } } as never, config()).map((e) => e.path)).toEqual([`general.${k}`])
+    }
+  })
+
   it("refuses values the config would refuse, naming the setting (#3802)", () => {
     const bad = { quickPause: [-1, 401, 1.5, "200", null], appleModel: ["on", null], workEffort: ["huge", 3], firstLine: ["yes"], spokenMaxChars: [299, 1501, null], fallback: ["off"], listener: [7, "a\nb", "x".repeat(81)], pointer: [1] }
     for (const [k, values] of Object.entries(bad)) for (const v of values) {
@@ -294,6 +308,15 @@ describe("saveVoiceSettings", () => {
     expect(saved.channels.telegram.token).toBe("${EXAMPLE_TOKEN}")
   })
 
+  it("checks the talk model against Claude Code's list, and keeps the name when there is none (#3833)", async () => {
+    const list = async () => ({ models: [{ id: "opus", label: "Opus 9", resolved: "claude-opus-9", effort: true }], fallback: { label: "Haiku", resolved: "h", effort: false } })
+    const save = (talkModel: string, models: any) => saveVoiceSettings({ general: { talkModel } }, config(), path, models)
+    expect(await save("opus", list)).toMatchObject({ ok: true })
+    expect(await save("haiku", list)).toMatchObject({ ok: false, status: 400, errors: [{ path: "general.talkModel" }] })
+    expect(JSON.parse(readFileSync(path, "utf8")).voice.talk).toEqual({ model: "opus" })
+    expect(await save("haiku", async () => { throw new Error("signed out") })).toMatchObject({ ok: true })
+  })
+
   it("never touches the file for a refused value", async () => {
     const before = readFileSync(path, "utf8")
     const res = await saveVoiceSettings({ agents: { writer: { rate: 9 } } }, config(), path)
@@ -344,7 +367,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, liveScreen: false, quickPause: 0, appleModel: false, appleModelAvailable: false, workEffort: "", firstLine: true, spokenMaxChars: 500, listener: "", pointer: true, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, liveScreen: false, quickPause: 0, appleModel: false, appleModelAvailable: false, workEffort: "", talkModel: "", talkEffort: "", firstLine: true, spokenMaxChars: 500, listener: "", pointer: true, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 

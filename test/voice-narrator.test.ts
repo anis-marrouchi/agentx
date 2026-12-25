@@ -27,6 +27,22 @@ function setup(mode: NarrateMode, answer = "I'm going through the release notes 
   return { n, bus, said, model, start, step, speech }
 }
 
+describe("the narrator's open model (#3833)", () => {
+  it("is closed for a new one when the talk model setting changes", () => {
+    let key = "haiku medium"
+    const made: Array<{ closed: boolean }> = []
+    const n = new Narrator({
+      speech: {} as any, voiceOf: () => null, modelKey: () => key,
+      model: () => { const m = Object.assign(new FakeModel("x"), { closed: false, close() { this.closed = true } }); made.push(m); return m },
+    }) as any
+    expect(n.useModel()).toBe(n.useModel())
+    key = "opus medium"
+    n.useModel()
+    expect(made.map((m) => m.closed)).toEqual([true, false])
+    n.closeModel()
+  })
+})
+
 describe("Narrator", () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })

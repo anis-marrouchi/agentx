@@ -14,6 +14,7 @@ import { Button, Switch } from "../ui"
 import { Choice, NumberField, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
+import { TalkEffortRow, TalkModelRow } from "./TalkModel"
 import { JobRows, type JobChoice, type ProviderView, type VoiceJob } from "./VoiceJobs"
 
 const PANE = "voice"
@@ -35,6 +36,9 @@ interface VoiceView {
     turnPause?: number
     quickPause?: number
     workEffort?: string
+    /** The talk model (#3833): "" is the default. */
+    talkModel?: string
+    talkEffort?: string
     appleModel?: boolean
     appleModelAvailable?: boolean
     firstLine?: boolean
@@ -83,6 +87,7 @@ export default function VoicePane() {
   const save = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. The orb uses it from its next talk.")
   // An open talk goes on: these are outside voice.live.
   const saveAnswers = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. It applies from the next answer.")
+  const saveTalk = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. It applies from the next talk or lesson.")
   const toggle = (row: string, checked: boolean, onChange: (v: boolean) => void, disabled = off) => (
     <SettingsRow pane={PANE} row={row} control={<Switch checked={checked} disabled={disabled} aria-label={rowDef(PANE, row).label} onCheckedChange={onChange} />} />
   )
@@ -96,6 +101,7 @@ export default function VoicePane() {
   const job = (j: VoiceJob) => g && (
     <JobRows job={j} pick={g.jobs[j]} providers={providers} disabled={off} onSave={(pick) => save({ jobs: { [j]: pick } })} />
   )
+  const talkModel = g?.talkModel !== undefined && <TalkModelRow value={g.talkModel} disabled={off} onSave={(talkModel) => void saveTalk({ talkModel })} />
   // Qwen keeps its own group; every other provider with a key is listed here.
   const keyed = providers.filter((p) => p.keyEnv && p.id !== "qwen")
 
@@ -144,6 +150,8 @@ export default function VoicePane() {
             </>}
             {(g.liveEngine === "claude" || onCaption) && job("stt")}
             {g.liveEngine === "claude" && job("tts")}
+            {/* It is what Captions only runs on; elsewhere it is in the fold. */}
+            {onCaption && talkModel}
             <div data-mirage-step="3" data-mirage-label={rowDef(PANE, "vo-provider").label}>
               <SettingsRow
                 pane={PANE} row="vo-provider"
@@ -159,7 +167,9 @@ export default function VoicePane() {
             )}
             {g.quickPause !== undefined && (
               <Disclosure id="talk-more" label="More talk settings">
-                <p className="py-2.5 text-xs text-muted-foreground">These apply from your next talk, no restart. A live talk that is open ends when you change one.</p>
+                <p className="py-2.5 text-xs text-muted-foreground">These apply from your next talk, no restart. Changing one ends an open live talk, except the talk model and its effort.</p>
+                {!onCaption && talkModel}
+                {g.talkEffort !== undefined && <TalkEffortRow value={g.talkEffort} model={g.talkModel ?? ""} disabled={off} onSave={(talkEffort) => void saveTalk({ talkEffort })} />}
                 <SettingsRow pane={PANE} row="vo-turn-pause" control={
                   <NumberField label={rowDef(PANE, "vo-turn-pause").label} value={g.turnPause} unit="ms" check={range(800, 5000)} disabled={off}
                     onCommit={(n) => void save({ turnPause: n === TURN_PAUSE ? null : n })} />

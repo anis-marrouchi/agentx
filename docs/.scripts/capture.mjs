@@ -176,6 +176,9 @@ const shots = [
   // #2101 T1: the one Task page per request (#page=task since T3, owner only).
   { name: "hub-task/task", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]" },
   { name: "hub-task/task-phone", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]", phone: true },
+  // Captions only shows the talk model (#3833). The last step puts the engine back; the page still shows Captions only.
+  { name: "voice/settings-captions-only-light", path: "/hub#page=settings-preview&section=voice", wait: "[data-row=vo-engine]", steps: [{ post: { path: "/api/admin/voice/settings", body: { general: { engine: "caption" } } } }, { reload: true }, { wait: "[data-row=vo-talk-model]" }, { post: { path: "/api/admin/voice/settings", body: { general: { engine: "classic" } } } }] },
+  { name: "voice/settings-captions-only-dark", path: "/hub#page=settings-preview&section=voice", wait: "[data-row=vo-engine]", steps: [{ post: { path: "/api/admin/voice/settings", body: { general: { engine: "caption" } } } }, { reload: true }, { wait: "[data-row=vo-talk-model]" }, { post: { path: "/api/admin/voice/settings", body: { general: { engine: "classic" } } } }], dark: true },
   // The two folds under Settings › Voice › Talking with the orb (#3802).
   { name: "voice/settings-talk-more-light", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-more]", steps: [{ click: "[data-disclosure=talk-more] > button" }, { wait: "[data-disclosure=talk-more][data-state=open]" }], clipTo: "[data-disclosure=talk-more]", tall: 1800 },
   { name: "voice/settings-talk-more-dark", path: "/hub#page=settings-preview&section=voice", wait: "[data-disclosure=talk-more]", steps: [{ click: "[data-disclosure=talk-more] > button" }, { wait: "[data-disclosure=talk-more][data-state=open]" }], clipTo: "[data-disclosure=talk-more]", dark: true, tall: 1800 },
@@ -267,6 +270,7 @@ try {
     await wait(shot.wait)
     await sleep(700)
     for (const step of shot.steps || []) {
+      if (step.reload) { await cdp("Page.reload"); await sleep(500) }
       if (step.wait) await wait(step.wait)
       if (step.waitText) {
         const [sel, text] = step.waitText

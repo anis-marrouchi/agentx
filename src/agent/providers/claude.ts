@@ -484,6 +484,7 @@ export class ClaudeProvider implements AgentProvider {
       stream: true,
     }
     if (options?.temperature !== undefined) body.temperature = options.temperature
+    if (options?.effort) body.output_config = { effort: options.effort }
 
     const headers = this.buildHeaders()
     let res: Response

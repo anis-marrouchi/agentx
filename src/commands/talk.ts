@@ -59,7 +59,7 @@ async function runLocal(ids: string[], topic: string, opts: { context?: string; 
     speakers: speakers as [TalkSpeaker, TalkSpeaker],
     speech: new SpeechOut(),
     listener: config.voice.listener,
-    model: (_s, system) => createLineModel({ system }),
+    model: (_s, system) => createLineModel({ system, ...config.voice.talk }),
   })
   talk.on(printEvent)
   talk.on((e) => { if (e.type === "line" && e.turn === 0) console.log(chalk.dim(`  · first line written ${Date.now() - t0} ms after start`)) })

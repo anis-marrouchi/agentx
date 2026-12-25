@@ -412,6 +412,7 @@ import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daem
 import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, fallbackSpeaker, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
+import { readTalkModels } from "@/voice/talk-models"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { TalkRecordStore } from "@/voice/live/talk-records"
 import { listSystemVoices } from "@/voice/system-voices"
@@ -11787,6 +11788,17 @@ export class AgentXDaemon {
             this.json(res, 200, await providerOptions(this.config, url.searchParams.get("provider") ?? "", url.searchParams.get("job") ?? ""))
           } catch (e: any) {
             this.json(res, e instanceof ProviderOptionsError ? e.status : 500, { error: e instanceof ProviderOptionsError ? e.message : "Could not read the provider's list." })
+          }
+          break
+        }
+
+        // Settings › Voice (#3833): the talk models Claude Code offers now.
+        case "GET /voice/talk-models": {
+          try {
+            this.json(res, 200, await readTalkModels())
+          } catch (e: any) {
+            this.log(`[talk-model] no model list: ${e.message}`)
+            this.json(res, 502, { error: "Could not read the model list from Claude Code." })
           }
           break
         }

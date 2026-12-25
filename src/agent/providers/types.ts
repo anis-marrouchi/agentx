@@ -38,6 +38,9 @@ export interface ProviderOptions {
   model?: string
   maxTokens?: number
   temperature?: number
+  /** How hard the model thinks (Anthropic `output_config.effort`). Only the
+   *  raw Claude stream sends it; older models refuse a call that has it. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max"
   apiKey?: string
   /** Operator-cancel signal — passed straight to fetch() so the in-
    *  flight HTTP request to the provider can be closed when the

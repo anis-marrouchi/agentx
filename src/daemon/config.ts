@@ -18,6 +18,7 @@ import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REG
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
+import { TALK_EFFORTS } from "@/voice/talk-model"
 import { NOISE_MARKERS } from "@/voice/noise"
 import { FLOOR_DEFAULTS } from "@/voice/floor"
 import { whatsappTriageSchema } from "@/whatsapp-triage/config"
@@ -3458,6 +3459,13 @@ export const daemonConfigSchema = z.object({
         model: z.string().min(1).max(80).default(QWEN_LIVE_DEFAULT_MODEL),
       }).default({}),
     })).default({}),
+    /** The talk model (#3833): Captions only, lessons, spoken lines and
+     *  narration. `model` is opus, sonnet or haiku, the latest of each; left
+     *  out, TALK_MODEL runs. Outside `live`, whose changes end an open talk. */
+    talk: z.object({
+      model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,79}$/, "a model name such as opus, sonnet or haiku").optional(),
+      effort: z.enum(TALK_EFFORTS).optional(),
+    }).default({}),
     /** Which provider, model and voice each voice job uses (#2859; see
      *  src/voice/providers/jobs.ts). A job left out keeps the settings
      *  above, so a node that never set these runs as before. */
