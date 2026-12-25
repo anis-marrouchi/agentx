@@ -1,4 +1,5 @@
 import { DELIVERED_SPOKEN, DELIVERED_TEXT, SAME_WORK_DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey, type MidTurnEntry } from "./mid-turn"
+import { setOcrGate } from "../computer-use/ocr-guard"
 import { redactSourcesRead } from "@/situations/sources/redact"
 import type { DaemonConfig, AgentDef } from "@/daemon/config"
 import { modelAfterSwitch } from "./engine-model"
@@ -1239,6 +1240,7 @@ export class AgentRegistry {
       (req) => getProcessRegistry()?.closeIdle(req) ?? [],
     )
     this.workLanes.onFree = () => this.admission.kick()
+    setOcrGate(() => this.admission.gateClosed())
     this.admission.times.history = (agentId) => readPastRuns(resolve(process.cwd(), TASK_HISTORY_DIR, this.safe(agentId)), runClassOfRecord)
 
     // Apply the claude-code fleet dispatch budget. See DaemonConfig.session

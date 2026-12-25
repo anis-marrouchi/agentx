@@ -1,4 +1,5 @@
 import { homedir } from "node:os"
+import { guardedOcr } from "./ocr-guard"
 import { packageRoot } from "@/desktop/install"
 import { helperMissingMessage, resolveDesktopHelper } from "./helper"
 import { execFile } from "child_process"
@@ -96,7 +97,10 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
   }
 
   try {
-    const { stdout: raw } = await run(HELPER, ["ocr"], { maxBuffer: 8 * 1024 * 1024 })
+    const out = await guardedOcr(() => run(HELPER, ["ocr"], { maxBuffer: 8 * 1024 * 1024 }))
+    // Gate closed (#3846): the tree's answer stands.
+    if (!out) return { app: snap.app, window: snap.window ?? null, candidates, elements: snap.elements, usedOCR: false, ocrRects, ocrWords }
+    const raw = out.stdout
     const read = JSON.parse(raw) as {
       hits: Array<{ text: string; x: number; y: number; width: number; height: number; confidence: number
         words?: Array<{ text: string; x: number; y: number; width: number; height: number }> }>

@@ -1228,6 +1228,12 @@ export class AdmissionQueue {
     }
   }
 
+  /** True while the node gate holds, by a fresh enough reading (#3846). */
+  async gateClosed(): Promise<boolean> {
+    const r = await this.sampler.read(this.now())
+    return this.gateMemory.apply(gateReasons(r, this.settings()), r).length > 0
+  }
+
   /** Reads resources now (the snapshot shows the last reading). */
   async refresh(): Promise<void> {
     await this.sampler.read(this.now())
