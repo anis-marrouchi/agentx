@@ -132,6 +132,17 @@ describe("daemon upgrade run: checks after the upgrade (#2227)", () => {
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+  it("names a light helper the new release ends up without on the RESULT line (#3811)", async () => {
+    h.fetch = (url) => url.startsWith("http://peer.test") ? json({ version: "0.2.0", commit: "abc12345" }) : url.includes("/api/") ? json([]) : html()
+    const bin = join(h.root, "old/bin/mcp-helper", `${process.platform}-${process.arch}`)
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, "agentx-mcp-helper"), "helper", { mode: 0o755 })
+    const { code, last } = await run()
+    expect(code).toBe(0)
+    expect(last.result).toBe("ok")
+    expect(JSON.stringify(last)).toContain("light helper NOT carried over")
+  })
+
   it("ends degraded with exit 1 when the Hub page fails, and keeps the fetch error", async () => {
     h.fetch = (url) => {
       if (url.startsWith("http://peer.test")) return json({ version: "0.2.0", commit: "abc12345" })

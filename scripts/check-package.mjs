@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 const [pkg] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { encoding: 'utf8' }))
 const files = new Set(pkg.files.map(f => f.path))
-// Only the release has every machine's light helper (#3811).
-if (process.env.AGENTX_CHECK_MCP_HELPER) for (const machine of ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']) {
+// The release names the light helpers it built (#3811).
+for (const machine of (process.env.AGENTX_CHECK_MCP_HELPER ?? '').split(' ').filter(Boolean)) {
   const path = `bin/mcp-helper/${machine}/agentx-mcp-helper`
   const file = pkg.files.find(f => f.path === path)
   if (!file || !(file.mode & 0o111)) throw new Error(`Missing or not executable: ${path}`)
