@@ -17,8 +17,8 @@ import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, 
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked, scrollFront } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
-import { macAppBehind, macInstalledApps, macWindowVerb } from "@/computer-use/apps"
-import { resolveNamedApp, windowWhat, type InstantCommand, type WindowVerb } from "@/voice/instant"
+import { macAppBehind, macDefaultBrowser, macInstalledApps, macWindowVerb } from "@/computer-use/apps"
+import { BROWSER, resolveNamedApp, windowWhat, type InstantCommand, type WindowVerb } from "@/voice/instant"
 import type { Annotator } from "@/computer-use/annotate"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp, riskyKey } from "@/voice/safety"
@@ -81,6 +81,8 @@ export interface PresenceHostDeps {
   annotate?: () => Annotator | undefined
   /** Installed app names for resolving named window commands (#3778). */
   installedApps?: () => string[]
+  /** The default browser's app name, for "minimize the browser window" (#3778). */
+  defaultBrowser?: () => Promise<string | null>
   /** Esc twice or the mouse stopped things, a lesson running or not (#3718). */
   onStop?: (how: string) => void
 }
@@ -280,7 +282,8 @@ export class PresenceHost {
     // behind it.
     if (cmd.kind === "window") {
       if (cmd.app) {
-        const found = resolveNamedApp(cmd.app, (this.deps.installedApps ?? macInstalledApps)())
+        const browser = cmd.app === BROWSER ? await (this.deps.defaultBrowser ?? macDefaultBrowser)() : null
+        const found = browser ? { app: browser } : resolveNamedApp(cmd.app, (this.deps.installedApps ?? macInstalledApps)())
         if ("near" in found) {
           const ask = found.near.length > 1
             ? `Which app did you mean: ${found.near.slice(0, -1).join(", ")} or ${found.near[found.near.length - 1]}?`
