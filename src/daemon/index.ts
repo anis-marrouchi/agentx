@@ -174,7 +174,7 @@ import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePe
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
 import { threadHandoffEnd } from "@/requests/thread-store"
 import { contextWithTaskType, taskTypeOf } from "@/agents/task-context"
-import { contextWithAdmissionPriority, requestedPriorityOf, type StartHold } from "@/admission/queue"
+import { contextWithAdmissionPriority, DEFAULT_ADMISSION_SETTINGS, limitsFor, requestedPriorityOf, type StartHold } from "@/admission/queue"
 import { pickupEnded, runRequestsSweep } from "@/requests/sweep"
 import { homeChecker } from "@/requests/home-check"
 import { FINISHED_STEP_STATES, latestWait, type PlanStep } from "@/requests/plan-store"
@@ -5039,7 +5039,12 @@ export class AgentXDaemon {
         return { ...s, enabled: s.enabled && process.env.AGENTX_SELF_CARE !== "off" }
       },
       defaultPaths(process.cwd(), liveRelease),
-      realDeps({ sample: () => sampler.read(), takeWorstStallMs: () => this.loopWatch?.takeWorstMs() ?? 0, log: this.log }),
+      realDeps({
+        sample: () => sampler.read(),
+        swapLimitMB: (r) => limitsFor(this.config.admission ?? DEFAULT_ADMISSION_SETTINGS, r).maxSwapUsedMB,
+        takeWorstStallMs: () => this.loopWatch?.takeWorstMs() ?? 0,
+        log: this.log,
+      }),
     )
     this.startIncidentSensors(sampler)
   }
