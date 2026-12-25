@@ -16,6 +16,21 @@ The machine this daemon runs on.
 | `node.bind` | string | `"127.0.0.1:18800"` | Address and port the daemon API listens on. |
 | `node.defaultAgent` | string | — | Agent used by voice and API calls that do not name one. |
 | `node.connectAttemptTimeoutMs` | number (250–60000) | `5000` | How long, in milliseconds, the daemon waits for each address of a server to answer before it tries the next one. Raise it on a slow internet link where every outgoing request fails with `ETIMEDOUT`. Read when the daemon starts, and by every `agentx` command: from the file given with `--config`, or else from the config file in the current folder. Write the path as `--config <file>`, `--config=<file>` or `-c <file>.json`; the short form `-c` counts only when the file name ends in `.json`, and `-c<file>` written as one word is not seen. |
+| `node.lightHelper` | boolean | `false` | Start a small program with each agent run instead of a second copy of AgentX, to use less memory. See [Light helper](#light-helper). |
+
+### Light helper
+
+Each agent run starts a helper: a small program beside it that gives the agent its AgentX tools (send a message, add a note, and so on). Normally the helper is a second copy of AgentX, which takes memory for every run at work. The **light helper** holds no tools itself. It passes each call to the AgentX service already running on the same machine, and hands the answer back. The agent sees the same tools and gets the same answers.
+
+It is off by default while it is being tried. It comes with AgentX for Mac and Linux. On Windows the usual helper keeps running.
+
+To turn it on:
+
+1. Open `agentx.json` in a text editor.
+2. Inside `node`, add `"lightHelper": true`, and save the file.
+3. In a terminal, run `agentx daemon restart`.
+
+Runs that start after this use the light helper. To go back, set it to `false` and restart again.
 
 ## providers
 
@@ -685,9 +700,11 @@ A process is not stopped for being quiet while it still has work of its own: a b
 12. **Terminal:** after a chat that had been quiet for more than an hour gets a hard message, run `agentx daemon logs | grep -E "model changed for|edge upgrade held"`. A `model changed for` line shows a new session started on the edge model; an `edge upgrade held` line shows a session kept its model. `agentx db rotations --reason model` lists the new sessions.
 13. **Terminal:** after a daemon restart, run `grep -c AGENTX-MEMORY <workspace>/CLAUDE.md` for an agent's workspace. It prints `0`: the memory list is no longer kept in `CLAUDE.md`. A `CLAUDE.md` that git tracks keeps its old block; see below. `<workspace>/.agentx-memory.md` still holds the whole list.
 14. **Terminal:** after a new session of a `claude-code` agent on a chat channel, run `agentx trace list --agent <agent id>`, then `agentx trace show <task id>` for that run. A `start` line shows how many tokens its first call read. See [The size of a start](/jobs/failure-signals#the-size-of-a-start).
+15. **Terminal:** if you turned on the light helper, run `ps ax | grep agentx-mcp-helper` while an agent is working. A line with `bin/mcp-helper/` in it is the light helper of that run.
 
 ## If something is wrong
 
+- **`node.lightHelper` is on but `ps ax | grep agentx-mcp-helper` shows nothing while an agent works:** either no run has started since you turned it on, or this machine has no light helper (Windows, or AgentX built from source). Runs work as before with the usual helper.
 - **The daemon log shows `[org] <card id>: failed: …`:** the chart changed between the card and your yes, and the change no longer held. Nothing was saved. Ask the agent again.
 - **`agentx doctor` says `MCP server "<name>" of <agent>: header variable(s) not set`:** add the named variable to `.env` and restart the daemon. Without it the server gets no key and refuses every call.
 - **An agent says a tool call `writes data and was not run`:** the tool was treated as a write and nobody said yes within 3 minutes, or you said no. Ask the agent to try again and answer the card in **Approvals**. If the tool only reads, add it to that server's `readTools` and restart the daemon.

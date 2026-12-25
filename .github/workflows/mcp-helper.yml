@@ -1,0 +1,69 @@
+name: Light helper
+
+# Builds apps/mcp-helper for each machine AgentX ships it to, and checks that
+# it gives the same answers as the Node helper (#3811). The release calls this
+# to add the binaries to the npm package.
+
+on:
+  pull_request:
+    paths: ['apps/mcp-helper/**', 'src/mcp/**', 'src/daemon/mcp-rpc-api.ts', 'test/mcp-light-helper.test.ts', '.github/workflows/mcp-helper.yml']
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, run: true }
+          - { machine: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, run: true }
+          - { machine: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { machine: darwin-x64, os: macos-latest, target: x86_64-apple-darwin, run: false }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build
+        working-directory: apps/mcp-helper
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          cargo +stable build --release --locked --target ${{ matrix.target }}
+          mkdir -p "$RUNNER_TEMP/out/${{ matrix.machine }}"
+          cp "target/${{ matrix.target }}/release/agentx-mcp-helper" "$RUNNER_TEMP/out/${{ matrix.machine }}/"
+          ls -l "$RUNNER_TEMP/out/${{ matrix.machine }}"
+      - name: Unit tests
+        if: ${{ matrix.run }}
+        working-directory: apps/mcp-helper
+        run: cargo +stable test --locked --target ${{ matrix.target }}
+      - uses: pnpm/action-setup@v4
+        if: ${{ matrix.run }}
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        if: ${{ matrix.run }}
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Same answers as the Node helper
+        if: ${{ matrix.run }}
+        env:
+          AGENTX_LIGHT_HELPER: ${{ runner.temp }}/out/${{ matrix.machine }}/agentx-mcp-helper
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          pnpm install --frozen-lockfile
+          pnpm exec vitest run test/mcp-light-helper.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcp-helper-${{ matrix.machine }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error

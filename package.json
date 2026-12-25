@@ -25,6 +25,7 @@
   },
   "files": [
     "dist",
+    "bin/mcp-helper",
     "src/daemon/ui/LICENSE.affectui",
     "scripts/postinstall.mjs",
     "agentx.example.json",

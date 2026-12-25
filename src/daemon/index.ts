@@ -294,7 +294,7 @@ import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
 import { issueOfChat, LOCAL_NODE } from "@/channels/run-on"
 import { sshIssueWorktreeState, sshReachable, sshServerOf } from "@/agents/ssh-run"
-import { decideMeshAuth, isLoopback, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
+import { decideMeshAuth, isLoopback, isSameMachine, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
 import { classifyBrowserRequest, isStateChangingOrPreflight } from "@/daemon/browser-origin"
 import { handleMemoryApi } from "@/daemon/memory-api"
 import { AGENT_PICTURE_PATH } from "@/pictures/pictures"
@@ -343,7 +343,7 @@ import { AgentMemory } from "@/agents/agent-memory"
 import { ContactDirectory } from "@/agents/contacts"
 import { mcpAllowListDenial } from "@/agent/mcp-policy"
 import { mcpWriteDenial } from "@/agent/mcp-confirm"
-import { agentxToolServer, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
+import { agentxToolServer, configureLightHelper, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
 import { bootstrapCodegraphIndexes, effectiveMcpConfig } from "@/agents/codegraph-bootstrap"
 import { REMEMBER_SKILL_FILENAME, rememberSkillBody, upgradeRememberSkill } from "@/agents/skills/remember-skill"
 import { HeartbeatManager } from "@/agents/heartbeat"
@@ -807,6 +807,7 @@ export class AgentXDaemon {
     this.log("Loading configuration...")
     this.configPath = configPath
     this.config = loadDaemonConfig(configPath)
+    configureLightHelper(this.config.node)
     getAgentEventBus().configure({ node: this.config.node.name || this.config.node.id, ringSize: this.config.events.ringSize })
     setFetchAllow(fetchAllowFromConfig(this.config))
 
@@ -3498,6 +3499,7 @@ export class AgentXDaemon {
       applied.push(n ? `voice-live (${n} talk${n === 1 ? "" : "s"} closed)` : "voice-live")
     }
     this.config = next
+    configureLightHelper(next.node)
     // agentx.json subscriptions are the locked rows of the listeners table.
     try { this.listenerStore?.syncConfig(next.agents) } catch (e: any) { this.log(`[events] listeners not synced: ${e?.message ?? e}`) }
     getAgentEventBus().configure({ node: next.node.name || next.node.id, ringSize: next.events.ringSize })
@@ -7771,6 +7773,21 @@ export class AgentXDaemon {
         })
         if (reply.status === 201) this.log(`[notes] ${agentId}${fromPeer ? ` on ${input.node}` : ""} added a note${this.native.notes ? "" : ` on ${peerName}`}`)
         this.json(res, reply.status, reply.body)
+        return
+      }
+
+      // The light helper's tool calls (#3811). Gated by isMeshGatedPath above.
+      if (path === "/mcp/rpc") {
+        if (req.method !== "POST") { this.json(res, 405, { error: "POST only" }); return }
+        const body = await readBody(req)
+        const { handleMcpRpc, mcpRpcRefusal } = await import("@/daemon/mcp-rpc-api")
+        const refusal = mcpRpcRefusal(body, {
+          enabled: this.config.node.lightHelper,
+          local: isSameMachine(req.socket.remoteAddress || "", req.socket.localAddress || ""),
+          cwd: process.cwd(),
+        })
+        if (refusal) { this.json(res, refusal.status, { error: refusal.error }); return }
+        await handleMcpRpc(res, body, (line) => this.log(line))
         return
       }
 

@@ -2697,6 +2697,11 @@ export const daemonConfigSchema = z.object({
      *  in ms. Node's own 250 ms fails every request on a slow link when the
      *  host also resolves IPv6 (#930). Applied at daemon start. */
     connectAttemptTimeoutMs: z.number().int().min(250).max(60_000).default(5000),
+    /** Start each agent run with the small Rust helper, which passes its
+     *  tool calls to this daemon, instead of a Node process of its own
+     *  (#3811). The Node helper still runs where the small one is not
+     *  installed or the daemon does not answer it. */
+    lightHelper: z.boolean().default(false),
   }),
   providers: z.record(z.string(), providerConfigSchema).default({}),
   agents: z.record(z.string(), agentConfigSchema).default({}),

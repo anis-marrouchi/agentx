@@ -1,4 +1,5 @@
 import { withAgentGitlabEnv } from "@/channels/gitlab-token"
+import { withLightHelper } from "./agent-mcp"
 import { TURN_SECRET_ENV, taskSecret } from "./turn-secret"
 import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from "./opencode-process"
 import { execa } from "execa"
@@ -669,11 +670,16 @@ function tomlString(value: string): string {
   return JSON.stringify(value)
 }
 
-function buildCodexAgentxMcpArgs(): string[] {
+function agentxHelperCommand(): { command: string; args: string[] } {
   const cli = process.argv[1] || "dist/cli.js"
+  return withLightHelper({ command: process.execPath, args: [cli, "serve", "--stdio", "--cwd", process.cwd()] }, cli, process.cwd())
+}
+
+function buildCodexAgentxMcpArgs(): string[] {
+  const { command, args } = agentxHelperCommand()
   return [
-    "-c", `mcp_servers.agentx.command=${tomlString(process.execPath)}`,
-    "-c", `mcp_servers.agentx.args=[${[cli, "serve", "--stdio", "--cwd", process.cwd()].map(tomlString).join(",")}]`,
+    "-c", `mcp_servers.agentx.command=${tomlString(command)}`,
+    "-c", `mcp_servers.agentx.args=[${args.map(tomlString).join(",")}]`,
   ]
 }
 
@@ -800,10 +806,10 @@ function buildOpenCodeEnv(agent: AgentDef, task: AgentTask): NodeJS.ProcessEnv {
       : { type: "local", command: [server.command, ...(server.args || [])], environment: server.env }
   }
 
-  const cli = process.argv[1] || "dist/cli.js"
+  const helper = agentxHelperCommand()
   mcp.agentx = {
     type: "local",
-    command: [process.execPath, cli, "serve", "--stdio", "--cwd", process.cwd()],
+    command: [helper.command, ...helper.args],
   }
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ ...config, mcp })
   return env

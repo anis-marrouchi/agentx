@@ -11,11 +11,15 @@ import { describeQueue } from "@/daemon/voice-queue-api"
 import { describeScreen, type ScreenView } from "@/daemon/screen-api"
 import { describeComputer } from "@/daemon/computer-api"
 import type { QueueView } from "@/voice/speaking-queue"
+import { randomUUID } from "crypto"
+import { execFile } from "child_process"
+import { promisify } from "util"
 import { resolve } from "path"
 import { busyText, callerHeaders, QUIET_NOTE } from "@/calls/service"
 import { SITUATION_TOOL, SITUATION_TOOL_DESCRIPTION, SITUATION_TOOL_ENV, SITUATION_TOOL_SCHEMA } from "@/situations/tool"
 import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_SCHEMA } from "@/situations/sources-tool"
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
+import { callerEnv, currentCaller, runAsCaller, type McpCaller } from "./caller"
 import { HUB_NAME } from "@/daemon/ui/hub-name"
 import { standardEventsLine } from "@/events/standard"
 import { listenerLine } from "@/events/listener-line"
@@ -71,9 +75,6 @@ const CAPABILITIES = {
   elicitation: { form: {} },
 }
 
-/** Counter for elicitation request IDs */
-let elicitationIdCounter = 0
-
 /**
  * Request information from the user via MCP elicitation.
  * Returns the user's response or null if declined/cancelled.
@@ -82,7 +83,8 @@ async function elicit(
   message: string,
   schema: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
-  const id = ++elicitationIdCounter
+  // Not a counter: in the daemon several callers wait at once (#3811).
+  const id = randomUUID()
 
   // Send elicitation request (server → client)
   send({
@@ -235,7 +237,7 @@ const daemonFetch: typeof fetch = (input, init) => {
  *  these to the processes an agent launches; the daemon uses them to find
  *  the caller's turn and, when a person started it, answer at once and
  *  call back later. Never taken from model-supplied arguments. */
-export function callerFields(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function callerFields(env: NodeJS.ProcessEnv = callerEnv()): Record<string, string> {
   const out: Record<string, string> = {}
   if (env.AGENTX_TASK_ID) out.callerTaskId = env.AGENTX_TASK_ID
   if (env.AGENTX_CHANNEL) out.callerChannel = env.AGENTX_CHANNEL
@@ -247,7 +249,7 @@ export function callerFields(env: NodeJS.ProcessEnv = process.env): Record<strin
  *  daemon, with the configured retrieval weight. Undefined outside a
  *  running turn, before it is classified, or when the daemon is away. */
 async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: number } | undefined> {
-  const agent = process.env.AGENTX_AGENT_ID
+  const agent = callerEnv().AGENTX_AGENT_ID
   const caller = callerFields()
   if (!agent || !caller.callerChannel || !caller.callerChatId) return undefined
   try {
@@ -271,7 +273,7 @@ async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: num
  *  Other channels keep their own default: there an agentId picks the agent's
  *  bound Telegram bot, which may not be in the chat, or its GitHub token. */
 function postingAgentId(channel: string, args: Record<string, unknown>): string | undefined {
-  const running = process.env.AGENTX_AGENT_ID || undefined
+  const running = callerEnv().AGENTX_AGENT_ID || undefined
   // In an app chat an agent only ever posts as itself (#2492): a named
   // agentId never overrides the running agent there.
   if (channel === "app" && running) return running
@@ -1756,6 +1758,9 @@ const TOOLS = [
   },
 ]
 
+/** Waits without blocking: in the daemon other calls go on meanwhile (#3811). */
+const execFileAsync = promisify(execFile)
+
 // Tool handlers
 async function handleToolCall(
   name: string,
@@ -2013,7 +2018,7 @@ async function handleToolCall(
         res = await daemonFetch(`${daemonUrl()}/send/agent`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ agentId, text, senderAgentId: senderAgentId || process.env.AGENTX_AGENT_ID, ...(taskType ? { taskType } : {}), ...(home ? { home } : {}), ...(headline ? { headline } : {}), ...(notice ? { notice: true } : {}), ...(priority ? { priority } : {}), ...callerFields() }),
+          body: JSON.stringify({ agentId, text, senderAgentId: senderAgentId || callerEnv().AGENTX_AGENT_ID, ...(taskType ? { taskType } : {}), ...(home ? { home } : {}), ...(headline ? { headline } : {}), ...(notice ? { notice: true } : {}), ...(priority ? { priority } : {}), ...callerFields() }),
           signal: AbortSignal.timeout(SEND_AGENT_TIMEOUT_MS),
         })
       } catch (e) {
@@ -2040,7 +2045,7 @@ async function handleToolCall(
       const sinceISO = args.sinceISO as string | undefined
       const limit = args.limit as number | undefined
       if (!chatId) {
-        const agent = process.env.AGENTX_AGENT_ID || (args.agentId as string | undefined)
+        const agent = callerEnv().AGENTX_AGENT_ID || (args.agentId as string | undefined)
         if (!agent) return { content: [{ type: "text", text: "Error: chatId is required, or agentId to read across your own chats." }] }
         return recentAcrossChats(agent, channel, limit)
       }
@@ -2099,7 +2104,7 @@ async function handleToolCall(
     case "agentx_task": {
       let agent = args.agent as string | undefined
       let message = args.message as string | undefined
-      const senderAgentId = (args.senderAgentId as string | undefined) || process.env.AGENTX_AGENT_ID
+      const senderAgentId = (args.senderAgentId as string | undefined) || callerEnv().AGENTX_AGENT_ID
       const explicitFresh = typeof args.freshSession === "boolean" ? args.freshSession as boolean : undefined
       const freshSession = explicitFresh !== undefined ? explicitFresh : (senderAgentId ? true : undefined)
       const explicitChatId = args.chatId as string | undefined
@@ -2162,7 +2167,7 @@ async function handleToolCall(
       )
       const text = lines.join("\n") || "No agents."
       if (args.landscape !== true) return { content: [{ type: "text", text }] }
-      const agent = process.env.AGENTX_AGENT_ID || (args.agentId as string | undefined)
+      const agent = callerEnv().AGENTX_AGENT_ID || (args.agentId as string | undefined)
       if (!agent) return { content: [{ type: "text", text: `${text}\n\nNo landscape: pass agentId to say whose to return.` }] }
       return { content: [{ type: "text", text: `${text}\n\n${await fetchLandscape(agent)}` }] }
     }
@@ -2173,7 +2178,8 @@ async function handleToolCall(
       const handoff = typeof args.handoff === "string" ? args.handoff.trim() : ""
       if ([agent, work, handoff].filter(Boolean).length !== 1) return { content: [{ type: "text", text: "Error: give one of agent, work or handoff." }] }
       // A hand-off is read as this agent: only its own rows (#2007).
-      const as = process.env.AGENTX_AGENT_ID ? `&as=${encodeURIComponent(process.env.AGENTX_AGENT_ID)}` : ""
+      const self = callerEnv().AGENTX_AGENT_ID
+      const as = self ? `&as=${encodeURIComponent(self)}` : ""
       const q = agent ? `agent=${encodeURIComponent(agent)}`
         : handoff || /^dlg-/.test(work) ? `handoff=${encodeURIComponent(handoff || work)}${as}`
         : `work=${encodeURIComponent(work)}`
@@ -2196,14 +2202,14 @@ async function handleToolCall(
     }
 
     case "agentx_computer": {
-      const agentId = process.env.AGENTX_AGENT_ID
+      const agentId = callerEnv().AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "Not done: only an agent's own run can use the screen (AGENTX_AGENT_ID is not set)." }] }
       if (args.action === "watch" || args.action === "unwatch" || args.action === "frames") {
         return { content: [{ type: "text", text: await screenWatch(args) }] }
       }
       const res = await daemonFetch(`${daemonUrl()}/computer`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
         body: JSON.stringify({ ...args, agentId }),
       })
       const data = await res.json().catch(() => ({})) as any
@@ -2212,12 +2218,12 @@ async function handleToolCall(
 
     case "agentx_call_owner": {
       // The daemon checks this against a running turn of the agent.
-      const agentId = process.env.AGENTX_AGENT_ID
+      const agentId = callerEnv().AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "Call not placed: only an agent's own run can call (AGENTX_AGENT_ID is not set)." }] }
       if (args.cancel === true) {
         const res = await daemonFetch(`${daemonUrl()}/calls/cancel`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...callerHeaders() },
+          headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
           body: JSON.stringify({ agentId }),
         })
         const data = await res.json().catch(() => ({})) as any
@@ -2225,7 +2231,7 @@ async function handleToolCall(
       }
       const res = await daemonFetch(`${daemonUrl()}/calls`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
         body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency, criticalReason: args.criticalReason }),
       })
       const data = await res.json().catch(() => ({})) as any
@@ -2241,11 +2247,11 @@ async function handleToolCall(
     }
 
     case "agentx_camera_ask": {
-      const agentId = process.env.AGENTX_AGENT_ID
+      const agentId = callerEnv().AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "Not asked: only an agent's own run can ask to see (AGENTX_AGENT_ID is not set)." }] }
       const res = await daemonFetch(`${daemonUrl()}/calls`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
         body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency, kind: "camera" }),
       })
       const data = await res.json().catch(() => ({})) as any
@@ -2257,11 +2263,11 @@ async function handleToolCall(
     }
 
     case "agentx_camera_look": {
-      const agentId = process.env.AGENTX_AGENT_ID
+      const agentId = callerEnv().AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "No picture: only an agent's own run can look (AGENTX_AGENT_ID is not set)." }] }
       const res = await daemonFetch(`${daemonUrl()}/webrtc/camera/look`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
         body: JSON.stringify({ agentId }),
       })
       const data = await res.json().catch(() => ({})) as any
@@ -2271,7 +2277,7 @@ async function handleToolCall(
     }
 
     case "agentx_camera_hands": {
-      const agentId = process.env.AGENTX_AGENT_ID
+      const agentId = callerEnv().AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "Not done: only an agent's own run can use the camera (AGENTX_AGENT_ID is not set)." }] }
       return { content: [{ type: "text", text: await cameraHands(args) }] }
     }
@@ -2284,11 +2290,11 @@ async function handleToolCall(
 
     case "agentx_node": {
       if (typeof args.move === "string") {
-        if (!process.env.AGENTX_AGENT_ID) return { content: [{ type: "text", text: "move needs an agent run (AGENTX_AGENT_ID is not set)." }] }
+        if (!callerEnv().AGENTX_AGENT_ID) return { content: [{ type: "text", text: "move needs an agent run (AGENTX_AGENT_ID is not set)." }] }
         const res = await daemonFetch(`${daemonUrl()}/api/node/move`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ agent: process.env.AGENTX_AGENT_ID, cli: args.move, reason: args.reason }),
+          body: JSON.stringify({ agent: callerEnv().AGENTX_AGENT_ID, cli: args.move, reason: args.reason }),
         })
         const data = await res.json().catch(() => ({})) as any
         const text = res.ok
@@ -2298,7 +2304,7 @@ async function handleToolCall(
       }
       const json = args.format === "json"
       // The calling agent's own "This run" section (#2351): its CLI, model and plan use, and the other CLIs.
-      const q = new URLSearchParams({ ...(json ? {} : { format: "text" }), ...(process.env.AGENTX_AGENT_ID && { agent: process.env.AGENTX_AGENT_ID }) }).toString()
+      const q = new URLSearchParams({ ...(json ? {} : { format: "text" }), ...(callerEnv().AGENTX_AGENT_ID && { agent: callerEnv().AGENTX_AGENT_ID }) }).toString()
       const res = await daemonFetch(`${daemonUrl()}/api/node${q ? `?${q}` : ""}`)
       if (!res.ok) {
         return { content: [{ type: "text", text: `The node did not answer: HTTP ${res.status}${res.status === 404 ? " (the daemon is older than this tool; ask the owner to update AgentX)" : ""}` }] }
@@ -2311,7 +2317,7 @@ async function handleToolCall(
     // exports, not from the model — an attached session must never be able to
     // drain or answer on behalf of a DIFFERENT session by passing an id.
     case "agentx_attach_next": {
-      const sessionId = process.env.CLAUDE_CODE_SESSION_ID
+      const sessionId = callerEnv().CLAUDE_CODE_SESSION_ID
       if (!sessionId) {
         return { content: [{ type: "text", text: "Not running inside a Claude Code session — attach mode is unavailable here." }] }
       }
@@ -2339,7 +2345,7 @@ async function handleToolCall(
     }
 
     case "agentx_attach_answer": {
-      const sessionId = process.env.CLAUDE_CODE_SESSION_ID
+      const sessionId = callerEnv().CLAUDE_CODE_SESSION_ID
       if (!sessionId) {
         return { content: [{ type: "text", text: "Not running inside a Claude Code session — attach mode is unavailable here." }] }
       }
@@ -2357,7 +2363,7 @@ async function handleToolCall(
     }
 
     case "agentx_events": {
-      const agentId = process.env.AGENTX_AGENT_ID || (args.agentId as string | undefined)
+      const agentId = callerEnv().AGENTX_AGENT_ID || (args.agentId as string | undefined)
       if (!agentId) {
         return { content: [{ type: "text", text: "Error: agentId is required (no AGENTX_AGENT_ID in this session)." }] }
       }
@@ -2378,15 +2384,15 @@ async function handleToolCall(
       if (!name) return { content: [{ type: "text", text: "Error: name is required." }] }
       const res = await daemonFetch(`${daemonUrl()}/events`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
         body: JSON.stringify({
           name,
           ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
           ...(typeof args.ref === "string" ? { ref: args.ref } : {}),
           ...(typeof args.expiresIn === "string" || typeof args.expiresIn === "number" ? { expiresIn: args.expiresIn } : {}),
           ...(args.urgent === true ? { urgent: true } : {}),
-          senderAgentId: process.env.AGENTX_AGENT_ID,
-          ...(process.env.AGENTX_AGENT_ID ? { by: process.env.AGENTX_AGENT_ID } : {}),
+          senderAgentId: callerEnv().AGENTX_AGENT_ID,
+          ...(callerEnv().AGENTX_AGENT_ID ? { by: callerEnv().AGENTX_AGENT_ID } : {}),
           ...callerFields(),
         }),
         signal: AbortSignal.timeout(10_000),
@@ -2397,17 +2403,17 @@ async function handleToolCall(
     }
 
     case "agentx_listen": {
-      const me = process.env.AGENTX_AGENT_ID
+      const me = callerEnv().AGENTX_AGENT_ID
       if (!me) return { content: [{ type: "text", text: "Error: no agent id in this session (AGENTX_AGENT_ID)." }] }
       const action = typeof args.action === "string" && args.action ? args.action : "list"
       const url = `${daemonUrl()}/agents/${encodeURIComponent(me)}/listeners`
       const fail = (e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any
       const read = action === "list" || action === "proposals"
       const res = read
-        ? await daemonFetch(`${url}?proposals=1`, { headers: { ...callerHeaders() }, signal: AbortSignal.timeout(10_000) }).catch(fail)
+        ? await daemonFetch(`${url}?proposals=1`, { headers: { ...callerHeaders(callerEnv()) }, signal: AbortSignal.timeout(10_000) }).catch(fail)
         : await daemonFetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...callerHeaders() },
+          headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
           body: JSON.stringify({ ...args, action, senderAgentId: me, ...callerFields() }),
           signal: AbortSignal.timeout(10_000),
         }).catch(fail)
@@ -2443,8 +2449,8 @@ async function handleToolCall(
       const due = typeof args.due === "string" && args.due.trim() ? args.due.trim() : undefined
       const res = await daemonFetch(`${daemonUrl()}/runs/waiting`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
-        body: JSON.stringify({ on, ...(due ? { due } : {}), senderAgentId: process.env.AGENTX_AGENT_ID, ...callerFields() }),
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
+        body: JSON.stringify({ on, ...(due ? { due } : {}), senderAgentId: callerEnv().AGENTX_AGENT_ID, ...callerFields() }),
         signal: AbortSignal.timeout(10_000),
       }).catch((e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any)
       const data = await res.json().catch(() => ({})) as any
@@ -2455,8 +2461,8 @@ async function handleToolCall(
     case "agentx_job_state": {
       const res = await daemonFetch(`${daemonUrl()}/runs/state`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...callerHeaders() },
-        body: JSON.stringify({ ...args, senderAgentId: process.env.AGENTX_AGENT_ID, ...callerFields() }),
+        headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
+        body: JSON.stringify({ ...args, senderAgentId: callerEnv().AGENTX_AGENT_ID, ...callerFields() }),
         signal: AbortSignal.timeout(10_000),
       }).catch((e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any)
       const data = await res.json().catch(() => ({})) as any
@@ -2466,8 +2472,8 @@ async function handleToolCall(
 
     case "agentx_signal": {
       const action = String(args.action ?? "")
-      const self = process.env.AGENTX_AGENT_ID
-      const proof = callerHeaders()
+      const self = callerEnv().AGENTX_AGENT_ID
+      const proof = callerHeaders(callerEnv())
       // An agent's own run proves who it is; one that cannot is refused
       // rather than taken for the owner.
       if (self && Object.keys(proof).length === 0) {
@@ -2526,7 +2532,7 @@ async function handleToolCall(
 
     case "agentx_schedule": {
       const { runScheduleTool, resolveScheduleCaller } = await import("@/crons/schedule-tool")
-      const text = await runScheduleTool(args, resolveScheduleCaller(args), {
+      const text = await runScheduleTool(args, resolveScheduleCaller(args, callerEnv()), {
         notifyOperator: async (dest, message) => {
           const res = await daemonFetch(`${daemonUrl()}/send`, {
             method: "POST",
@@ -2545,25 +2551,25 @@ async function handleToolCall(
 
     case "agentx_approval": {
       const { runApprovalTool } = await import("@/approvals/tool")
-      const text = await runApprovalTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runApprovalTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_org": {
       const { runOrgTool } = await import("@/business/org-tool")
-      const text = await runOrgTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runOrgTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_content": {
       const { runContentTool } = await import("@/content/tool")
-      const text = await runContentTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runContentTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_integration_read": {
       const { runIntegrationTool } = await import("@/integrations/tool")
-      const text = await runIntegrationTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runIntegrationTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
@@ -2572,55 +2578,55 @@ async function handleToolCall(
       const remove = String(args.action || "set").toLowerCase() === "remove"
       const file = typeof args.file === "string" ? args.file.trim() : ""
       if (!remove && !file) return { content: [{ type: "text", text: "Error: `file` is required to set your picture." }] }
-      const r = await setOwnPicture(remove ? null : file, undefined, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const r = await setOwnPicture(remove ? null : file, undefined, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text: r.ok ? r.message : `Error: ${r.message}` }] }
     }
 
     case "agentx_note": {
       const { runNoteTool } = await import("@/native/note-tool")
-      const text = await runNoteTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runNoteTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_version": {
       const { runVersionTool } = await import("@/precedents/version-tool")
-      const text = await runVersionTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runVersionTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_situation": {
       const { runSituationTool } = await import("@/situations/tool")
-      const text = await runSituationTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runSituationTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_sources": {
       const { runSourcesTool } = await import("@/situations/sources-tool")
-      const text = await runSourcesTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runSourcesTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_request": {
       const { runRequestTool } = await import("@/requests/tool")
-      const text = await runRequestTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runRequestTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_sprint": {
       const { runSprintTool } = await import("@/requests/sprint-tool")
-      const text = await runSprintTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runSprintTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_numbers": {
       const { runNumbersTool } = await import("@/numbers/tool")
-      const text = await runNumbersTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch })
+      const text = await runNumbersTool(args, { daemonUrl: daemonUrl(), fetch: daemonFetch, env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
     case "agentx_workflow": {
       const { runWorkflowTool } = await import("@/workflows/follow-up-tool")
-      const text = await runWorkflowTool(args, { daemonUrl: daemonUrl() })
+      const text = await runWorkflowTool(args, { daemonUrl: daemonUrl(), env: callerEnv() })
       return { content: [{ type: "text", text }] }
     }
 
@@ -2642,7 +2648,7 @@ async function handleToolCall(
       const hub = new WikiHub(wikiDir, undefined, "graph")
       // The calling agent, when the runtime says who it is: its own wiki
       // first, then the shared wiki (#824).
-      let agentId = (args.agent as string) || process.env.AGENTX_AGENT_ID || ""
+      let agentId = (args.agent as string) || callerEnv().AGENTX_AGENT_ID || ""
       if (!agentId) {
         // Fall back to first agent with a catalog
         const { existsSync } = await import("fs")
@@ -2718,11 +2724,11 @@ async function handleToolCall(
       }
       const model = String(args.model || "sonnet")
       const dry = args.dry_run === true
-      const { execFileSync } = await import("child_process")
       const flags = ["wiki", "patch", agent, titleOrPath, instruction, "--patch-model", model, ...(dry ? ["--no-commit"] : ["--yes"])]
       try {
-        const out = execFileSync(process.execPath, [process.argv[1], ...flags], {
+        const { stdout: out } = await execFileAsync(process.execPath, [process.argv[1], ...flags], {
           cwd,
+          env: callerEnv(),
           encoding: "utf-8",
           timeout: 180_000,
           maxBuffer: 8 * 1024 * 1024,
@@ -2747,7 +2753,6 @@ async function handleToolCall(
       // Last line in --answers is typically the save/edit/scrap verdict — default save.
       const terminal = answers[answers.length - 1]?.toLowerCase()
       const finalAnswers = ["save", "edit", "scrap"].includes(terminal) ? answers : [...answers, "save"]
-      const { execFileSync } = await import("child_process")
       const { writeFileSync, mkdtempSync } = await import("fs")
       const { tmpdir } = await import("os")
       const { join } = await import("path")
@@ -2764,8 +2769,9 @@ async function handleToolCall(
         ...(commit ? [] : ["--no-commit"]),
       ]
       try {
-        const out = execFileSync(process.execPath, [process.argv[1], ...flags], {
+        const { stdout: out } = await execFileAsync(process.execPath, [process.argv[1], ...flags], {
           cwd,
+          env: callerEnv(),
           encoding: "utf-8",
           timeout: 240_000,
           maxBuffer: 8 * 1024 * 1024,
@@ -2781,11 +2787,11 @@ async function handleToolCall(
       const max = typeof args.max === "number" ? Math.max(1, args.max as number) : 20
       const dry = args.dry_run === true
       const agent = args.agent ? String(args.agent) : ""
-      const { execFileSync } = await import("child_process")
       const flags = ["graph", "review", "--max", String(max), ...(dry ? ["--dry-run"] : []), ...(agent ? ["--agent", agent] : [])]
       try {
-        const out = execFileSync(process.execPath, [process.argv[1], ...flags], {
+        const { stdout: out } = await execFileAsync(process.execPath, [process.argv[1], ...flags], {
           cwd,
+          env: callerEnv(),
           encoding: "utf-8",
           timeout: 600_000,
           maxBuffer: 8 * 1024 * 1024,
@@ -2822,7 +2828,7 @@ async function handleToolCall(
 
 /** Parse one frame + dispatch. Shared between the header-framed and
  *  newline-framed paths so the routing is in one place. */
-function dispatch(raw: string, log: (...args: unknown[]) => void): void {
+async function dispatch(raw: string, log: (...args: unknown[]) => void): Promise<void> {
   let msg: any
   try {
     msg = JSON.parse(raw)
@@ -2838,11 +2844,18 @@ function dispatch(raw: string, log: (...args: unknown[]) => void): void {
     }
     return
   }
-  handleMessage(msg, log).catch((e) => log("Error:", e))
+  await handleMessage(msg, log).catch((e) => log("Error:", e))
 }
 
 /** The tool set this server runs with, from `agentx serve --tools`. */
 let activeToolSet: McpToolSet = "full"
+const currentToolSet = (): McpToolSet => currentCaller()?.toolSet ?? activeToolSet
+
+/** Answer one message for a caller that is not this process (#3811): the
+ *  daemon does this for the light helper. Done when the answer is sent. */
+export function answerMcpMessage(raw: string, caller: McpCaller, log: (...args: unknown[]) => void = () => {}): Promise<void> {
+  return runAsCaller(caller, () => dispatch(raw, log))
+}
 
 export async function startMcpServer(opts: { tools?: McpToolSet } = {}): Promise<void> {
   // Use stderr for logging (stdout is reserved for JSON-RPC)
@@ -2900,7 +2913,7 @@ export async function startMcpServer(opts: { tools?: McpToolSet } = {}): Promise
  *  AGENTX_MCP_TOOLS (#699; see src/agents/session-profile.ts) so its first
  *  turn carries fewer descriptions. Unset, or naming no known tool: every
  *  tool. Calls are not filtered; the list only decides what is described. */
-export function listedTools(env: NodeJS.ProcessEnv = process.env, toolSet: McpToolSet = activeToolSet): typeof TOOLS {
+export function listedTools(env: NodeJS.ProcessEnv = callerEnv(), toolSet: McpToolSet = currentToolSet()): typeof TOOLS {
   // agentx_situation (#1892 phase 6) is listed only where the daemon said
   // agent fill is on (AGENTX_SITUATION_TOOL, set per agent process), so a
   // node that has it off carries no schema for it.
@@ -2922,11 +2935,13 @@ export function toolSetTools(toolSet: McpToolSet): typeof TOOLS {
   return TOOLS.filter((t) => allowed.has(t.name))
 }
 
-export function toolInSet(name: string, toolSet: McpToolSet = activeToolSet): boolean {
+export function toolInSet(name: string, toolSet: McpToolSet = currentToolSet()): boolean {
   return toolSet === "full" || READ_TOOL_NAMES.includes(name)
 }
 
 function send(message: JsonRpcResponse | JsonRpcNotification): void {
+  const caller = currentCaller()
+  if (caller) return caller.send(message)
   // MCP stdio: newline-delimited JSON. Modern MCP clients (Claude Code,
   // Cursor, Windsurf) all expect this. Content-Length framing is LSP-era
   // and no observed client requires it; if one does, they can parse the
@@ -2976,7 +2991,7 @@ async function handleMessage(
 
       try {
         if (!toolInSet(toolName)) {
-          throw new Error(`${toolName} is not in the "${activeToolSet}" tool set. Restart the server with --tools full to use it.`)
+          throw new Error(`${toolName} is not in the "${currentToolSet()}" tool set. Restart the server with --tools full to use it.`)
         }
         const result = await handleToolCall(toolName, toolArgs)
         send({
@@ -3019,13 +3034,13 @@ async function cameraHands(args: any): Promise<string> {
   const url = `${daemonUrl()}/camera/hands`
   const err = async (res: Response) => ((await res.json().catch(() => ({}))) as any)?.error || `HTTP ${res.status}`
   if (args.action === "close") {
-    const res = await daemonFetch(url, { method: "DELETE", headers: { ...callerHeaders() } })
+    const res = await daemonFetch(url, { method: "DELETE", headers: { ...callerHeaders(callerEnv()) } })
     if (!res.ok) return `Not closed: ${await err(res)}`
     return ((await res.json()) as any).stopped ? "The camera is off." : "The camera was not on."
   }
   if (!["open", "commit", "read"].includes(args.action)) return "Not done: action must be open, commit, read or close."
   const res = await daemonFetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders() },
+    method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
     body: JSON.stringify({ action: args.action, move: args.move, goAgoMs: args.goAgoMs, seconds: args.seconds }),
   })
   if (!res.ok) return `Not done: ${await err(res)}`
@@ -3047,7 +3062,7 @@ async function screenWatch(args: any): Promise<string> {
   if (args.action === "watch") {
     if (!args.app) return "Not watching: say which app (app)."
     const res = await daemonFetch(`${base}/stream`, {
-      method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders() },
+      method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders(callerEnv()) },
       body: JSON.stringify({ app: args.app, seconds: args.seconds }),
     })
     if (!res.ok) return `Not watching: ${await err(res)}`
@@ -3055,13 +3070,13 @@ async function screenWatch(args: any): Promise<string> {
     return `Watching ${s.app} live at up to ${s.fps} frames a second, until ${new Date(s.endsAt).toLocaleTimeString()} (then it stops by itself). Read the newest changes with frames; stop with unwatch.`
   }
   if (args.action === "unwatch") {
-    const res = await daemonFetch(`${base}/stream`, { method: "DELETE", headers: { ...callerHeaders() } })
+    const res = await daemonFetch(`${base}/stream`, { method: "DELETE", headers: { ...callerHeaders(callerEnv()) } })
     if (!res.ok) return `Not stopped: ${await err(res)}`
     const d = (await res.json()) as any
     return d.stopped ? `Stopped watching ${d.stream.app}.` : "Nothing was being watched."
   }
   const seconds = Number(args.seconds) > 0 ? Number(args.seconds) : 3
-  const res = await daemonFetch(`${base}/recent?seconds=${seconds}`, { headers: { ...callerHeaders() } })
+  const res = await daemonFetch(`${base}/recent?seconds=${seconds}`, { headers: { ...callerHeaders(callerEnv()) } })
   if (!res.ok) return `No frames: ${await err(res)}`
   const d = (await res.json()) as any
   if (!d.frames?.length) return "No frames yet."
