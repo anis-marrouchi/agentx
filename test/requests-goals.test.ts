@@ -59,7 +59,7 @@ const goals = () => {
 }
 
 function traces(rows: Array<[string, number | null]>) {
-  db.exec("CREATE TABLE IF NOT EXISTS task_traces (task_id TEXT PRIMARY KEY, cost_usd REAL, finished_at INTEGER)")
+  db.exec("CREATE TABLE IF NOT EXISTS task_traces (task_id TEXT PRIMARY KEY, cost_usd REAL, started_at INTEGER, finished_at INTEGER)")
   for (const [id, usd] of rows) db.prepare("INSERT INTO task_traces (task_id, cost_usd) VALUES (?, ?)").run(id, usd)
 }
 

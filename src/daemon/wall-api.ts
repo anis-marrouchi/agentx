@@ -452,7 +452,9 @@ const OVERLAP_MEMO_MAX = 5_000
  *  longer change, and reading them again on every build cost seconds. */
 const overlapMemo = new WeakMap<object, Map<string, { key: string; overlaps: RunOverlap[] }>>()
 
-/** What a post's settled overlaps depend on; null while they may change. */
+/** What a post's settled overlaps depend on; null while they may change.
+ *  Other agents' workspace folders are not in it: they are read once, when
+ *  the process starts. If they become live, add them here. */
 function settledKey(runs: WallRun[], own: RunSpan[], now: number): string | null {
   // A run with no trace yet has no span: it may still get one.
   if (own.length !== runs.length) return null

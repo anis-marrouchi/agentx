@@ -948,10 +948,19 @@ export class RequestStore {
    *  does not change, and looking up thousands of them on every Wall build
    *  took seconds. */
   private endedRunCosts = new Map<string, number>()
+  /** Start of the oldest trace when endedRunCosts was last used. */
+  private oldestTraceAt: number | null = null
 
   /** The cost of each run that has a trace; null: it has no price yet. */
   private runCosts(ids: string[]): Map<string, number | null> {
     const out = new Map<string, number | null>()
+    // The daemon, another process, deletes the oldest traces when it starts:
+    // a deleted run no longer counts, so its remembered cost must go too.
+    const oldest = (this.db.prepare("SELECT MIN(started_at) AS at FROM task_traces").get() as { at: number | null }).at
+    if (oldest !== this.oldestTraceAt) {
+      this.endedRunCosts.clear()
+      this.oldestTraceAt = oldest
+    }
     const ask = new Set<string>()
     for (const id of ids) {
       const known = this.endedRunCosts.get(id)

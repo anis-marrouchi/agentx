@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
-import { openDb, closeDb } from "../src/storage/sqlite"
+import { openDb, closeDb, pruneSqliteTables } from "../src/storage/sqlite"
 import { recordTraceStart } from "../src/storage/traces"
 import { concurrentOf, concurrentOfAll, runsOfAll, wallPost, wallPosts, type WallDeps } from "../src/daemon/wall-api"
 
@@ -88,4 +88,17 @@ it("counts a goal's cost the same as goals(), with a price that lands late", () 
   db.prepare("UPDATE task_traces SET cost_usd = 3 WHERE task_id = 'live-1'").run()
   same()
   expect(store.goalCounts()[0].costUsd).toBe(4)
+})
+
+it("forgets the cost of a run whose trace was cleaned up", () => {
+  const D = 24 * H
+  trace("ancient", "coder", "c", NOW - 91 * D, NOW - 91 * D + M, "done", 7)
+  request("kept", "ancient", "c", NOW - 91 * D)
+  store.setGoal("kept", { id: "g2", title: "Old goal" })
+  const goal = () => store.goalCounts().find((g) => g.id === "g2")!
+  expect(goal().costUsd).toBe(7)
+  pruneSqliteTables(db, 90)
+  const { requests: _, ...fresh } = store.goals().find((g) => g.id === "g2")!
+  expect(goal()).toEqual(fresh)
+  expect(goal().costUsd).not.toBe(7)
 })
