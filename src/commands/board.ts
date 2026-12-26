@@ -2,6 +2,7 @@ import { Command } from "commander"
 import chalk from "chalk"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { setFlagsFromString } from "v8"
 import { loadEnvFileIntoProcess } from "@/utils/workspace-env"
 import { daemonConfigSchema, loadDaemonConfig } from "@/daemon/config"
 import { mutateAgentxConfig } from "@/daemon/config-mutate"
@@ -18,6 +19,10 @@ board
   .option("--bind <host>", "override dashboard.bind (e.g. 0.0.0.0)")
   .action(async (opts) => {
     try {
+      // The dashboard is a long-running, mostly idle server: keep its heap
+      // tight. Set here, not in the launch command, so every way of starting
+      // it (launchd, `agentx start`, setup, demo) gets it (#3855).
+      setFlagsFromString("--optimize-for-size")
       // Must precede loadDaemonConfig(): agentx.json expands ${VAR} at load
       // time, so without .env the dashboard's peer tokens resolve to "" and
       // every proxied mesh call is rejected 401. Same load the daemon does.
