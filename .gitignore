@@ -70,3 +70,4 @@ __pycache__/
 
 # Local bench output (pnpm bench:browser)
 /state/
+output
