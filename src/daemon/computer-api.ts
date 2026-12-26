@@ -40,8 +40,8 @@
 //   app     `app` by name, `do` open (default), focus, minimize, restore,
 //           fullscreen, hide or quit (#3413); open takes a `target` file or
 //           address to open in it and, for Chrome, a `profile`; minimize
-//           and fullscreen take a `title`, and a minimize is checked to
-//           have left the screen (#3476). Needs
+//           and fullscreen take a `title`, and a minimize is read
+//           back by the app verb itself (#3476). Needs
 //           allowActions; quit needs `confirmed`. A name that is not one
 //           installed app for sure is refused with its close matches.
 //   zoom   `text` in, out or reset on the front app, `steps` times (#3416)
@@ -1910,17 +1910,12 @@ async function appAction(
   }
   c.drop()
   const t1 = c.now()
-  // A minimize is done only when the window list shows one window fewer on
-  // screen (#3476): the app's own answer once said "minimized" falsely.
-  const onScreen = verb === "minimize" && deps.desk ? () => shownWindows(deps.desk!, app) : null
-  const before = onScreen ? await onScreen() : null
+  // A minimize needs no window list around it: the helper and the osascript
+  // both read the window's own AXMinimized back before they answer (#3476),
+  // and each list cost an osascript start.
   const err = await deps.apps.run(app, verb, opts)
   c.changed()
   if (err) return refuse(`${app} was not ${DONE_WORD[verb]}: ${err}`, 502)
-  if (onScreen && before !== null) {
-    const after = await onScreen()
-    if (after !== null && after >= before) return refuse(`${app} was not minimized: its window is still on screen.`, 502)
-  }
   if (verb === "close" && closeTarget && deps.desk) {
     const afterAll = await safeWindows(deps.desk, app)
     if (afterAll !== null) {
@@ -1948,11 +1943,6 @@ export function matchWindowsByTitle(windows: WindowInfo[], title: string): Windo
 
 async function safeWindows(desk: DeskDeps, app: string): Promise<WindowInfo[] | null> {
   try { return await desk.windows([app]) } catch { return null }
-}
-
-/** How many of the app's windows are on screen; null when they cannot be listed. */
-async function shownWindows(desk: DeskDeps, app: string): Promise<number | null> {
-  try { return (await desk.windows([app])).filter((w) => !w.minimized).length } catch { return null }
 }
 
 const DONE_WORD: Record<AppVerb, string> = {

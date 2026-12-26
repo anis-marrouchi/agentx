@@ -281,8 +281,14 @@ export async function macAppBehind(skip: string, call: (argv: string[]) => Promi
   })
 }
 
-/** Do the verb to an installed app; null when it worked, else why not. */
-export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string } = {}): Promise<string | null> {
+/** Do the verb to an installed app; null when it worked, else why not.
+ *  Minimize and full screen take the warm helper, as the voice's own window
+ *  commands do; a `title` needs osascript, the helper takes the front window. */
+export async function macAppVerb(
+  app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string } = {},
+  windowVerb: typeof macWindowVerb = macWindowVerb,
+): Promise<string | null> {
+  if ((verb === "minimize" || verb === "fullscreen") && !opts.title) return windowVerb(app, verb)
   switch (verb) {
     case "open": {
       if (opts.profile) {
