@@ -3072,6 +3072,9 @@ export const daemonConfigSchema = z.object({
     intervalMinutes: z.number().int().min(1).default(5),
     /** Under this much free disk the npm/pnpm caches and old releases go. */
     lowDiskMB: z.number().int().min(0).default(5120),
+    /** Memory footprint limit in MB per AgentX program (program-memory.ts);
+     *  over it for 3 readings, program.memory_high is sent. 0 turns one off. */
+    programLimitsMB: z.record(z.enum(["daemon", "board", "speech", "agent session"]), z.number().int().min(0)).default({}),
     /** Old claude/codex conversations moved to a place you own
      *  (self-care-archive.ts). No destination: nothing is archived. */
     archive: z.object({

@@ -273,3 +273,21 @@ describe("self-care safe fixes", () => {
     expect(d.lines).toEqual([])
   })
 })
+
+describe("program memory (#2914)", () => {
+  it("raises a finding once a program holds over its limit for 3 readings, by footprint", async () => {
+    const ps = async () => "  70     1  22000  0.0  0:04.99  45:00 /x/whisper-server -m m.bin\n"
+    const d = deps({ ps, memByPid: async () => new Map([[70, 1700]]) })
+    const sc = new SelfCare(settings(), paths, d)
+    expect(await sc.programs()).toEqual({ text: expect.any(String), count: 0 })
+    await sc.programs()
+    const third = await sc.programs()
+    expect(third?.count).toBe(1)
+    expect(d.lines.join("\n")).toContain("program memory")
+  })
+  it("judges nothing when the OS gives no footprint", async () => {
+    const d = deps({ ps: async () => "  70     1  22000  0.0  0:04.99  45:00 /x/whisper-server\n" })
+    const sc = new SelfCare(settings(), paths, d)
+    expect(await sc.programs()).toBeNull()
+  })
+})

@@ -22,6 +22,7 @@ export const INCIDENT_EVENTS = [
   { name: "machine.disk_low", ok: "machine.disk_ok", when: "free disk on the daemon's volume is under its line" },
   { name: "machine.memory_low", ok: "machine.memory_ok", when: "available memory is under its line" },
   { name: "machine.swap_high", ok: "machine.swap_ok", when: "swap in use is over its line" },
+  { name: "program.memory_high", ok: "program.memory_ok", when: "an AgentX program holds more memory than its own limit, or keeps growing" },
   { name: "session.limit", ok: "session.limit_ok", when: "the Claude plan's 5-hour window is nearly used up" },
   { name: "queue.held", ok: "queue.held_ok", when: "a run has waited in the admission queue longer than its line" },
   { name: "channel.down", ok: "channel.down_ok", when: "a channel this node runs is down or switched off" },
@@ -93,6 +94,8 @@ export interface SensorReadings {
   swapUsedMB: number | null
   /** The 5-hour window's use, 0..1, from a fresh plan-usage reading. */
   sessionShare: number | null
+  /** AgentX programs over their own memory limit now (program-memory.ts); null when unreadable. */
+  programs?: { text: string; count: number } | null
   /** The oldest queued run, or null when the queue could not be read. */
   queue: { waiting: number; oldestSeconds: number; label?: string; blockedBy?: string[] } | null
   /** Each channel's health by name (router.channelsHealth); null or left
@@ -155,6 +158,13 @@ function checks(r: SensorReadings, l: SensorLines): LineCheck[] {
     crossed: sw === null ? null : sw > l.swapHighMB, recovered: sw !== null && sw <= l.swapHighMB / m,
     summary: `swap in use ${sw === null ? "?" : mbText(sw)}, over the ${mbText(l.swapHighMB)} line`,
     okSummary: `swap in use down to ${sw === null ? "?" : mbText(sw)}`,
+  })
+  const pr = r.programs ?? null
+  out.push({
+    name: "program.memory_high", ok: "program.memory_ok",
+    // The reading already held for several rounds: no margin.
+    crossed: pr === null ? null : pr.count > 0, recovered: pr !== null && pr.count === 0,
+    summary: pr?.text ?? "", okSummary: "no AgentX program is over its memory limit",
   })
   const s = r.sessionShare
   const pct = (x: number) => `${Math.round(x * 100)}%`
