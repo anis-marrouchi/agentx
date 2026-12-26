@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, type AppDeps, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
-import { macAppBehind, macInstalledApps,macWindowVerb, resolveApp, resolveProfile } from "../src/computer-use/apps"
+import { macAppBehind, macAppVerb, macInstalledApps, macWindowVerb, resolveApp, resolveProfile } from "../src/computer-use/apps"
 import type { Presence } from "../src/voice/presence"
 
 const INSTALLED = ["Adobe Photoshop 2025", "ChatGPT", "DaVinci Resolve", "Freeform", "Google Chrome", "Google Chrome Canary", "Photo Booth", "Safari", "1Password"]
@@ -82,9 +82,8 @@ describe("POST /computer action app (#3413)", () => {
     expect(s.ran).toEqual(["focus Freeform", "minimize Freeform", "restore Freeform", "fullscreen Freeform", "hide Freeform"])
   })
 
-  it("minimize is done only when a window left the screen (#3476)", async () => {
+  it("minimize answers what the app verb read back, with no window list around it (#3476)", async () => {
     const win = (minimized: boolean) => ({ app: "Freeform", index: 1, title: "Board", rect: { x: 0, y: 0, width: 800, height: 600 }, minimized })
-    let gone = false
     const titles: (string | undefined)[] = []
     const apps: AppDeps = {
       installed: () => INSTALLED,
@@ -101,16 +100,13 @@ describe("POST /computer action app (#3413)", () => {
     const call = (d: ComputerDeps, body: Record<string, unknown>) =>
       handleComputer(d, "POST", { agentId: "coder-agent", action: "app", app: "Freeform", do: "minimize", ...body }, { taskId: "t1" })
 
-    // The app said yes but the window stayed: refused, never "minimized".
-    const stays = await call(deps({ windows: async () => [win(false), win(false)] }), {})
-    expect(stays.status).toBe(502)
-    expect(stays.body).toMatchObject({ ok: false, error: "Freeform was not minimized: its window is still on screen." })
-
-    const leaves = deps({ windows: async () => { const w = [win(false), win(gone)]; gone = true; return w } })
+    let lists = 0
+    const leaves = deps({ windows: async () => { lists++; return [win(false), win(false)] } })
     const r = await call(leaves, { title: "Board" })
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ ok: true, did: "minimize", title: "Board" })
-    expect(titles).toEqual([undefined, "Board"])
+    expect(titles).toEqual(["Board"])
+    expect(lists).toBe(0)
 
     expect((await call(leaves, { do: "open", title: "Board" })).status).toBe(400)
   })
@@ -262,6 +258,22 @@ it("macAppBehind asks the warm helper; no app behind is null (#3633)", async () 
   expect(await macAppBehind("AgentX", says("Google Chrome"))).toBe("Google Chrome")
   expect(await macAppBehind("AgentX", says(""))).toBeNull()
   expect(sent[0]).toEqual(["front", "--skip", "AgentX"])
+})
+
+describe("macAppVerb takes the warm helper", () => {
+  it("minimize and full screen go to the helper, and its refusal is the answer", async () => {
+    const sent: string[] = []
+    const windowVerb = async (app: string, verb: string) => { sent.push(`${verb} ${app}`); return verb === "fullscreen" ? "no" : null }
+    expect(await macAppVerb("AgentX", "minimize", {}, windowVerb)).toBeNull()
+    expect(await macAppVerb("AgentX", "fullscreen", {}, windowVerb)).toBe("no")
+    expect(sent).toEqual(["minimize AgentX", "fullscreen AgentX"])
+  })
+
+  it("a title does not go to the helper, which takes only the front window", async () => {
+    const sent: string[] = []
+    await macAppVerb("No Such App 3597", "minimize", { title: "Board" }, async (app) => { sent.push(app); return null })
+    expect(sent).toEqual([])
+  })
 })
 
 describe("macWindowVerb through the warm helper (#3597)", () => {
