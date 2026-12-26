@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.491.1](https://github.com/anis-marrouchi/agentx/compare/v0.491.0...v0.491.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **release:** ship the light helper without a macOS runner and keep it across upgrades ([#3811](https://github.com/anis-marrouchi/agentx/issues/3811)) ([#3853](https://github.com/anis-marrouchi/agentx/issues/3853)) ([80877d3](https://github.com/anis-marrouchi/agentx/commit/80877d3bc3ba3a51399fe9abce365fe12573b476))
+
 ## [0.491.0](https://github.com/anis-marrouchi/agentx/compare/v0.490.1...v0.491.0) (2026-12-25)
 
 
