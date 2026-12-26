@@ -890,6 +890,10 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
 | `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
 | `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
+| `AGENTX_WHISPER_CPP` | On by default: a live talk that hears on this computer uses whisper.cpp when it is installed. `0` uses `mlx_whisper` instead |
+| `AGENTX_WHISPER_CPP_IDLE_MIN` | `2`: minutes without a turn before whisper.cpp ends and frees its memory. The next turn starts it again. `0` keeps it loaded |
+| `AGENTX_WHISPER_CPP_MODEL` | `~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin`, the whisper.cpp model file |
+| `AGENTX_WHISPER_SERVER` | Where `whisper-server` is, when it is not in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or the service's `PATH` |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
