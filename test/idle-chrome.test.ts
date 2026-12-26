@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs
 import { connect, createServer, type AddressInfo, type Server } from "net"
 import { tmpdir } from "os"
 import { join } from "path"
-import { IdleChrome, isAgentChrome, parseFrontPid, parseInputIdle, parsePortUse, type ChromeUse, type IdleChromeDeps } from "../src/daemon/idle-chrome"
+import { IdleChrome, type ChromeUse, type IdleChromeDeps } from "../src/daemon/idle-chrome"
+import { isAgentChrome, parseFrontPid, parseInputIdle, parsePortUse } from "../src/native/macos/agent-chrome"
 
 const MIN = 60_000
 const DEAD = 999_999
