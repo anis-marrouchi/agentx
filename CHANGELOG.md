@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.1](https://github.com/anis-marrouchi/agentx/compare/v0.492.0...v0.492.1) (2026-12-26)
+
+
+### Performance Improvements
+
+* **computer-use:** minimize and full screen through the warm helper ([#3861](https://github.com/anis-marrouchi/agentx/issues/3861)) ([e2e6435](https://github.com/anis-marrouchi/agentx/commit/e2e6435fbcdf486ca7dc8a16d87903ae9e448fd9))
+* **hub:** two Wall reads use an index instead of a full walk ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3864](https://github.com/anis-marrouchi/agentx/issues/3864)) ([3e0004b](https://github.com/anis-marrouchi/agentx/commit/3e0004b4f557a733883941afb5489e6d6f874e54))
+
 ## [0.492.0](https://github.com/anis-marrouchi/agentx/compare/v0.491.1...v0.492.0) (2026-12-26)
 
 
