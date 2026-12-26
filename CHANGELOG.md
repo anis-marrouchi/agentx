@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.0](https://github.com/anis-marrouchi/agentx/compare/v0.491.1...v0.492.0) (2026-12-26)
+
+
+### Features
+
+* **self-care:** per-program memory limit by footprint, program.memory_high event ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)) ([#3857](https://github.com/anis-marrouchi/agentx/issues/3857)) ([6170135](https://github.com/anis-marrouchi/agentx/commit/6170135398408fa8855c8939f62ccccb11801e14))
+
+
+### Performance Improvements
+
+* **daemon:** close the agents' Chrome while nobody uses it ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3858](https://github.com/anis-marrouchi/agentx/issues/3858)) ([7c9b291](https://github.com/anis-marrouchi/agentx/commit/7c9b2919aaf245e1aaa3b2bb59b1ea14a111025f))
+* **hub:** remember finished work between Wall list builds ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3859](https://github.com/anis-marrouchi/agentx/issues/3859)) ([47129ff](https://github.com/anis-marrouchi/agentx/commit/47129ff37a3a648f9ff82fee7abb6c973318ae38))
+* **voice:** whisper.cpp ears that end when idle, MLX kept as a setting ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3856](https://github.com/anis-marrouchi/agentx/issues/3856)) ([5d5f761](https://github.com/anis-marrouchi/agentx/commit/5d5f761b84b39777d57b9326eb7f1fb6951c8512))
+
 ## [0.491.1](https://github.com/anis-marrouchi/agentx/compare/v0.491.0...v0.491.1) (2026-12-25)
 
 
