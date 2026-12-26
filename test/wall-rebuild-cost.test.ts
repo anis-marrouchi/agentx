@@ -6,7 +6,7 @@ import type Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { openDb, closeDb, pruneSqliteTables } from "../src/storage/sqlite"
 import { recordTraceStart } from "../src/storage/traces"
-import { concurrentOf, concurrentOfAll, runsOfAll, wallPost, wallPosts, type WallDeps } from "../src/daemon/wall-api"
+import { A2A_CHATS_SQL, TRACE_AGENTS_SQL, concurrentOf, concurrentOfAll, openHandoffsTo, runsOfAll, wallPost, wallPosts, type WallDeps } from "../src/daemon/wall-api"
 
 // #3855: every build of the Wall list read months of finished runs again.
 // Finished work is now read once and remembered; live work never is.
@@ -101,4 +101,27 @@ it("forgets the cost of a run whose trace was cleaned up", () => {
   const { requests: _, ...fresh } = store.goals().find((g) => g.id === "g2")!
   expect(goal()).toEqual(fresh)
   expect(goal().costUsd).not.toBe(7)
+})
+
+it("finds every agent and every A2A chat through an index, not a full walk", () => {
+  trace("handoff-1", "zoe", "a2a:pm:coder:dlg-1", NOW - 3 * H, NOW - 2 * H, "ok")
+  trace("handoff-2", "zoe", "a2a:pm:zoe:dlg-1", NOW - 2 * H, NOW - H, "ok")
+  trace("not-a2a", "zoe", "a2b:pm:other:dlg-1", NOW - H, NOW, "ok")
+  const agents = (db.prepare(TRACE_AGENTS_SQL).all() as Array<{ a: string }>).map((r) => r.a)
+  const distinct = (db.prepare("SELECT DISTINCT agent_id AS a FROM task_traces ORDER BY a").all() as Array<{ a: string }>).map((r) => r.a)
+  expect(agents).toEqual(distinct)
+  expect(agents.length).toBeGreaterThan(2)
+  expect(db.prepare(A2A_CHATS_SQL).all()).toEqual([{ chat_id: "a2a:pm:zoe:dlg-1" }, { chat_id: "a2a:pm:coder:dlg-1" }])
+
+  store.link("live", "delegation", "dlg-1", NOW - 3 * H)
+  expect(openHandoffsTo(db, ["live"]).get("live")).toBe("zoe")
+
+  const plan = (sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).join("\n")
+  expect(plan(A2A_CHATS_SQL)).toMatch(/SEARCH task_traces USING COVERING INDEX idx_traces_chat_started \(chat_id>\? AND chat_id<\?\)/)
+  expect(plan(TRACE_AGENTS_SQL)).not.toMatch(/SCAN task_traces(?! USING COVERING INDEX)/)
+})
+
+it("reads no agent when there are no runs", () => {
+  db.exec("CREATE TEMP TABLE task_traces (agent_id TEXT)")
+  try { expect(db.prepare(TRACE_AGENTS_SQL).all()).toEqual([]) } finally { db.exec("DROP TABLE temp.task_traces") }
 })
