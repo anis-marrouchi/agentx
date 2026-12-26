@@ -17,6 +17,10 @@ import { listSystemVoices } from "../system-voices"
 import { label } from "../agent-voice"
 import { detectSttHost, localWhisper } from "../transcribe"
 import { MLX_MODELS, whisperWorker, type WhisperWorker } from "../whisper-worker"
+import { whisperCppFiles, whisperCppWorker, type WhisperCppWorker } from "../whisper-cpp-worker"
+
+/** The speech engine id for whisper.cpp (about 660 MB, ends when idle). */
+export const WHISPER_CPP = "whisper-cpp"
 import { sayRate, siriSayScript } from "../speaker"
 import { isSiriVoice } from "../siri"
 import { sayToFileCommand } from "../../native/say-to-file"
@@ -26,11 +30,11 @@ export const system: VoiceProvider = {
   id: "system",
   label: "This computer",
   jobs: ["live", "stt", "tts"],
-  defaultModel: { live: "classic", stt: "mlx-whisper" },
+  defaultModel: { live: "classic", stt: WHISPER_CPP },
   async listModels(job) {
     if (job === "live") return [{ id: "classic", label: "Turn by turn" }]
     // The talk's ears; Parakeet runs only in the Mac voice app (voice.localStt).
-    if (job === "stt") return Object.entries(MLX_MODELS).map(([id, m]) => ({ id, label: m.label, detail: m.detail }))
+    if (job === "stt") return [{ id: WHISPER_CPP, label: "Whisper (light)", detail: "all languages, about 3 s a turn, 660 MB, ends when idle" }, ...Object.entries(MLX_MODELS).map(([id, m]) => ({ id, label: m.label, detail: m.detail }))]
     return []
   },
   async listVoices(job) {
@@ -44,21 +48,29 @@ export const system: VoiceProvider = {
 /** A talk turn written down by a Whisper on this computer. mlx-whisper
  *  runs in a worker that keeps the model loaded (#3612), started here so it
  *  is warm by the first word; the command is the fallback. */
-export function localTranscriber(host = detectSttHost(null), model?: string, worker: (bin: string, ffmpeg: string, model?: string) => WhisperWorker | null = whisperWorker): Transcriber {
-  if (host.mlx && host.ffmpeg) worker(host.mlx, host.ffmpeg, model)
+export function localTranscriber(host = detectSttHost(null), model?: string, worker: (bin: string, ffmpeg: string, model?: string) => WhisperWorker | null = whisperWorker, cpp: (ffmpeg: string) => WhisperCppWorker | null = whisperCppWorker): Transcriber {
+  // whisper.cpp unless an MLX model was picked; MLX answers when it is not here.
+  const light = host.ffmpeg && (!model || model === WHISPER_CPP) ? cpp(host.ffmpeg) : null
+  if (light) light.start().catch(() => {})
+  else if (host.mlx && host.ffmpeg) worker(host.mlx, host.ffmpeg, model === WHISPER_CPP ? undefined : model)
   return (wav, signal) => withLimit(signal, 120_000, async (s) => {
     if (!host.ffmpeg) throw new Error("This computer has no ffmpeg for Whisper to read the turn.")
     const engine = host.mlx ? "mlx-whisper" : host.whisper ? "whisper" : null
-    if (!engine) throw new Error("This computer has no Whisper: install mlx-whisper.")
+    if (!engine && !light) throw new Error("This computer has no Whisper: install mlx-whisper.")
     const dir = mkdtempSync(join(tmpdir(), "agentx-talk-stt-"))
     try {
       const file = join(dir, "turn.wav")
       writeFileSync(file, wav)
-      const live = engine === "mlx-whisper" ? worker(host.mlx!, host.ffmpeg, model) : null
+      if (light && !light.failed) {
+        try { return await light.transcribe(file, s) } catch (e) { if (s.aborted) throw e }
+      }
+      if (!engine) throw new Error("whisper.cpp failed and this computer has no other Whisper.")
+      const mlxModel = model === WHISPER_CPP ? undefined : model
+      const live = engine === "mlx-whisper" ? worker(host.mlx!, host.ffmpeg, mlxModel) : null
       if (live && !live.failed) {
         try { return await live.transcribe(file, s) } catch (e) { if (s.aborted) throw e }
       }
-      return await localWhisper(engine, (engine === "mlx-whisper" ? host.mlx : host.whisper)!, file, host.ffmpeg, dir, s, model)
+      return await localWhisper(engine, (engine === "mlx-whisper" ? host.mlx : host.whisper)!, file, host.ffmpeg, dir, s, mlxModel)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

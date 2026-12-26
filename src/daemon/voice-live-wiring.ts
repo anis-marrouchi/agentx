@@ -5,6 +5,7 @@
 // and the Settings › Voice test (open a session, then close it).
 
 import type { ClaudeEffort } from "../agents/process-registry"
+import { whisperCppFiles } from "@/voice/whisper-cpp-worker"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
 import { AppleModel } from "@/voice/apple-model"
@@ -750,7 +751,7 @@ export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => 
   // The default Whisper on this computer takes about 2 s, longer than the
   // engine's own words: short speech is heard with the fastest one (#3597).
   const stt = liveSttJob(cfg.voice)
-  const slow = stt.provider === "system" && (!stt.model || stt.model === "mlx-whisper")
+  const slow = stt.provider === "system" && (stt.model === "mlx-whisper" || (!stt.model && !whisperCppFiles()))
   const ears = liveEars(slow ? { ...cfg, voice: { ...cfg.voice, jobs: { ...cfg.voice.jobs, stt: { ...cfg.voice.jobs?.stt, provider: "system", model: "mlx-whisper-base" } } } } : cfg, keyOf, log, engine)
   if ("refuse" in ears) { log(`[voice-live] quick pause is not used: ${ears.refuse}`); return {} }
   const hear = hearOf(cfg)
