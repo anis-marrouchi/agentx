@@ -391,8 +391,17 @@ type TraceSpanRow = Parameters<typeof spanOf>[0]
 const TRACE_SPAN_COLUMNS = `task_id AS taskId, agent_id AS agentId, channel, chat_id AS chatId, status, started_at AS startedAt,
             finished_at AS finishedAt, duration_ms AS durationMs`
 
+/** Every agent with a run, one index step per agent. SELECT DISTINCT walks
+ *  the whole index, which is slow on a cold disk (#3855). Exported for the
+ *  plan test. */
+export const TRACE_AGENTS_SQL = `WITH RECURSIVE agents(a) AS (
+    SELECT min(agent_id) FROM task_traces
+    UNION ALL
+    SELECT (SELECT min(agent_id) FROM task_traces WHERE agent_id > a) FROM agents WHERE a IS NOT NULL
+  ) SELECT a FROM agents WHERE a IS NOT NULL`
+
 function traceAgentsOf(db: Database.Database, deps: WallDeps): string[] {
-  const agents = traceAgents.get(deps) ?? safe(() => (db.prepare("SELECT DISTINCT agent_id AS a FROM task_traces").all() as Array<{ a: string }>).map((x) => x.a), [] as string[])
+  const agents = traceAgents.get(deps) ?? safe(() => (db.prepare(TRACE_AGENTS_SQL).all() as Array<{ a: string }>).map((x) => x.a), [] as string[])
   traceAgents.set(deps, agents)
   return agents
 }
@@ -551,9 +560,16 @@ export function timeFlag(r: RequestRecord, runs: WallRun[], runMs: number, now: 
   return null
 }
 
+/** The A2A chats as an index range (';' is the character after ':'). LIKE
+ *  ignores case, so it cannot use idx_traces_chat_started (#3855). */
+const A2A_CHATS = "chat_id >= 'a2a:' AND chat_id < 'a2a;'"
+
+/** openHandoffsTo's read. Exported for the plan test. */
+export const A2A_CHATS_SQL = `SELECT chat_id FROM task_traces WHERE ${A2A_CHATS} ORDER BY started_at DESC`
+
 /** A hand-off's chat is a2a:<from>:<to>:<dialog id>; match the id whole,
  *  so a longer id that starts with the same text is not taken. */
-const HANDOFF_CHAT = "chat_id LIKE 'a2a:%' AND substr(chat_id, -?) = ?"
+const HANDOFF_CHAT = `${A2A_CHATS} AND substr(chat_id, -?) = ?`
 const handoffArgs = (ref: string): [number, string] => [ref.length + 1, `:${ref}`]
 
 /** The agent an unfinished hand-off of this request went to, read from
@@ -593,7 +609,7 @@ export function openHandoffsTo(db: Database.Database | null, requestIds: string[
     if (want.size === 0) return out
     // The latest A2A chat whose id ends in ":<ref>", per ref.
     const chatOf = new Map<string, string>()
-    for (const row of db.prepare("SELECT chat_id FROM task_traces WHERE chat_id LIKE 'a2a:%' ORDER BY started_at DESC").iterate() as Iterable<{ chat_id: string }>) {
+    for (const row of db.prepare(A2A_CHATS_SQL).iterate() as Iterable<{ chat_id: string }>) {
       for (let p = row.chat_id.indexOf(":"); p >= 0; p = row.chat_id.indexOf(":", p + 1)) {
         const ref = row.chat_id.slice(p + 1)
         if (want.has(ref) && !chatOf.has(ref)) chatOf.set(ref, row.chat_id)
