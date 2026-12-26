@@ -34,6 +34,7 @@ import { homedir, platform, tmpdir } from "os"
 import { basename, dirname, join } from "path"
 import { readDiskIoMB, readMemByPid, type ResourceSample } from "@/native/resources"
 import { choosePrune, inUseText, listReleaseFolders, textNamesDir } from "@/daemon/upgrade-prune"
+import { ProgramWatch, programOf, findingsText, type ProgramProc } from "@/incidents/program-memory"
 import { collectOld, runArchive, type ArchiveSettings } from "@/daemon/self-care-archive"
 
 export interface SelfCareSettings {
@@ -41,6 +42,8 @@ export interface SelfCareSettings {
   intervalMinutes: number
   /** Under this much free disk the caches and old releases go. */
   lowDiskMB: number
+  /** Footprint limit per AgentX program, MB (program-memory.ts). */
+  programLimitsMB?: Partial<Record<import("@/incidents/program-memory").Program, number>>
   archive?: ArchiveSettings
 }
 
@@ -357,6 +360,32 @@ export class SelfCare {
     }
   }
 
+  private programWatch = new ProgramWatch()
+
+  /** One reading of every AgentX program's footprint against its limit: the
+   *  findings that held for 3 readings or grew steadily (program-memory.ts).
+   *  null when the OS gives no footprint (then no limit is judged on RSS).
+   *  A finding is logged with the top processes first: that is the snapshot. */
+  async programs(): Promise<{ text: string; count: number } | null> {
+    if (!this.settings().enabled) return null
+    try {
+      const [psOut, real] = await Promise.all([this.d.ps(), this.d.memByPid()])
+      if (!real.size) return null
+      const procs: ProgramProc[] = []
+      for (const p of parsePs(psOut)) {
+        const program = programOf(p.command, p.pid, process.pid)
+        if (program) procs.push({ pid: p.pid, program, mb: real.get(p.pid) ?? 0, name: procName(p.command) })
+      }
+      const found = this.programWatch.observe(procs, this.settings().programLimitsMB)
+      const text = findingsText(found)
+      if (found.length) this.d.log(`[self-care] program memory: ${text}; all: ${procs.map((x) => `${x.program} ${x.name}[${x.pid}] ${x.mb} MB`).join(", ")}`)
+      return { text, count: found.length }
+    } catch (e) {
+      this.d.log(`[self-care] program memory failed: ${e instanceof Error ? e.message : String(e)}`)
+      return null
+    }
+  }
+
   /** The disk fixes, run when the owner of machine.disk_low asks
    *  (`agentx self-care fix disk`, POST /api/self-care/fix): the npm and
    *  pnpm caches, release folders beyond the last 2, then the archive
@@ -393,7 +422,11 @@ export class SelfCare {
     const [res, psOut] = await Promise.all([this.d.sample(), this.d.ps()])
     const procs = parsePs(psOut)
     const named = procs.map((p) => ({ ...p, name: procName(p.command) }))
-    const topMemory = [...named].sort((a, b) => b.rssMB - a.rssMB).slice(0, 5).map((p) => ({ name: p.name, pid: p.pid, mb: p.rssMB }))
+    // The footprint (swapped and compressed part included), not RSS: a
+    // swapped-out worker reads a few MB of RSS and holds gigabytes (#3855).
+    const real = await this.d.memByPid().catch(() => new Map<number, number>())
+    const memOf = (p: Proc) => real.size ? real.get(p.pid) ?? 0 : p.rssMB
+    const topMemory = [...named].sort((a, b) => memOf(b) - memOf(a)).slice(0, 5).map((p) => ({ name: p.name, pid: p.pid, mb: memOf(p) }))
     const topCpu = [...named].sort((a, b) => b.cpuPct - a.cpuPct).slice(0, 5).map((p) => ({ name: p.name, pid: p.pid, pct: p.cpuPct }))
 
     // CPU time per pid across ticks: idle = unchanged for 30 min.

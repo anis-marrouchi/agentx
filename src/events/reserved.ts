@@ -9,6 +9,7 @@
 const RESERVED_PREFIXES = ["machine.", "sensor.", "feed:", "signal.", "issue.", "mr.", "handoff."]
 const RESERVED_NAMES = new Set([
   "job.state", "pr.merge_ready",
+  "program.memory_high", "program.memory_ok",
   "session.limit", "session.limit_ok",
   "queue.held", "queue.held_ok",
   "channel.down", "channel.down_ok",

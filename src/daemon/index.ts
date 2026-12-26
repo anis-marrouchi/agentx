@@ -5041,7 +5041,7 @@ export class AgentXDaemon {
     this.selfCare = startSelfCare(
       () => {
         // Absent in configs built by hand (tests): the schema defaults.
-        const s = this.config.selfCare ?? { enabled: true, intervalMinutes: 5, lowDiskMB: 5120 }
+        const s = this.config.selfCare ?? { enabled: true, intervalMinutes: 5, lowDiskMB: 5120, programLimitsMB: {} }
         return { ...s, enabled: s.enabled && process.env.AGENTX_SELF_CARE !== "off" }
       },
       defaultPaths(process.cwd(), liveRelease),
@@ -5082,6 +5082,7 @@ export class AgentXDaemon {
         try {
           queue = queueReading(this.registry.admission.snapshot().waiting)
         } catch { /* no admission queue: line left as it was */ }
+        const programs = (await this.selfCare?.instance.programs()) ?? null
         let channels: Record<string, { up: boolean; reason?: string }> | null = null
         try { channels = this.router.channelsHealth() } catch { /* unreadable: line left as it was */ }
         return {
@@ -5092,6 +5093,7 @@ export class AgentXDaemon {
           sessionShare: five ? five.utilization : null,
           queue,
           channels,
+          programs,
         }
       },
       emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set(), null, Date.now(), { system: true }) },

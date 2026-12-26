@@ -96,7 +96,7 @@ Some events are facts that work can wait for. The daemon writes each one to the 
 
 Job rows are kept for 90 days and other rows for 30. Run events (`task:started` and the like) are not written there.
 
-Only the daemon can send these names. `agentx events emit`, `agentx_emit` and `POST /events` refuse them, along with `machine.*`, `sensor.*`, `feed:*`, `pr.merge_ready`, `session.limit`, `queue.held`, `channel.down` and their `_ok` names. `job.done` and `job.blocked` stay open to agents.
+Only the daemon can send these names. `agentx events emit`, `agentx_emit` and `POST /events` refuse them, along with `machine.*`, `sensor.*`, `feed:*`, `pr.merge_ready`, `session.limit`, `program.memory_high`, `queue.held`, `channel.down` and their `_ok` names. `job.done` and `job.blocked` stay open to agents.
 
 Before this release the table was `job_events` and held job moves only. Its rows are moved to `event_log` on the first start. Going back to an older release works: it makes `job_events` again, and those rows are moved over at the next upgrade.
 

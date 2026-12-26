@@ -550,6 +550,7 @@ Self-care: every few minutes the daemon reads its machine and does the routine c
 | `enabled` | `true` | Off: no readings, no fixes. `AGENTX_SELF_CARE=off` in the daemon's environment turns it off without a config change. |
 | `intervalMinutes` | `5` | How often it reads the machine. The first reading is one minute after the daemon starts. |
 | `lowDiskMB` | `5120` | When `agentx self-care fix disk` has cleared the caches and old releases and free disk is still under this, it archives old conversations (see `selfCare.archive`). |
+| `programLimitsMB` | `{}` | Memory limit per AgentX program, by macOS footprint (not RSS): `daemon`, `board`, `speech`, `agent session`. Defaults (a first guess, not measured): 1500, 800, 1000, 1500 MB. A program over its limit for 3 readings in a row, or growing without a dip across 6 readings by 400 MB or more, raises `program.memory_high`; a limit of `0` turns that program off. |
 
 **What it reads:** free disk, memory and swap, load, the 5 processes using the most memory and CPU, the longest main-thread stall, the number of workflow run files, the database size and leftover `claude`/`codex` processes. One line each time in the daemon log: `[self-care] disk 4383 MB free; memory …`.
 

@@ -14,11 +14,12 @@ Every problem a sensor raises becomes an **incident**. An incident stays on the 
 | `machine.disk_low` | Free disk on the volume the daemon runs from is under the line | `diskLowMB`, 5120 |
 | `machine.memory_low` | Memory a new program could get without swapping is under the line | `memoryLowMB`, 1024 |
 | `machine.swap_high` | Swap in use (disk space the system uses when memory runs out) is over the line | `swapHighMB`, 8192 |
+| `program.memory_high` | An AgentX program (daemon, board, speech, an agent session) holds more memory than its own limit for 3 readings in a row, or grows steadily. Counted by macOS memory footprint, not RSS | `selfCare.programLimitsMB`: daemon 1500, board 800, speech 1000, agent session 1500 (starting values, not measured) |
 | `session.limit` | The Claude plan's 5-hour window is nearly used up | `sessionLimitShare`, 0.9 |
 | `queue.held` | This machine has held a run in the [session queue](/jobs/session-queue) longer than the line. A run that waits for its own busy agent does not count | `queueHeldMinutes`, 15 |
 | `channel.down` | A channel this node runs is down or switched off (one set up only on another node does not count) | none: up or down |
 
-Each event has a matching "back to normal" event: `machine.disk_ok`, `machine.memory_ok`, `machine.swap_ok`, `session.limit_ok`, `queue.held_ok` and `channel.down_ok`. It closes the incident. While a line stays crossed, the event is sent again every hour (`repeatMinutes`), so an owner whose first try did not work is woken again.
+Each event has a matching "back to normal" event: `machine.disk_ok`, `machine.memory_ok`, `machine.swap_ok`, `program.memory_ok`, `session.limit_ok`, `queue.held_ok` and `channel.down_ok`. It closes the incident. While a line stays crossed, the event is sent again every hour (`repeatMinutes`), so an owner whose first try did not work is woken again.
 
 The sensors read every minute. A reading must come back past the line by 10% (`margin`) before it counts as normal again, so a value hovering at the line does not open and close the incident over and over.
 
