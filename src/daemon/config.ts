@@ -3062,6 +3062,12 @@ export const daemonConfigSchema = z.object({
       backgroundChannels: z.array(z.string()).default(["cron", "heartbeat", "routine"]),
     }).default({}),
   }).default({}),
+  /** The agents' own Chrome (scripts/agent-chrome.sh), closed after this many
+   *  minutes without use and opened again on the next connection to its port
+   *  (src/daemon/idle-chrome.ts, #3855). 0: never closed. */
+  agentChrome: z.object({
+    idleCloseMinutes: z.number().int().min(0).default(0),
+  }).default({}),
   /** Self-care (src/daemon/self-care.ts, #2914): every few minutes the
    *  daemon reads its machine and does the safe fixes on its own (big logs,
    *  old scratch, leftover claude/codex; caches and old releases when disk
