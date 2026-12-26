@@ -1910,9 +1910,9 @@ async function appAction(
   }
   c.drop()
   const t1 = c.now()
-  // A minimize needs no window list around it: the helper and the osascript
-  // both read the window's own AXMinimized back before they answer (#3476),
-  // and each list cost an osascript start.
+  // A minimize needs no window list around it: the helper and the script
+  // fallback both read the window's own AXMinimized back before they answer (#3476),
+  // and each list cost a script start.
   const err = await deps.apps.run(app, verb, opts)
   c.changed()
   if (err) return refuse(`${app} was not ${DONE_WORD[verb]}: ${err}`, 502)
