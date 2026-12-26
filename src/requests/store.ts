@@ -470,6 +470,9 @@ const PROOF_RESET = "deliverables = NULL, deliverable_proofs = NULL, proof_asked
 /** Goals shown, and requests read for them (#1168). */
 export const GOALS_MAX = 50
 const GOAL_REQUESTS_MAX = 2000
+/** goalCounts() remembers a run's cost once it ended this long ago. */
+const RUN_COST_SETTLED_MS = 60 * 60_000
+const RUN_COSTS_MAX = 50_000
 /** Requests listed under one goal. */
 const GOAL_LIST_MAX = 50
 
@@ -941,6 +944,36 @@ export class RequestStore {
     return out
   }
 
+  /** Costs of runs that ended a while ago, by run id (#3855). A priced run
+   *  does not change, and looking up thousands of them on every Wall build
+   *  took seconds. */
+  private endedRunCosts = new Map<string, number>()
+
+  /** The cost of each run that has a trace; null: it has no price yet. */
+  private runCosts(ids: string[]): Map<string, number | null> {
+    const out = new Map<string, number | null>()
+    const ask = new Set<string>()
+    for (const id of ids) {
+      const known = this.endedRunCosts.get(id)
+      if (known !== undefined) out.set(id, known)
+      else ask.add(id)
+    }
+    if (this.endedRunCosts.size > RUN_COSTS_MAX) this.endedRunCosts.clear()
+    const before = Date.now() - RUN_COST_SETTLED_MS
+    const list = [...ask]
+    for (let i = 0; i < list.length; i += 500) {
+      const part = list.slice(i, i + 500)
+      const rows = this.db.prepare(
+        `SELECT task_id AS id, cost_usd AS usd, finished_at AS endedAt FROM task_traces WHERE task_id IN (${placeholders(part.length)})`,
+      ).all(...part) as Array<{ id: string; usd: number | null; endedAt: number | null }>
+      for (const r of rows) {
+        out.set(r.id, r.usd)
+        if (r.usd !== null && r.endedAt !== null && r.endedAt < before) this.endedRunCosts.set(r.id, r.usd)
+      }
+    }
+    return out
+  }
+
   /** goals() without each goal's request list, counted in SQL (#1396): the
    *  Wall reads it on every load. It reads the same requests goals() does,
    *  and prices only their runs, so both give the same numbers. */
@@ -961,13 +994,21 @@ export class RequestStore {
     if (!rows.length) return []
     const cost = new Map<string, { usd: number | null; runs: number; unpriced: number }>()
     try {
-      const priced = this.db.prepare(
+      const links = this.db.prepare(
         `${kept}
-         SELECT k.goal_id AS id, SUM(t.cost_usd) AS usd, COUNT(*) AS runs, SUM(CASE WHEN t.cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced
-         FROM kept k JOIN request_links l ON l.request_id = k.id JOIN task_traces t ON t.task_id = l.ref
-         WHERE l.kind IN ('run', 'step_run') GROUP BY k.goal_id`,
-      ).all(GOAL_REQUESTS_MAX) as Array<{ id: string; usd: number | null; runs: number; unpriced: number }>
-      for (const p of priced) cost.set(p.id, p)
+         SELECT k.goal_id AS id, l.ref AS run FROM kept k JOIN request_links l ON l.request_id = k.id
+         WHERE l.kind IN ('run', 'step_run')`,
+      ).all(GOAL_REQUESTS_MAX) as Array<{ id: string; run: string }>
+      const costs = this.runCosts(links.map((l) => l.run))
+      for (const { id, run } of links) {
+        const usd = costs.get(run)
+        if (usd === undefined) continue
+        const c = cost.get(id) ?? { usd: 0, runs: 0, unpriced: 0 }
+        c.usd = (c.usd ?? 0) + (usd ?? 0)
+        c.runs++
+        if (usd === null) c.unpriced++
+        cost.set(id, c)
+      }
     } catch {
       // No task traces in this database: no cost to show.
     }

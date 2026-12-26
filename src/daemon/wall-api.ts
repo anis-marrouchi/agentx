@@ -316,18 +316,33 @@ function chunks<T>(items: T[]): T[][] {
   return out
 }
 
+const RUN_COLUMNS_NO_REPLY = RUN_COLUMNS.replace("t.final_response AS reply", "NULL AS reply")
+
 /** runsOf for many requests in one read per chunk (#1252): the same rows,
- *  in the same order, keyed by request. A failed read gives no runs. */
+ *  in the same order, keyed by request. A failed read gives no runs. Only
+ *  the reply resultOf shows is read, on its run; the others stay null, so
+ *  a build does not load every reply of every post (#3855). */
 export function runsOfAll(db: Database.Database | null, requestIds: string[]): Map<string, WallRun[]> {
   const out = new Map<string, WallRun[]>(requestIds.map((id) => [id, []]))
   if (!db) return out
   for (const ids of chunks(requestIds)) {
     const rows = safe(() => db.prepare(
-      `SELECT l.request_id AS requestId, ${RUN_COLUMNS}
+      `SELECT l.request_id AS requestId, ${RUN_COLUMNS_NO_REPLY}
        FROM request_links l LEFT JOIN task_traces t ON t.task_id = l.ref
        WHERE l.request_id IN (${ids.map(() => "?").join(",")}) AND l.kind = 'run' ORDER BY l.at, l.rowid`,
     ).all(...ids) as Array<WallRun & { requestId: string }>, [])
     for (const { requestId, ...run } of rows) out.get(requestId)?.push(run)
+  }
+  const reply = safe(() => db.prepare("SELECT final_response AS reply FROM task_traces WHERE task_id = ?"), null)
+  if (!reply) return out
+  for (const runs of out.values()) {
+    for (let i = runs.length - 1; i >= 0; i--) {
+      if (runs[i].status !== "ok") continue
+      const text = safe(() => (reply.get(runs[i].taskId) as { reply: string | null } | undefined)?.reply ?? null, null)
+      if (!text?.trim()) continue
+      runs[i].reply = text
+      break
+    }
   }
   return out
 }
@@ -430,6 +445,21 @@ export function concurrentOf(runs: WallRun[], deps: WallDeps): RunOverlap[] {
   return overlapsOf(own, (s) => safe(() => q.all(...agents, s.startedAt - OVERLAP_LOOKBACK, s.endedAt ?? deps.now, s.startedAt) as TraceSpanRow[], []).map((row) => spanOf(row, deps)), deps)
 }
 
+/** A post whose runs all ended this long ago has its final overlaps. */
+const OVERLAP_SETTLED_MS = HOUR
+const OVERLAP_MEMO_MAX = 5_000
+/** The overlaps of posts whose runs are all over, by post (#3855). They no
+ *  longer change, and reading them again on every build cost seconds. */
+const overlapMemo = new WeakMap<object, Map<string, { key: string; overlaps: RunOverlap[] }>>()
+
+/** What a post's settled overlaps depend on; null while they may change. */
+function settledKey(runs: WallRun[], own: RunSpan[], now: number): string | null {
+  // A run with no trace yet has no span: it may still get one.
+  if (own.length !== runs.length) return null
+  if (own.some((s) => s.endedAt === null || s.endedAt > now - OVERLAP_SETTLED_MS)) return null
+  return own.map((s) => `${s.runId} ${s.startedAt} ${s.endedAt} ${s.worktree ?? ""}`).join("|")
+}
+
 /** concurrentOf for every post at once (#1252). Instead of one read per
  *  run, the runs' lookback windows are merged and each merged window is
  *  read once; each run then takes, from those rows, exactly what its own
@@ -438,8 +468,19 @@ export function concurrentOf(runs: WallRun[], deps: WallDeps): RunOverlap[] {
 export function concurrentOfAll(runsByPost: Map<string, WallRun[]>, deps: WallDeps): Map<string, RunOverlap[]> {
   const out = new Map<string, RunOverlap[]>()
   const owns = new Map<string, RunSpan[]>()
-  for (const [id, runs] of runsByPost) { out.set(id, []); owns.set(id, ownSpans(runs, deps)) }
   const db = deps.db
+  let memo = db ? overlapMemo.get(db) : undefined
+  if (db && !memo) overlapMemo.set(db, (memo = new Map()))
+  const settled = new Map<string, string>()
+  for (const [id, runs] of runsByPost) {
+    out.set(id, [])
+    const own = ownSpans(runs, deps)
+    const key = own.length ? settledKey(runs, own, deps.now) : null
+    const known = key ? memo?.get(id) : undefined
+    if (known && known.key === key) { out.set(id, known.overlaps); continue }
+    if (key) settled.set(id, key)
+    owns.set(id, own)
+  }
   const all = [...owns.values()].flat()
   if (!db || all.length === 0) return out
   const agents = traceAgentsOf(db, deps)
@@ -454,29 +495,49 @@ export function concurrentOfAll(runsByPost: Map<string, WallRun[]>, deps: WallDe
   const q = safe(() => db.prepare(concurrentOfAllSql(agents.length)), null)
   if (!q) return out
   // Newest first across all windows: the windows are disjoint, so read
-  // them newest window first.
-  const rows: TraceSpanRow[] = []
+  // them newest window first. Rows are read one at a time and only their
+  // times are kept, with the span of a run that shares a chat or a
+  // worktree with one of ours: the others can never overlap, they only
+  // count toward the cap (#3855).
+  const chats = new Set(all.map((s) => s.chat).filter(Boolean))
+  const trees = new Set(all.map((s) => s.worktree).filter(Boolean))
+  const starts: number[] = []
+  const ends: number[] = []
+  const rowSpans: Array<RunSpan | null> = []
+  let whole = true
   for (let i = merged.length - 1; i >= 0; i--) {
-    for (const row of safe(() => q.all(...agents, merged[i][0], merged[i][1]) as TraceSpanRow[], [])) rows.push(row)
+    whole = safe(() => {
+      for (const t of q.iterate(...agents, merged[i][0], merged[i][1]) as Iterable<TraceSpanRow>) {
+        starts.push(t.startedAt!)
+        ends.push(t.status === "in-flight" ? Infinity : t.finishedAt ?? t.startedAt! + (t.durationMs ?? 0))
+        const chat = chatKey(t.channel, t.chatId)
+        const tree = t.agentId ? worktreeOf(t.agentId, deps) : null
+        rowSpans.push((chat && chats.has(chat)) || (tree && trees.has(tree)) ? spanOf(t, deps) : null)
+      }
+      return true
+    }, false) && whole
   }
-  // Worked out once per row, not once per run that reads it.
-  const starts = rows.map((t) => t.startedAt!)
-  const ends = rows.map((t) => (t.status === "in-flight" ? Infinity : t.finishedAt ?? t.startedAt! + (t.durationMs ?? 0)))
-  const rowSpans: Array<RunSpan | null | undefined> = new Array(rows.length)
   const candidates = (s: RunSpan): Array<RunSpan | null> => {
     const [lo, hi] = windowOf(s)
     // The first row that started before `hi` (rows run newest first).
-    let a = 0, b = rows.length
+    let a = 0, b = starts.length
     while (a < b) { const m = (a + b) >> 1; if (starts[m] >= hi) a = m + 1; else b = m }
     const got: Array<RunSpan | null> = []
-    for (let i = a; i < rows.length && starts[i] >= lo && got.length < OVERLAP_CANDIDATES; i++) {
+    for (let i = a; i < starts.length && starts[i] >= lo && got.length < OVERLAP_CANDIDATES; i++) {
       if (ends[i] <= s.startedAt) continue
-      if (rowSpans[i] === undefined) rowSpans[i] = spanOf(rows[i], deps)
-      got.push(rowSpans[i]!)
+      got.push(rowSpans[i])
     }
     return got
   }
-  for (const [id, own] of owns) if (own.length) out.set(id, overlapsOf(own, candidates, deps))
+  if (memo && memo.size + settled.size > OVERLAP_MEMO_MAX) memo.clear()
+  for (const [id, own] of owns) {
+    if (!own.length) continue
+    const overlaps = overlapsOf(own, candidates, deps)
+    out.set(id, overlaps)
+    // A failed read is not remembered.
+    const key = settled.get(id)
+    if (key && whole) memo?.set(id, { key, overlaps })
+  }
   return out
 }
 
