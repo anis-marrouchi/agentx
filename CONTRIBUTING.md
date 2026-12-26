@@ -406,6 +406,7 @@ Do **not** open public issues for vulnerabilities. Follow the [security reportin
 `main` only accepts a pull request whose **CI** checks passed. The rules live in `scripts/branch-protection.mjs`, so they are written down and can be put back the same way:
 
 - Every job in `.github/workflows/ci.yml` is a required check, and only GitHub Actions can satisfy it. Today that is `test`, which also builds the package.
+- `test` always reports. When a PR changes only pages and pictures under `docs/`, Markdown files in `notes/` or the repo root, or files under `apps/`, CI skips the four test parts and the build, and runs only the tests that read those files. Any other changed file, any deleted file and every push to `main` run everything. The rule is in `scripts/ci-scope.mjs`.
 - The checks are not strict: a PR does not have to be brought up to date with `main` before it merges.
 - The rules apply to admins too. Every PR here is opened and merged by one admin account, and without this that account skips every rule.
 - No approving review is required, because an author cannot approve their own PR.
