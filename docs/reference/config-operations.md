@@ -541,6 +541,32 @@ The session queue: every new agent session waits until the machine has room. Rea
 | `priority.criticalAgents` | `[]` | Agents whose work runs at critical priority. Critical work (these agents, and messages sent with `"priority": "critical"`) is not held by the swap or load checks; neither is owner work. |
 | `priority.backgroundChannels` | `["cron", "heartbeat", "routine"]` | Channels whose work runs last. |
 
+## agentChrome
+
+The agents' own Chrome (started with `scripts/agent-chrome.sh`, macOS) can close while nobody uses it and open again when an agent needs it ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)). Your everyday Chrome is never touched.
+
+| Key | Default | What it does |
+|---|---|---|
+| `idleCloseMinutes` | `0` | Minutes without use before it closes. `0`: it never closes. `30` is a good start. |
+
+It counts as in use while a program is connected to it, when a tab opens, closes or changes address, and while its window is in front and someone is typing or moving the mouse. If AgentX cannot tell, it stays open.
+
+While it is closed, AgentX listens on its port (`AGENTX_CHROME_PORT`, 9222). The next connection opens it with the same tabs and logins, behind the window you are using; that first call waits a few seconds, and a program that connects in the second or two while Chrome starts may be refused and should try again. Text typed in a page but not sent is lost, as when you quit Chrome yourself.
+
+**If a job of yours keeps the agent Chrome running** (for example a launchd script that checks the port every minute), its check would open Chrome again each time. Make it stop first when AgentX closed Chrome on purpose. While Chrome is closed, `~/.agentx/chrome-idle.pid` holds the daemon's process id:
+
+```bash
+pid="$(cat ~/.agentx/chrome-idle.pid 2>/dev/null)" && kill -0 "$pid" 2>/dev/null && exit 0
+```
+
+**Check it worked:** after that many minutes without use, `agentx daemon logs` shows `[agent-chrome] closed after 30 min without use`. Run `curl http://127.0.0.1:9222/json/version`: it answers after a few seconds and the log shows `[agent-chrome] opened again on use`.
+
+**If something is wrong:**
+
+- It never closes: a program is still connected (`lsof -nP -iTCP:9222` lists it), or a page keeps changing its address.
+- It opens again within a minute: a job checks the port; add the line above to it.
+- `port 9222 did not answer`: start it with `scripts/agent-chrome.sh`.
+
 ## selfCare
 
 Self-care: every few minutes the daemon reads its machine and does the routine cleanup on its own ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)). Low disk is no longer fixed here: the [sensors](#incidentsensors) send `machine.disk_low` and the agent that owns it runs `agentx self-care fix disk`. See [Let the right agent handle a machine problem](/jobs/sensor-incidents).

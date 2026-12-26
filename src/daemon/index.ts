@@ -484,6 +484,7 @@ import { isReviewGatePath, parseReplayBody, replay as replayReviews, reviewsRepl
 import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/push"
 import { startLoopWatch, type LoopWatch } from "@/daemon/loop-watch"
 import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daemon/self-care"
+import { startIdleChrome } from "@/daemon/idle-chrome"
 import { ResourceSampler } from "@/native/resources"
 import { IncidentLedger } from "@/incidents/ledger"
 import { SensorLoop } from "@/incidents/loop"
@@ -1861,6 +1862,7 @@ export class AgentXDaemon {
     // Log main-thread stalls so the next slow query names its window (loop-watch.ts).
     this.loopWatch = startLoopWatch(this.log)
     this.startSelfCare()
+    this.idleChrome = startIdleChrome(() => this.config.agentChrome?.idleCloseMinutes ?? 0, this.log)
     this.startReminders()
     this.startRulesSync()
     // Messages received before the last stop but never handed to an agent.
@@ -2348,6 +2350,7 @@ export class AgentXDaemon {
     if (this.qualityTimer) clearInterval(this.qualityTimer)
     this.loopWatch?.stop()
     this.selfCare?.stop()
+    this.idleChrome?.stop()
     this.sensorLoop?.stop()
     this.stopIncidentFeed?.()
     if (this.pushRosterTimer) clearInterval(this.pushRosterTimer)
@@ -3709,6 +3712,7 @@ export class AgentXDaemon {
   }
   private loopWatch?: LoopWatch
   private selfCare?: SelfCareLoop
+  private idleChrome?: { stop(): void }
   /** Incidents the sensors raised and who has them (src/incidents). */
   private incidents?: IncidentLedger
   private sensorLoop?: SensorLoop
