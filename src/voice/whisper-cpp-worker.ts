@@ -12,8 +12,10 @@ import { delimiter, dirname, join } from "path"
 import { homedir } from "os"
 import { findBinary } from "./transcribe"
 
-/** The whisper-server program and the model file, or null when either is missing. */
+/** The whisper-server program and the model file, or null when either is
+ *  missing or AGENTX_WHISPER_CPP=0. */
 export function whisperCppFiles(env: NodeJS.ProcessEnv = process.env): { server: string; model: string } | null {
+  if (env.AGENTX_WHISPER_CPP === "0") return null
   const server = findBinary("whisper-server", env.AGENTX_WHISPER_SERVER)
   const model = env.AGENTX_WHISPER_CPP_MODEL || join(homedir(), ".cache", "whisper.cpp", "ggml-large-v3-turbo-q5_0.bin")
   try { accessSync(model, constants.R_OK) } catch { return null }
@@ -142,7 +144,7 @@ let shared: WhisperCppWorker | null = null
  *  again after a while. Unlike the MLX worker it is not started ahead of the
  *  first word: it costs nothing until a turn needs it. */
 export function whisperCppWorker(ffmpeg: string, env: NodeJS.ProcessEnv = process.env): WhisperCppWorker | null {
-  if (env.AGENTX_WHISPER_CPP === "0" || (env.VITEST && env.AGENTX_WHISPER_CPP !== "1")) return null
+  if (env.VITEST && env.AGENTX_WHISPER_CPP !== "1") return null
   if (shared?.failed) {
     if (Date.now() - shared.failedAt < RETRY_MS) return null
     shared = null
