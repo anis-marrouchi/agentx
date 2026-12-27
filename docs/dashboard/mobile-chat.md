@@ -217,7 +217,7 @@ Conversations are saved on the computer (in `.agentx/db.sqlite`, next to `agentx
 Your voice is recorded on the phone and turned into text on the computer the phone is paired with. That computer needs `ffmpeg`, a free program that reads audio files: AgentX uses it to measure how long each recording really is, and refuses voice input from the phone on a computer where it can't find `ffmpeg`. Then it tries these *speech-to-text engines* (programs that write down what was said) in order, the same order as [AgentX Voice](./voice.md) on a Mac:
 
 1. **ElevenLabs**, a paid online service, when an ElevenLabs key is set on the computer.
-2. **Whisper on the computer**, when `mlx_whisper` (Apple silicon Macs) or `whisper` is installed, together with `ffmpeg` to read the phone's recording. Nothing leaves the computer.
+2. **Whisper on the computer**, when whisper.cpp (`whisper-server` and its model file), `mlx_whisper` (Apple silicon Macs) or `whisper` is installed, together with `ffmpeg` to read the phone's recording. Nothing leaves the computer.
 
 To set up voice input:
 

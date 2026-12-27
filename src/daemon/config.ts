@@ -1024,8 +1024,8 @@ const channelsConfigSchema = z.object({
       /** Default agent id used to attribute the transcript when the URL
        *  doesn't override via `?bot=<other-agent>`. */
       defaultAgentId: z.string().optional(),
-      /** "auto" tries mlx-whisper, falls back to OpenAI; explicit forces. */
-      whisperBackend: z.enum(["auto", "mlx", "openai"]).default("auto"),
+      /** "auto" tries whisper.cpp, then mlx-whisper, then OpenAI; explicit forces. */
+      whisperBackend: z.enum(["auto", "cpp", "mlx", "openai"]).default("auto"),
       whisperModel: z.string().optional(),
       whisperLanguage: z.string().default("auto"),
       /** Absolute path to mlx_whisper if not on the daemon's PATH (common
