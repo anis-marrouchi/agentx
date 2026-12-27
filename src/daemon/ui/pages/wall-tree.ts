@@ -1,6 +1,6 @@
 // --- The live sidebar tree in the Hub (#2101 PR 1c) ---
 //
-// Anis, 2026-11-23: the main part is "that visibility and those icons, and
+// The owner, 2026-11-23: the main part is "that visibility and those icons, and
 // these loading or animated progress about agents that are active, right
 // from the sidebar" (Orca's chat mode). So the Hub's left column opens with
 // a tree of the whole fleet at work:
@@ -11,7 +11,7 @@
 // and how long ago it moved ("now", "3m", "2h"); a spinner while it works,
 // a green dot once it is done or idle: every agent of a machine that answers
 // has a row, idle ones folded under "N idle", so the whole fleet can be
-// seen without opening a chat (Anis's scope, Hakim post-merge review of
+// seen without opening a chat (the owner's scope, post-merge review of
 // #2138). Order in a machine: working, done in the last hour, idle. A
 // machine that does not answer says "not checked" (C3 of the v4 review):
 // its rows are not shown as idle.
@@ -53,7 +53,7 @@ export interface LtAgent {
   /** Its engine (claude-code, codex-cli, antigravity-cli…), for the row icon (#2614). */
   tier?: string
   /** The engine its run going (else its latest) really used, when it is not
-   *  `tier`/`model` (Anis 2026-12-07): shown in their place. */
+   *  `tier`/`model` (the owner 2026-12-07): shown in their place. */
   engineNow?: LtEngine
   color?: string
   lastActive?: string
@@ -155,7 +155,7 @@ export function ltModel(model: unknown): string {
   return m
 }
 
-/** The engine an agent is on now (Anis 2026-12-07): a run's own, else the
+/** The engine an agent is on now (the owner 2026-12-07): a run's own, else the
  *  agent's latest run's, else the configured one. */
 export function ltEngineOf(a: Pick<LtAgent, "tier" | "model" | "engineNow">, t?: Pick<LtTask, "engine"> | null): { tier?: string; model?: string; moved?: string } {
   const e = (t && t.engine) || a.engineNow

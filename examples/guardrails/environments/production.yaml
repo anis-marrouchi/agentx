@@ -26,13 +26,13 @@ protected_resources:
       - "203.0.113.11"              # Initech V1 WordPress production host
       - "initech.example.com"                       # Initech V1 production site
 
-      # --- DemoSite (the 2026-07-21 incident) ------------------------
+      # --- DemoSite (an example site) ----------------------------------
       - "api.demosite.example.com"
       - "203.0.113.12"
 
       # --- Acme marketing site (Supabase prod) -------------------------
-      - "db.rgznpcdznpcjoxxytwsh.supabase.co"
-      - "rgznpcdznpcjoxxytwsh.supabase.co"
+      - "db.abcdefghijklmnopqrst.supabase.co"
+      - "abcdefghijklmnopqrst.supabase.co"
       - "aws-0-eu-central-1.pooler.supabase.com"
 
       # --- Shared platform ----------------------------------------------

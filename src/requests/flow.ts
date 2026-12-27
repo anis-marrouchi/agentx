@@ -1,4 +1,5 @@
-import { startOfDay, TODAY_ZONE } from "./today"
+import { machineTimeZone } from "@/utils/time-zone"
+import { startOfDay } from "./today"
 import type { RequestStore } from "./store"
 
 // --- The daily flow rate of requests (#1542) ---
@@ -23,7 +24,7 @@ export interface FlowSettings {
   days: number
 }
 
-export const DEFAULT_FLOW: FlowSettings = { timeZone: TODAY_ZONE, days: 7 }
+export const DEFAULT_FLOW: FlowSettings = { timeZone: machineTimeZone(), days: 7 }
 
 /** Days one report may cover: closed requests age out after retentionDays. */
 export const FLOW_DAYS_MAX = 90

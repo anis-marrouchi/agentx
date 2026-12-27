@@ -134,7 +134,7 @@ export class JobListeners {
           `a person acted on its home ${e.ref}`)
       }
     }
-    // A ref the waiter names: `waiting on pm-agent (dlg-mxhbq97j)`. Not
+    // A ref the waiter names: `waiting on lead-agent (dlg-mxhbq97j)`. Not
     // for a job move (its ref is the job's home, which many jobs share),
     // nor for a hand-off (read above: only an answer not delivered).
     if (e.type !== "job.state" && !e.type.startsWith("handoff.") && e.ref && e.ref.length >= REF_MIN && e.ref !== "*") {

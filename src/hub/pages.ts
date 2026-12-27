@@ -33,7 +33,7 @@ export const HUB_REACT_PAGES: readonly HubReactPage[] = [
   // the old post and run pages.
   { page: "task", ownerOnly: true },
   // The feed (#2101), drawn to the approved orca mock of #2387, on a review
-  // id until Anis accepts it; the old feed stays on `#status=open`. Owner
+  // id until the owner accepts it; the old feed stays on `#status=open`. Owner
   // only, and `dashboard.hub.legacyPages` sends it back like the rest.
   { page: "feed-preview", ownerOnly: true },
 ]

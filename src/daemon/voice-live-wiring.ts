@@ -72,7 +72,7 @@ const RUN_ERROR_MAX = 100
  *  during a Gemini talk (#3565), or null when it is not news: the talk's
  *  own work (its result comes as the hand-over's answer), another voice
  *  talk, a cut-in, an agent this node does not have. It never says how long
- *  the run took (Anis 12-24: "please stop reporting" timings). */
+ *  the run took (the owner 12-24: "please stop reporting" timings). */
 export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
   if (e.channel === "voice" || e.interrupted || !cfg.agents[e.agentId]) return null
   const name = cfg.agents[e.agentId]?.name || e.agentId
@@ -131,7 +131,7 @@ export function geminiConfigOf(config: DaemonConfig, keyOf: KeyOf = (id) => prov
 
 /** True when a reload must end open talks (C5): the engine, key, workspace,
  *  region or model changed. The key is compared as loaded, so a new key in
- *  .env behind the same `${QWEN_LIVE_API_KEY}` counts too (Hakim's N1). */
+ *  .env behind the same `${QWEN_LIVE_API_KEY}` counts too (review N1). */
 export function liveSettingsChanged(prev: DaemonConfig, next: DaemonConfig): boolean {
   const of = (c: DaemonConfig) => JSON.stringify([c.voice?.live ?? null, c.voice?.jobs ?? null, c.voice?.providers ?? null])
   return of(prev) !== of(next)
@@ -325,7 +325,7 @@ export function liveSessionFactory(o: {
       ...(onEnd || apple ? { onEnd: () => { apple?.close(); onEnd?.() } } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
-      // sentence while the agent works on (#2796, Anis 12-01 "the shortest
+      // sentence while the agent works on (#2796, the owner 12-01 "the shortest
       // possible delay"). /ask stays for a daemon without those runs.
       // Gemini's hand-over is real work: it runs in the agent's work chat,
       // as Claude voice's hand-overs do, so a voice turn left over in the
@@ -451,7 +451,7 @@ export function claudeVoiceRuns(o: {
     // A talk model only talks: it stays quick whatever the work's effort is.
     effort: (opts?.model ? undefined : o.workEffort?.()) ?? CLAUDE_VOICE_EFFORT,
   })
-  // "The conversation always comes first" (Anis, #3767): work asked for in a
+  // "The conversation always comes first" (the owner, #3767): work asked for in a
   // talk takes the first free lane of the agent's work chat, so it starts
   // beside a long job instead of queueing behind it. Shared by every talk.
   const taken = new Set<string>()
@@ -814,7 +814,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
-    // "Invite Nadia" said in the talk (#2979): agents of this node only.
+    // "Invite Maya" said in the talk (#2979): agents of this node only.
     invitable: () => Object.entries(cfg.agents).map(([id, a]) => ({ id, name: a.name, mentions: a.mentions })),
     guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),

@@ -8,9 +8,9 @@ const req = (id: string, extra: Partial<RequestRecord> & { links?: Array<{ kind:
 
 describe("since this morning (#394)", () => {
   it("starts at 00:00 Tunis time", () => {
-    expect(startOfDay(at)).toBe(Date.UTC(2026, 9, 17, 23, 0))
-    expect(startOfDay(Date.UTC(2026, 9, 17, 23, 30))).toBe(Date.UTC(2026, 9, 17, 23, 0))
-    expect(startOfDay(Date.UTC(2026, 9, 17, 22, 59))).toBe(Date.UTC(2026, 9, 16, 23, 0))
+    expect(startOfDay(at, "Africa/Tunis")).toBe(Date.UTC(2026, 9, 17, 23, 0))
+    expect(startOfDay(Date.UTC(2026, 9, 17, 23, 30), "Africa/Tunis")).toBe(Date.UTC(2026, 9, 17, 23, 0))
+    expect(startOfDay(Date.UTC(2026, 9, 17, 22, 59), "Africa/Tunis")).toBe(Date.UTC(2026, 9, 16, 23, 0))
   })
 
   it("puts requests with no home first and says where the others landed", () => {
@@ -22,7 +22,7 @@ describe("since this morning (#394)", () => {
       req("e", { state: "declined" }),
       req("f"),
       req("g"),
-    ], { hasPlan: (id) => id === "g" })
+    ], { hasPlan: (id) => id === "g", zone: "Africa/Tunis" })
     expect(rows.map((r) => [r.id, r.noHome])).toEqual([
       ["b", true], ["f", true], ["a", false], ["c", false], ["d", false], ["e", false], ["g", false],
     ])

@@ -1066,7 +1066,7 @@ The LLM decides how to organize articles. You describe YOUR world in worldview.m
 ---
 title: "Staging Deployment Process"
 tags: ["deploy", "staging", "devops", "process", "2026-04-06"]
-owner: devops-agent
+owner: ops-agent
 access: public
 created: 2026-04-06
 last_updated: 2026-04-06

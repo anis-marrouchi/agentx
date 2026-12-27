@@ -44,7 +44,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function registry(rules: Record<string, unknown> = { enabled: true }, crons: Record<string, unknown> = {}): AgentRegistry {
+function registry(rules: Record<string, unknown> = { enabled: true, registryAgent: "pm-agent" }, crons: Record<string, unknown> = {}): AgentRegistry {
   const config = daemonConfigSchema.parse({
     jobState: { enabled: false },
     node: { id: "mac", name: "MacBook-Local" },
@@ -102,7 +102,7 @@ describe("rules block per run", () => {
   })
 
   it("a schedule run reads its job's cron: R8 on pm-agent's weekly job", async () => {
-    const r = registry({ enabled: true }, {
+    const r = registry({ enabled: true, registryAgent: "pm-agent" }, {
       "pm-weekly": { schedule: "0 8 * * 1", agent: "pm-agent", prompt: "score" },
     })
     await r.execute({ message: "score", agentId: "pm-agent", context: { channel: "cron", chatId: "cron:pm-weekly" } } as any)
@@ -132,11 +132,11 @@ describe("rules block per run", () => {
   })
 
   it("with decision approvals required, an unapproved page sends nothing", async () => {
-    await exec(registry({ enabled: true }), "pm-agent")
+    await exec(registry({ enabled: true, registryAgent: "pm-agent" }), "pm-agent")
     expect(calls[0].context).toContain(HEADER)
     const config = daemonConfigSchema.parse({
       jobState: { enabled: false }, node: { id: "mac", name: "MacBook-Local" },
-      rules: { enabled: true }, wiki: { decisionApprovals: { required: true } },
+      rules: { enabled: true, registryAgent: "pm-agent" }, wiki: { decisionApprovals: { required: true } },
       agents: { "pm-agent": { name: "Hakim", tier: "claude-code", workspace: dir } },
     })
     await new AgentRegistry(config, () => {}).execute({ message: "hi", agentId: "pm-agent", context: { channel: "api", chatId: "c2" } } as any)

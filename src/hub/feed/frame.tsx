@@ -1,6 +1,6 @@
 // --- The feed's frame: its column, the boxes' sizes and the skeleton (#2101) ---
 //
-// Anis's v0.289.0 note, fix 1: the feed must not jump while it loads. Each
+// The owner's v0.289.0 note, fix 1: the feed must not jump while it loads. Each
 // box above the posts (head, composer, status bar) has its height set here,
 // once, and both the page and its skeleton draw them from these classes, so
 // nothing above the posts moves when the page, its posts or the "Synced"

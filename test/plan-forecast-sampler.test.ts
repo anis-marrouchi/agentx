@@ -19,7 +19,7 @@ describe("planForecastTick", () => {
   afterEach(() => db.close())
 
   const tick = (now: number, readings: Reading[], held: (r: Reading) => string | null = () => null) => planForecastTick({
-    db, node: "mac", now, state: () => state,
+    db, node: "mac", lead: "pm-agent", now, state: () => state,
     running: () => [{ id: "coder-agent", tier: "claude-code" }, { id: "idle-on-api", tier: "openai-api" }],
     readings: async () => readings,
     held: (r) => held(r),

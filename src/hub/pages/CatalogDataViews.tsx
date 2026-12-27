@@ -12,12 +12,12 @@ const NOW = 1796041827520
 
 /** request_plan_steps of a 4-step request on #2755 (daemon db). */
 const PLAN: LaneStepLike[] = [
-  { idx: 1, name: "Post the research on the issue", agentId: "coder-agent", state: "done", dispatchedAt: 1796034959142, updatedAt: 1796034979406 },
-  { idx: 2, name: "Write the design note", agentId: "coder-agent", state: "done", dispatchedAt: 1796034980411, updatedAt: 1796035637469 },
-  { idx: 3, name: "Review the design note", agentId: "pm-agent", state: "done", dispatchedAt: 1796036633732, updatedAt: 1796037194694 },
-  { idx: 4, name: "First components PR", agentId: "coder-agent", state: "active", dispatchedAt: 1796037609937, updatedAt: 1796038744683 },
+  { idx: 1, name: "Post the research on the issue", agentId: "build-agent", state: "done", dispatchedAt: 1796034959142, updatedAt: 1796034979406 },
+  { idx: 2, name: "Write the design note", agentId: "build-agent", state: "done", dispatchedAt: 1796034980411, updatedAt: 1796035637469 },
+  { idx: 3, name: "Review the design note", agentId: "review-agent", state: "done", dispatchedAt: 1796036633732, updatedAt: 1796037194694 },
+  { idx: 4, name: "First components PR", agentId: "build-agent", state: "active", dispatchedAt: 1796037609937, updatedAt: 1796038744683 },
 ]
-const NAMES: Record<string, string> = { "coder-agent": "Coder", "pm-agent": "Hakim" }
+const NAMES: Record<string, string> = { "build-agent": "Builder", "review-agent": "Reviewer" }
 
 /** History of a cx-intake run, 30 Nov 12:30Z (workflows/_runs). */
 const RUN: RunEntryLike[] = [
@@ -55,8 +55,8 @@ const DAYS = [
 ]
 /** usage_daily per agent, same days, the six largest. */
 const AGENTS = [
-  { name: "Hakim", tokens: 1626657538 }, { name: "Dev Session", tokens: 1105797073 }, { name: "Coder", tokens: 1103798952 },
-  { name: "DevOps", tokens: 956450076 }, { name: "Nadia", tokens: 273550830 }, { name: "Secretary", tokens: 152519767 },
+  { name: "Reviewer", tokens: 1626657538 }, { name: "Desk", tokens: 1105797073 }, { name: "Builder", tokens: 1103798952 },
+  { name: "Operations", tokens: 956450076 }, { name: "Writer", tokens: 273550830 }, { name: "Assistant", tokens: 152519767 },
 ]
 
 export function DataViews() {

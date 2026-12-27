@@ -1,6 +1,6 @@
 // --- The Machines fold of the Hub's side menu (#2101, Machines tree, option A) ---
 //
-// Anis, 2026-11-26: bring back the machines view the side menu lost in
+// The owner, 2026-11-26: bring back the machines view the side menu lost in
 // #2278 (R26), without listing the agents twice. The agent list stays the
 // one list of *who* (hub-agents.ts); this fold is *where the work runs*:
 //
@@ -13,12 +13,12 @@
 // The Idle, Done in the last hour, Project and Work item levels of the old
 // tree (#2138) are gone: idle agents are in the agent list, finished work
 // is on Activity. Every mesh and machine shows even when nothing runs on it
-// (Hakim C1). The words follow the glossary (C4): a row is a *run*, a
+// (review C1). The words follow the glossary (C4): a row is a *run*, a
 // scheduled run says it is for a *job*.
 //
 // It reads the tree wall-tree.ts builds (liveTreeModel + ltAddWorkers), so
 // an agent shows on one machine only and the machines' counts add up to the
-// Hub's Working count (liveWorkCount, #2260; Hakim C2).
+// Hub's Working count (liveWorkCount, #2260; review C2).
 //
 // Shipped to the browser through injectFns: each function is
 // self-contained. What it needs from wall-tree.ts (ltEsc, ltFold,
@@ -88,7 +88,7 @@ export function mtRowTitle(r: LtRow): LtRow {
 
 /** A worker whose own run is a row of this fold: its run is going and
  *  known (ltWorkersOf sets nodeUrl only then). It already shows on its
- *  own machine, so under its parent it is only a pointer (Hakim C5). */
+ *  own machine, so under its parent it is only a pointer (review C5). */
 export function mtListed(w: LtWorker): boolean {
   return !!(w && w.task && w.nodeUrl)
 }
@@ -104,7 +104,7 @@ export function mtPointerHtml(w: LtWorker, href: string, esc: (s: unknown) => st
 /** The workers under a run in this fold: a pointer for a run listed on its
  *  own machine, the full worker row (wall-tree-workers.ts ltWorkerHtml)
  *  for the rest (workflows, ended hand-offs). "" with none. No agent shows
- *  twice: Anis, "no agent twice". */
+ *  twice: The owner, "no agent twice". */
 export function mtWorkersHtml(workers: LtWorker[] | undefined, hrefOf: (w: LtWorker) => string, esc: (s: unknown) => string,
   age: (ms: number) => string, worker: (w: LtWorker, href: string, esc: (s: unknown) => string, age: (ms: number) => string) => string): string {
   if (!workers || !workers.length) return ""

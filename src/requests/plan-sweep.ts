@@ -684,7 +684,7 @@ export const PLAN_HELD = "Every step finished, but the close is held"
 
 /** Block mode: a plan whose close does not do what the owner asked is not
  *  finished. The request needs attention, so the requests check tells the
- *  owner once and it shows on their cards (Hakim's review of #2047: a held
+ *  owner once and it shows on their cards (review of #2047: a held
  *  plan never sits unseen), and its agent is woken once. Held again on the
  *  same evidence: nothing new. */
 function holdPlan(deps: PlanSweepDeps, r: RequestRecord, v: OwnerVerdict, now: number): void {

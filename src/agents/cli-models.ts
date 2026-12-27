@@ -4,7 +4,7 @@
 // for the CLI's own list (`codex debug models`, `opencode models`, `agy
 // models`). Only a real answer replaces the seed list.
 //
-// Rules (design note c7219039239, Hakim's C2 and C3):
+// Rules (design note c7219039239, review C2 and C3):
 // - Runs on demand only: no timer, and never at run start.
 // - The engine must be a catalog CLI with listModels; the binary runs with
 //   execFile (no shell), 10 s at most.

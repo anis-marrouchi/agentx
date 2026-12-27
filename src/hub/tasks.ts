@@ -45,7 +45,7 @@ export interface TaskPost {
 // --- The stage an open request is in (#3466) ---
 //
 // "If there's an intermediate stage, that should be also visible on the
-// page" (Anis, 2026-12-17). The stage is the request's current plan step:
+// page" (the owner, 2026-12-17). The stage is the request's current plan step:
 // the first one not done or skipped. The feed sends it with each open
 // request; the Task page works it out from the plan it reads. Both say it
 // in the same words (stepStage).
@@ -203,7 +203,7 @@ export function shellPane(params: URLSearchParams): { pane: ShellPane; open: str
   }
 }
 
-// --- The agent filter (#3189: "I don't see any of Rassam's jobs") ---
+// --- The agent filter (#3189: "I don't see any of Lina's jobs") ---
 //
 // `by=` in the address, not `agent=`: that one already picks the chat's
 // agent (#2593). A task's agent is its owner; a waiting item's, its agent.

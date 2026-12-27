@@ -1,18 +1,18 @@
+import { machineTimeZone } from "@/utils/time-zone"
 import type { RequestRecord } from "./store"
 
 // --- "What did I ask today, and where did it land" (#394, 1c C) ---
 //
-// One row per request made since 00:00 Tunis: time, first words, state,
+// One row per request made since 00:00 in
+// the owner's time zone (requests.flow.timeZone): time, first words, state,
 // owner, and where it landed. A request with nowhere it landed goes red, at
 // the top. No model: the Secretary reads it out, the Desk shows it.
-
-export const TODAY_ZONE = "Africa/Tunis"
 
 export interface Landed { kind: string; ref: string }
 
 export interface TodayRow {
   id: string
-  /** HH:MM, Tunis time. */
+  /** HH:MM in the zone asked for. */
   time: string
   words: string
   state: string
@@ -22,7 +22,7 @@ export interface TodayRow {
 }
 
 /** Epoch ms of the last 00:00 in `zone` at or before `now`. */
-export function startOfDay(now: number, zone = TODAY_ZONE): number {
+export function startOfDay(now: number, zone = machineTimeZone()): number {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
       .formatToParts(new Date(now)).map((p) => [p.type, p.value]),
@@ -56,7 +56,7 @@ export function todayRows(
     if (opts.hasPlan?.(r.id)) add("plan", r.id)
     if (r.evidence) add("evidence", r.evidence)
     return {
-      id: r.id, time: clock(r.createdAt, opts.zone ?? TODAY_ZONE), words: firstWords(r.text), state: r.state, owner: r.agentId,
+      id: r.id, time: clock(r.createdAt, opts.zone ?? machineTimeZone()), words: firstWords(r.text), state: r.state, owner: r.agentId,
       // Declined or dropped: closed on purpose, nothing was to land.
       landed, noHome: landed.length === 0 && r.state !== "declined" && r.state !== "dropped",
     }

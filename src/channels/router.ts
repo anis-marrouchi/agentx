@@ -801,7 +801,7 @@ export class MessageRouter {
 
     // Record outbound into the recipient agent's channel session so cron/api/
     // a2a sends become visible to the next inbound turn on the same chatId.
-    // This closes the cron-vs-telegram split: when marketing-agent's daily
+    // This closes the cron-vs-telegram split: when writer-agent's daily
     // cron sends "trend brief" to Alex at 06:17, the next telegram message
     // from Alex at 08:36 sees the brief in session history instead of treating
     // the conversation as fresh.

@@ -280,7 +280,7 @@ async function mergeNotes(
 // --- The stage ---
 
 /** Agents with a facts file or a notes folder. A file with a dot in its
- *  name (`coo-agent.pruned-20260919.jsonl`) is a copy someone kept by
+ *  name (`ops-agent.pruned-20260919.jsonl`) is a copy someone kept by
  *  hand, not an agent: left alone. */
 export function tidyAgents(store: MemoryStore, notes: AgentMemory): string[] {
   const ids = new Set<string>()

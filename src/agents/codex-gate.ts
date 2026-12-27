@@ -1,5 +1,5 @@
 /**
- * Codex trial gate (#2891, Anis 2026-12-10): which runs may go to the
+ * Codex trial gate (#2891, the owner 2026-12-10): which runs may go to the
  * codex-cli engine, and whether a Codex diff touched UI files.
  *
  * Pure functions; the registry wires them in (turnEngineFor), the PR

@@ -161,8 +161,8 @@ export function jlPlain(status: string, names?: Record<string, string>, now?: nu
   return t.replace(/\s+([,.:;])/g, "$1").replace(/\s{2,}/g, " ").trim()
 }
 
-/** Agent ids in a line as their names. Whole ids only: "pm-agent" is not
- *  changed inside "xpm-agent". */
+/** Agent ids in a line as their names. Whole ids only: "lead-agent" is not
+ *  changed inside "xlead-agent". */
 export function jlNamesIn(text: string, names?: Record<string, string>): string {
   let t = text
   if (names) for (const id of Object.keys(names)) {
@@ -263,7 +263,7 @@ export function jlTone(j: { state: string; status: string }): string {
 /** What a row is called: the headline its sender wrote. Without one
  *  (#2852, W2): the headline of the job it was handed from or to (`kin`),
  *  then what its text names in whole words: the daemon's tag ("[Event]
- *  … task:completed coder-agent@…" is "Event: task:completed from
+ *  … task:completed build-agent@…" is "Event: task:completed from
  *  Coder"), the whole text when it is short enough to be a title, or its
  *  first line when that line is whole, 3+ words and short enough (#3017).
  *  Never the start of a longer text cut short (#2555): otherwise

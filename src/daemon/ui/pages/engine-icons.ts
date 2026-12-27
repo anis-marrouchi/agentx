@@ -2,7 +2,7 @@
 //
 // One map for every Hub page that shows an engine (an agent's tier:
 // claude-code, codex-cli, gemini-cli, opencode, antigravity-cli, sdk) or a model family
-// (anthropic, openai, google, from ltProvider in wall-tree.ts). Anis
+// (anthropic, openai, google, from ltProvider in wall-tree.ts). The owner
 // (req-01M8A6K917P220JRN9A49SXC0W, 2026-11-25): the original icons, with
 // the original colours.
 //

@@ -162,22 +162,23 @@ requests
 
 requests
   .command("today")
-  .description("what you asked since 00:00 Tunis and where each one landed; no home first, in red")
+  .description("what you asked since midnight and where each one landed; no home first, in red")
   .option("--json", "machine-readable output, for the Desk and voice")
   .action((opts: { json?: boolean }) => {
     const s = store()
     if (!s) return
-    const since = startOfDay(Date.now())
+    const zone = (readRequestSettings().flow ?? DEFAULT_FLOW).timeZone
+    const since = startOfDay(Date.now(), zone)
     const { items, total } = s.query({ states: [...OPEN_STATES, ...CLOSED_STATES], since, limit: LIST_MAX, newest: true })
     const plans = planStore()
-    const rows = todayRows(items.map((r) => ({ ...r, links: s.links(r.id) })), { hasPlan: (id) => !!plans?.get(id) })
+    const rows = todayRows(items.map((r) => ({ ...r, links: s.links(r.id) })), { hasPlan: (id) => !!plans?.get(id), zone })
     const counts = {
       total, noHome: rows.filter((r) => r.noHome).length,
       open: rows.filter((r) => (OPEN_STATES as readonly string[]).includes(r.state)).length,
       done: rows.filter((r) => r.state === "done").length,
     }
     if (opts.json) { console.log(JSON.stringify({ since, counts, truncated: total > items.length, rows }, null, 2)); return }
-    console.log(`  Since 00:00 Tunis: ${counts.total} request(s), ${counts.open} open, ${counts.done} done, ` +
+    console.log(`  Since 00:00 (${zone}): ${counts.total} request(s), ${counts.open} open, ${counts.done} done, ` +
       (counts.noHome ? chalk.red(`${counts.noHome} with no home`) : "all with a home"))
     if (total > items.length) console.log(chalk.dim(`  only the newest ${items.length} are listed`))
     for (const r of rows) {
@@ -319,7 +320,7 @@ function closeCommand(name: "done" | "drop", description: string, flag: string, 
         console.error(chalk.red(`  Not changed: the owner is asked about your close as superseded ("${r.question ?? "Agree?"}"). Their close is the yes; their reply sends it back to you.`))
         process.exitCode = 1; return
       }
-      // A standing order (noqta#807) is the owner's to end (#2383): say so,
+      // A standing order is the owner's to end (#2383): say so,
       // not "already closed", which store.close's refusal reads as.
       if (by !== OWNER_BY && r.standing && r.closedAt === null) {
         console.error(chalk.red(`  ${standingRefusal(r.standing)}`)); process.exitCode = 1; return
@@ -426,7 +427,7 @@ requests
   .option("--auto-resend <on|off>", "send a request stopped by a usage limit or a restart back to its agent once, on its own")
   .option("--resend-after <minutes>", "minutes after it stopped before it is resent (a limit also waits for its reset)")
   .option("--resend-hold-hours <n>", "hours your notice waits for the resend before you are told anyway")
-  .option("--flow-zone <zone>", "the time zone whose day the flow rate counts by, for example Africa/Tunis")
+  .option("--flow-zone <zone>", "the time zone whose day the flow rate counts by, for example Europe/Paris")
   .action(async (opts: Record<string, string | undefined>) => {
     const patch: RequestSettingsPatch = {}
     try {

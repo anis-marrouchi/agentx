@@ -173,6 +173,8 @@ The label without a reason still fails, and so does a reason without the label.
 
 **Organisation names.** Checks for a team's own host and agent names go in the `DOCS_GATE_EXTRA_FORBIDDEN` repository secret, as a JSON list of `{ "pattern": "…", "why": "…" }`. They never go in the public config file.
 
+**Own names in the code.** `src` holds nothing that belongs to one team: no person, company, agent id, city or private project. Such values come from `agentx.json`. CI checks this with `scripts/own-names-check.mjs`. Its word list is the `OWN_NAMES_FORBIDDEN` repository secret, a JSON list of `{ "pattern": "…", "why": "…" }`. Without the secret, as on a pull request from a fork, the check passes and says it did not run.
+
 **Run it locally** (in a terminal, from the repo root):
 
 1. Check your branch's changed pages: `node scripts/docs-gate.mjs rules --base origin/main --head HEAD`

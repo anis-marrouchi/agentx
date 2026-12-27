@@ -1,0 +1,9 @@
+# Per-agent override. Rename this file to agents/<your agent id>.yaml: its
+# rules apply to that agent only (the filename names it).
+rules:
+  - id: example-no-prod
+    match:
+      target_in: production
+    action: deny
+    severity: critical
+    message: "this agent is not permitted to run commands against production."

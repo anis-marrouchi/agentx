@@ -38,7 +38,7 @@ const FILLER = new Set(["uh", "uhh", "um", "umm", "uhm", "hm", "hmm", "mm", "mmm
  * Live talk (Claude voice) hears the room the whole time, so it drops more:
  * any tag ("[noise]", "(children talking)", "*cough*"), not only the known
  * markers, and filler alone ("Hmm."). Room noise taken as speech, not
- * something said to the agent; dropped with no spoken line (#2848, Anis
+ * something said to the agent; dropped with no spoken line (#2848, the owner
  * 12-01). Words beside a tag are still speech.
  */
 export function isLiveNoise(words: string): boolean {

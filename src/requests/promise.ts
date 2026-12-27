@@ -142,7 +142,7 @@ export interface PromiseSettings {
   graceMinutes: number
 }
 
-export const DEFAULT_PROMISE_SETTINGS: PromiseSettings = { requireProof: true, facts: true, factTtlDays: 7, cards: false, duePush: true, acceptWake: true, prLead: "pm-agent", leadMinutes: 15, graceMinutes: 30 }
+export const DEFAULT_PROMISE_SETTINGS: PromiseSettings = { requireProof: true, facts: true, factTtlDays: 7, cards: false, duePush: true, acceptWake: true, prLead: "", leadMinutes: 15, graceMinutes: 30 }
 
 export const promiseSettingsOf = (s: { promises?: Partial<PromiseSettings> } | undefined): PromiseSettings => ({ ...DEFAULT_PROMISE_SETTINGS, ...s?.promises })
 
@@ -192,7 +192,7 @@ const BARE_REF = /\b(issue|mr|merge request|pr|pull request)\s+#?(\d+)(?!\w)/i
 type Forge = "github" | "gitlab"
 
 /** Where the promise was made, so a short ref finds its forge and a bare
- *  number its project (noqta#876 step 5). */
+ *  number its project (step 5). */
 export interface IssueRefContext {
   channel?: string
   /** A forge chat: "group/project:issue:12" (GitLab), "owner/repo:pull:3" (GitHub). */
@@ -240,7 +240,7 @@ function itemRef(text: string, ctx: IssueRefContext): { provider: Forge; ref: st
 }
 
 /** A checker for a promise whose words name an issue or merge request
- *  (noqta#876 cause 4, step 5): it closes when a note written after the
+ *  (cause 4, step 5): it closes when a note written after the
  *  promise opened carries the promise's id. Not on the item's state: an
  *  item already closed or merged would close the promise at its first
  *  check, and a merged MR is not a later deploy. The words may give the
@@ -267,7 +267,7 @@ export function openPromise(store: RequestStore, input: OpenPromiseInput): Reque
   return store.get(id)!
 }
 
-/** The brick noqta#858 found missing: a due time only told the owner the
+/** A due time only told the owner the
  *  promise was late. Now the agent that owes it is woken when it falls
  *  due, through the job wake. Not a due time already past (the agent is
  *  in the turn that made it) nor one the owner owes (the owner is not

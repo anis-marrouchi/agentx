@@ -60,7 +60,8 @@ describe("config", () => {
   it("codex trial is off by default and the join window goes to 3600 s", () => {
     const c = daemonConfigSchema.parse({ node: { id: "n", name: "n" } })
     expect(c.decisions.routing.codexTrial.mode).toBe("off")
-    expect(c.decisions.routing.codexTrial.agents).toEqual(["coder-agent", "dev-session"])
+    expect(c.decisions.routing.codexTrial.agents).toEqual([])
+    expect(c.decisions.routing.codexTrial.reviewer).toBe("")
     const join = daemonConfigSchema.parse({ node: { id: "n", name: "n" }, mesh: { delegation: { coalesceSeconds: 3600 } } })
     expect(join.mesh.delegation.coalesceSeconds).toBe(3600)
     expect(() => daemonConfigSchema.parse({ node: { id: "n", name: "n" }, mesh: { delegation: { coalesceSeconds: 3601 } } })).toThrow()

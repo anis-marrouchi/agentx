@@ -5,7 +5,7 @@ import { isWikiArticleType, type WikiArticleMeta } from "@/wiki/types"
 import type { WikiHub } from "@/wiki/hub"
 
 /**
- * Keeps this node's copy of the Rules Registry page (noqta#809) in step
+ * Keeps this node's copy of the Rules Registry page in step
  * with the node that runs `rules.registryAgent`.
  *
  * Runs read the page from the local wiki (registry.ts `rulesForRun`), so a
@@ -107,7 +107,7 @@ export class RulesPageSync {
     if (this.running) return this.status()
     this.running = true
     try {
-      if (!this.deps.isLocalAgent(cfg.registryAgent)) {
+      if (cfg.registryAgent && !this.deps.isLocalAgent(cfg.registryAgent)) {
         try {
           await this.pull(cfg)
         } catch (e) {
@@ -125,6 +125,9 @@ export class RulesPageSync {
   status(): RulesSyncStatus {
     const cfg = this.deps.config()
     if (!cfg.enabled) return { enabled: false }
+    if (!cfg.registryAgent) {
+      return { enabled: true, source: "local", page: cfg.registryPage, error: "rules.registryAgent is not set, runs get no rules: name the agent whose wiki holds the page" }
+    }
     const local = this.deps.isLocalAgent(cfg.registryAgent)
     const page = `${cfg.registryAgent}/${cfg.registryPage}`
     const st: Extract<RulesSyncStatus, { enabled: true }> = { enabled: true, source: local ? "local" : "peer", page }

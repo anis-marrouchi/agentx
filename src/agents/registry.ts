@@ -283,7 +283,7 @@ export interface RunningTask {
   workers?: import("./run-workers").RunWorker[]
   /** The engine and model this run really runs on, once chosen: a moved
    *  chat runs on another CLI than the agent's own (#2351). The Hub shows
-   *  it in place of the configured one (Anis 2026-12-07). */
+   *  it in place of the configured one (the owner 2026-12-07). */
   engine?: RunEngine
 }
 
@@ -759,7 +759,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
  *  `[error] …\n` from a retried provider error, a tool line) can land in
  *  the buffer in the middle of a thought; the thought is then no longer the
  *  buffer's last line, so the next token starts a new `💭 ` line (#2137
- *  review C2, Hakim on #2148). Exported for tests. */
+ *  review C2, on #2148). Exported for tests. */
 export function makeBufferThinkingWriter(
   buffer: () => string,
   push: (chunk: string) => void,
@@ -789,7 +789,7 @@ export function makeBufferThinkingWriter(
 /** Exported for tests (test/app-live-2103.test.ts). `atLineStart` reads
  *  the task buffer: on tiers other than claude-code, text deltas go into
  *  the buffer without passing through this formatter, so only the buffer
- *  knows whether a marker needs a newline first (#2137 review B1, Hakim on
+ *  knows whether a marker needs a newline first (#2137 review B1, on
  *  #2148). Without it, the formatter goes by what it wrote last. */
 /** Tools whose input the Task page shows as a diff (#2101 R16). */
 const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"])
@@ -802,7 +802,7 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
   const openCodexTools = new Set<string>()
   // A text delta ends with no newline, so a marker line that follows it
   // starts with one: readers split the buffer at "\n<marker>", and a marker
-  // glued to the answer would read as answer text (#2137 review, Hakim on
+  // glued to the answer would read as answer text (#2137 review, on
   // #2148).
   let lineStart = true
   const line = (s: string): string => ((atLineStart ? atLineStart() : lineStart) ? s : `\n${s}`)
@@ -1990,7 +1990,7 @@ export class AgentRegistry {
   private memberLog?: { days: number; store: MemberStore }
 
   /**
-   * The Rules Registry block for this run (noqta#809), when `rules.enabled`.
+   * The Rules Registry block for this run, when `rules.enabled`.
    * Sent on a fresh session, and on a resumed one only when the block
    * differs from the one this session last got (`Session.rulesHash`). Never
    * throws: the block is optional. Codex runs get it too.
@@ -2002,7 +2002,7 @@ export class AgentRegistry {
     fresh: boolean,
   ): { block?: string; ids: string[] } {
     const cfg = this.config.rules
-    if (!cfg?.enabled) return { ids: [] }
+    if (!cfg?.enabled || !cfg.registryAgent) return { ids: [] }
     try {
       const store = this.wikiHub.getAgentWiki(cfg.registryAgent)
       const page = store.readArticle(cfg.registryPage)
@@ -4461,7 +4461,7 @@ export class AgentRegistry {
     // An isolated run (#990) gets none of the context below, pushed or on
     // demand: only its own message.
     const isolated = task.isolated === true
-    // noqta#981: an agent set to `startPrompt: "thin"` starts a Claude Code
+    // An agent set to `startPrompt: "thin"` starts a Claude Code
     // session with each instruction section once, the memory lines that
     // match the message, and a one-line wiki note (thin-start.ts).
     const thinStart = !isolated && runDef.tier === "claude-code" && state.def.startPrompt === "thin"
@@ -5114,7 +5114,7 @@ export class AgentRegistry {
         // With the Rules Registry on, the registry page reaches runs through
         // its own scoped block, not here (#809). Filtered in the caller so
         // `wiki decisions list` still offers the page for approval.
-        if (this.config.rules?.enabled) {
+        if (this.config.rules?.enabled && this.config.rules.registryAgent) {
           const registryPath = resolve(this.wikiHub.getAgentWiki(this.config.rules.registryAgent).baseDir, this.config.rules.registryPage)
           candidates = candidates.filter((a) => resolve(agentWiki.baseDir, a.path) !== registryPath)
         }
@@ -5722,7 +5722,7 @@ export class AgentRegistry {
     // full and no CLI had room; after the job table, so no upgrade undoes it.
     const turnModel = task.model ?? dropModel
       ?? (resumeSessionId ? resumeModel(storedModel, jobModel, runDef.model) : modelRotatedTo ?? jobModel ?? runDef.model)
-    // What this run really runs on, for the Hub (Anis 2026-12-07): the
+    // What this run really runs on, for the Hub (the owner 2026-12-07): the
     // configured engine is only the default.
     const runEngine: RunEngine = { tier: runDef.tier ?? "claude-code", ...(turnModel ? { model: turnModel } : {}), ...(engineMove && !outsideMovedSession ? { moved: engineMove.why } : {}), at: new Date().toISOString() }
     const liveRun = state.runningTasks.find((r) => r.id === task.runningTaskId)
@@ -6023,7 +6023,7 @@ export class AgentRegistry {
         // its newest notes last; the cut line names the file to Read.
         const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars,
           thinStart ? (task.requestText?.trim() || task.message) : undefined)
-        if (thinStart) this.log(`[${task.agentId}] thin start (noqta#981): instructions ${own.task.systemPromptAppend?.length ?? 0} chars, memory ${own.autoMemory.length} chars`)
+        if (thinStart) this.log(`[${task.agentId}] thin start: instructions ${own.task.systemPromptAppend?.length ?? 0} chars, memory ${own.autoMemory.length} chars`)
         // The two memory indexes, volatile, go first in the task text and
         // only on a fresh start: a resumed session already has them.
         // Structured JSON-only tasks omit them so the user turn stays clean.
@@ -6463,7 +6463,7 @@ export class AgentRegistry {
     lastSummary?: { text: string; at: string; ok: boolean }
     hourlyTasks?: number[]
     /** The engine its newest run going (else its latest run) really used,
-     *  when it differs from `tier`/`model` (Anis 2026-12-07). */
+     *  when it differs from `tier`/`model` (the owner 2026-12-07). */
     engineNow?: RunEngine
   }> {
     return Array.from(this.agents.values()).map((s) => {

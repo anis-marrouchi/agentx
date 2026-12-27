@@ -1349,7 +1349,7 @@ $('btn-delete-skill').addEventListener('click', () => {
 $('btn-install-pkg').addEventListener('click', () => {
   const pkg = $('pkg-input').value.trim();
   if (!pkg) { showMsg('err', 'Enter a package like "owner/repo".'); return; }
-  const worker = state.agent?.draftAgent || state.agent?.defaultWorker || 'devops-agent';
+  const worker = state.agent?.draftAgent || state.agent?.defaultWorker || '';
   confirmAction(
     'Install skills.sh package?',
     'Package: ' + pkg + '\\n\\nWorker agent: ' + worker + '\\n\\nThe worker will run: npx skills add ' + pkg + '\\n\\nInside: ' + (state.agent?.workspace || '(agent workspace)') + '\\n\\nOutput will appear below.',
@@ -1371,7 +1371,7 @@ $('btn-install-deps').addEventListener('click', async () => {
   try {
     const hint = await req('GET', '/api/admin/agent/' + AGENT_ID + '/skills/deps?slug=' + encodeURIComponent(slug));
     if (!hint.manager) { showMsg('err', 'No package manifest in skill dir.'); return; }
-    const worker = state.agent?.draftAgent || state.agent?.defaultWorker || 'devops-agent';
+    const worker = state.agent?.draftAgent || state.agent?.defaultWorker || '';
     confirmAction(
       'Install dependencies?',
       'Skill: ' + slug + '\\nManifest: ' + hint.file + '\\nCommand: ' + hint.command + '\\n\\nWorker agent: ' + worker + '\\n\\nRunning install scripts executes third-party code. Confirm only if you trust this skill\\'s source.',

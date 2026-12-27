@@ -867,7 +867,7 @@ export class CronScheduler {
     }
 
     // Named after what will actually happen. A command job saying
-    // `-> agent "coo-agent"` sends a reader looking for a dispatch that
+    // `-> agent "ops-agent"` sends a reader looking for a dispatch that
     // never occurs.
     this.log(
       (fire ? "[fired] " : "") + (job.command?.trim()

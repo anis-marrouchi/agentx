@@ -5,7 +5,7 @@
 // one of the item's choices word for word (or yes / no on an item without
 // choices), the panel offers "Yes, record it": the owner's click sends the
 // answer through the same route as every other surface (DECIDE_URL).
-// Anything else draws nothing (Hakim C1).
+// Anything else draws nothing (review C1).
 import type { WaitingItem, WizardAction } from "./waiting"
 
 const MARKER = /\n?[ \t]*\[\[answer:[ \t]*([^\]\n]*?)[ \t]*\]\][ \t]*$/i

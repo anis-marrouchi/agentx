@@ -124,7 +124,7 @@ export function codexSessionInDir(dir: string, id: string): boolean | null {
 export const SPREAD_ACCOUNT_MARGIN = 0.1
 
 /**
- * The Codex accounts a new run could use, least used first (spread, Anis
+ * The Codex accounts a new run could use, least used first (spread, the owner
  * 2026-12-07): not marked full, read, every window under 100%. The active
  * account keeps first place unless another is SPREAD_ACCOUNT_MARGIN less
  * used, so chats are not moved between accounts for a point or two. With

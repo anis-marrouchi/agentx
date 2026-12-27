@@ -6,7 +6,7 @@ import type { AnswersFor, NoulAnswer, StateValue } from "../types"
 // Every production agent is claude-code tier, which means `claude --resume`
 // replays its own transcript on every turn and agentx never owns the
 // messages array. The one lever agentx does own is WHEN to stop resuming.
-// That is what drives the cache-read bill: devops-agent reads 186M cached
+// That is what drives the cache-read bill: ops-agent reads 186M cached
 // tokens a week at a 60:1 read-to-write ratio, and every one of those reads
 // is a turn re-reading a transcript agentx chose to keep alive.
 //

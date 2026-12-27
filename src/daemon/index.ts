@@ -1065,7 +1065,7 @@ export class AgentXDaemon {
       // Let the registry reach the mesh so it can forward unknown-agent
       // tasks to a peer that advertises the requested agent. Keeps
       // workflow authoring portable: a workflow that references
-      // `coo-agent` works on any node in the mesh as long as SOMEONE
+      // `ops-agent` works on any node in the mesh as long as SOMEONE
       // hosts that agent.
       this.registry.setMeshFallback({
         findPeerWithSkill: (skillId) => this.mesh!.findPeerWithSkill(skillId),
@@ -4533,7 +4533,7 @@ export class AgentXDaemon {
       settings,
       plan,
       // A close judged a mismatch wakes the agent that closed it, or the
-      // request's agent (#1908, noqta#876).
+      // request's agent (#1908).
       wake: (r, text, agentId) => this.tellRequestAgent(requests, agentId ?? r.agentId, text, r, "owner-words"),
       hasAgent: (id) => !!this.registry.getAgent(id),
       // A close kept after the reopen limit (#2056).
@@ -5084,7 +5084,7 @@ export class AgentXDaemon {
   }
 
   /** Sensors only emit; the agent subscribed to the event acts; the ledger
-   *  keeps every incident in view until it recovers (src/incidents, Anis
+   *  keeps every incident in view until it recovers (src/incidents, the owner
    *  2026-12-09). */
   private startIncidentSensors(sampler: ResourceSampler): void {
     const bus = getAgentEventBus()
@@ -6376,7 +6376,7 @@ export class AgentXDaemon {
     this.noticeSweep.unref?.()
 
     // Plan runway (#3137): store each account's readings, forecast, and tell
-    // an agent and pm-agent once when its account runs out before its reset.
+    // an agent and the lead once when its account runs out before its reset.
     const forecastDb = openDb({ quiet: true })
     if (forecastDb) {
       const tick = () => {
@@ -6387,6 +6387,7 @@ export class AgentXDaemon {
           readAgy: Object.values(this.config.agents ?? {}).some((a) => a.tier === "antigravity-cli"),
           running: () => this.registry.list().filter((a) => a.active > 0).map((a) => ({ id: a.id, tier: a.engineNow?.tier ?? a.tier ?? "claude-code" })),
           notify: (agentId, text) => { if (this.registry.getAgent(agentId)) this.registry.notices.add(agentId, "plan-forecast", text) },
+          lead: this.config.requests.promises.prLead,
           log: (m) => this.log(m),
         }).catch((e: any) => this.log(`[plan-forecast] tick failed: ${e?.message ?? e}`))
       }
@@ -7944,7 +7945,7 @@ export class AgentXDaemon {
             return
           }
           // A forwarded card is never popup-only: the other node's popup
-          // cannot prove this node's step (noqta#910).
+          // cannot prove this node's step.
           if (input.popup_only !== undefined && input.popup_only !== false) {
             this.json(res, 400, { error: POPUP_ONLY_NEEDS_STEP })
             return

@@ -63,33 +63,33 @@ describe("forecastSweep: a simulated pre-reset crossing", () => {
 
   const running = [{ agent: "coder-agent", cli: "claude-code", account: "default" }]
 
-  it("tells the agent and pm-agent once per risk episode, naming the fallback", () => {
+  it("tells the agent and the lead once per risk episode, naming the fallback", () => {
     const accounts = [acct("claude-code", "default", win(40, 70, 2)), acct("codex-cli", "default", win(10, 10, 3))]
-    const first = forecastSweep(running, accounts, { db, notify, now: NOW })
+    const first = forecastSweep(running, accounts, { db, notify, lead: "pm-agent", now: NOW })
     expect(first).toHaveLength(1)
     expect(told.map((t) => t.to)).toEqual(["coder-agent", "pm-agent"])
     expect(told[0].text).toContain('Recommended fallback: codex-cli account "default"')
 
     // The same window, read again later and still at risk: no second notice.
     const later = [acct("claude-code", "default", win(55, 85, 2)), accounts[1]]
-    expect(forecastSweep(running, later, { db, notify, now: NOW + 30 * MIN })).toHaveLength(0)
+    expect(forecastSweep(running, later, { db, notify, lead: "pm-agent", now: NOW + 30 * MIN })).toHaveLength(0)
     expect(told).toHaveLength(2)
   })
 
   it("a new reset window is a new episode", () => {
-    forecastSweep(running, [acct("claude-code", "default", win(40, 70, 2))], { db, notify, now: NOW })
-    forecastSweep(running, [acct("claude-code", "default", win(40, 70, 5))], { db, notify, now: NOW })
+    forecastSweep(running, [acct("claude-code", "default", win(40, 70, 2))], { db, notify, lead: "pm-agent", now: NOW })
+    forecastSweep(running, [acct("claude-code", "default", win(40, 70, 5))], { db, notify, lead: "pm-agent", now: NOW })
     expect(told.filter((t) => t.to === "coder-agent")).toHaveLength(2)
   })
 
   it("says plainly when no safe fallback is available", () => {
-    const sent = forecastSweep(running, [acct("claude-code", "default", win(40, 70, 2)), acct("codex-cli", "default", win(80, 80, 3))], { db, notify, now: NOW })
+    const sent = forecastSweep(running, [acct("claude-code", "default", win(40, 70, 2)), acct("codex-cli", "default", win(80, 80, 3))], { db, notify, lead: "pm-agent", now: NOW })
     expect(sent[0].fallback).toBeNull()
     expect(told[0].text).toContain("No safe fallback")
   })
 
   it("sends nothing when the account lasts to its reset", () => {
-    expect(forecastSweep(running, [acct("claude-code", "default", win(40, 45, 2))], { db, notify, now: NOW })).toHaveLength(0)
+    expect(forecastSweep(running, [acct("claude-code", "default", win(40, 45, 2))], { db, notify, lead: "pm-agent", now: NOW })).toHaveLength(0)
     expect(told).toHaveLength(0)
   })
 
@@ -100,12 +100,17 @@ describe("forecastSweep: a simulated pre-reset crossing", () => {
       acct("claude-code", "second", win(40, 70, 2)), // needs 60
       acct("codex-cli", "default", win(0, 0, 3)), // 85 after reserve: room for one
     ]
-    const sent = forecastSweep(two, accounts, { db, notify, now: NOW })
+    const sent = forecastSweep(two, accounts, { db, notify, lead: "pm-agent", now: NOW })
     expect(sent.map((s) => s.fallback?.account ?? null)).toEqual(["default", null])
   })
 
-  it("pm-agent at risk is told once, not twice", () => {
-    forecastSweep([{ agent: "pm-agent", cli: "claude-code", account: "default" }], [acct("claude-code", "default", win(40, 70, 2))], { db, notify, now: NOW })
+  it("with no lead set, tells only the agent", () => {
+    forecastSweep(running, [acct("claude-code", "default", win(40, 70, 2))], { db, notify, now: NOW })
+    expect(told.map((t) => t.to)).toEqual(["coder-agent"])
+  })
+
+  it("a lead at risk is told once, not twice", () => {
+    forecastSweep([{ agent: "pm-agent", cli: "claude-code", account: "default" }], [acct("claude-code", "default", win(40, 70, 2))], { db, notify, lead: "pm-agent", now: NOW })
     expect(told.map((t) => t.to)).toEqual(["pm-agent"])
   })
 })

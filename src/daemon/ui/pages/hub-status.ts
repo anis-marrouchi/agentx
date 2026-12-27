@@ -1,7 +1,7 @@
 // The Hub's desktop status bar (#2101 P9a, R23, R25, R28). The engines in
 // use, their plan limits and the agents drop-down are hub-status-usage.ts.
 // We never present a guessed percentage as usage, and never write "not
-// known" (Anis 11-25). R25 (Orca's bottom bar): each item has an icon, and
+// known" (the owner 11-25). R25 (Orca's bottom bar): each item has an icon, and
 // the CLI drop-down switches the engine of the agent in view; R23: the
 // light/dark switch lives here, not in the side menu.
 

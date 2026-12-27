@@ -40,7 +40,7 @@ export function orgDepartments(business: {
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
-/** A person who is not personnel: role `client` or `guest` (Anis 11-01). */
+/** A person who is not personnel: role `client` or `guest` (the owner 11-01). */
 export interface Outsider { name: string; role: "client" | "guest" }
 
 /** The first thing wrong with `departments`, or undefined when they hold.
@@ -73,7 +73,7 @@ export function departmentsProblem(
       inDept.set(m, d.name)
     }
   }
-  // alsoMembers (Anis 11-01): a member works in other departments too, but
+  // alsoMembers (the owner 11-01): a member works in other departments too, but
   // keeps one home: the department that lists or heads them.
   const home = homeDepartments(departments)
   for (const d of departments) {

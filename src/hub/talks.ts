@@ -32,7 +32,7 @@ export function talksHref(open?: string | null): string {
   return buildHash({ page: "home", pane: "talks", ...(open ? { open } : {}) })
 }
 
-/** "Hakim", "Hakim and Nadia", "Hakim, Nadia and Yasmin". */
+/** "Omar", "Omar and Maya", "Omar, Maya and Noor". */
 export function memberNames(members: TalkMember[]): string {
   const n = members.map((m) => m.name || m.id)
   return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`

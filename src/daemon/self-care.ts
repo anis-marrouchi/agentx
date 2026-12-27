@@ -13,7 +13,7 @@
 //   temp folder older than a day are deleted (files, git checkouts and the
 //   teach Chrome profile are kept), and AgentX's own claude/codex processes left without a parent
 //   (no task can read them) and idle for 30 min are stopped;
-// - not on its own any more (Anis 2026-12-09, sensors only emit): low disk
+// - not on its own any more (the owner 2026-12-09, sensors only emit): low disk
 //   is sent as machine.disk_low by the sensor loop (src/incidents), and its
 //   owner runs `agentx self-care fix disk` (fixDisk below): the npm and pnpm
 //   caches are cleared and release folders beyond the last 2 are deleted. Still low after that: with
@@ -316,7 +316,7 @@ export class SelfCare {
       freed.push(...await this.step("logs", () => this.rotateLogs()))
       freed.push(...await this.step("scratch", () => this.cleanTmp()))
       freed.push(...await this.step("leftovers", () => this.stopLeftovers(reading.leftovers)))
-      // Low disk is not fixed here any more (Anis 2026-12-09): the sensor
+      // Low disk is not fixed here any more (the owner 2026-12-09): the sensor
       // loop (src/incidents) sends machine.disk_low and the owning agent
       // runs `agentx self-care fix disk`, which calls fixDisk().
       this.latest = reading

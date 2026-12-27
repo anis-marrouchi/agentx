@@ -52,7 +52,7 @@ const SEGMENT_START = new RegExp(`\\n(?=${MARKER})`)
  *  than this fix writes a marker right after a text delta, glued to it:
  *  `…working on it[error] API key invalid`. Live chunks are never searched
  *  for them: an answer that quotes "[error] connection refused", "A ← B" or
- *  "Step 1 · done" would mark the run failed and cut the answer (Hakim on
+ *  "Step 1 · done" would mark the run failed and cut the answer (the reviewer on
  *  #2148). Live, a marker starts a segment only after a newline or at the
  *  start of a chunk, and the daemon now writes a newline before every
  *  marker line (registry.ts makeStreamEventFormatter). Only markers that
@@ -99,7 +99,7 @@ export class PhoneStreamTrimmer {
       if (!seg) continue
       // A chunk that goes on with the line before it starts with a marker
       // only if that is a thought: a text delta like ". Next I will…" is
-      // answer text (#2137 review B2, Hakim on #2148). The daemon writes a
+      // answer text (#2137 review B2, on #2148). The daemon writes a
       // newline before every marker line; `💭 ` stays for older daemons, as
       // no answer chunk starts with it.
       const midLine = k === 0 && !this.lineStart && !lastDropped

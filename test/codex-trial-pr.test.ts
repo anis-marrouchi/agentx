@@ -8,7 +8,7 @@ import { MergeReadyCue, type PublishedCue } from "../src/quality/merge-ready"
 const REPO = "acme/app"
 const settings = { mode: "active" as const, agents: ["coder"], uiWords: ["ui"], uiPaths: ["**/*.css"], reviewer: "reviewer" }
 
-function setup(over: { files?: string[]; checks?: { name: string; state: string }[]; reply?: string; mode?: "off" | "shadow" | "active" } = {}) {
+function setup(over: { files?: string[]; checks?: { name: string; state: string }[]; reply?: string; mode?: "off" | "shadow" | "active"; reviewer?: string } = {}) {
   const pr = { headSha: "aaa", state: "open", title: "Fix the parser" }
   const statuses: string[] = []
   const labels: string[] = []
@@ -20,7 +20,7 @@ function setup(over: { files?: string[]; checks?: { name: string; state: string 
   const db = new Database(":memory:")
   let now = 0
   const deps: CodexTrialDeps = {
-    settings: () => ({ ...settings, mode: over.mode ?? settings.mode }),
+    settings: () => ({ ...settings, mode: over.mode ?? settings.mode, reviewer: over.reviewer ?? settings.reviewer }),
     db,
     onGreen,
     review,
@@ -48,6 +48,13 @@ function setup(over: { files?: string[]; checks?: { name: string; state: string 
 const outcome = (db: Database.Database) => listCodexTrialPRs(db)[0]?.outcome
 
 describe("codex trial pull requests", () => {
+  it("stays pending when no reviewer is set, and asks nobody (#3882)", async () => {
+    const t = setup({ reviewer: "" })
+    await t.run()
+    expect(t.statuses.at(-1)).toBe("aaa:pending")
+    expect(t.review).not.toHaveBeenCalled()
+  })
+
   it("is green only after CI passes and the reviewer approves", async () => {
     const t = setup()
     await t.run()

@@ -2,7 +2,7 @@
 //
 // From the runway of each window (plan-runway.ts): when the account a running
 // agent uses is forecast to reach 100% before its window resets, the agent
-// and pm-agent each get one notice for that risk episode, naming the eligible
+// and lead-agent each get one notice for that risk episode, naming the eligible
 // CLI/account with the most room across its binding windows, or saying
 // plainly that there is none.
 //
@@ -129,18 +129,18 @@ export interface ForecastDeps {
   db: Database.Database
   /** Sends one notice to an agent (AgentNotices.add in the daemon). */
   notify: (agentId: string, text: string) => void
-  pmAgent?: string
+  /** Also told, once per episode (requests.promises.prLead). Empty: nobody else. */
+  lead?: string
   now?: number
 }
 
 /**
  * One sweep: for each running agent whose account has a window at risk,
- * pick a fallback and tell the agent and pm-agent once per episode.
+ * pick a fallback and tell the agent and the lead once per episode.
  * Returns the notices sent in this sweep.
  */
 export function forecastSweep(running: RunningAgent[], accounts: AccountForecast[], deps: ForecastDeps): ForecastNotice[] {
   const now = deps.now ?? Date.now()
-  const pm = deps.pmAgent ?? "pm-agent"
   const byKey = new Map(accounts.map((a) => [keyOf(a), a]))
   const reserved = new Map<string, number>()
   const sent: ForecastNotice[] = []
@@ -154,7 +154,7 @@ export function forecastSweep(running: RunningAgent[], accounts: AccountForecast
       if (!firstOfEpisode(deps.db, { ...a, window: w.window, resetsAt, fallback: fallback && keyOf(fallback) }, now)) continue
       const text = noticeText(a, w, fallback)
       deps.notify(a.agent, text)
-      if (a.agent !== pm) deps.notify(pm, text)
+      if (deps.lead && a.agent !== deps.lead) deps.notify(deps.lead, text)
       sent.push({ ...a, window: w.window, fallback, text })
     }
   }

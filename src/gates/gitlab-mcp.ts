@@ -2,7 +2,7 @@
  * G1 (#2085 v3 Q, v4 U′): which MCP tools create a GitLab issue.
  *
  * A server is a GitLab server when its key, or its command, arguments or
- * URL, names GitLab (`noqta_gitlab_server`, `npx @zereight/mcp-gitlab`, a
+ * URL, names GitLab (`acme_gitlab_server`, `npx @zereight/mcp-gitlab`, a
  * `…/gitlab/mcp` URL). Its issue-create tool goes by one of a few names,
  * depending on the server package.
  */

@@ -10,10 +10,10 @@ import { batteryReaderMissing } from "@/native/battery-reader"
 //       reading: battery            # the only built-in reader so far
 //       every: "60s"                # how often it is read, 20s or more
 //       levels:
-//         - { id: on-30min, when: { forMinutes: 30 }, target: coo-agent, brief: "DevOps battery watch" }
-//         - { id: below-50, when: { below: 50 }, target: coo-agent, brief: "DevOps battery watch" }
+//         - { id: on-30min, when: { forMinutes: 30 }, target: ops-agent, brief: "DevOps battery watch" }
+//         - { id: below-50, when: { below: 50 }, target: ops-agent, brief: "DevOps battery watch" }
 //         - { id: below-25, when: { below: 25 }, urgent: true, push: { from: DevOps, key: mac-battery-low } }
-//         - { id: below-15, when: { below: 15 }, target: coo-agent, brief: "DevOps battery watch, URGENT", fallbackPush: true }
+//         - { id: below-15, when: { below: 15 }, target: ops-agent, brief: "DevOps battery watch, URGENT", fallbackPush: true }
 //       rearm: { above: 30, onAC: true }
 //       wakeRetry: { max: 3, minutes: 5 }   # retries of a held or failed wake (#2063)
 //       value: { why: "...", metric: "..." }

@@ -1,4 +1,4 @@
-// --- Sensors only emit (Anis 2026-12-09, follow-up to #2914) ---
+// --- Sensors only emit (the owner 2026-12-09, follow-up to #2914) ---
 //
 // A sensor reads one thing (free disk, available memory, swap, the Claude
 // session window, the admission queue) and, when it crosses its line,

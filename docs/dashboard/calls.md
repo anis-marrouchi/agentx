@@ -213,7 +213,7 @@ A call counts only when it comes from a turn of that agent that is running now. 
 
 ## Focus, missed calls and limits
 
-- **Quiet hours (23:00 to 07:00 Tunis by default):** no agent call rings while you sleep, call-backs included. The call is held, `agentx call list` shows it as `later (held: quiet hours)`, the agent is told "held until 07:00, quiet hours", and it rings by itself at 07:00. Call-backs from the same agent in the night join it, so you get one call. `--urgent` does not ring through. Only a critical call with a reason (`--critical "<why>"`, or a call-back for a critical request) rings, and the daemon log records it. A call you place yourself is never held. Change the hours with `calls.quietHours`.
+- **Quiet hours (23:00 to 07:00 by default, in this computer's time zone):** no agent call rings while you sleep, call-backs included. The call is held, `agentx call list` shows it as `later (held: quiet hours)`, the agent is told "held until 07:00, quiet hours", and it rings by itself at 07:00. Call-backs from the same agent in the night join it, so you get one call. `--urgent` does not ring through. Only a critical call with a reason (`--critical "<why>"`, or a call-back for a critical request) rings, and the daemon log records it. A call you place yourself is never held. Change the hours with `calls.quietHours`.
 - **Focus (Do Not Disturb), or the widget's hold switch:** a call that isn't urgent doesn't ring. It is recorded as a missed call, and you get a notice once Focus ends. Urgent calls ring anyway, the same way `agentx notify --urgent` does.
 - **AgentX Voice isn't running:** the call rings your phone. If you open AgentX Voice while the call is still ringing, the pill rings too.
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
@@ -247,7 +247,7 @@ All settings are under `calls` in `agentx.json`:
 | `calls.callback.quietWhenFocus` | `true` | In Focus, a call-back doesn't ring: it is kept as missed and you are told when Focus ends. |
 | `calls.quietHours.enabled` | `true` | Hold agent calls in quiet hours; they ring when quiet hours end. |
 | `calls.quietHours.start` / `end` | `"23:00"` / `"07:00"` | The quiet window, `HH:MM` in `timeZone`. It may cross midnight. |
-| `calls.quietHours.timeZone` | `"Africa/Tunis"` | Time zone of `start` and `end`. |
+| `calls.quietHours.timeZone` | this computer's time zone | Time zone of `start` and `end`, for example `"Europe/Paris"`. Set it when the computer runs in another zone than you, such as a server on UTC. |
 | `calls.callback.pauseAfterHangupSeconds` | `600` | After you hang up a call or end a live talk, a call-back waits this long before it rings; others join it. A critical request rings at once. `0` rings at once. |
 | `calls.callback.pauseAfterMissedSeconds` | `600` | After a call-back of an agent rang and you didn't answer, its next call-back waits this long before it rings; others of that agent join it. A critical request rings at once. `0` rings at once. |
 

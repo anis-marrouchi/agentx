@@ -24,7 +24,7 @@
 // While the agent runs a tool and the voice is quiet, the voice says a
 // short human filler line ("Wait, let me have a look at it") and the orb's
 // pill shows the step itself ("Searching the web"). No tool, command, path
-// or id is ever spoken (#2838, Anis 12-01). A filler is said only in a
+// or id is ever spoken (#2838, the owner 12-01). A filler is said only in a
 // silence, holds while the person speaks like any line, is never the same
 // as the one before, and comes at most once per STEP_GAP_MS.
 // Every step's time is logged per turn ([voice-live] … timings), from the
@@ -46,7 +46,7 @@
 // Work running (handed over, or the agent's own turn still working) and the
 // owner quiet for IDLE_END_MS: the agent ends the talk (reason "agent_ended")
 // and the work goes on, never stopped; its answer
-// goes to `deliver` (the Hub chat and a push) (#3076, Anis 12-05).
+// goes to `deliver` (the Hub chat and a push) (#3076, the owner 12-05).
 
 import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
@@ -76,7 +76,7 @@ const PLAY_SLACK_MS = 300
 const HOLD_MAX_MS = 8_000
 /** Once the owner's speaking level is learned, speech under way passed the
  *  near gate: it is the owner, and a line waits as long as one turn may
- *  run (#3312: lines said over Anis after 8 s in the 12-10 talk). */
+ *  run (#3312: lines said over the owner after 8 s in the 12-10 talk). */
 const OWNER_HOLD_MAX_MS = 60_000
 const HOLD_POLL_MS = 50
 /** Longest handed-over work runs before it is stopped and said as failed
@@ -91,7 +91,7 @@ const RELAY_WAIT_MAX_MS = 60_000
  *  shown on the pill but filled once (#2838). */
 const STEP_GAP_MS = 1_500
 /** What the voice says while the agent works: human words only, never
- *  what the step is (that is on the pill) (#2838, Anis 12-01). */
+ *  what the step is (that is on the pill) (#2838, the owner 12-01). */
 export const FILLER_LINES: readonly string[] = [
   "Wait, let me have a look at it.",
   "One moment, I'm checking that.",
@@ -117,8 +117,8 @@ export const TALK_MODEL_RULE = [
   "The lines before the spoken one are never spoken. The agent's own model does the work in the background; its answer is said at the next pause, after that short name (#3346).",
   `A note may say a hand-over finished but is not said yet. Answer the person first. If your answer gives that result, end with one line "${TOLD} <its number>", never spoken, so it is not said twice.`,
   `When new work you hand over makes an earlier hand-over out of date (the person changed what they asked), add one line "${REPLACES} <its number>" after the ${HANDOFF} line: the earlier answer is then not said. When the person no longer wants a hand-over and asks nothing new ("never mind"), end with one line "${CANCELS} <its number>". Its answer stays in the chat.`,
-  // #3524 (Anis 12-18: "the agent is saying things not true").
-  // #3572 (Anis 12-19: "two-way, like a team").
+  // #3524 (the owner 12-18: "the agent is saying things not true").
+  // #3572 (the owner 12-19: "two-way, like a team").
   `While handed-over work is still running, a question or change for it is not a new hand-over: end your answer with one line "${TELL}" and the message for the work, never spoken. It reads it after its current step; its answer comes with its next steps.`,
   "Say only what the work's own steps and answer have told you: never what it found, did or is about to finish before they say so. With no step yet, say it is still being worked on.",
 ].join(" ")
@@ -242,7 +242,7 @@ export interface ClaudeVoiceDeps {
   /** The host agent's name and mentions, so guests can name it (#3075). */
   name?: string
   mentions?: string[]
-  /** The agents the owner may bring in by voice ("invite Nadia", #2979),
+  /** The agents the owner may bring in by voice ("invite Maya", #2979),
    *  and one of them as a guest. Absent: no spoken invites. */
   invitable?: () => Addressable[]
   guestOf?: (agent: string) => VoiceGuest | { refuse: string }
@@ -578,7 +578,7 @@ export class ClaudeVoiceSession {
     this.text({ type: "members", agents: ids, names: ids.map((a) => this.nameOf(a)) })
   }
 
-  /** "Invite Nadia" / "remove Nadia" said in the talk (#2979): the change,
+  /** "Invite Maya" / "remove Maya" said in the talk (#2979): the change,
    *  then one line about it as this turn. The guest greets or says bye in
    *  its own voice; the host says why when nothing changed. */
   private async guestChange(t: Turn, cmd: GuestCommand): Promise<void> {
@@ -830,7 +830,7 @@ export class ClaudeVoiceSession {
 
     // Written down first: the answer under way goes on until these are
     // known to be words. A cough, a door or the voice's own echo tail used
-    // to stop the agent mid-answer here (#2839, Anis 12-01: "he cuts
+    // to stop the agent mid-answer here (#2839, the owner 12-01: "he cuts
     // himself off").
     let heard = ""
     let failed: unknown = null
@@ -877,7 +877,7 @@ export class ClaudeVoiceSession {
     // answered right after it, never dropped (#2902: turns 16 and 17 of a
     // 12-02 talk lost their answers to "stopped: new words"). A cut-in over
     // the voice still stops it.
-    // A screen command said over an answer (#3612, Anis 12-20: act while
+    // A screen command said over an answer (#3612, the owner 12-20: act while
     // speaking): done now, not after the answer. "Stop" ends the answer too.
     if (!failed && this.turn?.spoke && this.d.instant && !this.guests.size && !unfinished(heard)) {
       const cmd = instantCommand(heard)
@@ -927,7 +927,7 @@ export class ClaudeVoiceSession {
     }
     if (!live()) return
     mark("written down")
-    // "Invite Nadia" / "remove Nadia" (#2979): this turn is the change;
+    // "Invite Maya" / "remove Maya" (#2979): this turn is the change;
     // words said before it and not answered yet wait for the next turn.
     const cmd = this.d.invitable ? guestCommand(heard, this.d.invitable()) : null
     if (cmd) {
@@ -1067,7 +1067,7 @@ export class ClaudeVoiceSession {
       enqueue(() => this.say(t, line, () => { if (!t.spoke) mark("first audio") }))
     }
     // A new step while the voice is quiet: a human filler line is said,
-    // the step itself stays on the pill (#2838, Anis 12-01).
+    // the step itself stays on the pill (#2838, the owner 12-01).
     const sayFiller = (doing: string): void => {
       const at = this.now()
       if (busy || doing === stepSeen || at - stepAt < STEP_GAP_MS) return
@@ -1439,7 +1439,7 @@ export class ClaudeVoiceSession {
     return said
   }
 
-  /** A step of handed-over work landed (#3476, Anis 12-17: "the stream of
+  /** A step of handed-over work landed (#3476, the owner 12-17: "the stream of
    *  the agent response while it's acting"): logged, shown on the pill, and
    *  said once the voice is free. A newer step replaces one not said yet,
    *  so the voice never falls behind the work; a finished step is said

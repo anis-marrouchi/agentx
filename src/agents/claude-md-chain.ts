@@ -148,7 +148,7 @@ export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_M
   const path = autoMemoryPath(cwd, home)
   const content = readText(path)
   if (content === null) return ""
-  // A thin start (noqta#981): only the lines that match the message.
+  // A thin start: only the lines that match the message.
   if (thinFor !== undefined) return `<system-reminder>${section(path, AUTO_MEMORY, thinMemoryText(content, thinFor, path))}${FOOTER}`
   // Claude Code drops the file's final newline before closing the block.
   const lines = content.trimEnd().split("\n").slice(0, AUTO_MEMORY_MAX_LINES).join("\n")
@@ -160,7 +160,7 @@ export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_M
  *  instruction files of the folder the process really starts in (the task
  *  worktree when there is one, else the workspace) in front of its system
  *  prompt, and return MEMORY.md for the task text. Other tasks pass through.
- *  With `thinFor` (the message of a thin start, noqta#981) each section is
+ *  With `thinFor` (the message of a thin start) each section is
  *  sent once and only the memory lines that match the message go. */
 export function withClaudeMdFiles<T extends { cwd?: string; systemPromptAppend?: string; ownClaudeMd?: boolean }>(
   task: T, workspace: string | undefined, sources: SettingSource[], home = homedir(), memoryMaxChars = AUTO_MEMORY_MAX_CHARS, thinFor?: string,

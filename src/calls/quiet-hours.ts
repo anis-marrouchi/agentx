@@ -1,7 +1,7 @@
 // --- Quiet hours (#3256): no agent rings the owner while they sleep ---
 //
-// Anis, 2026-12-10: "you should not call me or any agents within the time
-// I am asleep", 23:00 to 07:00 Tunis time. A call an agent places inside
+// The owner, 2026-12-10: "you should not call me or any agents within the time
+// I am asleep", 23:00 to 07:00 the owner's time. A call an agent places inside
 // calls.quietHours is held and rings by itself when the window ends.
 
 export interface QuietHours {

@@ -112,7 +112,7 @@ export function choices(list: VoiceOption[], value: string, fallback: string | n
   ]
 }
 
-/** Docs marks (noqta/mirage#30) on the live job's rows: a plain block
+/** Docs marks on the live job's rows: a plain block
  *  around the row, so the layout is the same with or without it. */
 function Mark({ on, step, focus, label, children }: { on: boolean; step: number; focus?: boolean; label: string; children: ReactNode }) {
   if (!on) return <>{children}</>

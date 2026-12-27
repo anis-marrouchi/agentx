@@ -209,7 +209,7 @@ export function generateClaudeMd(agentId: string, def: AgentDef, daemonPort: str
 // Phase 0 stop-gap deny list for the destructive-action guardrails. Claude
 // Code deny globs are coarse (single trailing wildcard), so this is a blunt
 // backstop for the clearly-always-destructive prisma/dropdb classes that
-// caused the 2026-07-21 prod-wipe incident. The env-var-resolved, nuanced
+// once wiped a production database. The env-var-resolved, nuanced
 // matching (diff --shadow-database-url pointed at prod, pg_restore --clean,
 // migrate deploy) is done by the `agentx guard` PreToolUse hook, which runs
 // even under bypassPermissions (where deny rules may be skipped).

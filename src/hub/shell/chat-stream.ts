@@ -1,6 +1,6 @@
 // --- The shell chat's live answer (#2101, req-01M83KYQ) ---
 //
-// Anis: "it shall be displaying whatever it has, streaming it back ... we
+// The owner: "it shall be displaying whatever it has, streaming it back ... we
 // shall not wait until everything is done". While an answer is pending its
 // run streams on the node (/agents/<id>/tasks/<taskId>/stream), which the
 // dashboard relays at /api/task/stream, as the old Hub panel reads it

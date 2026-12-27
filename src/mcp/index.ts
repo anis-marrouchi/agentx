@@ -1035,7 +1035,7 @@ const TOOLS = [
       type: "object" as const,
       properties: {
         reason: { type: "string", description: "Why you are calling, in one line (at most 200 characters)." },
-        urgency: { type: "string", enum: ["normal", "urgent", "critical"], description: "Default normal: held as a missed call during Focus. In quiet hours (the owner asleep, default 23:00–07:00 Tunis) every call is held until they end, urgent too; only critical rings, and needs criticalReason." },
+        urgency: { type: "string", enum: ["normal", "urgent", "critical"], description: "Default normal: held as a missed call during Focus. In quiet hours (the owner asleep, default 23:00–07:00 their time) every call is held until they end, urgent too; only critical rings, and needs criticalReason." },
         criticalReason: { type: "string", description: "With urgency critical: why this cannot wait until the owner is awake. Logged." },
         cancel: { type: "boolean", description: "true: withdraw your call that is still waiting or ringing. No reason needed." },
       },

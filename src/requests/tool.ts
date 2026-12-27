@@ -44,7 +44,7 @@ import { warnText } from "./before-close"
 //            drop (reason). A goal with a check closes by itself when it
 //            is met; a cron that names it stops running then
 //   flow     the daily flow rate: today's, then one line per day (#1542)
-//   standing a standing order (noqta#807): "every day/week" work. Names
+//   standing a standing order: "every day/week" work. Names
 //            the number that proves each period (number, its rhythm,
 //            optional cron). Its agent can no longer close it: only the
 //            owner ends it

@@ -319,7 +319,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
     refetchInterval: (q) => (pending(q.state.data as ChatThread | undefined) ? 1500 : false),
   })
 
-  // The pending answer, live (Anis, req-01M83KYQ: show whatever it has, do
+  // The pending answer, live (the owner, req-01M83KYQ: show whatever it has, do
   // not wait until everything is done). The stored answer replaces it once
   // the thread read has it; the stream's end asks for that read at once.
   const waiting = [...(thread.data?.messages ?? [])].reverse().find((m) => m.status === "pending")
@@ -596,7 +596,7 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   // The agent last picked from an answer's label opens on its chat (#2721);
   // a pick in the side menu goes back to the menu's own rule.
   const [switched, setSwitched] = useState<string | null>(null)
-  // The first page is the default agent's chat, voice ready (Anis 12-21),
+  // The first page is the default agent's chat, voice ready (the owner 12-21),
   // whatever the agent did last: R26's latest conversation is for a pick.
   const [landed, setLanded] = useState(!!props.landed)
   const onSwitch = props.onSwitch ?? props.onAgent

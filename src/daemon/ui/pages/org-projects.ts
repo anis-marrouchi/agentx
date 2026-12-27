@@ -16,7 +16,7 @@ export const ORG_PROJECTS_JS = `
   /** The Projects view: one box per project, then the members on none. */
   function orgProjectsHtml(d, esc) {
     var list = (d && d.projects) || [], rest = (d && d.notInProject) || [];
-    // No reading: the state is left out, never written as "not known" (Anis 11-25).
+    // No reading: the state is left out, never written as "not known" (the owner 11-25).
     var STATE = { working: 'Working', idle: 'Idle', paused: 'Paused', waiting: 'Waits for your approval' };
     var ICON = { person: '${ORG_PERSON_ICON}', agent: '${ORG_AGENT_ICON}' };
     function card(c, role) {

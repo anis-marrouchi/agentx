@@ -1,7 +1,7 @@
 /**
  * G3 (#2085 v2 G3, v3 T, v4 T′, v5 T″): live state before a status claim.
  *
- * Rule (CLAUDE.md "Anis's word comes first" item 11, Anis 2026-11-07):
+ * Rule (CLAUDE.md "the owner's word comes first" item 11, the owner 2026-11-07):
  * "Check before you repeat a status ... If you cannot check, say 'not
  * checked'." A reply to the owner that says merged, live, deployed,
  * released or closed about a PR, MR, issue, version or commit must rest on

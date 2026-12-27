@@ -4,7 +4,7 @@
 // here (the daemon checks it with Telegram, writes it to this machine's .env
 // and never sends it back), and "Who may write" is the account's allowFrom.
 // The .env variable name is under Advanced for people who keep .env
-// themselves. Design note: #2487 comment 7270997691, Hakim PASS 7271017677.
+// themselves. Design note: #2487 comment 7270997691, review PASS 7271017677.
 // orca-design: one primary action, Tabs as the two-way choice (as in
 // ActionDialog), one line of help per field, empty states with a next step.
 import { useQuery, useQueryClient } from "@tanstack/react-query"

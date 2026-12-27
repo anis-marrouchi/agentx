@@ -358,7 +358,7 @@ Two more things now happen without the seat, wherever requests are on:
 - **A promise is woken before it falls due.** 15 minutes before a promise's due time (`requests.promises.leadMinutes`), the agent that owes it is woken once with how long is left, so it can keep it in time. Nobody else is told: it is not late yet.
 - **A promise that falls due is pushed the same minute.** The requests check wakes the agent that owes it, even when no wake-up was set for it, and an agent that waits on it reads a `[Promise due]` line at the start of its next run. It no longer waits for a day of silence first. When the agent cannot be woken, the line says so: `is in a run on it now` when a run of that agent is already on the promise's job, or `could not be woken` when nothing could wake it (its job is closed, held or at its cap of wake-ups). The daemon log uses the same three cases: `woken`, `not woken again: a run is on its job now`, and `cannot be woken`.
 - **You get Promise not kept only after a grace window.** A promise still open 30 minutes after its due time (`requests.promises.graceMinutes`) needs attention: you get **Promise not kept**. One kept within those 30 minutes is never raised. Set `graceMinutes` to `0` to be told the minute it falls due, as before.
-- **A promised pull request that is late wakes the agent, then the project manager.** When a promise's words say a PR is due (for example "Draft PR for issue 12 by 17:00") and the due time passes with no PR linked to it, the agent that owes it is woken at once with a link to the issue. If it cannot take a wake-up then, AgentX starts a run of its own for it. If 15 minutes later the promise is still open and still has no PR, the agent named in `requests.promises.prLead` is woken too (`pm-agent` by default). Each wake-up happens once per due time.
+- **A promised pull request that is late wakes the agent, then the project manager.** When a promise's words say a PR is due (for example "Draft PR for issue 12 by 17:00") and the due time passes with no PR linked to it, the agent that owes it is woken at once with a link to the issue. If it cannot take a wake-up then, AgentX starts a run of its own for it. If 15 minutes later the promise is still open and still has no PR, the agent named in `requests.promises.prLead` is woken too (nobody by default). Each wake-up happens once per due time.
 
   A promise counts as having its PR when any of its own records names a pull request or merge request address (or a GitLab `group/project!12`): its home, a link, its check, its words, or the proof it was closed with. AgentX does not ask GitHub or GitLab for PRs here. So when an agent opens the PR, it closes the promise with the PR link as its proof.
 
@@ -370,7 +370,7 @@ Each wake-up that came with the due-time check has its own switch. All are on by
 |---|---|---|
 | `promises.duePush` | `true` | A promise that falls due is not pushed: its agent is not woken by the requests check and whoever waits on it is not told. For a late PR, both wakes are off: the agent that owes it is not woken, and the agent in `promises.prLead` is not woken 15 minutes later. The promise comes back to you as **needs attention** once it is past its due time with nothing done on it since, or after the usual quiet time. A wake-up the promise already had still runs. |
 | `promises.acceptWake` | `true` | A due time an agent accepts on your request is stored and shown, but no run is started at that time. |
-| `promises.prLead` | `"pm-agent"` | An agent id, not `true` or `false`. Set it to `""` and only the agent that owes a late PR is woken; nobody else is woken 15 minutes later. With `promises.duePush` set to `false`, nobody is woken. |
+| `promises.prLead` | `""` | An agent id, not `true` or `false`. While it is `""`, only the agent that owes a late PR is woken; nobody else is woken 15 minutes later. With `promises.duePush` set to `false`, nobody is woken. |
 | `promises.leadMinutes` | `15` | Minutes, not `true` or `false`. `0`: the agent that owes a promise is not woken before its due time. |
 | `promises.graceMinutes` | `30` | Minutes, not `true` or `false`. `0`: a promise needs attention the same minute it falls due. |
 | `ownerCheck.wakeOnPlanMismatch` | `true` | When the [owner-words check](#when-someone-else-closes-your-request-the-owner-words-check) reopens a request that a plan closed, you are told and no agent is woken. |
@@ -679,7 +679,7 @@ The agent passes it with `agentx_request`, e.g. `{action:"accept", home:{kind:"i
 
 ### What did I ask today
 
-Run `agentx requests today`. It lists every request made since 00:00 Tunis time, one row each: the time, its first words, its state, the agent that owns it, and where it landed (issue, idea, approval, ERP record, Desk card, plan, or the evidence it closed with). Requests with nowhere to land are in red, at the top. A declined or dropped request is never red. `--json` gives the same list for the Desk and for voice.
+Run `agentx requests today`. It lists every request made since 00:00 in `requests.flow.timeZone` (this computer's time zone by default), one row each: the time, its first words, its state, the agent that owns it, and where it landed (issue, idea, approval, ERP record, Desk card, plan, or the evidence it closed with). Requests with nowhere to land are in red, at the top. A declined or dropped request is never red. `--json` gives the same list for the Desk and for voice.
 
 ### How many requests get closed: the flow rate
 
@@ -690,7 +690,7 @@ The flow rate says how many of the requests you asked in a day are closed. A req
 It prints today's figure first, then one line per day for the last 7 days:
 
 ```text
-Today (2030-03-02, Africa/Tunis): 17 of 38 closed, 45%.
+Today (2030-03-02, Europe/Paris): 17 of 38 closed, 45%.
   13 done, 4 dropped, 9 moving, 7 waiting on the owner, 5 stuck.
   Dropped because:
     3 × a retry of an earlier request
@@ -716,7 +716,7 @@ A request is counted on the day it was asked, and the counts are worked out agai
 - `--days 14` shows 14 days (up to 90).
 - `--json` gives the same numbers for a script.
 - Agents read it with `agentx_request` and `{action:"flow"}`, so you can ask an agent "what is our rate today?".
-- The day starts at 00:00 in `requests.flow.timeZone` (default `Africa/Tunis`). Change it with `agentx requests settings --flow-zone Europe/Paris`.
+- The day starts at 00:00 in `requests.flow.timeZone` (default: this computer's time zone). Change it with `agentx requests settings --flow-zone Europe/Paris`.
 
 ### Read the list from a script
 
@@ -801,7 +801,7 @@ When a request takes two or more steps (build, deploy, check it is live, tell th
 | `agentx requests settings --auto-resend off` | Stops sending a request stopped by a usage limit or a restart back to its agent once. `on` turns it back on. Default on. See [Resend once](#resend-once-after-a-limit-or-a-restart). |
 | `agentx requests settings --resend-after 10` | Minutes after it stopped before such a request is resent. Default 5. |
 | `agentx requests settings --resend-hold-hours 6` | Hours your notice waits for the resend before you are told anyway. Default 12. |
-| `agentx requests settings --flow-zone Europe/Paris` | The time zone whose day the [flow rate](#how-many-requests-get-closed-the-flow-rate) counts by. Default `Africa/Tunis`. |
+| `agentx requests settings --flow-zone Europe/Paris` | The time zone whose day the [flow rate](#how-many-requests-get-closed-the-flow-rate) counts by. Default: this computer's time zone. |
 
 In the dashboard, the same settings are on the Hub, in **Settings** › **Approvals**, under **Requests**. The switch **Write a headline when the agent gave none** is the `--headlines` switch:
 
@@ -854,7 +854,7 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 34. **Terminal:** with the mode set to `"on"`, ask an agent to accept a request with an estimate and no due time. Its reply gives a line starting `Due time given by the daemon:`, and `agentx requests show <id>` shows that due time.
 35. **Terminal:** with the mode set to `"on"`, ask an agent to promise something of its own with `priority: "critical"`. The call is refused with `Not recorded: priority critical is only for the owner's requests`, and `agentx requests list` shows no new promise.
 36. **Terminal:** with the owner-words check on and the request of step 22 reopened, ask the agent to decline it as superseded, with a link to a newer issue. Within two minutes, `agentx requests show <id>` shows it waiting on you with the question `Closed as superseded by <link>. Agree?` and the line `Superseded by: <link>`, you were told once, and the daemon log has a line ending `asked the owner, not judged again`. It is not reopened again.
-37. **Terminal:** ask an agent to promise you "Draft PR for issue 12" due in five minutes, and open no PR. Six minutes later, the daemon log has a line `fell due with no PR linked: <agent> woken`. About 15 minutes after that, it has the line `still has no PR 15 min after <agent> was woken: pm-agent woken`, once.
+37. **Terminal:** ask an agent to promise you "Draft PR for issue 12" due in five minutes, and open no PR. Six minutes later, the daemon log has a line `fell due with no PR linked: <agent> woken`. With an agent set in `requests.promises.prLead`, about 15 minutes after that it has the line `still has no PR 15 min after <agent> was woken: <prLead agent> woken`, once.
 
 ## If something is wrong
 

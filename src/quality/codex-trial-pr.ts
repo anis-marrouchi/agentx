@@ -11,7 +11,7 @@ import type { CiCheck } from "./review-gate"
 // reviewer agent (on Claude, run here, so the author cannot write its own
 // approval) approved that commit.
 //
-// So the status can be a required check on main (Hakim's review of #3349):
+// So the status can be a required check on main (review of #3349):
 // while the trial is active, every other pull request the daemon sees gets
 // `agentx/codex-gate` = success, "not a Codex trial PR", the way
 // `agentx/merge-policy` passes edge-only PRs. The merge-ready cue holds a
@@ -20,7 +20,7 @@ import type { CiCheck } from "./review-gate"
 // The row is written only when a Codex run ends, so a PR the run opens or
 // pushes to has no row yet. While a trial run is in flight, a PR with no row
 // gets `pending` and is held; when the run ends, its own PR is claimed and
-// every other held PR passes (Hakim's review of #3349, 2026-12-11).
+// every other held PR passes (review of #3349, 2026-12-11).
 
 export const CODEX_GATE_CONTEXT = "agentx/codex-gate"
 export const CODEX_TRIAL_LABEL = "codex-trial"
@@ -267,6 +267,8 @@ export class CodexTrialPRs {
       const failed = checks.filter((c) => !["success", "neutral", "skipped"].includes(c.state))
       if (failed.length) return await this.status(repo, sha, "failure", `CI failed: ${failed.map((c) => c.name).join(", ")}`)
 
+      // No reviewer set: nobody can say yes, so the gate stays pending.
+      if (!s.reviewer) return await this.status(repo, sha, "pending", "CI passed; no reviewer is set (codexTrial.reviewer)")
       await this.status(repo, sha, "pending", `CI passed; waiting for ${s.reviewer}'s review`)
       const diff = await gh.getDiff(repo, number)
       if (diff.length > MAX_DIFF_CHARS) return await this.status(repo, sha, "failure", "the diff is too large to review whole; a person decides")

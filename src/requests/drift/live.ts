@@ -52,7 +52,7 @@ export function forgeConnectorsOf(config: Pick<DaemonConfig, "channels" | "reque
 }
 
 /** The forge a short "group/project#12" means outside a forge chat
- *  (noqta#876 step 5): GitLab when this node is set up for it, else
+ *  (step 5): GitLab when this node is set up for it, else
  *  GitHub when it is, else none. */
 export function defaultForgeOf(config: Pick<DaemonConfig, "channels" | "requests">): "github" | "gitlab" | null {
   const settings = config.requests.checkers

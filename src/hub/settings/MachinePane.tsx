@@ -66,7 +66,7 @@ export default function MachinePane() {
         </SettingsGroup>
 
         <SettingsGroup pane={PANE} row="frames">
-          {/* Loading and read error, as the Screen capture group above (Hakim, review of #2450, F3). */}
+          {/* Loading and read error, as the Screen capture group above (review of #2450, F3). */}
           {state.isPending ? <SkeletonRows /> : state.isError ? (
             <ErrorLine text={`Could not read agentx.json: ${(state.error as Error).message}`} onRetry={() => state.refetch()} />
           ) : <>

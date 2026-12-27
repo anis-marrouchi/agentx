@@ -314,7 +314,7 @@ export function setPronunciation(
 
 voice
   .command("pronounce [written] [spoken]")
-  .description("how a word is said aloud without changing how it is written: list the pairs, or set one (\"Marrouchi\" \"Ma-roo-shee\")")
+  .description("how a word is said aloud without changing how it is written: list the pairs, or set one (\"Nguyen\" \"Win\")")
   .option("--lang <langs>", "only lines in these languages, comma-separated: en, fr, ar")
   .option("--heard <words>", "what speech to text hears instead, comma-separated: put back as <written> in live talk hand-overs")
   .option("--remove", "take the pair for <written> away")

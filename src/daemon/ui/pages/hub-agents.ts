@@ -86,7 +86,7 @@ export interface HaRow {
   tier?: string
   model?: string
   /** Set when `tier`/`model` are not the configured ones: the run is on
-   *  another engine (Anis 2026-12-07). `moved` says why; `setTier` and
+   *  another engine (the owner 2026-12-07). `moved` says why; `setTier` and
    *  `setModel` are the configured engine and model. */
   moved?: string
   setTier?: string
@@ -229,7 +229,7 @@ export function haPreview(text: unknown): string {
 }
 
 /** The face: the first letter of the name's first two words, upper case
- *  ("Dev Session" DS, "graph-agent" GA, "Hakim" H). */
+ *  ("Dev Session" DS, "graph-agent" GA, "the reviewer" H). */
 export function haFace(name: unknown): string {
   const words = String(name || "").split(/[^\p{L}\p{N}]+/u).filter(Boolean)
   if (!words.length) return "?"
@@ -309,7 +309,7 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
         // going now that started today are added: a first run shows 1 today.
         today: haRunsToday(a.hourlyTasks, now, dayStart) + runs.filter((r) => haRunStart(r) >= dayStart).length,
         // The engine the run going (else the latest run) really used, when it
-        // is not the configured one (Anis 2026-12-07); inline: injected code.
+        // is not the configured one (the owner 2026-12-07); inline: injected code.
         ...(((t && t.engine) || a.engineNow)
           ? (() => {
               const e = (t && t.engine) || a.engineNow!

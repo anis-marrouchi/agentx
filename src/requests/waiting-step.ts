@@ -32,7 +32,7 @@ import type { RequestStore } from "./store"
 //         that only ever ends waiting still gets the step blocked
 //
 // No time, a time in the past, no linked step: a log line only. Never
-// throws. Runs inside the run's end (no poller of its own, noqta#609).
+// throws. Runs inside the run's end (no poller of its own).
 
 export type WaitingStepMode = "off" | "warn" | "on"
 

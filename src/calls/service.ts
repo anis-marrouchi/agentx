@@ -20,7 +20,7 @@
 //   4. Focus: a non-urgent call does not ring. It becomes a missed call,
 //      and its notice goes through notify, which holds it until Focus
 //      ends. Urgent calls ring through, as `notify --urgent` does.
-//   5. Quiet hours (#3256, calls.quietHours, default 23:00–07:00 Tunis):
+//   5. Quiet hours (#3256, calls.quietHours, default 23:00–07:00 the owner's time):
 //      a call an agent places, call-backs too, waits until they end and
 //      rings then. Urgent does not pass; only critical with a reason
 //      does, logged. A call the owner places is not held.

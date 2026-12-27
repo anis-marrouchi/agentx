@@ -19,7 +19,7 @@ export type OrgReply = Partial<OrgView> & { exists?: boolean; error?: string }
 export type OrgPageView = "dept" | "chart" | "projects"
 export { orgWhoOf, type OrgWho }
 
-// No reading: no dot and no word, never "not known" (Anis 11-25).
+// No reading: no dot and no word, never "not known" (the owner 11-25).
 export const ORG_STATE: Record<string, string> = { working: "Working", idle: "Idle", paused: "Paused", waiting: "Waits for your approval" }
 const REMOTE_TITLE = { up: "Shown, not routed to: runs on", down: "Its node does not answer; last seen on", unseen: "Not seen yet on" } as const
 const REMOTE_WORD = { up: "on ", down: "down: ", unseen: "not seen: " } as const

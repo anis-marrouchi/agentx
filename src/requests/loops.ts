@@ -55,7 +55,7 @@ export function activeStepAgentOf(plans: { get(id: string): { state: string } | 
 export function waitsOn(r: RequestRecord, look: LoopLookups): { group: StallGroup; who: string } {
   if (r.state === "waiting_owner") return { group: "owner", who: OWED_TO_OWNER }
   if (r.promise && r.owedTo && r.owedTo !== OWED_TO_OWNER && !look.isAgent(r.owedTo)) return { group: "person", who: r.owedTo }
-  // Reopened by the owner-words check with its agent woken (noqta#876):
+  // Reopened by the owner-words check with its agent woken:
   // the next step is that agent's, not the owner's.
   const woken = wokenAgent(r)
   if (woken) return { group: "agent", who: woken }

@@ -196,7 +196,7 @@ function TaskKind({ post }: { post: TaskPost }) {
   return <Tip label={k.label}><span data-task-kind={post.forge?.kind ?? "request"} className="inline-flex text-muted-foreground"><Icon name={k.icon} className="size-3.5" /><span className="sr-only">{k.label}</span></span></Tip>
 }
 
-/** Who has it: an agent's display name ("Rassam", #3189), else the id or
+/** Who has it: an agent's display name ("Lina", #3189), else the id or
  *  forge login as it is. */
 function TaskOwner({ id }: { id: string }) {
   const name = useAgentNameOf()(id)
@@ -205,7 +205,7 @@ function TaskOwner({ id }: { id: string }) {
 }
 
 /** The stage an open request is in (#3466): its current plan step, red
- *  when blocked. Always shown, as Anis asked ("If there's an intermediate
+ *  when blocked. Always shown, as the owner asked ("If there's an intermediate
  *  stage, that should be also visible on the page"); nothing without a plan. */
 function TaskStage({ post }: { post: TaskPost }) {
   const words = isOpenState(post.state) ? stepStage(post.step) : ""

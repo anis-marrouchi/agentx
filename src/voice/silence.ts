@@ -1,4 +1,4 @@
-// A silence filter in front of every speech-to-text engine (#3855, Anis
+// A silence filter in front of every speech-to-text engine (#3855, the owner
 // 2026-12-27: "that silent filter on all ... the whisper or subscription").
 // Given silence or room noise, every engine makes up words ("you", subtitle
 // credits), and a cloud one also bills for it. whisper.cpp runs the Silero

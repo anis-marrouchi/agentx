@@ -7,7 +7,7 @@ import { matchesPath } from "@/quality/review-gate"
 // and briefs meet on a shared area.
 //
 // The words describe a general area of the product, never the wording of
-// one issue. pm-agent curates this table through ordinary PRs.
+// one issue. lead-agent curates this table through ordinary PRs.
 
 export interface Area {
   id: string

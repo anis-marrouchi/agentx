@@ -44,7 +44,7 @@ export function LatestConversation({ agent, nodeUrl, node, phoneBar, turn, hub, 
   if (view.kind === "hub") return <>{hub}</>
   const messages = turnMessages(session.data?.turns ?? [])
   const lastSeq = messages[messages.length - 1]?.seq
-  // When it last moved, for the header (Anis 11-28: "no dates").
+  // When it last moved, for the header (the owner 11-28: "no dates").
   const lastAt = messages.reduce((t, m) => Math.max(t, m.at ?? 0), 0)
   const where = view.kind === "read" ? [view.channel, view.chat].filter(Boolean).join(" · ") : ""
   return (

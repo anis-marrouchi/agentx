@@ -8,7 +8,7 @@ import { listInbox, type InboxContext } from "./inbox"
 // the agentx_approval MCP tool posts here), so it only lets them:
 //   POST /approvals        raise a decision card. `popup_only: true` only
 //                          from a running workflow step of the raising
-//                          agent while the popup is on (noqta#910)
+//                          agent while the popup is on
 //   GET  /approvals        read the inbox, in bounded summary form, and
 //                          whether the popup is on
 //   GET  /approvals/:id    read one of the cards (to check its result)
@@ -95,7 +95,7 @@ export function handleApprovalsApi(
           errors: listing.errors,
           backlog: listing.backlog,
           // Read-only: lets a workflow step see that a popup-only card
-          // could be answered before it raises one (noqta#910).
+          // could be answered before it raises one.
           popup: { enabled: !!deps.popupEnabled?.() },
         },
       }
@@ -187,7 +187,7 @@ export const POPUP_ONLY_NEEDS_STEP =
   "popup_only needs a running workflow step of the raising agent (X-AgentX-Step, from this machine): no chat turn, shell or peer may raise one"
 export const POPUP_IS_OFF = "popup is off: a popup-only card could not be answered, so it is not stored"
 
-/** `popup_only: true` on a raise (noqta#910). Only a running workflow step
+/** `popup_only: true` on a raise. Only a running workflow step
  *  of the raising agent, on this machine, may ask for it, and only while
  *  the popup can show it. Without the flag nothing changes. */
 export function popupOnlyRaise(

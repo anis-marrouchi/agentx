@@ -73,9 +73,15 @@ const AGENTX_VERBS: Record<string, string> = {
 const SERVERS: Record<string, string> = {
   github: "Checking GitHub",
   gitlab: "Checking GitLab",
-  noqta_gitlab_server: "Checking GitLab",
   "chrome-devtools": "Using the browser",
   playwright: "Using the browser",
+}
+
+/** The line for a server's name as a team wrote it: "acme_gitlab_server"
+ *  is a GitLab, whoever named it. */
+function serverLabel(server: string): string | undefined {
+  const name = server.replace(/^plugin_[^_]+_/, "")
+  return SERVERS[server] ?? SERVERS[name] ?? SERVERS[name.split(/[_-]/).find((p) => p === "github" || p === "gitlab") ?? ""]
 }
 
 /** A plain line for one tool call, or null when it is not worth showing. */
@@ -91,7 +97,7 @@ export function stepLabel(tool: string, input?: Record<string, unknown>): string
     const [server = "", ...rest] = tool.slice(5).split("__")
     const name = rest.join("_").replace(/^agentx_/, "")
     if (server === "agentx" && AGENTX_VERBS[name]) return AGENTX_VERBS[name]
-    const known = SERVERS[server] ?? SERVERS[server.replace(/^plugin_[^_]+_/, "")]
+    const known = serverLabel(server)
     if (known) return known
   }
   return GENERAL_LINE

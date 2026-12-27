@@ -29,7 +29,7 @@ import { CI_FIX_ATTEMPTS_DEFAULT, CI_HOLD_SECONDS_DEFAULT, CiFixLoop, ciFixKey, 
 //     token: "${GITLAB_TOKEN}"    # for posting comments back
 //     routes:
 //       - project: "org/my-project"
-//         agent: "pm-agent"
+//         agent: "lead-agent"
 //       - project: "*"
 //         agent: "default-agent"   # default for unmatched projects
 
@@ -71,7 +71,7 @@ export interface GitLabChannelConfig {
    *  An organisation's naming convention, so it lives in config, not code. */
   agentUsernamePrefixes?: string[]
   /** @mention aliases in agent-written notes (#3122 AC4): alias -> agent
-   *  id or GitLab username. "@devops" with { devops: "devops-agent" }
+   *  id or GitLab username. "@devops" with { devops: "ops-agent" }
    *  becomes the devops agent's real bot username. Read live. */
   mentionAliases?: () => Record<string, string> | undefined
   /** An agent's token from its `integrations[]` (kind gitlab-user,
@@ -79,8 +79,8 @@ export interface GitLabChannelConfig {
    *  for the agent (#1745). */
   integrationToken?: (agentId: string) => string | undefined
   /** An issue or MR carrying this label starts no run (no hook, no
-   *  dispatch), on any event or note, with or without a project rule
-   *  (noqta/noqta#800). Default "agent:no-wake"; "" turns it off. */
+   *  dispatch), on any event or note, with or without a project rule.
+   * Default "agent:no-wake"; "" turns it off. */
   noWakeLabel?: string
   /** The CI fix loop (#2102). fixAttempts: how many wakes one MR gets
    *  for red pipelines, across commits, before a person is asked instead
@@ -2607,7 +2607,7 @@ export class GitLabAdapter implements ChannelAdapter {
 
     // Pre-check: dedupe on title within the last 5 minutes. The user's
     // 2026-05-10 trace had two near-identical issues (#446 + #447) created
-    // within 15 minutes by cx-agent → devops-agent delegation cycles.
+    // within 15 minutes by support-agent → ops-agent delegation cycles.
     // Searching for an open issue with this title and returning it instead
     // makes the create idempotent under retry/handoff loops.
     try {

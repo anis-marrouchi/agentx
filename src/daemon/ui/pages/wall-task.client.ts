@@ -831,7 +831,7 @@ export const WALL_TASK_SCRIPT = String.raw`
   /** While Live or a Task is open, or the live tree is on screen (#2101
    *  PR 1c), follow the live snapshot stream. */
   // A dropped stream is reopened after 2 s, 5 s, 10 s, then every 30 s, not
-  // at the one-minute refresh: the tree is on every tab (Hakim post-merge
+  // at the one-minute refresh: the tree is on every tab (the reviewer post-merge
   // review of #2138). A snapshot that arrives starts the waits over.
   var LIVE_RETRY_MS = [2000, 5000, 10000, 30000], liveRetry = 0, liveRetryTimer = null;
   function followLive(page) {

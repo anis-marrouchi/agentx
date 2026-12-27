@@ -434,7 +434,7 @@ describe("a due time an agent accepts on a request", () => {
 // (pm-agent) 15 min later if there is still no PR. Each wake once.
 describe("a promised PR past its due time", () => {
   // As before the grace window: raised the minute it falls due, no early wake.
-  const settings: RequestSettings = { enabled: true, channels: [], from: ["telegram:4242"], staleAfterHours: 24, retentionDays: 90, promises: { leadMinutes: 0, graceMinutes: 0 } }
+  const settings: RequestSettings = { enabled: true, channels: [], from: ["telegram:4242"], staleAfterHours: 24, retentionDays: 90, promises: { prLead: "pm-agent", leadMinutes: 0, graceMinutes: 0 } }
   const ISSUE = "https://github.com/acme/app/issues/12"
   let turns: Array<{ to: string; text: string; kind?: string }>
   let notes: Array<{ id: string; note: string }>

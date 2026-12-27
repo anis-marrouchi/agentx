@@ -1,6 +1,6 @@
 // --- The tilting phone on the Mobile app page (#2459) ---
 //
-// Anis 2026-11-27: "a mobile app preview, like a 3D that tilts and displays
+// The owner 2026-11-27: "a mobile app preview, like a 3D that tilts and displays
 // the mobile app, like animated through the pages". A phone frame that leans
 // slowly (6 degrees or less) and cross-fades through real phone app screens.
 // The screens come from docs/.scripts/hub-phone-screens.mjs (the docs' phone

@@ -184,7 +184,7 @@ const ORG_CSS = `
 .org-dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px 12px; padding-top: 8px; }
 .org-dgrid .org-card, .org-dhead .org-card { width: auto; max-width: none; margin: 0; }
 .org-dhead .org-card { min-width: min(260px, 100%); }
-/* Someone whose home is another department: an outlined card (Anis 11-01). */
+/* Someone whose home is another department: an outlined card (the owner 11-01). */
 .org-also { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .org-also .org-card { width: 100%; background: transparent; border-style: dashed; }
 .org-also-name { margin: 14px 0 0; font-size: var(--ax-fs-xs); font-weight: 600; color: var(--ax-text-2); }

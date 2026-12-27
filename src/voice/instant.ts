@@ -32,7 +32,7 @@ export type InstantCommand =
 export type WindowVerb = "minimize" | "close" | "fullscreen" | "maximize"
 
 /** A command the next word could change and that cannot be taken back:
- *  closing a window, typing, clicking (pm-agent review of #3584). It waits
+ *  closing a window, typing, clicking (review of #3584). It waits
  *  a longer quiet before it is done. */
 export const careful = (cmd: { kind: string; verb?: string; unclear?: string[] }): boolean =>
   cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && (cmd.verb === "close" || !!cmd.unclear?.length))
@@ -133,7 +133,7 @@ const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
 
 /** The window in front. Close needs the word "window": "close it" may
  *  mean the panel. A window with unsaved work asks to save first, as a
- *  click on its close button does (#3476, Hakim 12-19). */
+ *  click on its close button does (#3476, review 12-19). */
 const WINDOW: { re: RegExp; verb: WindowVerb; what: string }[] = [
   { re: whole("minimi[sz]e( (it|this|that|the|my))?( (current|front|active|open))?( (window|app))?", "(réduis|minimise)( (la|cette))?( fenêtre)?"), verb: "minimize", what: "minimize the window" },
   { re: whole("close( (this|that|the|my))?( (current|front|active|open))? window", "ferme (la|cette) fenêtre"), verb: "close", what: "close the window" },

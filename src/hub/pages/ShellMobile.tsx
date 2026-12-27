@@ -1,13 +1,13 @@
 // --- The Mobile app page in the simple shell (#2457) ---
 //
-// The old Hub's #page=mobile (hub-nav.ts hubMobilePageHtml, Anis
+// The old Hub's #page=mobile (hub-nav.ts hubMobilePageHtml, the owner
 // 2026-11-24): why to try the phone app, then how to install it. Same
 // words, drawn in the shell's centre; a static page, no read.
 import { useEffect, useState, type ReactNode } from "react"
 import { Button, Icon, cn } from "../ui"
 import { PhonePreview } from "./PhonePreview"
 
-// The docs website page, never the raw .md on GitHub (Anis 2026-11-25).
+// The docs website page, never the raw .md on GitHub (the owner 2026-11-25).
 export const MOBILE_GUIDE = "https://agentx-docs.pages.dev/dashboard/mobile-app"
 
 export const MOBILE_WHY: readonly { icon: string; title: string; text: string }[] = [

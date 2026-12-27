@@ -1,4 +1,4 @@
-// --- Antigravity plan usage, from `agy -p /usage` (Anis, 2026-12-05) ---
+// --- Antigravity plan usage, from `agy -p /usage` (the owner, 2026-12-05) ---
 //
 // agy 1.5.25 answers the `/usage` command in print mode without calling a
 // model (0 tokens). With --output-format stream-json the first line is

@@ -42,7 +42,7 @@ const VOICE_RULES =
   "When a task's result arrives, tell it plainly, as your own answer. A result can come in parts; tell each new part as it arrives, without repeating what you already said. Never invent figures or status."
 
 /** The voice sees and acts on the owner's screen through its agent run
- *  (#3476): Gemini told Anis "I cannot see your screen" and never handed a
+ *  (#3476): Gemini told the owner "I cannot see your screen" and never handed a
  *  2048 move over (talk live-483c846a, 12-17). */
 export const SCREEN_RULE =
   "You can see and act on the user's screen through your agent run: look at it, point, click, type, press keys, open apps and pages, and play games. " +
@@ -55,7 +55,7 @@ const HISTORY_RULE =
   "That was the past, and it shows only words: every answer in it came from a task you handed over. Saying \"on it\" or \"checking\" does nothing by itself. " +
   "Hand every question over as a new task, also one that was asked and answered above: those answers are old, so ask again."
 
-/** An answer that only says work is starting ("On it, checking the KSI
+/** An answer that only says work is starting ("On it, checking the Acme
  *  project now."): one short sentence, no result in it. */
 const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that)|(?:still )?working on (?:it|that)|still checking)\b[^.!?]{0,80}[.!?…]?$/i
 
@@ -99,7 +99,7 @@ const FIRST_SENTENCE = /^[^.!?…]*[.!?…]+\s*/
 /** The answer without the "checking" lines it opens with: "On it, checking
  *  the count now. Working on it. There are 65." keeps "There are 65.". A kept
  *  answer that opened with them taught Qwen to open with them again, with no
- *  hand-over (pm-agent's retest on 0.375.4, 12-03: 1 of 3). "" when nothing
+ *  hand-over (lead-agent's retest on 0.375.4, 12-03: 1 of 3). "" when nothing
  *  else is in it. */
 export function withoutFiller(answer: string): string {
   let rest = answer.replace(/\s+/g, " ").trim()
@@ -115,7 +115,7 @@ export function withoutFiller(answer: string): string {
  *  exchange whose answer was only that goes.
  *  The history shows words, not hand-overs, so with several of them Qwen
  *  copies "On it, checking…" and hands nothing over (live endpoint 12-03,
- *  pm-agent's real chat: 0 of 2; without those exchanges: 3 of 3). Their
+ *  lead-agent's real chat: 0 of 2; without those exchanges: 3 of 3). Their
  *  question goes too: it was never answered. */
 export function withoutClaims(history: LiveTurn[]): LiveTurn[] {
   const kept: LiveTurn[] = []
@@ -159,7 +159,7 @@ export function liveInstructions(who: LivePersona, history: LiveTurn[] = []): st
 // --- Gemini Live: a voice that already knows the talk (#3449 AC6) ---
 //
 // Qwen needs VOICE_RULES' "hand every question over", so it sounds like it
-// forgot everything and checks first (Anis 12-17: "like amnesia"). Gemini
+// forgot everything and checks first (the owner 12-17: "like amnesia"). Gemini
 // opens knowing the agent, its memory, its owner and the chat, answers from
 // that at once, and hands over only real work.
 
@@ -174,7 +174,7 @@ const GEMINI_VOICE_RULES =
   "You already know this conversation, your memory and who you are: answer from them at once and naturally. Never say you will check something you already know. " +
   "Hand over only real work: anything to do (send, change, open, run, create, look up on the web) or a fact you do not have, such as a figure or status newer than what you know. " +
   "When you hand over, say in a few natural words that you have passed it on, and keep talking; when the result arrives, tell it plainly as your own answer, without repeating what you already said. " +
-  // #3524 (Anis 12-18: "the agent is saying things not true").
+  // #3524 (the owner 12-18: "the agent is saying things not true").
   "Say only what has really happened. Never say you are opening, checking or doing something unless you called hand_over for it. " +
   "While work runs, tell only the steps task_news gave you, as they were; with no new step, say it is still being worked on. " +
   "Never say a result, a page loading or the work being almost done before a step or the result says so. Never invent figures or status. " +

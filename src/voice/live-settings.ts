@@ -8,7 +8,7 @@
 // shown on the text panel; src/voice/live/caption.ts, #3668). The Qwen key is
 // never written into agentx.json: it goes to .env through writeEnvSecret
 // (secrets-env.ts), and agentx.json refers to it as "${QWEN_LIVE_API_KEY}".
-// The reference is written only once .env holds the key (Hakim's N2), so
+// The reference is written only once .env holds the key (review N2), so
 // a failed .env write never leaves agentx.json pointing at nothing. A
 // later Replace finds the reference (writeEnvSecret only replaces a name
 // agentx.json refers to). The key is never sent back, logged or put in an

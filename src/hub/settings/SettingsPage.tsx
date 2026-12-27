@@ -1,6 +1,6 @@
 // --- Settings, the React page (#2101 ST1) ---
 //
-// The approved mock (shots/2101-settings-mocks, Hakim PASS c7178199065),
+// The approved mock (shots/2101-settings-mocks, review PASS c7178199065),
 // on orca-design recipes §1: a 280 px side menu of five groups with search
 // at its top, one pane at a time in a 784 px column, Back to app and Esc.
 // On a phone (below 640 px) the menu is its own screen and a pane opens

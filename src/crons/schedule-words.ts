@@ -2,7 +2,7 @@ import { formatFireTime, humanizeCron } from "./schedule-ops"
 
 // --- A schedule request in plain words (#3275) ---
 //
-// Anis 12-10, on Waiting on you: "Many of them just say... I don't know
+// The owner 12-10, on Waiting on you: "Many of them just say... I don't know
 // what exactly that message is about." A schedule request read as its id
 // and its cron text ("New schedule "coder-470-due-1204-1200" ... (0 12 4 12 *)").
 // These say what the job is for and when it runs, in words; the id, the
@@ -20,7 +20,7 @@ export function jobBrief(prompt: string): string {
   const goal = /^Goal:\s*\S+\s*\(([^;)]{6,})/i.exec(flat)
   if (goal) return clip(goal[1].trim(), BRIEF_MAX)
   const first = flat.split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/)[0] ?? flat
-  // "Standing order from Anis (...): "Post about once a week ..."": the quote.
+  // "Standing order from the owner (...): "Post about once a week ..."": the quote.
   const quote = /["“]([^"”]{12,})["”]/.exec(first)
   if (quote) return clip(quote[1].trim(), BRIEF_MAX)
   const words = first

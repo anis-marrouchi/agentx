@@ -165,7 +165,7 @@ ${worldviewSection}${existingList}${coveringBlock}${factsBlock}${notesBlock}
 
 After compiling, populate a \`gaps\` array: wikilink targets you referenced but for which no article exists yet. Be specific:
 
-- Good: "Karim Rahmouni — coach for Tunis Padel club, mentioned twice but no \`people/\` article"
+- Good: "Sam Taylor — coach for the City Padel club, mentioned twice but no \`people/\` article"
 - Bad: "We need more content about deployments"
 
 ## Output — valid JSON only, no markdown fencing
@@ -184,7 +184,7 @@ After compiling, populate a \`gaps\` array: wikilink targets you referenced but 
     }
   ],
   "gaps": [
-    "Karim Rahmouni — Tunis Padel coach, mentioned in entries but no people/ article"
+    "Sam Taylor — City Padel coach, mentioned in entries but no people/ article"
   ]${notesBlock ? `,
   "notes": [
     {
@@ -312,7 +312,7 @@ If a candidate extends an article in the catalog below, emit an UPDATE at the EX
 
 ## Gap Detection
 
-Populate a \`gaps\` array: wikilink targets you referenced but for which no article exists yet. Be specific ("Karim Rahmouni — coach mentioned twice, no people/ article"), not vague ("need more deploy content").
+Populate a \`gaps\` array: wikilink targets you referenced but for which no article exists yet. Be specific ("Sam Taylor — coach mentioned twice, no people/ article"), not vague ("need more deploy content").
 ${worldviewSection}${existingList}
 ## Output — valid JSON only, no markdown fencing
 
@@ -328,7 +328,7 @@ Reference candidates ONLY by their exact stamp strings (the \`memory:...\` line 
       "related": ["Globex System V2", "Staging Deployment"],
       "tags": ["globex", "deploy"],
       "content": "Deploys to [[Globex System V2]] staging go through …",
-      "promotedFrom": ["memory:coder-agent/project_globex_deploy@2026-07-01T22:14:03.000Z"]
+      "promotedFrom": ["memory:build-agent/project_globex_deploy@2026-07-01T22:14:03.000Z"]
     }
   ],
   "skipped": [

@@ -55,10 +55,13 @@ jobs:
 
       - name: Tests that read the changed kind of file
         if: steps.scope.outputs.full == 'false'
+        env:
+          OWN_NAMES_FORBIDDEN: ${{ secrets.OWN_NAMES_FORBIDDEN }}
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           pnpm install --frozen-lockfile
           node scripts/hub-name-check.mjs
+          node scripts/own-names-check.mjs
           tests=$(node scripts/ci-scope.mjs --tests)
           pnpm exec vitest run $tests
 
@@ -143,6 +146,10 @@ jobs:
 
       - run: pnpm typecheck
       - run: node scripts/hub-name-check.mjs
+      # No name of one team in src (#3882). The words are a repo secret.
+      - run: node scripts/own-names-check.mjs
+        env:
+          OWN_NAMES_FORBIDDEN: ${{ secrets.OWN_NAMES_FORBIDDEN }}
 
       - run: pnpm build
       # The React Hub's first load stays at or under 250 kB gzip (#2218 C4).

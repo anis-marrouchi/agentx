@@ -413,7 +413,7 @@ ${HUB_NAV_SCRIPT}
   // --- Filters in the URL hash ---
   function readHash() {
     var q = new URLSearchParams(location.hash.slice(1));
-    // The old Settings opens the new one when React draws it (#2101, Anis
+    // The old Settings opens the new one when React draws it (#2101, the owner
     // 2026-11-27: only the Settings menu on Settings). Its section becomes
     // the new pane. old=1 is the new Settings' own link to a pane it does
     // not draw yet, and stays here.

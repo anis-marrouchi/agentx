@@ -1,3 +1,4 @@
+import { machineTimeZone } from "../src/utils/time-zone"
 import { describe, it, expect, beforeEach } from "vitest"
 import Database from "better-sqlite3"
 import { CallStore } from "../src/calls/store"
@@ -24,7 +25,7 @@ let store: CallStore
 
 beforeEach(() => {
   now = NIGHT
-  cfg = callsSchema.parse({ allow: ["writer"] })
+  cfg = callsSchema.parse({ allow: ["writer"], quietHours: { timeZone: "Africa/Tunis" } })
   critical = new Set()
   logs = []
   notices = []
@@ -49,9 +50,9 @@ const ask = (input: Record<string, unknown> = {}) =>
   calls.request({ agentId: "writer", reason: "Need your yes on the deploy", ...input }, { taskId: "task-writer" })
 
 describe("quiet hours window", () => {
-  const q = callsSchema.parse({}).quietHours
-  it("defaults to 23:00–07:00 Africa/Tunis, on", () => {
-    expect(q).toEqual({ enabled: true, start: "23:00", end: "07:00", timeZone: "Africa/Tunis" })
+  const q = callsSchema.parse({ quietHours: { timeZone: "Africa/Tunis" } }).quietHours
+  it("defaults to 23:00–07:00 in the machine's own time zone, on", () => {
+    expect(callsSchema.parse({}).quietHours).toEqual({ enabled: true, start: "23:00", end: "07:00", timeZone: machineTimeZone() })
   })
   it("is quiet from 23:00 to 06:59 Tunis and ends at 07:00", () => {
     expect(quietUntil(at("2026-12-09T21:59:00Z"), q)).toBeNull() // 22:59

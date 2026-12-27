@@ -22,7 +22,7 @@ import { Button, Icon, Sheet, SheetContent, SheetTitle, Tooltip, TooltipContent,
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
-/** The answer the agent's reply names, offered to the owner (Hakim C1:
+/** The answer the agent's reply names, offered to the owner (review C1:
  *  drawn only when it matches what the item offers). */
 export function SuggestedAnswer({ item, answer, agentName }: { item: WaitingItem; answer: string; agentName: string }) {
   const qc = useQueryClient()

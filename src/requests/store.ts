@@ -34,7 +34,7 @@ export const CLOSED_STATES: readonly ClosedState[] = ["done", "declined", "dropp
 /** `by` of a close the owner made (dashboard, CLI outside an agent run,
  *  a card or chat answer): never checked against the owner's words. */
 export const OWNER_BY = "owner"
-/** SQL: the row is not a standing order (noqta#807). */
+/** SQL: the row is not a standing order. */
 const NOT_STANDING = "standing IS NULL"
 
 export type LinkKind = "run" | "step_run" | "delegation" | "card" | "workflow" | "watcher" | "comment" | HomeLinkKind
@@ -210,7 +210,7 @@ export interface RequestRecord {
   proofAskedAt?: number | null
   /** When the close_proof_missing signal was written. Once. */
   proofSignalledAt?: number | null
-  /** A standing order (noqta#807): its rhythm, the number that proves it
+  /** A standing order: its rhythm, the number that proves it
    *  and its cron. Only the owner closes it. Null: an ordinary request. */
   standing?: StandingOrder | null
   /** The project it belongs to (#2587): a forge path such as
@@ -357,12 +357,12 @@ export function ensureRequestTables(db: Database.Database): void {
   // per due time, so a new due time is woken and raised again.
   ensureColumns(db, "requests", [["lead_woken_for", "INTEGER"]])
   ensureColumns(db, "requests", [["grace_raised_for", "INTEGER"]])
-  // The hand-back a no-proof ask was for (noqta#884): the end time of the
+  // The hand-back a no-proof ask was for: the end time of the
   // newest delegation that came back done. Its agent is woken once per
   // hand-back, not at every check.
   ensureColumns(db, "requests", [["handback_asked_for", "INTEGER"]])
-  // When the requests check asked its agent for a due time it lacked
-  // (noqta#886): once, ever.
+  // When the requests check asked its agent for a due time it lacked:
+  // once, ever.
   ensureColumns(db, "requests", [["due_asked_at", "INTEGER"]])
   // The owner-words check (owner-check.ts): who closed it, and whether
   // what was closed matches what the owner asked.
@@ -735,7 +735,7 @@ export class RequestStore {
   }
 
   /** Open items with no due time, made before `before`, whose agent was
-   *  not asked for one yet (noqta#886), oldest first. Not one waiting on
+   *  not asked for one yet, oldest first. Not one waiting on
    *  the owner, and not a standing order: neither is the agent's to date. */
   noDueUnasked(before: number, limit: number): RequestRecord[] {
     return this.db.prepare(
@@ -745,12 +745,12 @@ export class RequestStore {
     ).all(...OPEN_STATES, before, limit).map(toRecord)
   }
 
-  /** Its agent was asked for a due time (noqta#886). */
+  /** Its agent was asked for a due time. */
   markDueAsked(id: string, now: number): void {
     this.db.prepare("UPDATE requests SET due_asked_at = ? WHERE id = ?").run(now, id)
   }
 
-  /** It was already pushed for the due time it has now (noqta#876). */
+  /** It was already pushed for the due time it has now. */
   duePushedNow(id: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM requests WHERE id = ? AND due_at IS NOT NULL AND due_pushed_for = due_at").get(id)
   }
@@ -765,7 +765,7 @@ export class RequestStore {
   }
 
   /** Give an open request a due time or a checker, from accept or wait. */
-  /** A promise's due time wakes the agent that owes it (noqta#858): the
+  /** A promise's due time wakes the agent that owes it: the
    *  job wake (`dueWakes`) starts its run at `at`. Only a loop with no
    *  wake set, and no job state or "working" (a spent wake, #1861): any
    *  other declared state, or a wake already armed, stands. True when
@@ -1040,7 +1040,7 @@ export class RequestStore {
 
   /** A request closed done without anyone saying what kind of work it was
    *  (the owner, a check or a hand-back closed it before the agent did) is
-   *  recorded as a reply, so every request has a kind (Anis 2026-11-25). */
+   *  recorded as a reply, so every request has a kind (the owner 2026-11-25). */
   private typeIfMissing(id: string): void {
     this.db.prepare("UPDATE requests SET work = 'reply' WHERE id = ? AND (work IS NULL OR work = '')").run(id)
   }
@@ -1171,7 +1171,7 @@ export class RequestStore {
    *  no checker of their own, last looked at before `before` (#1522). A
    *  request waiting on the owner keeps its question and a pick-up not
    *  told yet is the owner's: both are left. A promise is read too
-   *  (noqta#876 cause 4): its home closed is its work done. `since`: when it was asked, or last sent back by
+   *  (cause 4): its home closed is its work done. `since`: when it was asked, or last sent back by
    *  the owner; only a home closed after that closes it. */
   homesDue(before: number, limit = 50): Array<{ request: RequestRecord; since: number }> {
     return (this.db.prepare(
@@ -1190,7 +1190,7 @@ export class RequestStore {
   /** Open loops past their due time not raised for that due time yet, or
    *  quiet since `quietBefore` (the owner handed one on after it was
    *  raised: it gets the usual quiet time). A touch after the due time no
-   *  longer hides it (noqta#876 cause 3): the mark is per due time
+   *  longer hides it (cause 3): the mark is per due time
    *  (`markDuePushed`), and a new due time is raised again. A loop
    *  waiting on the owner stays in that state and gets one notice per due time (#2085). */
   overdue(now: number, quietBefore: number): RequestRecord[] {
@@ -1470,7 +1470,7 @@ export class RequestStore {
 
   /** Settled (#1138): the handed work came back done and nobody closed
    *  it. Closed as done with the delegate's link, unverified: nothing
-   *  checked the link. Without a link it is not closed (noqta#884): the
+   *  checked the link. Without a link it is not closed: the
    *  sweep asks its agent for the proof instead. Only from in progress, or
    *  raised for being overdue (#1214) or for a hand-off that did not end
    *  done (#1520): anything that moved since it was read is left.
@@ -1495,8 +1495,8 @@ export class RequestStore {
     return settled
   }
 
-  /** Marks that the agent is asked for the proof of the newest hand-back
-   *  (noqta#884). True only the first time for that hand-back: a later one
+  /** Marks that the agent is asked for the proof of the newest hand-back.
+   *  True only the first time for that hand-back: a later one
    *  that also came back without a link is asked again. */
   markHandBackAsked(id: string): boolean {
     const newest = "(SELECT MAX(l.ended_at) FROM request_links l WHERE l.request_id = requests.id AND l.kind = 'delegation' AND l.ended = 'done')"
@@ -1652,7 +1652,7 @@ export class RequestStore {
     recordSignal(this.db, { kind, agentId, ref: id, detail }, now)
   }
 
-  /** Mark it a standing order (noqta#807): from then on only the owner
+  /** Mark it a standing order: from then on only the owner
    *  closes it. Open requests only. Not a touch. */
   setStanding(id: string, order: StandingOrder): boolean {
     return this.db.prepare(
@@ -1677,7 +1677,7 @@ export class RequestStore {
     const kept = (state === "done" || kind === "superseded") && proof ? JSON.stringify(proof) : null
     // A close not made by the owner waits for the owner-words check.
     const check = by && by !== OWNER_BY ? "pending" : null
-    // A standing order (noqta#807) is ended by the owner alone.
+    // A standing order is ended by the owner alone.
     // A decline is the job state dropped with `declined` set, in the same
     // UPDATE (#3194 S13), so it never reads as a drop.
     const closed = this.move(id, `request:close:${state}`,
@@ -1720,7 +1720,7 @@ export class RequestStore {
    *
    *  retro:01M7RHM4763Q09HY7ATFT77DX1 — the proof links of the close just
    *  judged are cleared, so the next close is judged on its own links only
-   *  (KSI 562 was reopened 3 times on an earlier close's stale links).
+   *  (Acme 562 was reopened 3 times on an earlier close's stale links).
    *  Cleared here, not on done: links given by `step` after this reopen and
    *  before the next done belong to the new round and stay. The read
    *  deliverables stay (the owner's words did not change); the signal mark

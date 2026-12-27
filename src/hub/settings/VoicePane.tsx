@@ -112,7 +112,7 @@ export default function VoicePane() {
         {q.isPending ? <SkeletonRows /> : q.isError ? (
           <ErrorLine text={`Could not read the voice settings: ${(q.error as Error).message}`} onRetry={() => q.refetch()} />
         ) : g && <>
-          {/* data-mirage-*: docs marks, read by Mirage's marks runner to make this group's docs still and loop (noqta/mirage#30). */}
+          {/* data-mirage-*: docs marks, read by Mirage's marks runner to make this group's docs still and loop. */}
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             <JobRows

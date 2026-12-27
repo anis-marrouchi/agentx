@@ -20,7 +20,7 @@
 //   that its Gemini guard holds (antigravity-guard.ts); a moved chat comes
 //   back only past the guard's back margin. A limit hit mid-turn marks it
 //   full (registry.ts), which holds it here too, and the turn is rerun once.
-//   With `spread` on (Anis 2026-12-07): a moved chat that starts a new
+//   With `spread` on (the owner 2026-12-07): a moved chat that starts a new
 //   session while its own CLI is still held is placed again, so new
 //   sessions spread over the CLIs with room; Codex counts its least used
 //   account, and a move to Codex makes that account the active one.

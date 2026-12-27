@@ -1,6 +1,6 @@
 // --- The right column, for the chat in view (#2101 R17, tabs #2455) ---
 //
-// Four tabs, in this order (Anis, #2455; Session #2101 R15):
+// Four tabs, in this order (the owner, #2455; Session #2101 R15):
 //   1. Run artifacts, always there: what the current run makes (writes,
 //      edits, sends) while it goes, from its live output (run-stream.ts),
 //      then from its record. Picking another run of the chat shows its own.

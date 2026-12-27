@@ -1,6 +1,6 @@
 // --- The Task page's Run tab: the run's artifacts, then its other runs (#2101) ---
 //
-// Anis 2026-11-30: when an agent works on a job, its page used to show, at
+// The owner 2026-11-30: when an agent works on a job, its page used to show, at
 // the side, what the current run makes (its artifacts) and the earlier runs
 // of the same job. This tab brings both back, first in the side panel
 // (TaskPage.tsx), open by default once the request has a run:

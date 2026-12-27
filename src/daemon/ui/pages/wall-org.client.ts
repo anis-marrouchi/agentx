@@ -79,7 +79,7 @@ ${ORG_PROJECTS_JS}
       (S.org.problem ? '<p class="wog__problem" role="alert">Something in the org chart does not hold: ' + esc(S.org.problem) + '</p>' : '') +
       '<div class="wog__projects">' + orgProjectsHtml(S.org, esc) + '</div>';
   }
-  // No reading: no dot and no word, never "not known" (Anis 11-25).
+  // No reading: no dot and no word, never "not known" (the owner 11-25).
   var ORG_STATE = { working: 'Working', idle: 'Idle', paused: 'Paused', waiting: 'Waits for your approval' };
   // An agent on another node (agent:<node>/<id>): how its node last answered.
   var ORG_REMOTE = { up: 'Shown, not routed to: runs on', down: 'Its node does not answer; last seen on', unseen: 'Not seen yet on' };
@@ -468,7 +468,7 @@ export const WALL_ORG_CSS = ORG_PROJECTS_CSS + `
 .wod__grid .wog__card { width: auto; min-width: 0; justify-self: stretch; }
 .wod__nohead { margin: 0 0 8px; font-size: var(--ax-fs-sm); color: var(--ax-muted); }
 .wog__card.is-lead { box-shadow: 0 0 0 2px var(--ax-accent); }
-/* Someone whose home is another department: an outlined card (Anis 11-01). */
+/* Someone whose home is another department: an outlined card (the owner 11-01). */
 .wog__card.is-also { background: transparent; border-style: dashed; }
 .wod__also { margin: 14px 0 0; font-size: var(--ax-fs-xs); font-weight: 600; color: var(--ax-muted); }
 .wog__edit { font-size: var(--ax-fs-xs); padding: 3px 12px; }

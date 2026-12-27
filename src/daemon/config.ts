@@ -29,6 +29,7 @@ import { situationsConfigSchema } from "@/situations/config"
 import { sensorProblems, sensorsConfigSchema } from "@/sensors/config"
 import { allowedHostJobsSchema } from "@/crons/host-jobs"
 import { neverMatches } from "@/publish-stop/command"
+import { machineTimeZone } from "@/utils/time-zone"
 
 /**
  * Load .env file into process.env (simple, no dependency).
@@ -388,7 +389,7 @@ export const agentConfigSchema = z.object({
   contextStrategy: z.enum(["layered", "planner"]).optional(),
   /** When true, the registry resolves references-recipes for this agent's
    *  workspace and renders a deterministic [Verified References] block at
-   *  priority 4.7. Off by default — flip on per agent (pm-initech, devops-agent,
+   *  priority 4.7. Off by default — flip on per agent (pm-initech, ops-agent,
    *  etc.) once a `references/` registry exists in the agent's workspace
    *  or repo root. See src/agents/references/. */
   contextReferences: z.boolean().default(false),
@@ -396,7 +397,7 @@ export const agentConfigSchema = z.object({
    *  (buttons/polls/media) on chat channels. Default true — set false to make
    *  the render layer strip any directive and send plain text only. */
   richMessages: z.boolean().default(true),
-  /** noqta#981: the start prompt of a fresh Claude Code session. "full"
+  /** The start prompt of a fresh Claude Code session. "full"
    *  (default) sends every instruction file, the MEMORY.md tail and the wiki
    *  catalog. "thin" sends each instruction section once, only the MEMORY.md
    *  lines that match the message (at most 6) and a one-line wiki note,
@@ -741,7 +742,7 @@ const channelsConfigSchema = z.object({
     /** Self-chat messages whose text starts with one of these (after leading
      *  spaces and direction marks) are dropped before any run, with one log
      *  line naming the message id. For pages that send to the owner's own
-     *  number, e.g. sign-in codes (noqta/noqta#777). Empty: no change. */
+     *  number, e.g. sign-in codes. Empty: no change. */
     selfChatSkipPrefixes: z.array(z.string()).optional(),
     routes: z.array(z.object({
       contact: z.string().optional(),
@@ -838,7 +839,7 @@ const channelsConfigSchema = z.object({
      *  @team-<id>. Default: only @<id>. */
     agentUsernamePrefixes: z.array(z.string().min(1)).default([]),
     /** @mentions in agent-written notes (#3122 AC4): alias -> agent id or
-     *  GitLab username. { "devops": "devops-agent" } turns "@devops" into
+     *  GitLab username. { "devops": "ops-agent" } turns "@devops" into
      *  the devops agent's real bot username. Agent ids become their bot
      *  username without an entry. */
     mentionAliases: z.record(z.string()).default({}),
@@ -852,7 +853,7 @@ const channelsConfigSchema = z.object({
       projects: z.array(z.string()).default([]),
     }).default({}),
     /** An issue or MR carrying this label starts no run on any event or
-     *  note, with or without a project rule (noqta/noqta#800). "" turns
+     *  note, with or without a project rule. "" turns
      *  it off. */
     noWakeLabel: z.string().default("agent:no-wake"),
     /** The CI fix loop (#2102): red pipelines on an MR/PR wake the agent
@@ -920,7 +921,7 @@ const channelsConfigSchema = z.object({
     triggerLabel: z.string().min(1).default("agentx"),
     /** An issue or pull request carrying this label starts no run: not on
      *  opening, a label change or a comment, with or without a project
-     *  rule (noqta/noqta#800). "" turns it off. */
+     *  rule. "" turns it off. */
     noWakeLabel: z.string().default("agent:no-wake"),
     /** The CI fix loop (#2102): red pipelines on an MR/PR wake the agent
      *  that owns it at most `fixAttempts` times in all (one wake per head
@@ -1637,17 +1638,18 @@ const decisionsConfigSchema = z.object({
       /** Set (with the reason and date) to stop applying the row. */
       off: z.string().optional(),
     })).default([]),
-    /** Codex trial, gated (#2891, Anis 2026-12-10). Off by default. A run of
+    /** Codex trial, gated (#2891, the owner 2026-12-10). Off by default. A run of
      *  a listed agent may go to the codex-cli engine only when it is not UI
      *  work (src/agents/codex-gate.ts); everything else stays on Claude. */
     codexTrial: z.object({
       mode: z.enum(["off", "shadow", "active"]).default("off"),
-      /** Agents in the trial. Only these may ever be picked. */
-      agents: z.array(z.string()).default(["coder-agent", "dev-session"]),
+      /** Agents in the trial. Only these may ever be picked. Empty: none. */
+      agents: z.array(z.string()).default([]),
       /** A label or word in the message that keeps the run on Claude. */
       uiWords: z.array(z.string()).default(["ui", "styling", "css", "design"]),
-      /** The Claude agent whose review turns `agentx/codex-gate` green. */
-      reviewer: z.string().default("pm-agent"),
+      /** The Claude agent whose review turns `agentx/codex-gate` green.
+       *  Empty: nobody reviews, so the gate never turns green by itself. */
+      reviewer: z.string().default(""),
       /** Paths a Codex diff may not touch: the PR gets `codex-ui-blocked`. */
       uiPaths: z.array(z.string()).default([
         "**/*.css", "**/*.scss", "**/tokens/**", "**/*tokens*.*", "**/tailwind.config.*",
@@ -1733,11 +1735,11 @@ export const callsSchema = z.object({
     pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
     /** After a call-back of an agent rang and was not answered, its next
      *  call-back waits this long before it rings; later ones join it. A
-     *  critical request skips it. 0 rings at once. 600 (#2854): pm-agent
+     *  critical request skips it. 0 rings at once. 600 (#2854): lead-agent
      *  rang the phone 2 to 8 minutes after a missed one (2026-12-08). */
     pauseAfterMissedSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
-  /** Quiet hours (#3256, Anis 2026-12-10): a call an agent places inside
+  /** Quiet hours (#3256, the owner 2026-12-10): a call an agent places inside
    *  this window (call request, call-back) does not ring. It is held and
    *  rings at `end`. Only priority critical with a reason rings through,
    *  and that is logged. A call the owner places is not held. */
@@ -1745,7 +1747,8 @@ export const callsSchema = z.object({
     enabled: z.boolean().default(true),
     start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
     end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
-    timeZone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true } catch { return false } }, "unknown time zone").default("Africa/Tunis"),
+    /** Whose night it is: an IANA time zone. Unset: this machine's. */
+    timeZone: z.string().refine(isTimeZone, "unknown time zone").default(machineTimeZone),
   }).default({}),
 }).default({})
 
@@ -2048,7 +2051,7 @@ export const requestsConfigSchema = z.object({
   /** A request in progress whose handed work all came back done, quiet
    *  for staleAfterHours, closes as done with its delegate's link instead
    *  of coming back to the owner (#1138). Without a link it stays open and
-   *  its agent is woken once to bring one (noqta#884). */
+   *  its agent is woken once to bring one. */
   settleHandedBack: z.boolean().default(true),
   /** A request whose last reply asks the owner with tap answers, and no
    *  answer came, is not settled (retro 01M6VAK5). "warn" leaves it open
@@ -2094,7 +2097,7 @@ export const requestsConfigSchema = z.object({
     acceptWake: z.boolean().default(true),
     /** The agent woken when a promised PR fell due, its agent was woken,
      *  and 15 min later no PR is linked (#2279). Empty: nobody else. */
-    prLead: z.string().default("pm-agent"),
+    prLead: z.string().default(""),
     /** Minutes before a promise's due time its agent is woken, once per
      *  due time (retro:01M7ZMDDWBC76VKP5NXF9CE9ZY). 0: no early wake. */
     leadMinutes: z.number().int().min(0).max(1440).default(15),
@@ -2146,7 +2149,7 @@ export const requestsConfigSchema = z.object({
     wakeOnPlanMismatch: z.boolean().default(true),
     /** Any other close judged a mismatch wakes the agent that closed it
      *  (or the request's agent, for a check or a settle) once, with what
-     *  is missing (noqta#876). Off: reopened and the owner told only. */
+     *  is missing. Off: reopened and the owner told only. */
     wakeOnMismatch: z.boolean().default(true),
     /** Reopens per request (#2056). Past it, a close judged a mismatch
      *  stays closed and the owner is told once with the reason. */
@@ -2216,7 +2219,7 @@ export const requestsConfigSchema = z.object({
     factorDays: z.number().int().min(1).max(365).default(30),
     /** Fewer closed rows with an estimate than this: the factor is 1. */
     factorMinRows: z.number().int().min(1).max(100).default(3),
-    /** No open item without a due time (noqta#886): a promise or an accept
+    /** No open item without a due time: a promise or an accept
      *  with no due, on an item with none, gets the daemon's time even in
      *  shadow, or is refused with no estimate; the requests check asks each
      *  open item with no due time, once, for its own. */
@@ -2266,8 +2269,9 @@ export const requestsConfigSchema = z.object({
   /** The daily flow rate (src/requests/flow.ts, #1542): requests closed
    *  (done, declined or dropped) out of those asked, per day. */
   flow: z.object({
-    /** Whose day the count follows: an IANA time zone. */
-    timeZone: z.string().min(1).refine((z) => { try { new Intl.DateTimeFormat("en-GB", { timeZone: z }); return true } catch { return false } }, "an IANA time zone, for example Africa/Tunis").default("Africa/Tunis"),
+    /** Whose day the count follows: an IANA time zone. Unset: this
+     *  machine's. */
+    timeZone: z.string().min(1).refine(isTimeZone, "an IANA time zone, for example Europe/Paris").default(machineTimeZone),
     /** Days shown by default. */
     days: z.number().int().min(1).max(90).default(7),
   }).default({}),
@@ -2686,8 +2690,8 @@ export const daemonConfigSchema = z.object({
   node: z.object({
     id: z.string(),
     name: z.string(),
-    /** The name people use for this machine, such as "Anis's MacBook,
-     *  Tunis". Alerts name the machine with it (#3171); unset, they give
+    /** The name people use for this machine, such as "Sam's MacBook,
+     *  Paris". Alerts name the machine with it (#3171); unset, they give
      *  the node name and the computer's name. */
     label: z.string().optional(),
     bind: z.string().default("127.0.0.1:18800"),
@@ -3092,7 +3096,7 @@ export const daemonConfigSchema = z.object({
       ]).optional(),
     }).default({}),
   }).default({}),
-  /** Sensors only emit (src/incidents, Anis 2026-12-09): each line, when
+  /** Sensors only emit (src/incidents, the owner 2026-12-09): each line, when
    *  crossed, sends its named event (machine.disk_low, machine.memory_low,
    *  machine.swap_high, session.limit, queue.held, channel.down) and `<name>_ok` once it
    *  is back. The agent that subscribes to the event acts; an event nobody
@@ -3502,14 +3506,15 @@ export const daemonConfigSchema = z.object({
   boards: boardsConfigSchema,
   dashboard: dashboardConfigSchema,
   wall: wallConfigSchema,
-  /** The Rules Registry per run (noqta#809). When enabled, each run gets
+  /** The Rules Registry per run. When enabled, each run gets
    *  the rows of the registry page whose Scope and "Applies to" fit it, as
    *  one context block (agents/rules-registry.ts), and the page leaves the
    *  owner-decisions block. Off by default. */
   rules: z.object({
     enabled: z.boolean().default(false),
-    /** The agent whose wiki holds the page. */
-    registryAgent: z.string().min(1).default("pm-agent"),
+    /** The agent whose wiki holds the page. Empty: runs get no rules, and
+     *  the log and /health say so. */
+    registryAgent: z.string().default(""),
     /** The page, relative to that agent's wiki. */
     registryPage: z.string().min(1).default("decisions/rules-registry.md"),
     /** Most tokens the block may take; the builder fits it under this. */

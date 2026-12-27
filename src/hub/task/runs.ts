@@ -110,7 +110,7 @@ export function runView(runs: readonly RequestRun[], asked: string | null, runni
 }
 
 /**
- * The run the side panel's Run tab shows the artifacts of (#2101, Anis
+ * The run the side panel's Run tab shows the artifacts of (#2101, the owner
  * 2026-11-30): the past run opened in its list, else the live one, else the
  * newest. Null with no run.
  */

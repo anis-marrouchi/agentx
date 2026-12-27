@@ -1,4 +1,4 @@
-// --- Move off Antigravity before a Gemini limit runs out (Anis, 2026-12-05) ---
+// --- Move off Antigravity before a Gemini limit runs out (the owner, 2026-12-05) ---
 //
 // "I don't want to put the coder on Gemini without the coder having a
 // mechanism that gets him switch before hitting any limit, whether it's the
@@ -26,7 +26,7 @@ export function agyGroupOf(model: string | undefined | null): AgyGroup {
   return /^gemini-/.test(String(model ?? "").trim()) ? "gemini" : "other"
 }
 
-// Anis 2026-12-07: "it shall be using anti-gravity till we deplete... finish
+// The owner 2026-12-07: "it shall be using anti-gravity till we deplete... finish
 // the limits there, and then we just get back to Claude Code". So the weekly
 // limit is used down to AGY_WEEKLY_LEFT: about three of the largest Coder
 // runs on 12-06/07 (each moved the five-hour window 3-5 points; a weekly

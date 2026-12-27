@@ -1,8 +1,8 @@
 // --- One owner per home (#2467 item 7) ---
 //
 // Too many agents on one issue write over each other and nobody owns the
-// result: on 27 Nov noqta/noqta#613 was touched by 12 agents in a day,
-// and in the week to 4 Dec noqta/noqta#409 by 6. A hand-off on a home
+// result: on 27 Nov one issue was touched by 12 agents in a day,
+// and in the week to 4 Dec another by 6. A hand-off on a home
 // counts the agents that acted on it (asked or were asked) in the last
 // day, this one included. Over the limit, the callee is told how many
 // there are and which one agent owns the home, so it hands its part to

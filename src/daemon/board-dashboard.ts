@@ -9,6 +9,7 @@ import { readFile } from "fs/promises"
 import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
 import { loadDaemonConfig, type DaemonConfig } from "./config"
+import { ownWords } from "./own-words"
 import { dashboardTokenForNode } from "./mesh-auth"
 import { localSessionsTarget, readLocalSessions } from "./hub-local-sessions-api"
 import { proxyTaskArtifact } from "./task-artifact-proxy"
@@ -4000,6 +4001,7 @@ function wallPageOpts(req: IncomingMessage, ctx: Ctx) {
       // Simple or full (#2226 S1): agentx.json as it is now, so a change
       // in Settings › Layout needs no restart.
       layout: resolveHubLayout(liveConfig(ctx.config).dashboard?.hub),
+      ownWords: ownWords(liveConfig(ctx.config)),
     },
   }
 }

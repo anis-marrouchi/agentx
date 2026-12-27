@@ -116,7 +116,7 @@ export const AGENTX_MCP_TOOLS_ENV = "AGENTX_MCP_TOOLS"
 export const AGENTX_CORE_TOOLS: readonly string[] = ["agentx_approval", "agentx_request", "agentx_events", "agentx_attach_next", "agentx_workflow", "agentx_waiting", "agentx_content", "agentx_sprint", "agentx_node", "agentx_job_state", "agentx_situation", "agentx_sources", "agentx_schedule", "agentx_computer", "agentx_version"]
 
 /** The tools the `[Context on demand]` line names, and agentx_numbers,
- *  which a standing order's refusal points to (noqta#807); kept whenever
+ *  which a standing order's refusal points to; kept whenever
  *  a lean start relies on that line. */
 export const AGENTX_ON_DEMAND_TOOLS: readonly string[] = ["agentx_agents", "agentx_recent", "agentx_wiki_query", "agentx_lookup", "agentx_numbers"]
 

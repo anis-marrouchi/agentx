@@ -8,7 +8,7 @@
 // result is in the chat. Before it rings, each request is checked again
 // (stillNeedsOwner). It hangs off the request store's own state
 // changes (every close path: close, closeVerified, settle; wait; needs
-// attention), so there is no poller and no schedule (noqta#609).
+// attention), so there is no poller and no schedule.
 //
 // When the owner-words check reopens a request that already rang "Done",
 // the agent rings once more with a correction, "Not done after all"

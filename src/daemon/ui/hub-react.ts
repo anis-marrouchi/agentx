@@ -59,7 +59,7 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c")
 
 /** The tags for the /hub document's <head>, or "" when the app is not built. */
-export function hubReactHead(opts: { owner: boolean; legacyPages?: readonly string[]; layout?: HubLayoutView }, manifest: HubManifest | null = readHubManifest()): string {
+export function hubReactHead(opts: { owner: boolean; legacyPages?: readonly string[]; layout?: HubLayoutView; ownWords?: readonly string[] }, manifest: HubManifest | null = readHubManifest()): string {
   const entry = manifest?.[ENTRY]
   if (!manifest || !entry?.file) return ""
   const css = new Set<string>()
@@ -77,7 +77,9 @@ export function hubReactHead(opts: { owner: boolean; legacyPages?: readonly stri
     }
   }
   walk(ENTRY, new Set())
-  const boot = { pages: hubReactPageIds(opts.owner, opts.legacyPages ?? []), owner: opts.owner, ...(opts.layout ? { layout: hubLayoutSetting(opts.layout) } : {}) }
+  const boot = { pages: hubReactPageIds(opts.owner, opts.legacyPages ?? []), owner: opts.owner, ...(opts.layout ? { layout: hubLayoutSetting(opts.layout) } : {}),
+    // Names of people: for the owner's page only.
+    ...(opts.owner && opts.ownWords?.length ? { ownWords: opts.ownWords } : {}) }
   return [
     // AX_HUB_HASH: the address as it came, before the old script changes
     // it (bare /hub becomes #page=chat), so the app knows where /hub opened.

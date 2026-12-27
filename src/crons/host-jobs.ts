@@ -3,8 +3,8 @@ import { z } from "zod"
 // --- allowedHostJobs: what may run outside AgentX on this machine (#863) ---
 //
 //   allowedHostJobs:
-//     com.noqta.disk-hold-watch: { owner: devops-agent, why: "disk sensor PR later", until: "2026-12-15" }
-//     com.apple.backupd:         { owner: devops-agent, why: "a system service" }
+//     com.example.disk-hold-watch: { owner: ops-agent, why: "disk sensor PR later", until: "2026-12-15" }
+//     com.apple.backupd:         { owner: ops-agent, why: "a system service" }
 //
 // launchd is the truth of what runs; this list is only what is allowed.
 // The weekly tidy (DevOps) compares ~/Library/LaunchAgents and crontab with

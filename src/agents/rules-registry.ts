@@ -1,4 +1,4 @@
-// --- Rules for this run, from the Rules Registry (noqta#809) ---
+// --- Rules for this run, from the Rules Registry ---
 //
 // The owner asked for "a registry of rules, so the rules are clear, per
 // agent, per mesh, per run, per whatever, where these applies". The
@@ -6,7 +6,7 @@
 // one table row per rule. This module reads that table and hands a run
 // only the rows whose scope fits it, as one context block.
 //
-// Scope cell grammar (design v2, noqta#809 n153873): one or more terms
+// Scope cell grammar (design v2): one or more terms
 // separated by `;`. A term is `fleet`, `team`, or `kind:value` with kind
 // mesh | agent | project | run. `team` rows are about people and never
 // reach a run. A row whose Scope does not parse is not sent; `rulesCheck`
@@ -182,7 +182,7 @@ function escapeRe(s: string): string {
 }
 
 /** The agents an "Applies to" cell names, by id or display name, as whole
- *  words in any case. Other words are prose ("everyone", "Anis"). */
+ *  words in any case. Other words are prose ("everyone", "the owner"). */
 export function namedAgents(appliesTo: string, agents: AgentName[]): string[] {
   const text = cleanCell(appliesTo)
   const hit = (word: string | undefined) =>
@@ -233,7 +233,7 @@ export function rowFits(row: RuleRow, run: RunFacts, agents: AgentName[]): boole
   const named = namedAgents(row.appliesTo, agents)
   if (named.length > 0 && !named.includes(run.agentId)) return false
   // A filled "Applies to" that names no agent of this node may name one on
-  // another node (R8 "Hakim" on a node without pm-agent). Falling open would
+  // another node (R8 "the reviewer" on a node without lead-agent). Falling open would
   // send it to every run its Scope fits, so then only fleet, mesh and agent
   // terms count (#2015 review B1). An empty cell still means everyone.
   const terms = named.length === 0 && cleanCell(row.appliesTo)
