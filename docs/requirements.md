@@ -72,7 +72,7 @@ Nothing to prepare on macOS or Linux: `curl` and `bash` come with the system. Fo
 
 ### From source
 
-1. Install **Node.js 22.19 or newer, up to 26**, from [Node.js downloads](https://nodejs.org/en/download). Node 22 is what the maintainers run day to day.
+1. Install **Node.js 22.19 or newer, up to 26**, from [Node.js downloads](https://nodejs.org/en/download). Any version in that range works.
 2. Install [Git](https://git-scm.com/downloads/) if running `git --version` in a terminal says the command is not found.
 3. **Terminal:** install pnpm 10 (the package manager AgentX is built with) and check both versions:
 
@@ -319,7 +319,7 @@ There is no measured universal RAM or disk minimum for AgentX yet. Local speech 
 ## If something is wrong
 
 - **`docker version` shows no server:** Docker Desktop isn't running. Start it and try again.
-- **`node --version` is below `v22.19` or above `v26`:** install Node.js 22 from [nodejs.org](https://nodejs.org/en/download). AgentX doesn't run on other versions: every `agentx` command stops with `AgentX needs Node.js 22.19 or newer, up to 26`.
+- **`node --version` is below `v22.19` or above `v26`:** install a version in that range from [nodejs.org](https://nodejs.org/en/download). AgentX doesn't run on other versions: every `agentx` command stops with `AgentX needs Node.js 22.19 or newer, up to 26`.
 - **Installing reports a native compilation error:** install the [node-gyp platform prerequisites](https://github.com/nodejs/node-gyp#installation), then install again.
 - **An app is missing from System Settings › Privacy & Security:** use the feature once so the app asks for access, then look again.
 - **`ffmpeg was not found` during `agentx desktop install`:** finish the FFmpeg step under local Whisper, then run the install again.

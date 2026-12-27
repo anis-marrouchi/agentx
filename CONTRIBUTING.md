@@ -292,7 +292,7 @@ The last line reads `32/32 passed` (sixteen views, two sizes each). On a pull re
 
 ### Reproduce the screenshots
 
-With Node 22 and Chrome or Chromium installed:
+With Node.js 22.19 or newer, up to 26, and Chrome or Chromium installed:
 
 ```sh
 pnpm build

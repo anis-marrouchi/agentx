@@ -22,7 +22,7 @@ const example: Lesson = {
 }
 ```
 
-Build with Node 22 using `npm run build`, then run `agentx teach example-tour`. Run `agentx teach` to list registered lessons. Narration-only rehearsal uses `--no-speak`; it does not disable actions. Sign-in remains a human prerequisite. Page setup opens a browser URL, then checks readiness; a slow page or wrong browser window stops the lesson and requires a retry after correcting the screen.
+Build with Node.js 22.19 or newer, up to 26, using `npm run build`, then run `agentx teach example-tour`. Run `agentx teach` to list registered lessons. Narration-only rehearsal uses `--no-speak`; it does not disable actions. Sign-in remains a human prerequisite. Page setup opens a browser URL, then checks readiness; a slow page or wrong browser window stops the lesson and requires a retry after correcting the screen.
 
 ## Lessons on the AgentX demo
 

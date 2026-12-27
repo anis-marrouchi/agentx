@@ -234,7 +234,7 @@ To read it on a Mac:
 
 ## Build it yourself
 
-1. Install Node.js 22 or newer.
+1. Install Node.js 22.19 or newer, up to 26.
 2. In a terminal, go to the `apps/desktop` folder of the AgentX repository and run `npm ci`.
 3. Run `npm start` to open the app from the source, or `npm run dist` to build the installer for the system you are on. It is saved in `apps/desktop/release`.
 
