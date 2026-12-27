@@ -33,7 +33,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Ideas (the owner's inbox, Start dialog) | `src/hub/pages/ShellIdeas.tsx`, data `src/hub/ideas.ts`; phone `src/daemon/ui/pages/app-ideas.client.ts` | #2156 PR 2 | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4), Copy-to-check and phone scroll #2947 (Hub review batch 14) | `hub-nav.ts` (`hubMobilePageHtml`, served at `/hub#page=mobile`): live, not frozen |
-| Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa), Settings #3891 | none |
+| Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa), Settings #3891, live talk in Chat #3269 | none |
 
 Jobs, Agents and Events are the three screens still built on old pages. Until #2457 moves them, their old files are current: change them there, not in a new React copy.
 

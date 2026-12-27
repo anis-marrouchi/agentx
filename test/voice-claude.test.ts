@@ -356,6 +356,22 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
+  it("shows the phone's Chat both sides as text, and sends the orb no such frame (#3269)", async () => {
+    for (const via of ["phone", "orb"] as const) {
+      const { s, orb, said } = session({ via })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 2)
+      const turns = orb.events.filter((e) => e.type === "turn")
+      s.stop()
+      expect(turns).toEqual(via === "orb" ? [] : [
+        { type: "turn", n: 1, you: "what is on my list" },
+        { type: "turn", n: 1, agent: "Two things." },
+        { type: "turn", n: 1, agent: "Two things. The release and the review." },
+      ])
+    }
+  })
+
   it("starts the agent's process when the talk opens and lets it go at the end (#3410)", async () => {
     const seen: unknown[] = []
     const { s } = session({ talkModel: "claude-haiku-5-5", warm: (a, o) => { seen.push([a, o]); return () => seen.push("let go") } })

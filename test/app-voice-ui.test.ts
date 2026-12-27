@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { renderAppPage } from "../src/daemon/ui/pages/app"
 import { APP_ORB_SCRIPT } from "../src/daemon/ui/pages/app-orb.client"
 import { APP_VOICE_AUDIO_SCRIPT } from "../src/daemon/ui/pages/app-voice-audio.client"
+import { APP_LIVE_TALK_SCRIPT } from "../src/daemon/ui/pages/app-live-talk.client"
 import { APP_VOICE_SCRIPT } from "../src/daemon/ui/pages/app-voice.client"
 import { APP_CHAT_SCRIPT } from "../src/daemon/ui/pages/app-chat.client"
 import { readFileSync } from "fs"
@@ -22,12 +23,13 @@ describe("page scripts", () => {
     expect(voice).toBeGreaterThan(chat)
     const v = all[voice]
     expect(v.indexOf("window.AXOrb =")).toBeLessThan(v.indexOf("window.AXVoiceIO ="))
-    expect(v.indexOf("window.AXVoiceIO =")).toBeLessThan(v.indexOf("window.AXVoice ="))
+    expect(v.indexOf("window.AXVoiceIO =")).toBeLessThan(v.indexOf("window.AXLive ="))
+    expect(v.indexOf("window.AXLive =")).toBeLessThan(v.indexOf("window.AXVoice ="))
     for (const s of all) expect(() => new Function(s)).not.toThrow()
   })
 
   it("holds no backslash, backtick or dollar-brace (they break inside the template literal)", () => {
-    for (const s of [APP_ORB_SCRIPT, APP_VOICE_AUDIO_SCRIPT, APP_VOICE_SCRIPT, APP_CHAT_SCRIPT]) {
+    for (const s of [APP_ORB_SCRIPT, APP_VOICE_AUDIO_SCRIPT, APP_LIVE_TALK_SCRIPT, APP_VOICE_SCRIPT, APP_CHAT_SCRIPT]) {
       expect(s).not.toContain("\\")
       expect(s).not.toContain("`")
       expect(s).not.toContain("${")
