@@ -26,6 +26,8 @@ enum Focus {
         /// refused step, and the cost of a miss is a public post.
         let publishRisk: Bool
         let app: String
+        /// Where it is on screen, to check it is the field meant (#3880).
+        let frame: CGRect?
     }
 
     /// Roles that accept text.
@@ -105,7 +107,34 @@ enum Focus {
             editable: editableRoles.contains(role)
                 || (string(element, kAXRoleDescriptionAttribute)?.lowercased().contains("text") ?? false),
             publishRisk: risky,
-            app: app.localizedName ?? "unknown")
+            app: app.localizedName ?? "unknown",
+            frame: frame(element))
+    }
+
+    /// The focus, once it is on the field meant (#3880): a click may take a
+    /// moment to move it. The last one seen when it does not get there.
+    static func settled(at: CGPoint?, field: String?) -> Focused? {
+        guard at != nil || field != nil else { return current() }
+        let until = ProcessInfo.processInfo.systemUptime + 0.5
+        while true {
+            let f = current()
+            if let f, f.editable,
+               TypeRule.elsewhere(role: f.role, label: f.label, frame: f.frame, at: at, field: field) == nil { return f }
+            if ProcessInfo.processInfo.systemUptime >= until { return f }
+            Burst.wait(0.04)
+        }
+    }
+
+    private static func frame(_ node: AXUIElement) -> CGRect? {
+        var p: CFTypeRef?, s: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, kAXPositionAttribute as CFString, &p) == .success,
+              AXUIElementCopyAttributeValue(node, kAXSizeAttribute as CFString, &s) == .success,
+              let p, let s, CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID()
+        else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(unsafeBitCast(p, to: AXValue.self), .cgPoint, &origin),
+              AXValueGetValue(unsafeBitCast(s, to: AXValue.self), .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
     private static func string(_ node: AXUIElement, _ attr: String) -> String? {

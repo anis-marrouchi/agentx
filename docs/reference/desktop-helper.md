@@ -51,7 +51,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `icons` | Names the buttons in the window you are using that are only a picture, such as a gear or a star, on the computer. `--refuse "App,App"` names apps it must not look at (macOS) | point, acting |
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
-| `click`, `type`, `key`, `scroll`, `drag`, `hold` | Presses, types, scrolls and holds; `click`, `drag` and `hold` take `--button` (`left`, `right`, `middle`, `back` or `forward`); `drag --mod` and `hold --mod` keep modifiers down; `drag --path "x,y;x,y;…"` presses where the cursor is, moves through each point and lets go at the last; `key --step down` leaves a key down until `key --step up` (macOS) | lessons, acting |
+| `click`, `type`, `key`, `scroll`, `drag`, `hold` | Presses, types, scrolls and holds; `click`, `drag` and `hold` take `--button` (`left`, `right`, `middle`, `back` or `forward`); `drag --mod` and `hold --mod` keep modifiers down; `drag --path "x,y;x,y;…"` presses where the cursor is, moves through each point and lets go at the last; `key --step down` leaves a key down until `key --step up`; `type --field NAME --at "x,y"` types only when the cursor is in the field with that name or at that spot (macOS) | lessons, acting |
 | `press` | A plain click on the control at `--x --y` through Accessibility, without moving the pointer; `--expect` names the control. It refuses when nothing there takes a press (macOS) | acting |
 | `mouse` | `--do` (`down`, `move` or `up`) at `--x --y`, with `--button` (`left`, `right`, `middle`, `back` or `forward`) and `--mod`: one step of a press in parts. A move with the button down is a drag (macOS) | acting |
 | `keys` | Presses a list of keys in one go, and says whether the window changed (macOS) | acting |
@@ -65,6 +65,8 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `trusted` | Says whether the helper may read and act | setup checks |
 
 On a Mac, `point --dx -20 --dy 0` moves the mouse that many points from where it is, and `--hover` also tells the app under it that the mouse arrived, so a tooltip or a hover menu opens. The desktop helper app must be built from a version that has these: update the daemon, then run `agentx desktop install` again.
+
+On a Mac, `type` checks the field before it types, and with `--draft` (you said yes to the draft) it keeps new lines in the body of an email. It presses Shift+Return for each new line, so nothing is sent. With an older helper, the agent's answer says the field was not checked. The desktop helper app must be built from a version that has this: update the daemon, then run `agentx desktop install` again.
 
 On a Mac, `point` and the agent's cursor take the AgentX look and follow the Mac's light or dark appearance. The control gets the same focus ring as the dashboard, and its label is a small card above the control, or below it near the top of the screen. A click shows the ring with a small press.
 

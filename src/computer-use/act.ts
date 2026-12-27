@@ -26,6 +26,11 @@ export async function helperVerb(argv: string[], helper = HELPER): Promise<strin
 /** What the helper said back: its error, else its whole reply. */
 export interface HelperReply { error: string | null; out: Record<string, unknown> }
 
+/** The field a `type` went into, as the helper names it. A helper from
+ *  before #3880 names none and did not check it is the one meant. */
+export const typedField = (r: HelperReply): { field?: string; unchecked?: true } =>
+  r.error ? {} : typeof r.out.field === "string" ? { field: r.out.field } : { unchecked: true }
+
 /** Verbs that keep a key or button down for seconds in a process of their
  *  own: a stop ends that process (#3718). */
 const LONG = new Set(["hold", "keys", "drag"])
@@ -255,6 +260,11 @@ const RUNS = new Set([
   ".webloc", ".inetloc", ".fileloc", ".url", ".desktop", ".saver", ".bundle", ".qlgenerator", ".kext", ".systemextension", ".plugin",
 ])
 
+/** Longest link opened. A compose link with a whole message in it fits;
+ *  past this, web servers refuse the address (#3880). */
+export const MAX_LINK = 8192
+const tooLong = (n: number): OpenTarget => ({ error: `the link is ${n} characters long and at most ${MAX_LINK} open, so nothing was opened; make it shorter` })
+
 export type OpenTarget = { kind: "url"; value: string } | { kind: "path"; value: string } | { error: string }
 
 /** A web address or a file or folder to show. Only http(s) addresses
@@ -263,8 +273,13 @@ export type OpenTarget = { kind: "url"; value: string } | { kind: "path"; value:
 export function openTarget(raw: string, home = homedir()): OpenTarget {
   const t = raw.trim()
   if (!t) return { error: "nothing to open" }
+  if (t.length > MAX_LINK) return tooLong(t.length)
   if (/^https?:\/\//i.test(t)) {
-    try { return { kind: "url", value: new URL(t).toString() } } catch { return { error: `"${t}" is not a web address` } }
+    try {
+      // Encoding makes it longer: what is opened is what counts.
+      const value = new URL(t).toString()
+      return value.length > MAX_LINK ? tooLong(value.length) : { kind: "url", value }
+    } catch { return { error: `"${t}" is not a web address` } }
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[a-z]:\\/i.test(t)) return { error: `only web addresses and files open; "${t.split(":")[0]}:" links do not` }
   if (t.startsWith("/") || t.startsWith("~")) {
@@ -483,13 +498,13 @@ export function coversMost(request: string, c: { label: string; shown?: string }
 
 /** Controls and text in the front window, each with its rect (#2955). */
 export async function readFront(opts: { ocr: boolean; request?: string }): Promise<{
-  app: string; window: string | null; ocr: boolean; dialog: string | null
+  app: string; window: string | null; ocr: boolean; ocrLate?: boolean; dialog: string | null
   items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[]; value?: string }>
 }> {
   const s = await readScreen({ max: 120, request: opts.request, ...(opts.ocr ? { ocr: "always" as const } : {}) })
   const byId = new Map(s.elements.map((e) => [e.id, e]))
   return {
-    app: s.app, window: s.window, ocr: s.usedOCR, dialog: dialogIn(s.elements),
+    app: s.app, window: s.window, ocr: s.usedOCR, ...(s.ocrLate ? { ocrLate: true } : {}), dialog: dialogIn(s.elements),
     items: s.candidates.map((c) => {
       const words = s.ocrWords.get(c.id), found = byId.get(c.id)?.found
       return {

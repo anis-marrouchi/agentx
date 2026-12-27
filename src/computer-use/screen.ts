@@ -1,5 +1,5 @@
 import { homedir } from "node:os"
-import { guardedOcr } from "./ocr-guard"
+import { guardedOcr, OcrLate } from "./ocr-guard"
 import { packageRoot } from "@/desktop/install"
 import { helperMissingMessage, resolveDesktopHelper } from "./helper"
 import { execFile } from "child_process"
@@ -49,6 +49,8 @@ export interface ScreenRead {
   elements: Array<RawElement>
   /** True when OCR was consulted because the tree was too thin. */
   usedOCR: boolean
+  /** OCR was wanted but did not answer in time: text may be missing (#3880). */
+  ocrLate?: boolean
   /** Screen rects for OCR-derived candidates, keyed by candidate id. */
   ocrRects: Map<number, { x: number; y: number; width: number; height: number }>
   /** Each word's own box, for OCR lines of several words (#3475). */
@@ -65,6 +67,12 @@ const THIN_TREE = 6
  *  (#1092). The helper spends this budget only on elements worth choosing
  *  between, and the candidate cap still bounds what reaches the model. */
 export const READ_MAX = 1000
+
+/** How long a read waits for OCR (~0.7 s as a rule), and when a stuck one
+ *  is ended. macOS now and then prepares its text model first, for over a
+ *  minute (#3880): that one is left to finish, or it would start again. */
+const OCR_WAIT_MS = 10_000
+const OCR_END_MS = 300_000
 
 /** `ocr`: false never, "always" even over a rich tree (web pages publish
  *  little of their text), otherwise only when the tree is thin. */
@@ -97,7 +105,7 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
   }
 
   try {
-    const out = await guardedOcr(() => run(HELPER, ["ocr"], { maxBuffer: 8 * 1024 * 1024 }))
+    const out = await guardedOcr(() => run(HELPER, ["ocr"], { maxBuffer: 8 * 1024 * 1024, timeout: OCR_END_MS }), OCR_WAIT_MS)
     // Gate closed (#3846): the tree's answer stands.
     if (!out) return { app: snap.app, window: snap.window ?? null, candidates, elements: snap.elements, usedOCR: false, ocrRects, ocrWords }
     const raw = out.stdout
@@ -131,11 +139,12 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
       candidates: [...candidates, ...textCandidates],
       elements: snap.elements, usedOCR: textCandidates.length > 0, ocrRects, ocrWords,
     }
-  } catch {
+  } catch (e) {
     // OCR is the fallback; if it fails the tree's answer still stands.
     return {
       app: snap.app, window: snap.window ?? null,
       candidates, elements: snap.elements, usedOCR: false, ocrRects, ocrWords,
+      ...(e instanceof OcrLate ? { ocrLate: true } : {}),
     }
   }
 }

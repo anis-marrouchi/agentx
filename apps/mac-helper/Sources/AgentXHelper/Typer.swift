@@ -20,10 +20,17 @@ enum Typer {
     /// CGEventKeyboardSetUnicodeString rather than keycodes: keycodes are
     /// layout-dependent, so the same call produces different characters on
     /// an AZERTY machine, and this host is French.
-    static func type(_ text: String, wpm: Double = TypePace.task) {
+    /// `softBreaks`: a new line is pressed as Shift+Return, a line break
+    /// that sends nowhere (#3880).
+    static func type(_ text: String, wpm: Double = TypePace.task, softBreaks: Bool = false) {
         let source = CGEventSource(stateID: .combinedSessionState)
 
         for ch in text {
+            if softBreaks, ch.isNewline {
+                _ = press("return", modifiers: ["shift"])
+                Burst.wait(TypePace.delay(after: ch, wpm: wpm, jitter: .random(in: TypePace.jitter)))
+                continue
+            }
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
             else { continue }
