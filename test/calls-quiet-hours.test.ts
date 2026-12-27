@@ -25,7 +25,7 @@ let store: CallStore
 
 beforeEach(() => {
   now = NIGHT
-  cfg = callsSchema.parse({ allow: ["writer"] })
+  cfg = callsSchema.parse({ allow: ["writer"], quietHours: { timeZone: "Africa/Tunis" } })
   critical = new Set()
   logs = []
   notices = []
