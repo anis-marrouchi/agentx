@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.2](https://github.com/anis-marrouchi/agentx/compare/v0.492.1...v0.492.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update better-sqlite3 to 13.2.0 (SQLite 3.54.1) ([#3868](https://github.com/anis-marrouchi/agentx/issues/3868)) ([a4d17c4](https://github.com/anis-marrouchi/agentx/commit/a4d17c49189a2b9d01720b7c7ee0d7628f6c15d9))
+
+
+### Performance Improvements
+
+* **board:** keep the dashboard's heap tight ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3865](https://github.com/anis-marrouchi/agentx/issues/3865)) ([c03bb5b](https://github.com/anis-marrouchi/agentx/commit/c03bb5b8bbd393d0dc0c277a05beac653cc3b7f7))
+
 ## [0.492.1](https://github.com/anis-marrouchi/agentx/compare/v0.492.0...v0.492.1) (2026-12-26)
 
 
