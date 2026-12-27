@@ -345,7 +345,7 @@ import { AgentMemory } from "@/agents/agent-memory"
 import { ContactDirectory } from "@/agents/contacts"
 import { mcpAllowListDenial } from "@/agent/mcp-policy"
 import { mcpWriteDenial } from "@/agent/mcp-confirm"
-import { agentxToolServer, configureLightHelper, lightHelperMissing, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
+import { agentxToolServer, configureLightHelper, lightHelperHealth, lightHelperMissing, syncMcpToWorkspace, withAgentXToolServer, type McpServerMap } from "@/agents/agent-mcp"
 import { bootstrapCodegraphIndexes, effectiveMcpConfig } from "@/agents/codegraph-bootstrap"
 import { REMEMBER_SKILL_FILENAME, rememberSkillBody, upgradeRememberSkill } from "@/agents/skills/remember-skill"
 import { HeartbeatManager } from "@/agents/heartbeat"
@@ -10252,6 +10252,9 @@ export class AgentXDaemon {
             handoffs: this.delegations.journalMode(),
             // Which stores a start with a locked database left off (#3800).
             database: databaseHealth(!!this.db, this.storesOff, this.dbError),
+            // "missing": node.lightHelper is on but this install has no helper
+            // file, so runs use the heavier Node one (#3844).
+            lightHelper: lightHelperHealth(),
             usage: this.resolveTodayUsage(),
             // What a restart would cut off, and whether one is waiting for
             // that to reach zero (agentx daemon restart --when-idle, the

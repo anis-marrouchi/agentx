@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { configureLightHelper } from "../src/agents/agent-mcp"
+import { configureLightHelper, lightHelperHealth } from "../src/agents/agent-mcp"
 import { AgentXDaemon } from "../src/daemon"
 import { loadDaemonConfig } from "../src/daemon/config"
 
@@ -68,13 +68,16 @@ describe("node.lightHelper on config reload (#3843)", () => {
   })
 
   it("warns while the helper file is missing, and uses it on the next reload once it is there", async () => {
+    expect(lightHelperHealth()).toBe("off")
     save(true)
     await daemon.reload()
+    expect(lightHelperHealth()).toBe("missing")
     expect(warnings()).toBe(1)
     expect(command("one")).toBe(process.execPath)
     addHelper()
     expect((await daemon.reload()).applied).toEqual([".mcp.json(2)"])
     expect(command("one")).toBe(helper())
+    expect(lightHelperHealth()).toBe("on")
     expect(warnings()).toBe(1)
   })
 })
