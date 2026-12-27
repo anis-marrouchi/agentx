@@ -18,7 +18,7 @@ import type { IncomingMessage } from "../src/channels/types"
 const REPO = "acme/api"
 const SHA = "abc123def4567890"
 const HOLD_MS = 30_000
-const MARKED = "Fix the thing\n\n<!-- agentx:coder-agent -->"
+const MARKED = "Fix the thing\n\n<!-- agentx:builder-agent -->"
 
 type Call = { url: string; method: string; body?: string }
 let calls: Call[]
@@ -36,7 +36,7 @@ beforeEach(() => {
   calls = []
   mrDetails = { description: MARKED, source_branch: "feat/x", title: "Add x", web_url: `https://gitlab.example.test/${REPO}/-/merge_requests/12` }
   mrList = []
-  prDetails = { body: MARKED, head: { ref: "feat/y" }, user: { login: "anis" } }
+  prDetails = { body: MARKED, head: { ref: "feat/y" }, user: { login: "alex" } }
   commitRuns = [{ status: "completed", conclusion: "success" }]
   mrListFails = false
   mrReadFails = false
@@ -84,7 +84,7 @@ function gitlab(opts: { fixAttempts?: number; agentForIssue?: (p: string, n: num
     ciAgentForIssue: opts.agentForIssue,
     knownAgentIds: opts.knownAgentIds,
   } as GitLabChannelConfig, opts.log ?? (() => {}))
-  ;(gl as any).usernameToAgent.set("sam_coder", "author-agent")
+  ;(gl as any).usernameToAgent.set("sam_dev", "author-agent")
   const runs: IncomingMessage[] = []
   gl.onMessage(opts.handler ?? (async (m) => { runs.push(m) }))
   return { gl, runs }
@@ -92,7 +92,7 @@ function gitlab(opts: { fixAttempts?: number; agentForIssue?: (p: string, n: num
 
 const pipeline = (status: string, opts: { mr?: boolean; sha?: string; id?: number } = {}) => ({
   object_kind: "pipeline",
-  user: { name: "Sam", username: "sam_coder" },
+  user: { name: "Sam", username: "sam_dev" },
   project: { path_with_namespace: REPO, web_url: `https://gitlab.example.test/${REPO}` },
   object_attributes: { id: opts.id ?? 77, ref: "feat/x", sha: opts.sha ?? SHA, status, duration: 42 },
   merge_request: opts.mr === false ? null : { iid: 12, title: "Add x", url: `https://gitlab.example.test/${REPO}/-/merge_requests/12` },
@@ -112,7 +112,7 @@ describe("GitLab: failed MR pipeline", () => {
     await settle(gl)
     expect(runs).toHaveLength(1)
     const m = runs[0]
-    expect(m.resolvedAgent).toBe("coder-agent")
+    expect(m.resolvedAgent).toBe("builder-agent")
     expect(m.sender.id).toBe(`${REPO}:merge_request:12`)
     expect(m.text).toContain("MR !12")
     expect(m.text).toContain("Add x")
@@ -220,7 +220,7 @@ describe("GitLab: failed MR pipeline", () => {
 
   it("a marker naming an unregistered agent is ignored: the branch owner, else nobody", async () => {
     mrDetails = { ...mrDetails, description: "<!-- agentx:intruder -->", source_branch: "agentx/issue-12" }
-    const { gl, runs } = gitlab({ knownAgentIds: ["coder-agent", "x-agent"], agentForIssue: (_p, n) => (n === 12 ? "x-agent" : undefined) })
+    const { gl, runs } = gitlab({ knownAgentIds: ["builder-agent", "x-agent"], agentForIssue: (_p, n) => (n === 12 ? "x-agent" : undefined) })
     await pipe(gl, pipeline("failed"))
     await settle(gl)
     expect(runs.map((r) => r.resolvedAgent)).toEqual(["x-agent"])
@@ -235,7 +235,7 @@ describe("GitLab: failed MR pipeline", () => {
   })
 
   it("an MR with neither wakes nobody (not the route, not the author) and posts one note", async () => {
-    mrDetails = { description: "by a person", source_branch: "feat/x", author: { username: "sam_coder" } }
+    mrDetails = { description: "by a person", source_branch: "feat/x", author: { username: "sam_dev" } }
     const { gl, runs } = gitlab()
     const route = vi.spyOn(gl as any, "resolveAgent")
     for (let i = 1; i <= 3; i++) {
@@ -257,7 +257,7 @@ describe("GitLab: failed MR pipeline", () => {
     expect(calls.some((c) => c.url.includes("/merge_requests?state=opened&source_branch=feat%2Fx"))).toBe(true)
     expect(runs).toHaveLength(1)
     expect(runs[0].sender.id).toBe(`${REPO}:merge_request:12`)
-    expect(runs[0].resolvedAgent).toBe("coder-agent")
+    expect(runs[0].resolvedAgent).toBe("builder-agent")
   })
 
   it("a branch pipeline with no MR routes as before", async () => {
@@ -366,7 +366,7 @@ describe("GitLab: failed MR pipeline", () => {
 function github(opts: { fixAttempts?: number; agentForIssue?: (r: string, n: number) => string | undefined; handler?: (m: IncomingMessage) => Promise<void>; webhookSecret?: string; knownAgentIds?: string[]; ciKnownAgent?: (id: string) => boolean } = {}) {
   const gh = new GitHubAdapter({
     routes: [{ repo: REPO, agent: "route-agent" }],
-    agentMappings: [{ agentId: "author-agent", githubUsernames: ["anis"] }],
+    agentMappings: [{ agentId: "author-agent", githubUsernames: ["alex"] }],
     ci: opts.fixAttempts === undefined ? undefined : { fixAttempts: opts.fixAttempts },
     ciStateFile: join(dir, "ci-fix-github.json"),
     ciAgentForIssue: opts.agentForIssue,
@@ -402,7 +402,7 @@ describe("GitHub: failed workflow run", () => {
     await hook(gh, "workflow_run", workflowRun("failure"))
     await settle(gh)
     expect(runs).toHaveLength(1)
-    expect(runs[0].resolvedAgent).toBe("coder-agent")
+    expect(runs[0].resolvedAgent).toBe("builder-agent")
     expect(runs[0].sender.id).toBe(`${REPO}:pull:7`)
     expect(runs[0].text).toContain(`workflow "CI"`)
     expect(runs[0].text).toContain(`https://github.com/${REPO}/actions/runs/900`)
@@ -505,7 +505,7 @@ describe("GitHub: failed workflow run", () => {
 
   it("a marker naming an unregistered agent wakes nobody", async () => {
     prDetails = { ...prDetails, body: "<!-- agentx:intruder -->" }
-    const { gh, runs } = github({ knownAgentIds: ["coder-agent"] })
+    const { gh, runs } = github({ knownAgentIds: ["builder-agent"] })
     await hook(gh, "workflow_run", workflowRun("failure"))
     await settle(gh)
     expect(runs).toHaveLength(0)
@@ -513,7 +513,7 @@ describe("GitHub: failed workflow run", () => {
   })
 
   it("without a marker, an agentx/issue-12 branch wakes the agent of the request on issue 12", async () => {
-    prDetails = { body: "no marker", head: { ref: "agentx/issue-12" }, user: { login: "anis" } }
+    prDetails = { body: "no marker", head: { ref: "agentx/issue-12" }, user: { login: "alex" } }
     const { gh, runs } = github({ agentForIssue: (r, n) => (r === REPO && n === 12 ? "x-agent" : undefined) })
     await hook(gh, "workflow_run", workflowRun("failure"))
     await settle(gh)
@@ -521,7 +521,7 @@ describe("GitHub: failed workflow run", () => {
   })
 
   it("an owner or contributor PR with neither wakes nobody, posts one note, never asks the route", async () => {
-    prDetails = { body: "a person's PR", head: { ref: "feat/y" }, user: { login: "anis" } }
+    prDetails = { body: "a person's PR", head: { ref: "feat/y" }, user: { login: "alex" } }
     const { gh, runs } = github()
     const route = vi.spyOn(gh as any, "resolveAgent")
     for (let i = 1; i <= 3; i++) {
@@ -602,17 +602,17 @@ describe("GitHub: failed workflow run", () => {
 describe("ciOwner", () => {
   it("marker, then branch request, never anything else", () => {
     const forIssue = (n: number) => (n === 5 ? "req-agent" : undefined)
-    expect(ciOwner({ body: MARKED, branch: "agentx/issue-5", agentForIssue: forIssue })).toEqual({ agentId: "coder-agent", via: "marker" })
+    expect(ciOwner({ body: MARKED, branch: "agentx/issue-5", agentForIssue: forIssue })).toEqual({ agentId: "builder-agent", via: "marker" })
     expect(ciOwner({ body: "> <!-- agentx:quoted -->", branch: "agentx/issue-5", agentForIssue: forIssue })).toEqual({ agentId: "req-agent", via: "branch" })
     expect(ciOwner({ body: "<!-- agentx:unknown -->", branch: "agentx/issue-6", agentForIssue: forIssue })).toBeUndefined()
     expect(ciOwner({ body: "", branch: "agentx/issue-5-extra", agentForIssue: forIssue })).toBeUndefined()
     expect(ciOwner({ body: MARKED, branch: "agentx/issue-5", agentForIssue: forIssue, knownAgentIds: ["req-agent"] })).toEqual({ agentId: "req-agent", via: "branch" })
-    expect(ciOwner({ body: MARKED, knownAgentIds: ["coder-agent"] })).toEqual({ agentId: "coder-agent", via: "marker" })
+    expect(ciOwner({ body: MARKED, knownAgentIds: ["builder-agent"] })).toEqual({ agentId: "builder-agent", via: "marker" })
   })
 
   it("a marker naming an agent a mesh peer hosts owns the PR (#2227)", () => {
-    const onPeer = (id: string) => id === "coder-agent"
-    expect(ciOwner({ body: MARKED, knownAgentIds: ["atlas"], isKnownAgent: onPeer })).toEqual({ agentId: "coder-agent", via: "marker" })
+    const onPeer = (id: string) => id === "builder-agent"
+    expect(ciOwner({ body: MARKED, knownAgentIds: ["atlas"], isKnownAgent: onPeer })).toEqual({ agentId: "builder-agent", via: "marker" })
     expect(ciOwner({ body: "<!-- agentx:intruder -->", knownAgentIds: ["atlas"], isKnownAgent: onPeer })).toBeUndefined()
   })
 })
@@ -638,10 +638,10 @@ describe("RequestStore.newestOpenOnIssue", () => {
     try {
       const store = new RequestStore(openDb({ quiet: true })!)
       const now = Date.now()
-      store.addCandidate({ id: "r1", runId: "t1", channel: "telegram", chatId: "c", sender: "anis", agentId: "coder", text: "fix it", now })
+      store.addCandidate({ id: "r1", runId: "t1", channel: "telegram", chatId: "c", sender: "alex", agentId: "builder", text: "fix it", now })
       store.progress("r1", now)
       store.setHome("r1", { kind: "issue", link: `https://github.com/${REPO}/issues/12` }, now)
-      expect(store.newestOpenOnIssue(issueHomeLinks("github", "ACME/api", 12))?.agentId).toBe("coder")
+      expect(store.newestOpenOnIssue(issueHomeLinks("github", "ACME/api", 12))?.agentId).toBe("builder")
       expect(store.newestOpenOnIssue(issueHomeLinks("github", REPO, 13))).toBeNull()
       store.close("r1", "done", "shipped", now)
       expect(store.newestOpenOnIssue(issueHomeLinks("github", REPO, 12))).toBeNull()
@@ -660,9 +660,9 @@ describe("GitHub: what an agent waiting for the checks is told", () => {
     await hook(gh, "workflow_run", workflowRun("failure"))
     expect(gh.redWake(REPO, 7, SHA)).toBe("pending")
     await settle(gh)
-    expect(gh.redWake(REPO.toUpperCase(), 7, SHA)).toEqual({ agentId: "coder-agent" })
+    expect(gh.redWake(REPO.toUpperCase(), 7, SHA)).toEqual({ agentId: "builder-agent" })
     expect(gh.redWake(REPO, 7, "other")).toBeNull()
-    expect(github().gh.redWake(REPO, 7, SHA)).toEqual({ agentId: "coder-agent" })
+    expect(github().gh.redWake(REPO, 7, SHA)).toEqual({ agentId: "builder-agent" })
   })
 
   it("reports every finished run once per delivery, green or red, after the red-CI wake heard it", async () => {
@@ -685,8 +685,8 @@ describe("GitLab: what an agent waiting for the checks is told", () => {
     await pipe(gl, pipeline("failed"))
     expect(gl.redWake(REPO, 12, SHA)).toBe("pending")
     await settle(gl)
-    expect(gl.redWake(REPO.toUpperCase(), 12, SHA)).toEqual({ agentId: "coder-agent" })
-    expect(gitlab().gl.redWake(REPO, 12, SHA)).toEqual({ agentId: "coder-agent" })
+    expect(gl.redWake(REPO.toUpperCase(), 12, SHA)).toEqual({ agentId: "builder-agent" })
+    expect(gitlab().gl.redWake(REPO, 12, SHA)).toEqual({ agentId: "builder-agent" })
   })
 
   it("reports every pipeline that ended, after the red-CI wake heard it", async () => {

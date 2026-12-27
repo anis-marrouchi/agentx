@@ -639,9 +639,9 @@ See [Follow one goal](../dashboard/hub.md#follow-one-goal). Agents can read the 
 A goal is also a record of its own, so it can end, and so crons can point at it. The first `accept` that names a goal makes its record, with that agent as its owner. An agent can also make one before any request names it, and say what done means:
 
 ```
-{action:"goal", goalAction:"create", goal:{id:"zero-issues", title:"AgentX has no open issues"},
- doneWhen:"0 open issues on anis-marrouchi/agentx",
- check:{kind:"count", provider:"github", project:"anis-marrouchi/agentx", what:"issues", max:0}}
+{action:"goal", goalAction:"create", goal:{id:"zero-issues", title:"The app has no open issues"},
+ doneWhen:"0 open issues on example-org/app",
+ check:{kind:"count", provider:"github", project:"example-org/app", what:"issues", max:0}}
 ```
 
 A record has a state: **active**, **done** or **dropped**.

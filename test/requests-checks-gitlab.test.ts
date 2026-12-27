@@ -185,7 +185,7 @@ describe("the wake", () => {
     db = new Database(":memory:")
     store = new RequestStore(db)
     woken = []
-    id = openPromise(store, { agentId: "coder", owedTo: "owner", text: "Fix the export", channel: "telegram", chatId: "c1", dueAt: null, now: NOW } as any).id
+    id = openPromise(store, { agentId: "builder", owedTo: "owner", text: "Fix the export", channel: "telegram", chatId: "c1", dueAt: null, now: NOW } as any).id
     store.setLoop(id, { closeWhen: spec() }, NOW)
   })
   afterEach(() => { db.close() })
@@ -217,7 +217,7 @@ describe("the wake", () => {
     pipe(1, "failed", [job("test", "failed")], { sha: MERGED, ref: MERGE_REF })
     gitlab.parents[MERGED] = [NEW, OLD]
     const asked: unknown[] = []
-    const redWake = (...a: unknown[]) => { asked.push(a); return a[3] === MERGED ? { agentId: "coder" } : null }
+    const redWake = (...a: unknown[]) => { asked.push(a); return a[3] === MERGED ? { agentId: "builder" } : null }
     await arrive(MERGED, { redWake: redWake as any })
     expect(asked).toEqual([["gitlab", PROJECT, 12, OLD], ["gitlab", PROJECT, 12, MERGED]])
     expect(woken).toHaveLength(0)

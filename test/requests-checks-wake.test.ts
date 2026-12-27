@@ -81,7 +81,7 @@ afterEach(() => {
 
 const spec = (commit = OLD) => parseCloseWhen({ kind: "checks", provider: "github", ref: REF, commit }) as CloseWhen
 const waiting = (commit = OLD) => {
-  const p = openPromise(store, { agentId: "coder", owedTo: "owner", text: "Fix the export", channel: "telegram", chatId: "c1", dueAt: null, now: clock } as any)
+  const p = openPromise(store, { agentId: "builder", owedTo: "owner", text: "Fix the export", channel: "telegram", chatId: "c1", dueAt: null, now: clock } as any)
   store.setLoop(p.id, { closeWhen: spec(commit) }, clock)
   return p.id
 }
@@ -107,7 +107,7 @@ describe("the wake when a commit's checks finish", () => {
     await look({}, OLD)
     await tick()
     expect(started).toHaveLength(1)
-    expect(started[0]).toMatchObject({ id, assignee: "coder" })
+    expect(started[0]).toMatchObject({ id, assignee: "builder" })
     expect(started[0].text).toContain("Checks finished green")
     expect(started[0].text).toContain("all 2 passed")
     expect(store.get(id)).toMatchObject({ state: "in_progress", closeWhen: null })
@@ -202,7 +202,7 @@ describe("the wake when a commit's checks finish", () => {
     const told: string[] = []
     await look({ wakeJob: () => false, tellAgent: async (agent, text, _r, kind) => { told.push(`${agent} ${kind} ${text}`) } }, OLD)
     expect(told).toHaveLength(1)
-    expect(told[0]).toContain(`coder checks-done [agentx:checks-done id=${id}]`)
+    expect(told[0]).toContain(`builder checks-done [agentx:checks-done id=${id}]`)
     expect(store.get(id)!.closeWhen).toBeNull()
   })
 
@@ -224,7 +224,7 @@ describe("beside the red-CI wake", () => {
     let red: "pending" | { agentId: string } = "pending"
     await look({ redWake: () => red }, OLD)
     expect(store.get(id)!.closeWhen).toEqual(spec())
-    red = { agentId: "coder" }
+    red = { agentId: "builder" }
     clock += MIN
     await look({ redWake: () => red })
     await tick()

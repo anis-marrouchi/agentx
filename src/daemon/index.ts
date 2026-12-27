@@ -4706,7 +4706,7 @@ export class AgentXDaemon {
       // Fire and forget: the check never waits on a model. The run is
       // linked to the request by its chat id, so a failure brings it back.
       tellAgent: async (agentId, text, r, kind) => this.tellRequestAgent(requests, agentId, text, r, kind),
-      redWake: (provider, project, number, commit) => 
+      redWake: (provider, project, number, commit) =>
         (provider === "gitlab" ? this.router.getChannel("gitlab") as GitLabAdapter | undefined : this.github)?.redWake(project, number, commit) ?? null,
     }
   }
