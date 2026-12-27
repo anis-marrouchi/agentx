@@ -67,7 +67,7 @@ jobs:
   unit:
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    name: unit (${{ matrix.shard }}/4)
+    name: unit (${{ matrix.shard }}/4, node ${{ matrix.node }})
     # Own runner (#3520): used when repo variable CI_SELF_HOSTED is 'true' and
     # the code is ours (not a fork PR). Set the variable to 'false' to fall
     # back to GitHub-hosted at once.
@@ -77,6 +77,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+        # The Mac engine runs Node 26.15.1 since 2026-12-27; 22 stays the floor (engines >=22.19.0 <27).
+        node: [22, 26]
     # A real IMAP/SMTP server for test/email-roundtrip.test.ts (#1287).
     # Pulled through Google's Docker Hub mirror: Docker Hub answered CI's
     # anonymous pulls with "429 Too Many Requests".
@@ -100,7 +102,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Rewrite git+ssh deps to https
