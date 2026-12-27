@@ -437,6 +437,7 @@ import { WakeLog } from "@/events/wake-log"
 import { JobListeners } from "@/events/job-listeners"
 import { cronProposals, gitHubReposOf } from "@/events/cron-proposals"
 import { JobResume } from "@/events/job-resume"
+import { BackgroundCommands } from "@/background/commands"
 import { clampLimit, eventsForAgent } from "@/events/subscriptions"
 import { recentFeed, streamEnvelopes } from "@/events/feed-http"
 import { MeshFeedFollower } from "@/events/peer-feed"
@@ -1262,6 +1263,7 @@ export class AgentXDaemon {
           this.attachPlanContinue(this.requests)
           this.attachStepTurnCheck(this.requests)
           this.attachListeners(db, this.requests)
+          this.attachBackground(db, this.requests)
         } catch (e: any) {
           this.storesOff.push("requests")
           this.log(`  Requests: not available (${e?.message ?? e})`)
@@ -2211,6 +2213,7 @@ export class AgentXDaemon {
       this.heartbeat.stopAll()
       this.stopEventWaker?.()
       this.stopListeners?.()
+      this.stopBackground?.()
     } catch {}
 
     try {
@@ -3548,6 +3551,43 @@ export class AgentXDaemon {
   private requests: AttachedRequests | null = null
   /** The home lease rows (#2150 PR D); null without the database. */
   private coordLeases: CoordLeaseStore | null = null
+  /** Background commands that wake their agent (#3881, background/commands.ts). */
+  private background: BackgroundCommands | null = null
+  private stopBackground?: () => void
+
+  private attachBackground(db: import("better-sqlite3").Database, requests: AttachedRequests): void {
+    this.background = new BackgroundCommands({
+      db,
+      root: resolve(process.cwd(), ".agentx/background"),
+      hasAgent: (id) => !!this.registry.getAgent(id),
+      busy: (c) => this.registry.isChatBusy(c.agentId, c.channel, c.chatId)
+        || !!this.registry.findRunningTurn(c.agentId, { channel: c.channel, chatId: c.chatId })
+        || (!!c.jobId && this.jobWake?.refusal(c.jobId) === "busy"),
+      jobAtCap: (id) => this.jobWake?.refusal(id) === "cap",
+      wakeJob: (id, note) => this.jobWake?.wakeFor(id, note) ?? false,
+      // The run begins when task:started fires under this root.
+      turn: async (c, text, began) => {
+        const rootId = newEventId()
+        const onStart = () => { if (currentRoot()?.rootId === rootId) began() }
+        getAgentEventBus().on("task:started", onStart)
+        try {
+          const res = await withRoot({ rootId }, () => this.registry.execute({
+            agentId: c.agentId, message: text,
+            context: markWakeKind({ channel: c.channel, chatId: c.chatId, sender: "system:background" }, "command-ended"),
+          }))
+          return !res.error || isQueued(res.error)
+        } finally { getAgentEventBus().off("task:started", onStart) }
+      },
+      notice: (agentId, text) => {
+        if (this.registry.notices.count(agentId) >= MAX_NOTICES) return false
+        this.registry.notices.add(agentId, "a background command", text)
+        return true
+      },
+      log: this.log,
+    })
+    this.stopBackground = this.background.attach()
+  }
+
   /** Standing listeners (#3194 B3, events/listeners.ts). */
   private listenerStore: ListenerStore | null = null
   private stopListeners?: () => void
@@ -8728,6 +8768,24 @@ export class AgentXDaemon {
         if (!result.ok) { this.json(res, 400, { error: result.error }); return }
         this.log(`[events] emitted ${result.event.type}${result.event.agentId ? ` by ${result.event.agentId}` : ""}: ${result.event.summary}`)
         this.json(res, 200, { ok: true, event: result.event })
+        return
+      }
+
+      // A long command an agent leaves running (`agentx background`, #3881).
+      // Only from a running turn on this machine: that is who is woken.
+      if (req.method === "POST" && path === "/background") {
+        const body = await readBody(req)
+        const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
+        const channel = String(turn?.context.channel ?? ""), chatId = String(turn?.context.chatId ?? "")
+        if (!turn || !channel || !chatId) { this.json(res, 400, { error: "run this from an agent's own run on this machine: the daemon wakes that agent" }); return }
+        if (!this.background) { this.json(res, 503, { error: "the request store is off on this node" }); return }
+        const out = this.background.register({
+          agentId: turn.agentId, channel, chatId,
+          jobId: turn.requestId ?? (turn.taskId ? this.requests?.jobs.byRun(turn.taskId)?.id : undefined) ?? null,
+          label: typeof body.label === "string" ? body.label : "",
+        })
+        if (!out.ok) { this.json(res, 429, { error: out.error }); return }
+        this.json(res, 200, { ok: true, id: out.command.id, dir: out.command.dir })
         return
       }
 

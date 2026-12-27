@@ -103,6 +103,8 @@ export type WakeKind =
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
   /** The checks of a pull request it waits for finished (#3873). */
   | "checks-done"
+  /** A background command it started ended (#3881). */
+  | "command-ended"
   /** A full run a lean wake handed over to (#2891 cut 2, cut 2b): job-full,
    *  plan-nudge-full, pr-due-full, overdue-full, no-due-full. */
   | FullRunKind
@@ -557,6 +559,17 @@ export class JobWake {
       this.deps.log(`[jobs] wake for ${jobId} failed: ${e?.message ?? e}`)
       return false
     }
+  }
+
+  /** Why wakeFor would refuse an open job for now: a run is on it or it is
+   *  held, or it is at its cap of wakes or cost. Null for any other reason. */
+  refusal(jobId: string): "busy" | "cap" | null {
+    const settings = this.deps.settings()
+    const job = this.deps.jobs.get(jobId)
+    if (!settings.enabled || !job) return null
+    if (this.startedAt.has(job.id) || this.factsOf(job).liveRun || this.deps.held?.(job)) return "busy"
+    if (job.state === "done" || job.state === "dropped") return null
+    return job.wakeCount >= settings.maxWakes || this.deps.jobs.costUsd(job.id) >= settings.maxCostUsd ? "cap" : null
   }
 
   /** A run was stopped at its agent's time limit (agents/resume/time-

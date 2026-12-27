@@ -188,6 +188,7 @@ export class LandscapeBuilder {
     lines.push("- Poll CI/CD pipelines and report when status changes")
     lines.push("- Watch directories for file changes")
     lines.push("Use the Monitor tool for this — it runs a script in the background and streams output to you.")
+    lines.push("- A long command that may outlive this run (build, render, a job over ssh): `agentx background -- <command>`. It returns at once and you are woken once when the command ends or dies, with its exit code.")
 
     // Agent Teams capability
     lines.push("")

@@ -185,6 +185,8 @@ export function isControlPost(path: string): boolean {
     path === "/mesh/announce" ||
     // A named event that can wake agents here (#1284).
     path === "/events" ||
+    // A background command that wakes the agent that started it (#3881).
+    path === "/background" ||
     // An agent's standing listener, which can wake it (#3194 B3).
     /^\/agents\/[^/]+\/listeners$/.test(path) ||
     // AgentX Voice's settings window: rewrites agentx.json, and speaks.

@@ -407,6 +407,16 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 | `-c, --config <path>` | — | Daemon config file. |
 | `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
 
+## background
+
+`agentx background [options] -- <command...>`: Start a long command from an agent's run and return at once. The agent is woken once when the command ends, with its exit code, also when it died or AgentX restarted. See [Leave a long command running](/jobs/background-commands). Not on Windows.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--label <text>` | the command | Short name for the command, shown in the wake. |
+| `-c, --config <path>` | — | Daemon config file. |
+| `--node <url>` | — | Daemon URL on this machine (defaults to dashboard.daemonUrl). |
+
 ## node
 
 `agentx node`: Show what this node knows about itself: the machine, its programs, the Claude account's limits and the work running now, each with the time it was checked. See [Ask the node about its machine and account](/jobs/node-facts).
