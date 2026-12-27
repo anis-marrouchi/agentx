@@ -22,6 +22,24 @@ export function whisperCppFiles(env: NodeJS.ProcessEnv = process.env): { server:
   return server ? { server, model } : null
 }
 
+/** The speech detector's model file (Silero, 0.9 MB), or null when it is
+ *  missing or AGENTX_WHISPER_CPP_VAD=0. */
+export function whisperCppVad(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.AGENTX_WHISPER_CPP_VAD === "0") return null
+  const file = env.AGENTX_WHISPER_CPP_VAD || join(homedir(), ".cache", "whisper.cpp", "ggml-silero-v5.1.2.bin")
+  try { accessSync(file, constants.R_OK); return file } catch { return null }
+}
+
+/** What whisper-server is started with. Given silence or room noise, Whisper
+ *  makes up words ("you", subtitle credits); with the speech detector it
+ *  writes only the parts with speech, and nothing for the rest (#3855). With
+ *  its own margins (30 ms, 0.5) it cut the first word off a French sentence;
+ *  400 ms and 0.35 kept it, and silence and noise still came back empty. */
+export const serverArgs = (model: string, port: number, vad: string | null): string[] => [
+  "-m", model, "--host", "127.0.0.1", "--port", String(port), "-l", "auto", "-t", "4", "--convert", "-nt",
+  ...(vad ? ["--vad", "-vm", vad, "-vp", "400", "-vt", "0.35", "-sns"] : []),
+]
+
 /** Minutes of quiet after which it ends (AGENTX_WHISPER_CPP_IDLE_MIN); 0 keeps it. */
 export function cppIdleMs(env: NodeJS.ProcessEnv = process.env): number {
   const v = env.AGENTX_WHISPER_CPP_IDLE_MIN
@@ -70,7 +88,7 @@ export class WhisperCppWorker {
   private async launch(): Promise<number> {
     const port = await freePort()
     const env = { ...process.env, PATH: `${dirname(this.ffmpeg)}${delimiter}${process.env.PATH ?? ""}` }
-    const child = spawn(this.files.server, ["-m", this.files.model, "--host", "127.0.0.1", "--port", String(port), "-l", "auto", "-t", "4", "--convert", "-nt"], { env, stdio: ["ignore", "ignore", "pipe"] })
+    const child = spawn(this.files.server, serverArgs(this.files.model, port, whisperCppVad()), { env, stdio: ["ignore", "ignore", "pipe"] })
     this.child = child
     let err = ""
     child.stderr!.on("data", (d) => { err = (err + d).slice(-2048) })

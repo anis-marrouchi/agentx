@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { oneLine, cppIdleMs, WhisperCppWorker } from "../src/voice/whisper-cpp-worker"
+import { oneLine, cppIdleMs, serverArgs, whisperCppVad, WhisperCppWorker } from "../src/voice/whisper-cpp-worker"
 import { localTranscriber } from "../src/voice/providers/system"
 
 describe("whisper.cpp worker", () => {
@@ -13,6 +13,14 @@ describe("whisper.cpp worker", () => {
   it("ends after 2 idle minutes unless set; 0 keeps it", () => {
     expect(cppIdleMs({})).toBe(120_000)
     expect(cppIdleMs({ AGENTX_WHISPER_CPP_IDLE_MIN: "0" })).toBe(0)
+  })
+  it("listens for speech only when the detector's file is here", () => {
+    const vad = join(mkdtempSync(join(tmpdir(), "vad-")), "v.bin"); writeFileSync(vad, "x")
+    expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: vad })).toBe(vad)
+    expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: "/nonexistent" })).toBeNull()
+    expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: "0" })).toBeNull()
+    expect(serverArgs("/m", 1, vad).slice(-8)).toEqual(["--vad", "-vm", vad, "-vp", "400", "-vt", "0.35", "-sns"])
+    expect(serverArgs("/m", 1, null)).not.toContain("--vad")
   })
   it("fails once when the program cannot start, and is not retried", async () => {
     const w = new WhisperCppWorker({ server: "/nonexistent/whisper-server", model: "/x" }, "/bin/ffmpeg", 1000, 5000)
