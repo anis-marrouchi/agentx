@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.4](https://github.com/anis-marrouchi/agentx/compare/v0.492.3...v0.492.4) (2026-12-27)
+
+
+### Performance Improvements
+
+* **requests:** wake the agent when a pull request's checks finish ([#3875](https://github.com/anis-marrouchi/agentx/issues/3875)) ([bd600d4](https://github.com/anis-marrouchi/agentx/commit/bd600d47d86030cf6822984ca0ca5010941ced45)), closes [#3873](https://github.com/anis-marrouchi/agentx/issues/3873)
+* **voice:** silence filter before every speech engine; remove the Python Whisper ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3876](https://github.com/anis-marrouchi/agentx/issues/3876)) ([d3e2fde](https://github.com/anis-marrouchi/agentx/commit/d3e2fde8f60083de420b45da829df152537571f6))
+
 ## [0.492.3](https://github.com/anis-marrouchi/agentx/compare/v0.492.2...v0.492.3) (2026-12-27)
 
 
