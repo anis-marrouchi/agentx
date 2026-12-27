@@ -181,7 +181,7 @@ export function answerBadge(item: Pick<WaitingItem, "expires">, now = Date.now()
 
 // --- Going through them, one at a time (#2499 part 2) ---
 
-/** A deploy waits on the owner: first in the wizard (Anis 11-28, "client
+/** A deploy waits on the owner: first in the wizard (the owner 11-28, "client
  *  deploys first"). The Desk card has no client or deploy field, so it is
  *  the word in what is asked. */
 export function waitingDeploy(item: Pick<WaitingItem, "title" | "ask">): boolean {
@@ -212,10 +212,10 @@ export type WizardStep =
 /** The steps: one per decision, copies folded in, a topic's decisions
  *  one after another, the most urgent topic first (#3275). Two or more
  *  requests are one step, last: restart all, close all, or one by one. */
-export function wizardSteps(items: WaitingItem[]): WizardStep[] {
+export function wizardSteps(items: WaitingItem[], own: OwnWords = NO_WORDS): WizardStep[] {
   const requests = items.filter(notFinished)
   const rest = (requests.length > 1 ? items.filter((i) => !notFinished(i)) : items).slice().sort(byUrgent)
-  const steps: WizardStep[] = waitingTopics(collapseSame(rest)).flatMap((t) => t.entries.map((e): WizardStep => ({
+  const steps: WizardStep[] = waitingTopics(collapseSame(rest), own).flatMap((t) => t.entries.map((e): WizardStep => ({
     kind: "one", item: e.item,
     ...(e.copies.length ? { copies: e.copies } : {}),
     ...(t.entries.length > 1 ? { topic: t.label } : {}),
@@ -287,7 +287,7 @@ export function sentSummary(sent: SentAnswer[]): { byAgent: { agent: string; ans
 
 // --- One topic, one answer: grouped, duplicates once (#3275) ---
 //
-// Anis 12-10: "I probably think many of them are the same requests." Items
+// The owner 12-10: "I probably think many of them are the same requests." Items
 // asked twice show once, with a count, and one answer goes to every copy.
 // Items on one topic (the same home issue or project, or a name two titles
 // share, such as "Mirage") sit under one header; each decision in it keeps
@@ -327,11 +327,13 @@ export function collapseSame(items: WaitingItem[]): WaitingEntry[] {
 /** Every key an entry answers. */
 export const entryKeys = (e: WaitingEntry) => [e.item.key, ...e.copies.map((c) => c.key)]
 
-/** Words that name no topic: how titles start, roles, channels, kinds,
- *  and common words a title may capitalise. */
+/** Words that name no topic in any team: how titles start, channels,
+ *  kinds, and common words a title may capitalise. A team's own names
+ *  (people, agents, roles, company) come from its config as `own`
+ *  (src/daemon/own-words.ts). */
 const NOT_A_TOPIC = new Set(("new close delete stop run runs daily weekly monthly once one time job jobs check the this that these three two " +
-  "may let your you yes no agent agents request requests hub mac desk waiting sales devops coder secretary marketing pm cx coo " +
-  "whatsapp email github gitlab telegram anis noqta ci pr mr prs mrs promise schedule decision draft offer offers review fix test " +
+  "may let your you yes no agent agents request requests hub mac desk waiting " +
+  "whatsapp email github gitlab telegram ci pr mr prs mrs promise schedule decision draft offer offers review fix test " +
   "live ready done proof docs owner report plan files voice chat screen app studio budget price demo data list page panel card " +
   "item items issue issues note notes notice notices part step server box account accounts " +
   // Titles often start with what to do: a verb is not a topic.
@@ -339,16 +341,21 @@ const NOT_A_TOPIC = new Set(("new close delete stop run runs daily weekly monthl
   "spend raise ask make update create open drop restart resume pause enable disable post write call book pay buy sign share mark " +
   "what why when who how is are was will should can").split(" "))
 
+/** A team's own names, lower case: no topic either. */
+export type OwnWords = ReadonlySet<string>
+const NO_WORDS: OwnWords = new Set()
+const noTopic = (w: string, own: OwnWords) => NOT_A_TOPIC.has(w.toLowerCase()) || own.has(w.toLowerCase())
+
 /** A home as a topic: the issue ("group/project#12" or its web link), and
  *  the project's name unless it is the group's own catch-all repo. */
-export function homeTopic(home?: string): { issue?: string; project?: string } {
+export function homeTopic(home?: string, own: OwnWords = NO_WORDS): { issue?: string; project?: string } {
   if (!home) return {}
   const h = home.trim()
   const web = /^https?:\/\/[^/]+\/(.+?)\/(?:-\/)?(?:issues|merge_requests|pull)\/(\d+)/.exec(h)
   const ref = web ? `${web[1]}#${web[2]}` : /^[\w.-]+(?:\/[\w.-]+)+[#!]\d+$/.test(h) ? h.replace("!", "#") : ""
   const path = (ref ? ref.split("#")[0] : /^[\w.-]+(?:\/[\w.-]+)*$/.test(h) ? h : "").split("/")
   const name = path[path.length - 1] ?? ""
-  const project = name && !(path.length > 1 && path[path.length - 2] === name) && !NOT_A_TOPIC.has(name.toLowerCase()) ? name : undefined
+  const project = name && !(path.length > 1 && path[path.length - 2] === name) && !noTopic(name, own) ? name : undefined
   return { ...(ref ? { issue: ref.toLowerCase() } : {}), ...(project ? { project } : {}) }
 }
 
@@ -356,7 +363,7 @@ export function homeTopic(home?: string): { issue?: string; project?: string } {
  *  ("ZATCA"), a capitalised word past the first ("... one Mirage
  *  capture"), or the one word before a colon ("Hackathonat: ..."). A
  *  title's first word alone is how it starts, not a name. */
-export function topicWords(title: string): string[] {
+export function topicWords(title: string, own: OwnWords = NO_WORDS): string[] {
   const t = title.replace(/^(?:#\d+\s+)+/, "")
   const out: string[] = []
   const lead = /^([\p{L}\p{N}-]{3,}):\s/u.exec(t)?.[1]
@@ -365,7 +372,7 @@ export function topicWords(title: string): string[] {
     const w = m[0]
     if (m.index! > 0 || /^[\p{Lu}\p{N}]+$/u.test(w)) out.push(w)
   }
-  return [...new Set(out.filter((w) => !NOT_A_TOPIC.has(w.toLowerCase())))]
+  return [...new Set(out.filter((w) => !noTopic(w, own)))]
 }
 
 /** One topic: its name and its entries, most urgent first. */
@@ -379,16 +386,16 @@ const justSoYouKnow = (i: WaitingItem) => /^nothing\b/i.test(i.need ?? "")
  *  with another entry, else the name it shares with the most others, else
  *  none. What needs nothing from the owner is one topic of its own.
  *  Topics with two or more entries first, most urgent first. */
-export function waitingTopics(entries: WaitingEntry[]): WaitingTopic[] {
-  const issues = entries.map((e) => homeTopic(e.item.home).issue)
+export function waitingTopics(entries: WaitingEntry[], own: OwnWords = NO_WORDS): WaitingTopic[] {
+  const issues = entries.map((e) => homeTopic(e.item.home, own).issue)
   // A title's first word counts when another title shows it is a name
   // ("Mirage capture runner ..." beside "... one Mirage capture").
-  const names = new Set(entries.flatMap((e) => topicWords(e.item.title).map((w) => w.toLowerCase())))
+  const names = new Set(entries.flatMap((e) => topicWords(e.item.title, own).map((w) => w.toLowerCase())))
   const words = entries.map((e) => {
-    const t = homeTopic(e.item.home)
+    const t = homeTopic(e.item.home, own)
     const first = /^[\p{L}\p{N}-]{3,}/u.exec(e.item.title)?.[0]?.toLowerCase()
     return [...new Set([
-      ...(t.project ? [t.project] : []), ...topicWords(e.item.title), ...(first && names.has(first) ? [first] : []),
+      ...(t.project ? [t.project] : []), ...topicWords(e.item.title, own), ...(first && names.has(first) ? [first] : []),
     ].map((w) => w.toLowerCase()))]
   })
   const tally = (xs: (string | undefined)[]) => xs.reduce((m, x) => (x ? m.set(x, (m.get(x) ?? 0) + 1) : m), new Map<string, number>())
@@ -396,14 +403,14 @@ export function waitingTopics(entries: WaitingEntry[]): WaitingTopic[] {
   const wordCount = tally(words.flat())
   // How a word is written where it first shows, for the header.
   const written = new Map<string, string>()
-  for (const e of entries) for (const w of [homeTopic(e.item.home).project ?? "", ...topicWords(e.item.title)]) if (w && !written.has(w.toLowerCase())) written.set(w.toLowerCase(), w)
+  for (const e of entries) for (const w of [homeTopic(e.item.home, own).project ?? "", ...topicWords(e.item.title, own)]) if (w && !written.has(w.toLowerCase())) written.set(w.toLowerCase(), w)
   const groups = new Map<string, { label: string; entries: WaitingEntry[] }>()
   entries.forEach((e, n) => {
     const issue = issues[n]
     const word = words[n].filter((w) => (wordCount.get(w) ?? 0) > 1).sort((a, b) => (wordCount.get(b) ?? 0) - (wordCount.get(a) ?? 0))[0]
     const [key, label] = justSoYouKnow(e.item) ? ["fyi", "Just so you know"]
       : word ? [`word:${word}`, written.get(word) ?? word]
-      : issue && (issueCount.get(issue) ?? 0) > 1 ? [`issue:${issue}`, homeTopic(e.item.home).project ?? issue]
+      : issue && (issueCount.get(issue) ?? 0) > 1 ? [`issue:${issue}`, homeTopic(e.item.home, own).project ?? issue]
       : [`one:${e.item.key}`, ""]
     const g = groups.get(key) ?? { label, entries: [] }
     g.entries.push(e)

@@ -58,7 +58,7 @@ export const WALL_SETTINGS_BUSINESS_SCRIPT = String.raw`
       '<section class="wsc"><h3>Projects <span class="ax-af-count" data-n="' + projRows.length + '">' + projRows.length + '</span></h3>' + stBizList(projRows, 'No project.') +
       '<details class="wsc"><summary><h3>Add or update a project</h3></summary><form class="wsf" data-st-form="biz-proj">' +
         stChField('st-bp-id', 'Project id', '', 'example/app', '(owner/repo for GitLab or GitHub)') +
-        '<div class="wsf__row">' + stChField('st-bp-pm', 'PM', '', 'pm-agent', '(agent id: drives the PM gate)') + stChField('st-bp-client', 'Client', '', 'example') + '</div>' +
+        '<div class="wsf__row">' + stChField('st-bp-pm', 'PM', '', 'lead-agent', '(agent id: drives the PM gate)') + stChField('st-bp-client', 'Client', '', 'example') + '</div>' +
         '<div class="wsf__row">' + stChField('st-bp-name', 'Name', '', 'Example app', '(shown on the Org page)') + stChField('st-bp-lead', 'Lead', '', 'person:sam', '(the person who leads it)') + '</div>' +
         stChField('st-bp-team', 'Team', '', 'agent:dev-agent, person:kim', '(comma separated; replaces the team)') +
         '<p class="wsf__hint">Leave a field blank to keep what is saved. Tick Clear to remove a name, lead or team.</p>' +

@@ -161,6 +161,9 @@ export const dashboardConfigSchema = z.object({
   hub: z.object({
     react: z.boolean().default(true),
     legacyPages: z.array(z.string().min(1).max(40)).max(50).default([]),
+    /** More words the waiting list never groups items by, besides the names
+     *  of your people, agents, roles and company (src/daemon/own-words.ts). */
+    ignoreWords: z.array(z.string().min(1).max(60)).max(200).default([]),
     /** Full when unset (a Hub from before #2313), simple as written into a
      *  fresh install (#2226 S1, #2466, src/hub/layout.ts).
      *  `layout` sets every item's default (simple hides them, full shows

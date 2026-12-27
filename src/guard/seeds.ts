@@ -1,7 +1,6 @@
 // Seed policy templates for `agentx guard init`. Kept as strings (not files)
 // so the CLI can scaffold `.agentx/guardrails/` on any node without shipping
-// example files in the npm tarball. The repo's own `.agentx/guardrails/` is a
-// committed instance of these for the local (MacBook) node.
+// example files in the npm tarball.
 
 export const SEED_POLICY_YAML = `# AgentX destructive-action guardrails — global policy
 #
@@ -36,8 +35,7 @@ export const SEED_PRODUCTION_YAML = `# Production protected resources.
 # The catalog rules reference \`target_in: production\`, so DECLARING this set is
 # what arms them. \`resolve_env: true\` expands $VAR / \${VAR} and reads .env* in
 # the workspace before matching — so \`--shadow-database-url $DATABASE_URL\` is
-# caught even though the literal string "production" never appears in the command
-# (this is exactly the 2026-07-21 incident class).
+# caught even though the literal string "production" never appears in the command.
 protected_resources:
   production:
     resolve_env: true
@@ -55,15 +53,15 @@ protected_resources:
 rules: []
 `
 
-export const SEED_CODER_AGENT_YAML = `# Per-agent override for coder-agent. Top-level rules here are auto-scoped to
-# this agent (the filename names it). coder agents never touch production.
+export const SEED_EXAMPLE_AGENT_YAML = `# Per-agent override. Rename this file to agents/<your agent id>.yaml: its
+# rules apply to that agent only (the filename names it).
 rules:
-  - id: coder-no-prod
+  - id: example-no-prod
     match:
       target_in: production
     action: deny
     severity: critical
-    message: "coder-agent is not permitted to run commands against production."
+    message: "this agent is not permitted to run commands against production."
 `
 
 export interface SeedFile {
@@ -74,5 +72,5 @@ export interface SeedFile {
 export const SEED_FILES: SeedFile[] = [
   { relPath: "policy.yaml", content: SEED_POLICY_YAML },
   { relPath: "environments/production.yaml", content: SEED_PRODUCTION_YAML },
-  { relPath: "agents/coder-agent.yaml", content: SEED_CODER_AGENT_YAML },
+  { relPath: "agents/example-agent.yaml", content: SEED_EXAMPLE_AGENT_YAML },
 ]

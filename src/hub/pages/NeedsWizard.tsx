@@ -1,6 +1,6 @@
 // --- Go through them: Waiting on you, one at a time (#2499 part 2) ---
 //
-// Anis 11-28: "provide the answers one by one, like a wizard, and it
+// The owner 11-28: "provide the answers one by one, like a wizard, and it
 // slides, takes me to the next. Once I'm done, everything gets sent to
 // whomever agent shall be taking care of."
 //
@@ -13,6 +13,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { apiPost } from "../api"
+import { ownWordsOf } from "../boot"
 import {
   DECIDE_URL, agreeCall, answerWords, decideBody, oneByOne, requestsSummary, sendsOutside, sentSummary, stepGone, waitingSuperseded, waitingTaskId,
   wizardSteps,
@@ -283,7 +284,7 @@ export interface NeedsWizardProps {
 
 /** The wizard: one step at a time, "N left", then the summary. Esc closes. */
 export function NeedsWizard({ items, live, onClose, now = Date.now(), onAsk, asking = false }: NeedsWizardProps) {
-  const [steps, setSteps] = useState<WizardStep[]>(() => wizardSteps(items))
+  const [steps, setSteps] = useState<WizardStep[]>(() => wizardSteps(items, ownWordsOf()))
   const [at, setAt] = useState(0)
   const [sent, setSent] = useState<SentAnswer[]>([])
   const top = useRef<HTMLDivElement>(null)

@@ -183,7 +183,7 @@ describe("the daemon's switch and tags", () => {
     "pages/CatalogPage.tsx": { file: "CatalogPage-x.js" },
   }
   it("is on by default (#2226); false turns it off; ?react=1 and ?legacy=1 change one load", () => {
-    expect(dashboardConfigSchema.parse({}).hub).toEqual({ react: true, legacyPages: [], layout: "full", show: {} })
+    expect(dashboardConfigSchema.parse({}).hub).toEqual({ react: true, legacyPages: [], layout: "full", show: {}, ignoreWords: [] })
     expect(hubReactOn(undefined, new URLSearchParams())).toBe(true)
     expect(hubReactOn({}, new URLSearchParams())).toBe(true)
     expect(hubReactOn({ react: true }, new URLSearchParams())).toBe(true)

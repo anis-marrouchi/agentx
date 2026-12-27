@@ -13,11 +13,14 @@ export interface HubBoot {
   /** Simple or full, and each item shown or not (#2226 S1, layout.ts):
    *  the same dashboard.hub keys the old Hub reads. */
   layout: HubLayoutView
+  /** This team's own names (people, agents, roles, company), lower case:
+   *  waiting items are not grouped by them. Owner pages only. */
+  ownWords: ReadonlySet<string>
 }
 
 declare global {
   interface Window {
-    AX_HUB?: Partial<Omit<HubBoot, "layout">> & { layout?: HubLayoutSetting }
+    AX_HUB?: Partial<Omit<HubBoot, "layout" | "ownWords">> & { layout?: HubLayoutSetting; ownWords?: string[] }
     AX_LOCAL_TOKEN?: string
     /** The hash /hub was opened with, before any script changed it (hub-react.ts). */
     AX_HUB_HASH?: string
@@ -26,5 +29,11 @@ declare global {
 
 export function readBoot(w: Pick<Window, "AX_HUB"> = window): HubBoot {
   const b = w.AX_HUB || {}
-  return { pages: Array.isArray(b.pages) ? b.pages.filter((p) => typeof p === "string") : [], owner: !!b.owner, layout: resolveHubLayout(b.layout) }
+  return { pages: Array.isArray(b.pages) ? b.pages.filter((p) => typeof p === "string") : [], owner: !!b.owner, layout: resolveHubLayout(b.layout), ownWords: ownWordsOf(w) }
+}
+
+/** The team's own names the daemon wrote into the page. None outside a browser. */
+export function ownWordsOf(w: Pick<Window, "AX_HUB"> = typeof window === "undefined" ? {} : window): ReadonlySet<string> {
+  const words = w.AX_HUB?.ownWords
+  return new Set(Array.isArray(words) ? words.filter((x) => typeof x === "string") : [])
 }

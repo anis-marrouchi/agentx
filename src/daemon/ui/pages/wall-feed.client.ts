@@ -8,7 +8,7 @@
 // pure half (states, groups, excerpt, tab counts, time, keyed patching) is
 // wall-feed-model.ts, injected beside it.
 //
-// From the mocks Anis approved (hub-feed-mock-1440, hub-list-view-mock-1440,
+// From the mocks the owner approved (hub-feed-mock-1440, hub-list-view-mock-1440,
 // hub-feed-mock-phone) and orca-design (recipes §8 table, §9 states, C27,
 // C28):
 //   Feed   groups in the one state order (Needs you first; a failed run
@@ -485,13 +485,13 @@ export const WALL_FEED_CSS = `
 /* The feed and its List view (#2101, wall-feed.client.ts): the approved mock. */
 .fd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* One column for the feed and the List: the same 976 px frame and gutters
-   at every width, so Feed | List never changes the width (#2592, Anis
+   at every width, so Feed | List never changes the width (#2592, the owner
    2026-11-28: the Feed takes the List's width). The column is set before
    the posts arrive, so nothing moves when they do (#2101). */
 .ax-wall.is-posts { --fd-col: 976px; --fd-head: 976px; }
 .ax-wall.is-posts .ax-wall__main > :is(.fd-compose, .fd-bar, .ax-wall__sub, .ax-wall__feed, .ax-wall__list, .fd-loading) { max-width: var(--fd-col); margin-left: auto; margin-right: auto; }
 /* The head keeps the feed's column on the List too, so Feed | List never
-   moves the title (#2101, Hakim's v0.311.3 check: 572 vs 444 px). */
+   moves the title (#2101, the reviewer's v0.311.3 check: 572 vs 444 px). */
 .ax-wall.is-posts .ax-wall__main > .ax-wall__head { max-width: var(--fd-head); margin-left: auto; margin-right: auto; }
 /* The List has no composer, from the first frame (WALL_FIRST_FRAME_SCRIPT). */
 .ax-wall.is-list .ax-wall__main > .fd-compose { display: none; }

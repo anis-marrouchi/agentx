@@ -31,7 +31,7 @@ import { renderAgentPage } from "./ui/pages/agent"
 //   Activity   — recent tasks, today's KPI row
 //
 // "Install package" and "Install deps" DISPATCH through the daemon's /task
-// endpoint using devops-agent (or node.defaultAgent) as the worker, with a
+// endpoint using dashboard.draftAgent, node.defaultAgent or the first agent as the worker, with a
 // confirm dialog in the UI. That way the user sees the action stream in
 // the normal task view and it's logged like any other task.
 
@@ -153,7 +153,7 @@ function getAgentState(agentId: string) {
     // <workspace>/.mcp.json by agent-mcp.ts at daemon boot.
     mcp: ((def as any).mcp && typeof (def as any).mcp === "object") ? (def as any).mcp : {},
     overview,
-    defaultWorker: cfg.node?.defaultAgent,
+    defaultWorker: pickWorker(),
     draftAgent: cfg.dashboard?.draftAgent,
   }
 }
@@ -400,8 +400,6 @@ function pickWorker(explicit?: string): string {
   return (
     cfg.dashboard?.draftAgent ||
     cfg.node?.defaultAgent ||
-    // Fall back to any agent that looks like devops — we need SOMEONE to run shell
-    Object.keys(cfg.agents).find((id) => id.includes("devops")) ||
     Object.keys(cfg.agents)[0]
   )
 }

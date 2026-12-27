@@ -40,6 +40,8 @@ export interface TickDeps {
   /** Agents with a run going: their id and the CLI tier the run uses. */
   running: () => { id: string; tier: string }[]
   notify: (agentId: string, text: string) => void
+  /** Also told of each risk (requests.promises.prLead). Empty: nobody else. */
+  lead?: string
   /** session.planUsage.enabled: off, added Claude accounts are not read (plan-usage-accounts.ts). */
   planEnabled?: boolean
   /** Ask agy for the account in use only while an agent runs on Antigravity (#3071). */
@@ -156,7 +158,7 @@ export async function planForecastTick(deps: TickDeps): Promise<PlanForecast> {
     const p = PROVIDER_OF[a.tier]
     if (p) running.push({ agent: a.id, cli: a.tier, account: activeCliAccountName(p, state) })
   }
-  const sent = forecastSweep(running, accounts, { db: deps.db, notify: deps.notify, now })
+  const sent = forecastSweep(running, accounts, { db: deps.db, notify: deps.notify, lead: deps.lead, now })
   for (const s of sent) deps.log?.(`[plan-forecast] ${s.agent} told: ${s.cli}/${s.account} ${s.window} runs out before reset; fallback ${s.fallback ? `${s.fallback.cli}/${s.fallback.account}` : "none"}`)
   last = { checkedAt: now, node, accounts, sent }
   return last

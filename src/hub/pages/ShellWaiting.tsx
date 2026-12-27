@@ -19,6 +19,7 @@ import {
   waitingFilter, waitingFind, waitingHref, waitingKind, waitingList, waitingSoon, waitingTopics, waitingWhy,
   type SentAnswer, type WaitingEntry, type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
+import { ownWordsOf } from "../boot"
 import { navigate } from "../router"
 import { AnswerBar, NeedsWizard, send } from "./NeedsWizard"
 import { AskPanel } from "./AskPanel"
@@ -319,7 +320,7 @@ function TopicHeading({ label, count }: { label: string; count: number }) {
  *  these, so that block opens and hides none of them (#3092). */
 export function WaitingTopicsView({ items, now = Date.now(), found = false }: { items: WaitingItem[]; now?: number; found?: boolean }) {
   const requests = items.filter(notFinished)
-  const topics = waitingTopics(collapseSame(items.filter((i) => !notFinished(i))))
+  const topics = waitingTopics(collapseSame(items.filter((i) => !notFinished(i))), ownWordsOf())
   const shared = topics.filter((t) => t.entries.length > 1)
   const alone = topics.filter((t) => t.entries.length === 1).flatMap((t) => t.entries)
   return (

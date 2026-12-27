@@ -92,7 +92,7 @@ export interface WallPageOpts {
   signIn?: boolean
   /** The React Hub (#2218): on for this load, and the pages sent back to
    *  the old code. Off or missing: the page is exactly the old Hub. */
-  hub?: { react: boolean; legacyPages?: readonly string[]; layout?: HubLayoutView }
+  hub?: { react: boolean; legacyPages?: readonly string[]; layout?: HubLayoutView; ownWords?: readonly string[] }
 }
 
 /** The classic pages, one tap from the Wall (#1180 items 1, 23, 27). */
@@ -194,7 +194,7 @@ export function hubMenuCatalog(): Array<{ label: string; items: Array<{ key: str
 }
 
 /** Where the owner's Settings links go (#1428, #1449): the new Settings
- *  when React draws it for this viewer (#2101, Anis 2026-11-27: one menu
+ *  when React draws it for this viewer (#2101, the owner 2026-11-27: one menu
  *  on Settings), else the old page, which `legacyPages` or `?legacy=1`
  *  keep. */
 export function wallSettingsHref(newSettings: boolean): string {
@@ -262,7 +262,7 @@ function feedMenuHtml(): string {
   return `<div class="fd-menu" id="fd-menu" role="menu" aria-label="Task actions" hidden>${item("hand", "arrow-right", "Hand off to another agent")}${item("runon", "server", "Run on another machine")}${item("call", "phone", "Call me about it")}${item("space", "radio", "Start a Space")}<hr>${item("done", "circle-check", "Close as done")}</div>`
 }
 
-/** Runs as the page is parsed, before its first paint (#2101, Hakim's
+/** Runs as the page is parsed, before its first paint (#2101, the reviewer's
  *  v0.311.3 check): the Feed and List classes the page script sets later
  *  (wall.client.ts render) are set here from the link, so the first frame
  *  already has the column, the head and, on the List, no composer. Before
@@ -295,7 +295,7 @@ export function renderWallPage(opts: WallPageOpts = {}): string {
   // The React Hub (#2218): its tags, or "" when off or not built here.
   // Simple or full (#2226 S1): no setting is the full layout (#2466).
   const layout = opts.hub?.layout ?? resolveHubLayout()
-  const hubHead = opts.hub?.react ? hubReactHead({ owner, legacyPages: opts.hub.legacyPages, layout }) : ""
+  const hubHead = opts.hub?.react ? hubReactHead({ owner, legacyPages: opts.hub.legacyPages, layout, ownWords: opts.hub.ownWords }) : ""
   const groups = wallNavGroups(owner)
   // One side menu (#2593): in the simple layout, with the React shell, the
   // React side menu (src/hub/shell/HubMenuFrame.tsx) draws into this slot on
@@ -421,7 +421,7 @@ const WALL_PAGE_CSS = `
 .lt__h a { color: var(--ax-muted); text-decoration: none; font-size: 11px; }
 .lt__h a:hover { color: var(--ax-accent); }
 /* No scroll area of its own: the nav scrolls as a whole, so no row or
-   machine is ever hidden inside the tree (Hakim review of 64407073). */
+   machine is ever hidden inside the tree (review of 64407073). */
 .lt__empty, .lt__idle { margin: 0; padding: 2px 10px 6px; font-size: var(--ax-fs-xs); color: var(--ax-muted); }
 .lt details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; border-radius: var(--ax-radius-sm); }
 .lt details > summary::-webkit-details-marker { display: none; }

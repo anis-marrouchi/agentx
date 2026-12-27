@@ -135,6 +135,8 @@ const clientPolicySchema = z.object({
 
 export const businessConfigSchema = z.object({
   enabled: z.boolean().default(false),
+  /** The company's name. The Hub does not group waiting items by it. */
+  name: z.string().min(1).max(100).optional(),
   timezone: z.string().default("UTC"),
   /** Where the business layer posts. Required once `enabled` is on; an org
    *  chart alone (the Org view, `agentx business orgchart`) needs none. */
@@ -159,7 +161,7 @@ export const businessConfigSchema = z.object({
     head: z.string().min(1).optional(),
     members: z.array(z.string().min(1)).default([]),
     /** Members whose home is another department and who also work in this
-     *  one (Anis 11-01). Shown in this box only; chart and band use the home. */
+     *  one (the owner 11-01). Shown in this box only; chart and band use the home. */
     alsoMembers: z.array(z.string().min(1)).optional(),
   })).default({}),
   /** Per-project metadata. Phase 3 — defaults to empty array, so

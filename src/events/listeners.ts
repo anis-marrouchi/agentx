@@ -152,7 +152,7 @@ export class ListenerStore {
     // `config:N` ids are agentx.json rows; syncConfig would overwrite one.
     if (id.startsWith("config:")) return { ok: false, error: `ids starting "config:" are kept for agentx.json listeners; pick another id` }
     const existing = this.get(agentId, id)
-    if (existing?.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; DevOps changes it there` }
+    if (existing?.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; change it there` }
     if (!existing) {
       const n = (this.db.prepare("SELECT COUNT(*) AS n FROM listeners WHERE agent_id = ? AND source = 'agent'").get(agentId) as { n: number }).n
       if (n >= AGENT_LISTENER_MAX) return { ok: false, error: `${agentId} has ${n} listeners, the most an agent may add; remove one first` }
@@ -176,7 +176,7 @@ export class ListenerStore {
   remove(agentId: string, id: string): ListenResult<ListenerRow> {
     const row = this.get(agentId, id)
     if (!row) return { ok: false, error: `${agentId} has no listener ${id}` }
-    if (row.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; DevOps changes it there` }
+    if (row.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; change it there` }
     this.db.prepare("DELETE FROM listeners WHERE agent_id = ? AND id = ? AND locked = 0").run(agentId, id)
     return { ok: true, value: row }
   }
@@ -185,7 +185,7 @@ export class ListenerStore {
   setPaused(agentId: string, id: string, paused: boolean): ListenResult<ListenerRow> {
     const row = this.get(agentId, id)
     if (!row) return { ok: false, error: `${agentId} has no listener ${id}` }
-    if (row.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; DevOps changes it there` }
+    if (row.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; change it there` }
     this.db.prepare("UPDATE listeners SET paused = ?, updated_at = ? WHERE agent_id = ? AND id = ?").run(paused ? 1 : 0, this.now(), agentId, id)
     return { ok: true, value: this.get(agentId, id)! }
   }

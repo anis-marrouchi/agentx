@@ -5,14 +5,14 @@ import { classifyInitiator, isAgentSender } from "./initiator"
 
 describe("named sender (#2467 item 5)", () => {
   it("names an agent by senderAgentId, a script by script", () => {
-    expect(senderNameOf({ senderAgentId: " pm-agent " })).toBe("pm-agent")
+    expect(senderNameOf({ senderAgentId: " lead-agent " })).toBe("lead-agent")
     expect(senderNameOf({ script: "watchdog" })).toBe("script:watchdog")
-    expect(senderNameOf({ senderAgentId: "pm-agent", script: "watchdog" })).toBe("pm-agent")
+    expect(senderNameOf({ senderAgentId: "lead-agent", script: "watchdog" })).toBe("lead-agent")
     expect(senderNameOf({})).toBeUndefined()
   })
 
   it("takes only a plain script name", () => {
-    expect(scriptNameOf({ script: "cx-request-lifecycle.v2" })).toBe("cx-request-lifecycle.v2")
+    expect(scriptNameOf({ script: "request-lifecycle.v2" })).toBe("request-lifecycle.v2")
     expect(scriptNameOf({ script: "has space" })).toBeUndefined()
     expect(scriptNameOf({ script: "-starts-with-dash" })).toBeUndefined()
     expect(scriptNameOf({ script: "a".repeat(65) })).toBeUndefined()
@@ -21,7 +21,7 @@ describe("named sender (#2467 item 5)", () => {
 
   it("tags a script as script:, an agent as agent:", () => {
     expect(senderTagOf("script:watchdog")).toBe("script:watchdog")
-    expect(senderTagOf("pm-agent")).toBe("agent:pm-agent")
+    expect(senderTagOf("lead-agent")).toBe("agent:lead-agent")
   })
 
   it("on /task, a context channel or sender names it too", () => {
@@ -45,7 +45,7 @@ describe("named sender (#2467 item 5)", () => {
     expect(senderLabelOf("?", { sender: "script:watchdog" })).toBe("script:watchdog")
     expect(senderLabelOf("?", { sender: "agent:claude-architect" })).toBe("claude-architect")
     expect(senderLabelOf("?", { sender: "script:" })).toBeUndefined()
-    expect(senderLabelOf("pm-agent", { sender: "script:watchdog" })).toBeUndefined()
+    expect(senderLabelOf("lead-agent", { sender: "script:watchdog" })).toBeUndefined()
   })
 
   it("a script's hand-off is an agent chain, not a person's", () => {

@@ -58,7 +58,7 @@ describe("topics (#3275)", () => {
   })
 
   it("does not take how a title starts for a topic", () => {
-    expect(topicWords("Close DevOps's promise as done")).toEqual([])
+    expect(topicWords("Close DevOps's promise as done", new Set(["devops"]))).toEqual([])
     expect(topicWords("Publish the Kestrel guide")).toEqual(["Kestrel"])
     expect(homeTopic("https://gitlab.example.com/acme/kestrel/-/issues/71")).toEqual({ issue: "acme/kestrel#71", project: "kestrel" })
     // A group's own catch-all repo names no topic.
