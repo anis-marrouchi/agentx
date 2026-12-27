@@ -79,6 +79,13 @@ export function lightHelperMissing(cli = process.argv[1] ? resolve(process.argv[
   return lightHelperDaemon !== null && !lightHelperBinary(cli)
 }
 
+/** The light helper as `/health` shows it: "missing" is on in the config with
+ *  no file in this install, so runs use the heavier Node one (#3844). */
+export function lightHelperHealth(): "off" | "on" | "missing" {
+  if (lightHelperDaemon === null) return "off"
+  return lightHelperMissing() ? "missing" : "on"
+}
+
 /** The command that starts an agent run's tool helper: the light one when it
  *  is on and installed, with the Node one behind it as its fallback. */
 export function withLightHelper(node: { command: string; args: string[] }, cli: string, cwd: string): { command: string; args: string[] } {
