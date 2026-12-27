@@ -1,4 +1,4 @@
-// The no-wake label (noqta/noqta#800). An issue, pull request or merge
+// The no-wake label. An issue, pull request or merge
 // request carrying it starts no run: not when it opens, not on a label
 // change, not on a comment. It holds without any project rule. Set
 // `noWakeLabel` on the channel to rename it; "" turns it off.

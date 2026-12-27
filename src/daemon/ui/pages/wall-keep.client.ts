@@ -72,7 +72,7 @@ export const WALL_KEEP_SCRIPT = String.raw`
   }
   /** Runs paint() and keeps what the reader opened and where they were.
    *  Keeping is a nicety: if it fails the page still draws with its
-   *  defaults, and render() never throws because of it (Hakim C2). */
+   *  defaults, and render never throws because of it (review C2). */
   function keepState(paint) {
     var where = String(location.hash || '') + '|' + S.page + '|' + S.post + '|' + S.view;
     var k = null;

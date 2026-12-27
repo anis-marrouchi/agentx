@@ -16,7 +16,7 @@
 // agent matching, keeps the target: a wrong guess is worse than none. The
 // same name on two nodes is more than one agent.
 //
-// Speech to text mishears names (#509): "Nadia, …" comes back as "Radia,
+// Speech to text mishears names (#509): "Maya, …" comes back as "Maia,
 // …". With no exact match, a first word set off by a comma or a pause
 // that is one letter away from exactly one agent's name goes to that
 // agent. A name that is often misheard in other ways goes in the agent's

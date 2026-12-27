@@ -4,7 +4,7 @@
 // each pane draws. A pane draws a row only through its definition here
 // (SettingsRow takes the def), and search reads the same definitions
 // (search.ts), so a row cannot be on screen and missing from search
-// (Hakim's condition 1 on #2101, test/hub-settings.test.ts).
+// (the reviewer's condition 1 on #2101, test/hub-settings.test.ts).
 //
 // Plain data: no React, so the test and search read it without a browser.
 

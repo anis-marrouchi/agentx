@@ -1,6 +1,6 @@
 // --- The agent filter of Tasks and Waiting on you (#3189) ---
 //
-// Everyone, or one agent by its display name ("Rassam", not "artist-3d"),
+// Everyone, or one agent by its display name ("Lina", not "artist-3d"),
 // each with how many items it has. The pick is in the address (`by=`), so
 // Back and a shared link keep it; the caller says where a pick goes.
 import { Icon, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, cn } from "../ui"

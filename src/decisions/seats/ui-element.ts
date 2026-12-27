@@ -31,7 +31,7 @@ export interface UICandidate {
   where?: string
   /** What the model is shown instead of `label`, when the label alone
    *  cannot say what the control is: "outside the page: Reload",
-   *  'history → in "@marketing-agent"'. `label` stays the app's own name. */
+   *  'history → in "@writer-agent"'. `label` stays the app's own name. */
   shown?: string
   /** Set when the control sits outside the web page: the browser's toolbar,
    *  tabs and window buttons, or a native app's own controls around a web

@@ -71,7 +71,7 @@
 //
 // look, point, scroll and open change nothing, so any agent may. click,
 // type and key need agents.<id>.presence.allowActions, the switch the old
-// orb's act mode had (Anis turns it on per agent). Kept from lessons:
+// orb's act mode had (the owner turns it on per agent). Kept from lessons:
 // close controls and cmd+w only when the words ask to close (closeBlocked,
 // closesByKeys), a key that leaves the app only after a yes (leavesApp), the helper's
 // --expect hit check and its send-field guard, and nothing while another
@@ -569,7 +569,7 @@ async function computer(
   }
 
   // Moving windows changes the owner's screen: allowed actions, and their
-  // yes in this turn before anything moves (Anis, #3412).
+  // yes in this turn before anything moves (the owner, #3412).
   const display = body.display
   const moves = action === "window" || action === "layout" || action === "drag" ||
     (action === "open" && ((display !== undefined && display !== "") || body.tile !== undefined))
@@ -1733,7 +1733,7 @@ async function scrollUntil(deps: ComputerDeps, c: {
 }
 
 /** Why a key may not be pressed or held without a yes, else null: app
- *  switching, Spotlight, hide, minimise, quit and Spaces (Anis, #3457),
+ *  switching, Spotlight, hide, minimise, quit and Spaces (the owner, #3457),
  *  closing unless the words ask to, Enter, and the risky keys. */
 function keyRefusal(keys: string, confirmed: boolean, words: string): string | null {
   const yes = "ask the person, and call again with confirmed: true once they said yes."

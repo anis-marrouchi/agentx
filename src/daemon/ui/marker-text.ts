@@ -5,7 +5,7 @@
 // (a2a/delegation.ts) or `[agentx:plan-step id=… step=…]` (requests/plans.ts).
 // A person on the Wall should never read one. plainMarkerText drops every
 // marker from a text; a text that was only markers becomes one plain line
-// ("Result from dev-session"), so a card still says what the run is.
+// ("Result from dev-agent"), so a card still says what the run is.
 //
 // Shipped to the browser with injectFns (../inject.ts), so it must stay
 // self-contained: no imports, no names from outside its own body.

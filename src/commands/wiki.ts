@@ -388,7 +388,7 @@ wiki
     for (const agentId of agents) {
       const agentStart = Date.now()
       // Oldest-first, so without a floor absorb spends every run on the
-      // earliest entries. Those predate intent-path stamping — devops-agent
+      // earliest entries. Those predate intent-path stamping — ops-agent
       // has 367 entries from April with no intentPath and 1,728 from May
       // onward with one — so an unfiltered run compiles articles that can
       // never carry graphPath, zeroing 0.6 of their retrieval score.
@@ -2448,7 +2448,7 @@ const contribute = wiki
     const { runContribution } = await import("@/wiki/contributions")
     const hub = getHub(opts.dir)
     const dir = wikiDir(opts.dir)
-    // The curator's bundle (noqta#910): one agent, the caller's items, no cursor.
+    // The curator's bundle: one agent, the caller's items, no cursor.
     let work: import("@/wiki/contributions").WorkItem[] | undefined
     if (opts.hold && !opts.work) {
       console.log(chalk.red("  --hold needs --work <file>"))
@@ -2694,7 +2694,7 @@ function cardNamesHeld(card: { ask?: string; context?: string; draft?: string; s
 }
 
 /** The page fingerprint the card showed for held id `id`, written in the
- *  card as `<id>@<fingerprint>` (noqta#910 C2). */
+ *  card as `<id>@<fingerprint>` (C2). */
 function cardFingerprintFor(card: { ask?: string; context?: string; draft?: string; source?: string }, id: string): string | undefined {
   const word = new RegExp(`(?:^|[^\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@([0-9a-f]{16})(?![\\w-])`)
   for (const t of [card.ask, card.context, card.draft, card.source]) {
@@ -2714,8 +2714,8 @@ function wikiHome(dir: string): string | null {
   return existsSync(resolve(home, "agentx.json")) ? home : null
 }
 
-/** A curator change (reason "curator:") is answered on its popup-only card
- *  (noqta#910): approve or reject needs `--card` naming a card the owner
+/** A curator change (reason "curator:") is answered on its popup-only card:
+ *  approve or reject needs `--card` naming a card the owner
  *  decided in the popup, raised by a workflow step of the agent that
  *  proposed the change, and naming its held id. The card is read from the
  *  cards store of the AgentX home that owns this wiki, never from the

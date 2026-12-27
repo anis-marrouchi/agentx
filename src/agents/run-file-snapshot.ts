@@ -7,7 +7,7 @@
 // and at the end compares: a file that is new or whose mtime or size moved
 // is one the run (or something beside it) changed.
 //
-// Left out: names starting with a dot (Anis, #2455) and node_modules, and
+// Left out: names starting with a dot (the owner, #2455) and node_modules, and
 // links, so the walk stays inside the folder. The walk stops at MAX_FILES
 // files or MAX_MS; a partial walk is not compared, so it never lists
 // unwalked files as new. Files removed during the run are not listed: the

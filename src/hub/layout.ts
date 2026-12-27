@@ -9,7 +9,7 @@
 // `layout` sets every item's default: simple hides them all, full shows
 // them all. `show.<item>` overrides that default for one item.
 //
-// Who gets which (#2466, COO ruling under Anis's standing approval,
+// Who gets which (#2466, COO ruling under the owner's standing approval,
 // agentx#2313 comment 7186510516): a Hub that already existed keeps the full
 // layout on upgrade; only a fresh install opens simple. No `layout` key at
 // all (an install from before #2313, or one upgraded since without a choice)

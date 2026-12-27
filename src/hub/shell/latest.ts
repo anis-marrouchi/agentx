@@ -25,7 +25,7 @@ export type RowOpens = "run" | "chat" | "latest"
 
 export function rowOpens(r: Pick<HaRow, "state" | "taskId" | "nodeUrl"> | undefined): RowOpens {
   if (!r) return "chat"
-  // A working agent never opens an older conversation (Anis 11-28: a click
+  // A working agent never opens an older conversation (the owner 11-28: a click
   // on a working Dev Session opened its last voice thread). Its run, on this
   // machine too (nodeUrl "", as the old Hub's haRunHref takes it); a row
   // with no run id yet opens the Hub chat, which shows the run going.
@@ -97,7 +97,7 @@ export function latestView(r: { data?: LatestReply; failed: boolean }, node: str
   return { kind: "read", channel: haChannelLabel(r.data.channel) || "another channel", chat: chatName(r.data.channel, r.data.chatId, agent), taskId }
 }
 
-/** Which chat it was, said plainly (Anis 11-28: "no idea where it came
+/** Which chat it was, said plainly (the owner 11-28: "no idea where it came
  *  from"): the other agent on an agent-to-agent chat, the job of a
  *  schedule, else the chat's own id, cut short. "" when there is none. */
 export function chatName(channel?: string, chatId?: string, agent = ""): string {

@@ -1,6 +1,6 @@
-// --- The curator's wiki changes wait in the held queue (noqta#910) ---
+// --- The curator's wiki changes wait in the held queue ---
 //
-// The Sales curator (wa-crm-pipeline `sales-curate`, design noqta#906)
+// The Sales curator (wa-crm-pipeline `sales-curate`, design)
 // proposes wiki patches with `wiki contribute --work <bundle> --hold`.
 // Each patch goes straight into _contributions/held.json with a reason
 // starting "curator:", so nothing reaches a page before a person says yes

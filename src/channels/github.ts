@@ -79,7 +79,7 @@ export interface GitHubChannelConfig {
    *  whatever the action lists say (#1719). */
   triggerLabel?: string
   /** An issue or PR carrying this label starts no run at all, with or
-   *  without a project rule (noqta/noqta#800). Default "agent:no-wake";
+   *  without a project rule. Default "agent:no-wake";
    *  "" turns it off. */
   noWakeLabel?: string
   /** The CI fix loop (#2102). fixAttempts: how many wakes one PR gets
@@ -124,7 +124,7 @@ export const GITHUB_EVENT_DEFAULTS = {
 } as const
 
 /** True when `text` @-mentions one of `handles` ("@coder"), as a whole
- *  word: "@coder-agent" does not mention "@coder". Case-insensitive. A
+ *  word: "@build-agent" does not mention "@coder". Case-insensitive. A
  *  comment starts a run only when it mentions the agent (#1719). */
 export function mentionsAgent(text: string | undefined, handles: string[]): boolean {
   if (!text) return false
@@ -1141,7 +1141,7 @@ export class GitHubAdapter implements ChannelAdapter {
   }
 
   /** True (and logged) when a comment's thread carries the no-wake
-   *  label: no run, even with an @-mention (noqta/noqta#800). */
+   *  label: no run, even with an @-mention. */
   private noWakeSkip(labels: unknown[] | undefined, what: string): boolean {
     const noWake = noWakeLabelIn(labels, this.config.noWakeLabel)
     if (noWake) this.log(`${what} skipped: the thread is labelled "${noWake}" (channels.github.noWakeLabel)`)
@@ -1159,7 +1159,7 @@ export class GitHubAdapter implements ChannelAdapter {
    *      it opened or reopened the thread.
    * Adding `triggerLabel` skips steps 2 and 3 (#1719).
    * Before all of them: a thread carrying the no-wake label starts
-   * nothing (noqta/noqta#800).
+   * nothing.
    * True when the event may start a run; every drop is logged with why.
    */
   private gateEvent(what: string, input: {

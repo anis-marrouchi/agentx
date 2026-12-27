@@ -18,7 +18,7 @@
 // words, the level drops under the higher gate. So while the voice plays the
 // count is the frames above the gate in the last LOUD_WINDOW_MS, not one
 // unbroken run. It used to be a run that a dip over 100 ms restarted: every
-// gap between two words did, so Anis over the voice reached 160–220 of the
+// gap between two words did, so the owner over the voice reached 160–220 of the
 // 240 ms, one word at a time, and never cut in (12-01 talk live-c2cecaa4).
 // The echo stays far under: 0 or 40 ms above the gate in that talk.
 // Speech that began before the voice (a line said after the longest hold)
@@ -32,7 +32,7 @@
 // already under way goes on at the room gate, so the owner's quieter
 // syllables do not end a turn early.
 //
-// A thinking pause is not the end (#3312, Anis 12-10: "You cut me off a
+// A thinking pause is not the end (#3312, the owner 12-10: "You cut me off a
 // lot"): a turn ends after END_MS of quiet, 2 s by default and set in voice
 // settings (voice.live.turnPauseMs). It used to be 800 ms, under a pause
 // in natural speech. So the wait costs no speed (#2902), a "pause" event at

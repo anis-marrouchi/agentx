@@ -1,6 +1,6 @@
 // --- The Hub's panels: resize, collapse, expand, remembered; Back (#2101 P) ---
 //
-// Anis, 2026-11-26: "make the side menu collapsible like Orca. Orca makes
+// The owner, 2026-11-26: "make the side menu collapsible like Orca. Orca makes
 // any side panel controllable ... we can reduce its size, or collapse it,
 // or expand it, or we can also navigate back to the previous pages."
 //

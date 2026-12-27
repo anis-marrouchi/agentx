@@ -1,6 +1,6 @@
 // --- Another agent's message, said in the owner's live voice talk (#3181) ---
 //
-// Anis, voice 12-09: "the agent talking shall accept these messages and
+// The owner, voice 12-09: "the agent talking shall accept these messages and
 // tell them, announce them whenever there's room."
 //
 // While the owner talks live with an agent, a message another agent sends

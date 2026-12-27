@@ -104,7 +104,7 @@ const strings = (xs: unknown[]): string[] => xs.slice(0, LIST_MAX).map((x) => St
 
 export type ListenerScope = { kind: "mesh" } | { kind: "machine" } | { kind: "nodes"; nodes: string[] }
 
-/** Whole mesh when `nodes` is empty or names every known machine (Hakim,
+/** Whole mesh when `nodes` is empty or names every known machine (the reviewer,
  *  #3096); this machine when it names only the agent's own; else the list. */
 export function listenerScope(l: Pick<NodeListener, "node" | "nodes">, known: string[]): ListenerScope {
   const nodes = l.nodes ?? []

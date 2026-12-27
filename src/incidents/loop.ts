@@ -1,7 +1,7 @@
 import { senseAll, type SensorEmit, type SensorLines, type SensorReadings, type SensorState } from "./sensors"
 import type { IncidentView } from "./ledger"
 
-// --- The sensor loop: read, then emit (Anis 2026-12-09) ---
+// --- The sensor loop: read, then emit (the owner 2026-12-09) ---
 //
 // Every `everySeconds` it takes the readings and sends what senseAll
 // returns on the bus. It starts from the incidents still open, so a

@@ -43,7 +43,7 @@ export interface DueTimeSettings {
   factorDays: number
   /** Fewer closed rows than this: the factor is 1. */
   factorMinRows: number
-  /** No open item without a due time (noqta#886): a promise or an accept
+  /** No open item without a due time: a promise or an accept
    *  with no `due`, on an item that has none, gets the daemon's time even
    *  in shadow; with no estimate and no usual length it is refused, never
    *  given the default minutes. The requests check also asks each open
@@ -161,7 +161,7 @@ export interface DueAsk {
   work: string | null
   /** The due time the call wrote, if any. */
   due: number | null
-  /** The due time the item already has, if any (noqta#886). */
+  /** The due time the item already has, if any. */
   keptDue?: number | null
   fields: DueFields
   requester: string | null
@@ -188,7 +188,7 @@ export interface DueGiven {
 export type DuePlan =
   /** Go on as before. `finish` records the shadow row once the id is known. */
   | { kind: "pass"; finish: (requestId: string, now: number) => void }
-  /** `binding`: refused in shadow too (noqta#886), not only noted. */
+  /** `binding`: refused in shadow too, not only noted. */
   | { kind: "refuse"; status: number; body: Record<string, unknown>; binding?: boolean }
   /** Go on with this due time; `finish` keeps the slot and moves others. */
   | { kind: "set"; dueAt: number; finish: (requestId: string, now: number) => DueGiven }
@@ -201,7 +201,7 @@ export const NO_SOURCE_REFUSAL =
   'send due with dueSource {kind:"requester"|"fact", text:"<their words, or the fact>"}.'
 
 /** fillMissing refuses work with no due time, no estimate and no usual
- *  length (noqta#886): the default minutes would be a guessed time. */
+ *  length: the default minutes would be a guessed time. */
 export const NO_ESTIMATE_REFUSAL =
   "Not recorded: no due time and no estimate. Send estimateMinutes (and work) so the daemon gives the time from your queue, " +
   'or send due with dueSource {kind:"requester"|"fact", text:"<their words, or the fact>"}.'
@@ -263,7 +263,7 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
     mode, computedDue: computed.dueAt, agentDue: ask.due, givenDue: given, wouldRefuse, inputs,
   })
 
-  // No open item without a due time (noqta#886): an item with none, and
+  // No open item without a due time: an item with none, and
   // no due in the call, gets the daemon's time, in shadow too; never one
   // made of the default minutes.
   const filling = ctx.settings.fillMissing && ask.due === null && ask.keptDue == null

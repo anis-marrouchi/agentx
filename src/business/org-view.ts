@@ -73,7 +73,7 @@ export interface OrgView {
   live: boolean
   /** People from the top-level people list (#1418). `placed` when they are in
    *  business.orgPeople, with their role's title when it has one. `outsider`
-   *  for a client or guest: not personnel, so never a card (Anis 11-01). */
+   *  for a client or guest: not personnel, so never a card (the owner 11-01). */
   people: Array<{ id: string; name: string; placed?: true; title?: string; outsider?: Outsider["role"] }>
   /** Typed relations, reportsTo included, members as `agent:<id>` / `person:<id>`. */
   relations: OrgRelation[]
@@ -307,7 +307,7 @@ function orgDiagram(
   const byId = new Map(listed.map((p) => [p.id, p]))
   for (const p of people) {
     const shown = p?.id ? byId.get(p.id) : undefined
-    // Only personnel get a card: a client or guest never does (Anis 11-01).
+    // Only personnel get a card: a client or guest never does (the owner 11-01).
     if (!shown || shown.outsider || !(shown.placed || named.has(`person:${p.id}`))) continue
     const title = shown.title ?? PERSON_TITLE[p.role ?? ""]
     cards.set(`person:${p.id}`, { kind: "person", id: p.id, name: p.name || p.id, ...(title ? { title } : {}) })

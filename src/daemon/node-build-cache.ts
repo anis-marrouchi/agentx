@@ -4,7 +4,7 @@
 // line, Hub status bar). The dashboard asks the daemon's /health for it with
 // a short timeout. While a Hub page loads, the dashboard's event loop can be
 // busy for several seconds, so that one ask timed out on every try and the
-// bar never showed a version (Anis, 2026-11-26).
+// bar never showed a version (the owner, 2026-11-26).
 //
 // So the dashboard keeps the last good answer: it asks once at start, serves
 // a recent answer without asking again, and when an ask fails it serves the

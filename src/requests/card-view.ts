@@ -33,7 +33,7 @@ export function cardWords(
   max = SUMMARY_MAX,
 ): { headline: string; need: string; said: string } {
   const headline = r.headline ? (r.headline.length > max ? `${r.headline.slice(0, max - 1)}…` : r.headline) : summarize(r.text, max)
-  // Reopened with its agent woken (noqta#876): the next step is not yours.
+  // Reopened with its agent woken: the next step is not yours.
   const woken = wokenAgent(r)
   const need = woken ? `Nothing: ${woken} is woken to finish it.`
     : r.state === "needs_attention" ? `Hand it back to ${r.agentId}, or drop it.`

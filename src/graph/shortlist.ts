@@ -3,7 +3,7 @@ import type { GraphNode } from "./types"
 // Which work types the classifier prompt shows.
 //
 // The full node list (seven categories, four hundred verbs) pretty-printed
-// into every labelling call was ~22k tokens a call (noqta/noqta#981 note
+// into every labelling call was ~22k tokens a call (note
 // 173607). Most verbs share no word with the message, so a cheap local word
 // match picks the likely ones and the prompt carries only those, plus every
 // category so the tree still reads. An empty shortlist means "no clue", and

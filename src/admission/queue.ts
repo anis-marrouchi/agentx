@@ -30,7 +30,7 @@
 //     minDiskFreeMB limit.
 // A live voice turn (a person talking, AdmissionRequest.live) is held only by
 // short memory or a disk under LIVE_MIN_DISK_FREE_MB: voice always has
-// access, in parallel to any other work (Anis, 12-02, see liveHolds).
+// access, in parallel to any other work (the owner, 12-02, see liveHolds).
 // A helper run started by a running session (a delegation) may go
 // delegationHeadroom over the cap: its parent holds a place while it
 // waits for the helper, so without headroom a full node deadlocks.
@@ -48,7 +48,7 @@
 // queue wakes at it.
 
 //
-// Idle sessions give their memory back (noqta/noqta#509): while a run waits
+// Idle sessions give their memory back: while a run waits
 // only because memory or swap is short, the queue asks the process pool to
 // close a few idle sessions, reads again after settleSeconds, and repeats
 // until the gate opens.
@@ -465,7 +465,7 @@ export const CRITICAL_SKIPS = ["swap:", "load:"]
 export const LIVE_MIN_DISK_FREE_MB = 500
 
 /** The gate reasons that hold a live voice turn: a person is talking and
- *  waits on it, so voice always has access (Anis, 12-02). Only short memory
+ *  waits on it, so voice always has access (the owner, 12-02). Only short memory
  *  and a disk under LIVE_MIN_DISK_FREE_MB hold it; swap, load, the disk
  *  limit above that floor, the start pace, earlier held work and the
  *  session cap do not. */

@@ -11,7 +11,7 @@ export interface Queued { what: string; at: number }
 /** What a dropped command resolves to: it was not done. */
 export const DROPPED = "dropped: newer words came first"
 
-/** How long one command may hold the queue (pm-agent review of #3613): a
+/** How long one command may hold the queue (review of #3613): a
  *  stuck helper or a screen call that never returns must not hold every
  *  later command. The longest action today is a window move, about 1.7 s. */
 export const COMMAND_LIMIT_MS = 5_000

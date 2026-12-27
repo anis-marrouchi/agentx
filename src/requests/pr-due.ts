@@ -8,7 +8,7 @@ import type { LinkKind, RequestRecord } from "./store"
 // A promise whose words say a pull or merge request is due (a "Draft PR
 // by 17:00Z") and that falls due with no PR linked: the requests check
 // wakes its agent at once, with the issue, and the lead (`promises.prLead`,
-// Hakim by default) 15 min later if there is still none. Both run in the
+// the reviewer by default) 15 min later if there is still none. Both run in the
 // requests check's due-promise push (sweep.ts), once per due time.
 //
 // What counts, from what the record already has (nothing is read from a

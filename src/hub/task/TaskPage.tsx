@@ -1,7 +1,7 @@
 // --- The Task page, one per request (#2101 T1), as a chat (R18) ---
 //
-// Anis 2026-11-26: one page per request in place of the old post page
-// (`#post=<id>`) and the old run page (`#page=task`). R18 (pm-agent shape A,
+// The owner 2026-11-26: one page per request in place of the old post page
+// (`#post=<id>`) and the old run page (`#page=task`). R18 (lead-agent shape A,
 // 2026-11-27) draws it as a chat:
 //
 //   Head     Back, the request as its title, then one status line

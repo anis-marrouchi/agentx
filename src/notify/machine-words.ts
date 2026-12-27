@@ -5,7 +5,7 @@ import { hostname } from "os"
 // A push that says "AgentX on laptop-paris" means nothing to someone who
 // does not know the node names: they cannot tell whose machine it is, or
 // whether it is theirs at all. `node.label` is the name people use
-// ("Anis's MacBook, Tunis"); without one, the node name is given together
+// ("Sam's MacBook, Paris"); without one, the node name is given together
 // with the computer's own name, which is what the person sees on it.
 
 export interface NodeNames { id?: string; name?: string; label?: string }
@@ -15,7 +15,7 @@ export function computerName(host: string = hostname()): string {
   return host.replace(/\.local\.?$/i, "").trim()
 }
 
-/** "Anis's MacBook, Tunis" when `node.label` is set; else
+/** "Sam's MacBook, Paris" when `node.label` is set; else
  *  `"mac-main" (computer MacBook-Pro)`; else the computer's name. */
 export function machineWords(node: NodeNames, host: string = hostname()): string {
   const label = node.label?.trim()

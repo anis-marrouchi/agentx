@@ -49,7 +49,7 @@ function isMachineChat(chatId: string | null): boolean {
 
 /** Self-referential infra tasks slip the chatId filter when an agent shells
  *  agentx tooling on someone's behalf (e.g. the nightly cron prompt tells
- *  coo-agent to run `node dist/cli.js workflow absorb …` and the task is
+ *  ops-agent to run `node dist/cli.js workflow absorb …` and the task is
  *  recorded on the `api` channel). Any task whose own request invokes the
  *  agentx CLI is orchestration of the system, not user activity — mining it
  *  makes the system learn from itself. */

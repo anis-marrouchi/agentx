@@ -128,7 +128,7 @@ export const APP_VOICE_SCRIPT = `
     if (!IO.canRecord()) { show('idle', 'This browser can’t record here. Tap the keyboard to type.', true); return; }
     v.pressed = true; v.cancel = false;
     // The words go to the chat open now, even if the screen switches before
-    // they are written out (#2123: a banner tap mid-recording sent them to Rassam).
+    // they are written out (#2123: a banner tap mid-recording sent them to Lina).
     v.pin = C.pin();
     show('arming');
     IO.record().then(function (rec) {

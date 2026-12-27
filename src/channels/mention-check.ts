@@ -1,6 +1,6 @@
 // --- @mentions in agent-written notes (#3122 AC4) ---
 //
-// An agent writes "@devops" or "@pm-agent" in a GitLab note, but the bot
+// An agent writes "@devops" or "@lead-agent" in a GitLab note, but the bot
 // account that agent posts as is another username, so the mention reaches
 // nobody. Before an agent's note goes out, each @mention is checked:
 //   - a configured alias (channels.gitlab.mentionAliases: alias -> agent id

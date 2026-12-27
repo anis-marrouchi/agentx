@@ -57,7 +57,7 @@ export const APP_CHAT_SCRIPT = `
   // opening: the id of a conversation being switched to. Until it is loaded,
   // state.conv is still the one switched away from, so words sent meanwhile
   // wait for it instead of going to the old one (2026-11-22: voice said
-  // after switching to Hakim landed in Rassam's chat).
+  // after switching to the reviewer landed in Lina's chat).
   var state = { conv: null, target: null, busy: false, queue: [], stopWanted: false, view: 0, flow: 0, ac: null, opening: null };
   // Follow-ups typed for a conversation the phone switched away from, and
   // the conversations sent from this phone (their answers are read out).

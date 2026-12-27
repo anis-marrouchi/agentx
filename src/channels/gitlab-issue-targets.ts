@@ -1,6 +1,6 @@
 // Which agents a GitLab issue webhook should wake, and how to name the change
 // in the wake message. Pure functions so the rules can be unit-tested without
-// an adapter. See noqta/noqta#532: an edit that only touches milestone,
+// an adapter. An edit that only touches milestone,
 // labels, time or estimate must not wake anyone.
 
 export type IssueTrigger = "mention" | "assignee-added" | "assignee-current" | "default-route"

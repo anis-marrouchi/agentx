@@ -1,6 +1,6 @@
 import { stopChannel, stopChat, type PresenceRow } from "./reach"
 
-// --- The owner's main channel right now (#3181, Anis voice 12-09) ---
+// --- The owner's main channel right now (#3181, the owner voice 12-09) ---
 //
 // "It shall tell what is the main channel I am using. For example, like
 // now, it's using the voice mode." One answer, in this order:

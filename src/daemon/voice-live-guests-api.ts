@@ -7,7 +7,7 @@
 //                                          at a time (src/voice/live/guests.ts).
 //   DELETE /voice/live/guests?agent=<id>   it leaves them.
 //
-// "Bring Nadia in" during Anis's talk with Hakim is one POST, from Hakim's
+// "Bring Maya in" during the owner's talk with Omar is one POST, from Omar's
 // run or the nadia-talk skill; no script on the Mac's microphone.
 
 import type { GuestTalk } from "./voice-live-route"

@@ -7,7 +7,7 @@ import { Command } from "commander"
 //   agentx mirage typing block --ip|--user|--fp <value> [--reason <text>]
 //   agentx mirage typing unblock --ip|--user|--fp <value>
 //
-// Talks to the Studio's admin API (noqta/mirage#135). MIRAGE_URL is the Studio's
+// Talks to the Studio's admin API. MIRAGE_URL is the Studio's
 // address; MIRAGE_ADMIN_TOKEN is the same token the Studio server has.
 
 export interface TypedAsk {

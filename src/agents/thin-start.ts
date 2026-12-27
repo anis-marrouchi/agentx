@@ -1,8 +1,8 @@
-// Thin start prompt, one agent at a time (noqta#981).
+// Thin start prompt, one agent at a time.
 //
-// The replay of 50 real runs (noqta#981 note 173693) cut start tokens by
+// The replay of 50 real runs (note 173693) cut start tokens by
 // about a quarter with no worse answers than two runs of the same prompt
-// (Anis's gate, 2026-12-09). A thin start differs from the full one in four
+// (the owner's gate, 2026-12-09). A thin start differs from the full one in four
 // places, all on a fresh claude-code start of an agent with
 // `startPrompt: "thin"`:
 //   1. Instruction files: a section is sent once. A later section with the

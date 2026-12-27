@@ -6,7 +6,7 @@ import type { PER_REQUEST_SOURCE_IDS } from "../context"
 
 // --- The person's yes for a per-request source (#1892 phase 7, design 2.3) ---
 //
-// Anis, Q3 (2026-11-18): open apps and browser tabs are off by default,
+// The owner, Q3 (2026-11-18): open apps and browser tabs are off by default,
 // read only per request, and only after the person says yes, with an
 // expiry.
 //

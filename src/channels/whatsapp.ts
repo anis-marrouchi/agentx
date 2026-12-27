@@ -82,7 +82,7 @@ export function isWhatsAppSenderAllowed(
 /** Leading spaces and direction marks a phone may put before a tag. */
 const LEADING_MARKS = /^[\s\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/
 
-/** noqta/noqta#777: true when a self-chat text starts with one of the listed
+/** True when a self-chat text starts with one of the listed
  *  tags, after leading spaces and direction marks. A page that sends to the
  *  owner's own number (a sign-in code) tags its text so the agent never reads
  *  it. Blank entries never match; an unset or empty list matches nothing. */
@@ -168,7 +168,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private sessionDir: string
   private defaultAgent?: string
   private allowFrom?: string[]
-  /** Self-chat texts starting with one of these are dropped (noqta/noqta#777). */
+  /** Self-chat texts starting with one of these are dropped. */
   private selfChatSkipPrefixes?: string[]
   private routes: WhatsAppRoute[]
   private handler?: (msg: IncomingMessage) => Promise<void>
@@ -858,7 +858,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
         return []
       })
       const mapped = (messages || []).map(mapBaileysMessage).filter(Boolean) as HistoryMessage[]
-      // The same self-chat drop as the live path (noqta/noqta#777), so a
+      // The same self-chat drop as the live path, so a
       // tagged code never reaches a new session's seed or the wiki ingest.
       const kept = mapped.filter((m) => !(m.fromMe && isSelfChatSkipped(m.text, this.selfChatSkipPrefixes)))
       if (kept.length < mapped.length) this.log(`self-chat skipped by prefix: ${mapped.length - kept.length} in history of ${jid.replace(/@.*/, "").slice(-6)}`)

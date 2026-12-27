@@ -60,7 +60,7 @@ import { COMMIT_LINK_HINT, isCommitLink, type CommitProofCheck } from "./commit-
 // dashboard.
 
 /** The refusal when an accept or done leaves a request without its kind of
- *  work (Anis 2026-11-25: every request has one). */
+ *  work (the owner 2026-11-25: every request has one). */
 export function workRequired(action: string): string {
   return `${action} needs \`work\`: one short word for the kind of work this request was, such as ` +
     `${WORK_KINDS_HINT} (a short answer is a reply). Send the same call again with work added.`
@@ -114,7 +114,7 @@ export interface RequestsApiDeps {
   /** One Promise (#1138 D): whether a promise's done needs a proof. */
   promiseSettings?: PromiseSettings
   /** The forge a short "group/project#12" in a promise's words means
-   *  outside a forge chat (noqta#876 step 5). Null or absent: none. */
+   *  outside a forge chat (step 5). Null or absent: none. */
   defaultForge?: "github" | "gitlab" | null
   /** Whose day the flow rate counts by, and how many days (#1542). */
   flow?: FlowSettings
@@ -137,8 +137,8 @@ export interface RequestsApiDeps {
   /** Due times from the queue (due-times.ts, #1909). Unset or mode off:
    *  as before. */
   dueTimes?: DueTimesCtx
-  /** The tracked numbers (src/numbers), for a standing order's number
-   *  (noqta#807). Unset: the rhythm must be given and is not checked. */
+  /** The tracked numbers (src/numbers), for a standing order's number.
+   *  Unset: the rhythm must be given and is not checked. */
   numbers?: StandingNumbers
   /** The owner-words check before the close (before-close.ts, #2047).
    *  Unset or mode off: as before. */
@@ -268,7 +268,7 @@ function dueSlot(
   input: Record<string, unknown>,
   ask: {
     agentId: string; requestId: string | null; due: number | null; requester: string | null; words: string; createdAt?: number
-    /** The due time the item already has (noqta#886). */
+    /** The due time the item already has. */
     keptDue?: number | null
     kept?: { work: string | null; estimateMinutes: number | null }
     /** May be critical (#1919): see ownerSourced. */
@@ -401,7 +401,7 @@ function updateLoop(
 }
 
 /** An agent's done on a request with no checker, read against what the
- *  owner asked (noqta#876 cause 2). Null: it may close. Off: always null.
+ *  owner asked (cause 2). Null: it may close. Off: always null.
  *  Unread words are read first: block answers 202 and the agent says
  *  done again; warn closes and signals. One deliverable closes as before. */
 export function agentDoneGate(store: RequestStore, id: string, now: number, ctx: CloseProofCtx): ApiReply | null {
@@ -820,7 +820,7 @@ export function handleRequestsApi(
       if (slot.plan.kind === "set") loop.dueAt = slot.plan.dueAt
       const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, now })
       // Its words name an issue or merge request and it gave no check of
-      // its own (noqta#876 step 5): it gets the same note checker as a
+      // its own (step 5): it gets the same note checker as a
       // caught promise. Before, only caught promises had one.
       if (!loop.closeWhen) {
         const cw = issueCloseWhen(text, id, now, { channel: turn.channel, chatId: turn.chatId, forge: deps.defaultForge ?? null })
@@ -895,7 +895,7 @@ export function handleRequestsApi(
       return { status: 200, body: { request: store.get(request.id), agreed: true } }
     }
 
-    // Every request carries the kind of work it was (Anis 2026-11-25): an
+    // Every request carries the kind of work it was (the owner 2026-11-25): an
     // accept says it, and a done on a request that never said it does too.
     // Checked before anything is written, so a refused call changes nothing.
     if (action === "accept" || action === "done") {
@@ -965,7 +965,7 @@ export function handleRequestsApi(
 
     if (request.agentId !== agentId) return { status: 403, body: { error: `request "${request.id}" belongs to another agent` } }
 
-    // A standing order (noqta#807): marked once by its agent, ended only
+    // A standing order: marked once by its agent, ended only
     // by the owner. An agent's done or decline is refused with what to do
     // instead, before any proof is kept or check is run.
     if (action === "standing") {
@@ -1042,7 +1042,7 @@ export function handleRequestsApi(
     const unproven = action === "done" && !closeWhen ? proofRefusal(request, proof, deps.promiseSettings ?? DEFAULT_PROMISE_SETTINGS) : null
     if (unproven) return { status: 409, body: { error: unproven, proofRequired: true } }
 
-    // Proof per deliverable on the agent's own done (noqta#876 cause 2):
+    // Proof per deliverable on the agent's own done (cause 2):
     // the same gate a close by check passes. One link no longer closes a
     // request that asked for several things.
     if (action === "done" && !closeWhen) {

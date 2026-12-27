@@ -38,7 +38,7 @@ import { readWorkspace, type WorkspaceRead } from "@/daemon/workspace-files-api"
 // The listing is readWorkspace's with the repo as its root, so the same
 // guards hold (links out of the repo, secret names, .git, node_modules,
 // text files only). On top, nothing whose name starts with a dot is listed
-// or read (Anis, #2455: "hide these dot files, dot folders").
+// or read (the owner, #2455: "hide these dot files, dot folders").
 
 /** Newest finished runs looked at when the run in view has no record yet. */
 const RECENT_RUNS = 5

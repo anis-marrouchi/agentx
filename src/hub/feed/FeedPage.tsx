@@ -1,6 +1,6 @@
 // --- The feed, the React page (#2101) ---
 //
-// The Hub's main feed as Anis approved it (#2387, orca-design recipes §8 and
+// The Hub's main feed as the owner approved it (#2387, orca-design recipes §8 and
 // §9), on the review id `feed-preview` (pages.ts, owner only) until it
 // replaces the old one. The old feed stays as it is.
 //

@@ -17,7 +17,7 @@ import type { BeforeCloseMode, OwnerVerdict } from "./owner-check"
 
 /** The time an agent's done call has (tool.ts DONE_TIMEOUT_MS). The judge
  *  stays inside what is left of it, so the agent never sees a timeout for
- *  a close the daemon then writes (Hakim's review of #2047). */
+ *  a close the daemon then writes (review of #2047). */
 export const BEFORE_CLOSE_CALL_MS = 45_000
 /** Kept free at the end of the call for the close and the reply. */
 export const BEFORE_CLOSE_MARGIN_MS = 5_000

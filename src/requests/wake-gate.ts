@@ -5,7 +5,7 @@ import type { WakeKind } from "@/jobs/wake"
 // The requests check and the plan sweep started a run for each thing that
 // came due: a plan step handed over, a quiet step nudged, a due time
 // missed, a PR missing. Each was a fresh session that loaded the agent's
-// whole context to read one line. pm-agent got 150 to 175 such runs a day
+// whole context to read one line. lead-agent got 150 to 175 such runs a day
 // (task_traces, 12-07..09).
 //
 // The gate lets the first one in an agent's window start its run, as

@@ -14,7 +14,7 @@
 //                          {"type":"end","reason":…,"fallback":bool}
 //
 // A talk left open with work running and the owner silent for IDLE_END_MS
-// is ended by the agent (#3076, Anis 12-05): reason "agent_ended". Its
+// is ended by the agent (#3076, the owner 12-05): reason "agent_ended". Its
 // tasks are not stopped: they finish and their answers go to `deliver`
 // (the Hub chat and a push). The owner's own end still stops them.
 //
@@ -199,7 +199,7 @@ export const AGENT_END_NOTE = "I'm closing the talk and carrying on with the wor
 /** Audio sent this recently means the voice is still talking. */
 const TALKING_MS = 700
 /** The person's words heard this recently mean they are still talking:
- *  a result waits (Anis 12-01: "hold it until I finish talking"). */
+ *  a result waits (the owner 12-01: "hold it until I finish talking"). */
 const HEARING_MS = 800
 /** Longest a result waits for the person; room noise must not hold it forever. */
 const HOLD_MAX_MS = 8_000
@@ -257,7 +257,7 @@ const CLAIM_EARLY_MS = 1_000
 /** Gemini (#3476, live-8837b613): quiet after the person's words before a
  *  whole screen command in them ("minimize this window") is done by us,
  *  not after the voice's own hand-over or the claim guard (8.4 s there).
- *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
+ *  the reviewer's 2 s target (12-19) gives the end of speech about 0.5 s; the
  *  words come one by one, each 0.2–0.8 s after the last (live-8837b613). */
 const QUICK_MS = 500
 /** A simple command (a key, a scroll, a window that comes back) is done
@@ -268,7 +268,7 @@ const QUICK_MS = 500
 const QUIET_MS = 300
 /** The same quiet before a command that cannot be taken back by the next
  *  word: closing a window, typing, clicking. A pause of 0.5 s mid-sentence
- *  ("close the window… on the left") would act early (pm-agent review of
+ *  ("close the window… on the left") would act early (review of
  *  #3584). 1 s still leaves the action and the spoken result under 2 s. */
 const CAREFUL_QUICK_MS = 1_000
 /** Qwen (#3740): its hand-over can come before the words it is for (0.8 s
@@ -625,7 +625,7 @@ export class LiveSession {
   private turnNo = 0
   /** For the claim guard (#2796): the person's words not yet handed over,
    *  and the voice's answer to them. Qwen copied "On it, checking…" from
-   *  the history and handed nothing over (pm-agent's real-time test on
+   *  the history and handed nothing over (lead-agent's real-time test on
    *  0.375.4, 12-03: 0 of 2), so we hand the words over ourselves. */
   private ask = ""
   private reply = ""
@@ -1495,7 +1495,7 @@ export class LiveSession {
     return !this.delegated && !this.told && answersUnchecked(this.reply)
   }
 
-  /** The person speaks (#3510, Anis 12-18: "she gives priority to me"):
+  /** The person speaks (#3510, the owner 12-18: "she gives priority to me"):
    *  on Gemini the agent's steps and results are held from now until the
    *  voice has answered them, then go all together. Qwen holds its own
    *  results for the floor (floorFree). */
@@ -1862,7 +1862,7 @@ export class LiveSession {
 
   /** The person's screen command is done: what the voice is saying meanwhile
    *  ("I'll hand that window minimization over") is stale, so the orb drops
-   *  what it has queued and the result is heard next (#3476, Hakim 12-19). */
+   *  what it has queued and the result is heard next (#3476, review 12-19). */
   private cutFiller(id: string): void {
     const at = this.now()
     // What plays is an answer, not filler (#3783).
@@ -2113,7 +2113,7 @@ export class LiveSession {
   }
 
   /** A task handed over: it starts at once, beside the ones before it. The
-   *  conversation comes first (Anis, #3767): nothing waits for a long job. */
+   *  conversation comes first (the owner, #3767): nothing waits for a long job. */
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()
     this.tasks.set(id, ac)
@@ -2278,7 +2278,7 @@ export class LiveSession {
     for (const fn of [...this.onTaskGone]) fn()
   }
 
-  /** A step of a task Gemini handed over (#3476, Anis 12-17: "the stream of
+  /** A step of a task Gemini handed over (#3476, the owner 12-17: "the stream of
    *  the agent response while it's acting"). It goes to Gemini at once,
    *  never held for the floor: Duplex takes it as news, which the voice
    *  hears on its next task_news call and says in its own time, so it cuts
@@ -2295,7 +2295,7 @@ export class LiveSession {
   }
 
   /** The voice's question or instruction for the running work (#3565,
-   *  Anis 12-19: "two-way, like a team"). It is offered to the run, which
+   *  the owner 12-19: "two-way, like a team"). It is offered to the run, which
    *  reads it after its current step; the voice hears when it was read, or
    *  that the run ended first. The run's answer comes as its next steps. */
   private tellRun(message: string): string {
@@ -2360,7 +2360,7 @@ export class LiveSession {
   }
 
   /** Sends the parts one at a time, each when the floor is free, so the
-   *  voice never cuts its own sentence for the next one (Anis 12-01: "he
+   *  voice never cuts its own sentence for the next one (the owner 12-01: "he
    *  cuts himself and talks about something else"). Later parts of the same
    *  task that came in while it waited go in the same breath. */
   private async drain(): Promise<void> {

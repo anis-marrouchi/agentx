@@ -1,6 +1,6 @@
 // --- The Hub's folds, "Show all" caps, Back with its scroll, Reset layout (#2352) ---
 //
-// Anis, 2026-11-26: the menus "shall not be that visible, but shall be
+// The owner, 2026-11-26: the menus "shall not be that visible, but shall be
 // present and collapsible ... we give the control to the user to decide
 // what he wants to focus on." That is orca-design principle 11, checks
 // C22 and C23; C21 (panels that resize and collapse) is hub-panels.ts.

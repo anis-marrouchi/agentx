@@ -3,7 +3,7 @@
 // A row's `open` is one id or a comma list (a tab, then its Advanced). A
 // tab id is `<pane>-tab-<name>` (dg-tab-errors, jobs-tab-hooks, ch-tab-slack):
 // a pane shows the first open tab in its own order, so opening one tab must
-// close its siblings, or the tab open before wins (Hakim, review of #2450).
+// close its siblings, or the tab open before wins (review of #2450).
 
 const TAB = /^(.+-tab-)[^,]+$/
 

@@ -235,7 +235,7 @@ export interface PromiseCatcherDeps {
   say: (msg: string) => void
   now?: () => number
   /** The forge a short "group/project#12" in caught words means outside a
-   *  forge chat (noqta#876 step 5). Read at each catch. */
+   *  forge chat (step 5). Read at each catch. */
   defaultForge?: () => "github" | "gitlab" | null
 }
 
@@ -277,7 +277,7 @@ export class PromiseCatcher {
   /** The owner wrote again in a chat where a caught question waits: that
    *  is the answer. A request the catch opened only for the question
    *  closes (the new turn is followed on its own); one that was open
-   *  before goes back to work, and so does a standing order (noqta#807):
+   *  before goes back to work, and so does a standing order:
    *  the owner's next turn answers its question, it does not end it. */
   ownerTurnStarted(agentId: string, channel: string, chatId: string, runId: string): number {
     const now = this.now()
@@ -376,7 +376,7 @@ export class PromiseCatcher {
       ...(v.what!.length <= HEADLINE_MAX ? { headline: v.what! } : {}),
       now,
     })
-    // Its words link an issue or merge request (noqta#876 cause 4): it
+    // Its words link an issue or merge request (cause 4): it
     // closes when that item closes or a later note names it, not only by
     // hand. Before, 52 of 67 open promises had no check at all.
     const cw = issueCloseWhen(v.what!, p.id, now, { channel: r.channel, chatId: r.chatId, forge: this.deps.defaultForge?.() ?? null })

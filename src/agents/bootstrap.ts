@@ -90,7 +90,7 @@ export function loadBootstrapFiles(workspace: string, soulProfile?: string): Boo
 export function buildBootstrapContext(files: BootstrapFiles, opts: { thin?: boolean } = {}): string {
   const sections: string[] = []
 
-  // A thin start (noqta#981) keeps SOUL.md and the first-run file only:
+  // A thin start keeps SOUL.md and the first-run file only:
   // IDENTITY.md and USER.md repeat the system prompt and the user CLAUDE.md.
   if (files.identity && !opts.thin) {
     sections.push(`[Identity]\n${files.identity}`)

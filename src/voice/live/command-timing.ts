@@ -1,5 +1,5 @@
 // One timing line per spoken screen command, the same on every voice
-// engine (#3612). The speed bars, from Anis via pm-agent (2026-12-20,
+// engine (#3612). The speed bars, from the owner via lead-agent (2026-12-20,
 // #3612 comment 7885109330): under 300 ms from the last spoken word to
 // the action for a simple command, under 1 s for a step that looks at the
 // screen first. A click finds its target on the screen; every other

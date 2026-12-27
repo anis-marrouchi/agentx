@@ -16,7 +16,7 @@ import { z } from "zod"
 // but does NOT put it in the agent's prompt: it would change the replies
 // the trial measures. `active` puts it in. `off` does neither. Profile
 // overrides from config are read only in `active`, so in shadow every
-// prompt is exactly as before. Switching out of shadow needs Anis's yes.
+// prompt is exactly as before. Switching out of shadow needs the owner's yes.
 
 export type SurfaceId = "telegram" | "whatsapp" | "gitlab" | "discord" | "app" | "app.voice" | "dashboard"
 
@@ -96,7 +96,7 @@ export interface SurfaceHints { speaker?: Speaker; screen?: Screen }
 
 /** Only `on|off` and `phone|tablet|desktop` are kept. Anything else is
  *  dropped, so the `app` profile is used and the raw value never reaches
- *  a prompt or a log (Hakim's suggestion 3). */
+ *  a prompt or a log (the reviewer's suggestion 3). */
 export function surfaceHints(raw: { speaker?: unknown; screen?: unknown } | undefined): SurfaceHints {
   const out: SurfaceHints = {}
   if (raw?.speaker === "on" || raw?.speaker === "off") out.speaker = raw.speaker

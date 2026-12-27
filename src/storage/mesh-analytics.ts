@@ -130,7 +130,7 @@ type Row = Record<string, any>
  *  minutes. Avoids depending on the daemon host's TZ, which differs across
  *  mesh nodes and would make merged day buckets disagree. */
 function dayExpr(col: string): string {
-  // ADD the offset: local time is UTC plus minutes-east, so a Tunis (UTC+1)
+  // ADD the offset: local time is UTC plus minutes-east, so a Lagos (UTC+1)
   // caller at 23:30 UTC is already on the next local day. Subtracting here
   // is wrong for only one hour a day, which is exactly why it survives
   // eyeballing — the unit test is what catches it.

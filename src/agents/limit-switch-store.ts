@@ -30,7 +30,7 @@ export interface LimitSwitch {
   mayDropModel: boolean
   /** The CLIs tried, in order. */
   order: CliProvider[]
-  /** Spread the moves: of the CLIs with room, the least used wins, not the first in `order` (Anis 2026-12-07). Off by default. */
+  /** Spread the moves: of the CLIs with room, the least used wins, not the first in `order` (the owner 2026-12-07). Off by default. */
   spread?: boolean
   agents: Record<string, LimitSwitchAgent>
   lastMove?: Record<string, EngineMoveRecord>

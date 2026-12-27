@@ -1,4 +1,4 @@
-// --- Saved talk records (#2979, Anis 12-05: "have these saved somewhere
+// --- Saved talk records (#2979, the owner 12-05: "have these saved somewhere
 // so they can be accessible ... to approve these type of conversations") ---
 //
 // Each live talk, with or without guests, is written down as it goes

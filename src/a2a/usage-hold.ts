@@ -8,8 +8,8 @@
 //
 // The messages seen on the Mac (handoffs.result_text, 19-27 Nov):
 //   Claude plan limit reached: … held until it resets in about 154 min (2026-11-23T22:00:00.000Z) …
-//   You've hit your 5-hour limit · resets 11pm (Africa/Tunis) · out of usage credits
-//   You've hit your weekly limit · resets Nov 27 at 5pm (Africa/Tunis) · out of usage credits
+//   You've hit your 5-hour limit · resets 11pm (Europe/Paris) · out of usage credits
+//   You've hit your weekly limit · resets Nov 27 at 5pm (Europe/Paris) · out of usage credits
 //   You've hit your usage limit. Upgrade to Pro (…) … or try again at Nov 24th, 2026 1:33 AM.
 // plus the forms the cron hold retry reads (#2247): "try again at 1:30 PM",
 // "regain access on <date>".
@@ -74,8 +74,8 @@ function isoIn(text: string, now: number): number | undefined {
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
-/** Claude Code: "resets 11pm (Africa/Tunis)", "resets 2:30pm (UTC)",
- *  "resets Nov 27 at 5pm (Africa/Tunis)". The clock is in the zone named. */
+/** Claude Code: "resets 11pm (Europe/Paris)", "resets 2:30pm (UTC)",
+ *  "resets Nov 27 at 5pm (Europe/Paris)". The clock is in the zone named. */
 export function claudeReset(text: string, now: number): number | undefined {
   const m = text.match(/resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*\(([^)]+)\)/i)
   if (!m) return undefined

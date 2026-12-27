@@ -46,7 +46,7 @@ export interface OwnerCheckSettings {
   wakeOnPlanMismatch: boolean
   /** Any other close judged a mismatch (an agent's done, decline or drop,
    *  a check, a settle) wakes the agent that closed it, or the request's
-   *  agent, once, with what is missing (noqta#876). Off: reopened and the
+   *  agent, once, with what is missing. Off: reopened and the
    *  owner told, nobody woken. */
   wakeOnMismatch: boolean
   /** Reopens per request (#2056). Past it, a close judged a mismatch
@@ -170,7 +170,7 @@ export function planMismatchText(r: RequestRecord, why: string): string {
   ].join("\n")
 }
 
-/** Ends the reopen reason when an agent is woken for it (noqta#876): the
+/** Ends the reopen reason when an agent is woken for it: the
  *  owner's notice then says the next step is that agent's, not theirs. */
 export const WOKEN_MARK = " Next step:"
 export const wokenTail = (agentId: string) => `${WOKEN_MARK} ${agentId}, woken to finish it.`
@@ -183,7 +183,7 @@ export function wokenAgent(r: { state: string; attentionReason?: string | null }
   return m ? m[1] : null
 }
 
-/** What the closing agent is told when its close was reopened (noqta#876):
+/** What the closing agent is told when its close was reopened:
  *  the owner's words, why, and each deliverable it must link again.
  *  The reopen clears the request's own proofs (#1952), so every deliverable
  *  is asked for, not only those that had none. A plan's step links are not
@@ -296,8 +296,8 @@ export interface OwnerCheckDeps {
    *  close judged a mismatch wakes it. Fire and forget. Unset: only the
    *  owner is told. */
   wake?: (r: RequestRecord, text: string, agentId?: string) => void
-  /** The id is an agent of this node: a close made by one wakes it
-   *  (noqta#876). Unset: every id is taken for one. */
+  /** The id is an agent of this node: a close made by one wakes it.
+   *  Unset: every id is taken for one. */
   hasAgent?: (id: string) => boolean
   /** Tells the request's owner (#2056): a close kept after the reopen
    *  limit, or the one question about a close as superseded (#2082).
@@ -370,7 +370,7 @@ export class OwnerWordsCheck {
           const target = this.wakeTarget(r, s)
           const reason = `${MISMATCH_PREFIX} (closed as ${r.state} by ${r.closedBy}): ${v.why || "the close does not match your words"}`
           // Before, only a plan's close woke anyone (#1908); a held close
-          // by an agent sat until the owner acted (noqta#876 cause 1). The
+          // by an agent sat until the owner acted (cause 1). The
           // wake only starts a turn (fire and forget), so it goes first:
           // the reason then says "woken" only when it was.
           let woken: string | null = null

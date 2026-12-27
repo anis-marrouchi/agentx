@@ -1,6 +1,6 @@
 import { meets, RHYTHMS, type NumberTarget, type Reading, type Rhythm } from "@/numbers/model"
 
-// --- Standing orders (noqta#807, fleet rule R5) ---
+// --- Standing orders (fleet rule R5) ---
 //
 // "Every day" or "every week" from the owner is not a request that ends
 // when the first one is done: it is a recurring job with an owner, a

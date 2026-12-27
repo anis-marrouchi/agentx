@@ -1,7 +1,7 @@
 // --- /voice/live: the orb's full-duplex talk, as a local WebSocket (#2796 PR 2) ---
 //
 // An HTTP upgrade does not pass through the daemon's request handler, so
-// its auth is checked here, before the upgrade is accepted (Hakim's C3):
+// its auth is checked here, before the upgrade is accepted (review C3):
 //   - the caller is on this machine (loopback), since the daemon listens
 //     on 0.0.0.0 and a peer must never open a talk with the owner's key;
 //   - when dashboard.token is set, it sends it as `Authorization: Bearer …`.

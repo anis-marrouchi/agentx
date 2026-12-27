@@ -8,7 +8,7 @@ import type { GuardPolicy, GuardRule } from "./types"
 // actually declared `protected_resources.production` in their policy — the
 // catalog alone knows the destructive *verbs*, not which hosts are prod.
 //
-// The class that caused the 2026-07-21 incident is `prisma-shadow-against-prod`:
+// The class that once wiped a production database is `prisma-shadow-against-prod`:
 // `prisma migrate diff --from-migrations` RESETS whatever --shadow-database-url
 // points at, so pointing it at production wipes production.
 

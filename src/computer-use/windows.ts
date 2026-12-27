@@ -23,7 +23,7 @@ export const TILES = ["left", "right", "top", "bottom", "top-left", "top-right",
 export type Tile = (typeof TILES)[number]
 
 /** Apps whose windows a screenshot always masks, on top of
- *  voice.excludedApps (Anis, #3412: Notes, Messages, Mail). */
+ *  voice.excludedApps (the owner, #3412: Notes, Messages, Mail). */
 export const PRIVATE_SHOT_APPS = ["Notes", "Messages", "Mail"]
 
 export interface Display { index: number; name: string; primary: boolean; frame: Rect; visible: Rect }

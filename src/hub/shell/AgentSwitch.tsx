@@ -1,6 +1,6 @@
 // --- Who answers, and a one-step switch (#2721) ---
 //
-// Anis, 2026-11-30: "shall display on the label who you are as an agent and
+// The owner, 2026-11-30: "shall display on the label who you are as an agent and
 // quickly allow me to change the agents, the shortest possible". Every
 // answer in the Hub chat, and the chat's title, carry the answering agent's
 // picture (or initials) and name. One click opens a searchable list of the

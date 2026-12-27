@@ -1,7 +1,7 @@
 // --- Spoken turns in the agent Chat (#2108 part 2) ---
 //
 // The agent Chat shows the agent's spoken turns and the "talk to" switches
-// between its typed turns, by time (Hakim, #2700 review: the existing agent
+// between its typed turns, by time (#2700 review: the existing agent
 // Chat, no Voice group in the side menu). The words come from
 // GET /api/hub/voice-thread (part 1, hub-voice-thread-api.ts), newest page
 // first, `next` for the page before it.

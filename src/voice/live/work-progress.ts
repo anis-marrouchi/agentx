@@ -1,6 +1,6 @@
 // --- The steps of an agent run, as the live voice hears them (#3476) ---
 //
-// Anis 12-17: "Not the stream of the screen, the stream of the agent
+// The owner 12-17: "Not the stream of the screen, the stream of the agent
 // response while it's acting." While handed-over work runs, the voice hears
 // each step as it lands instead of one answer at the end:
 //
@@ -13,13 +13,13 @@
 // Like the orb's pill (#2838), a step carries only the tool's NAME as a
 // plain line: never its input or its output, so no path, command, id or key
 // is ever said. The one exception is a finished screen action (option A,
-// Hakim 12-17): its own summary ("Clicked "New game"") is said when it is
+// review 12-17): its own summary ("Clicked "New game"") is said when it is
 // one of a few known shapes and holds no path, command, id or link; every
 // other finished step stays "done" / "did not work". Read off Claude Code's
 // stream-json, the runtime voice runs use; other runtimes give no steps and
 // keep the one answer at the end.
 //
-// Gemini Live (#3565, Anis 12-19: "it should send everything relevant"):
+// Gemini Live (#3565, the owner 12-19: "it should send everything relevant"):
 // with `detail` on, a step also says WHAT it acted on (the command's own
 // description, a file's name, a search, a PR number) and a finished step
 // what it FOUND (the first lines of its result, or a count). Both are

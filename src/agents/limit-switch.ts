@@ -15,7 +15,7 @@
 //   4. The first CLI that is installed, signed in, not marked full by a
 //      rate_limit (C4), read, with room, with the same or closest model,
 //      and whose fit-check losses the owner ticked (C3).
-//      With "spread" on (Anis 2026-12-07), every CLI that passes 4 is a
+//      With "spread" on (the owner 2026-12-07), every CLI that passes 4 is a
 //      candidate and the one whose fullest window is least used wins, the
 //      owner's order breaking ties, so the work spreads over Claude and
 //      Codex instead of always filling the first.

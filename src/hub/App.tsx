@@ -14,7 +14,7 @@ import { TooltipProvider } from "./ui/tooltip"
 
 // Toasts answer a click, never the first paint, so Sonner loads after it.
 const Toaster = lazy(() => import("./ui/sonner").then((m) => ({ default: m.Toaster })))
-// Sensor incidents as toasts that stay, on every page, the old Hub's too (Anis 2026-12-09).
+// Sensor incidents as toasts that stay, on every page, the old Hub's too (the owner 2026-12-09).
 const IncidentToasts = lazy(() => import("./IncidentToasts").then((m) => ({ default: m.IncidentToasts })))
 // The one side menu on the pages outside the shell (#2593), in the old menu's slot.
 const HubMenuFrame = lazy(() => import("./shell/HubMenuFrame").then((m) => ({ default: m.HubMenuFrame })))

@@ -4,7 +4,7 @@
 // in the app chat, the agent answers there, then a call-back rings on
 // voice or a job wake runs later. Each of those runs in its own session,
 // so before this a voice call-back saw only the request's headline and
-// its close proof. On 27 Nov pm-agent said in the app chat that the
+// its close proof. On 27 Nov lead-agent said in the app chat that the
 // Settings button still opened the old page, then said on the call-back
 // that "the new Settings is live" (req-01M8DT7N1VP035C8SCE9HQC5AQ).
 //

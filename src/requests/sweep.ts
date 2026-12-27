@@ -30,8 +30,8 @@ import type { WakeKind } from "@/jobs/wake"
 //   1. Settle (#1138): a request in progress, quiet for `staleAfterHours`,
 //      whose handed work all came back done, closes as done with the link
 //      its delegate gave. The owner is not told: the work came back, and
-//      its record leaves their list. Without a link it stays open
-//      (noqta#884): its agent is woken once per hand-back to bring the
+//      its record leaves their list. Without a link it stays open:
+//      its agent is woken once per hand-back to bring the
 //      proof, and it comes back as quiet if none follows.
 //      A due time does not keep it open: the agent set it, from its own
 //      estimate or wait (#1214). One already raised for being overdue
@@ -49,7 +49,7 @@ import type { WakeKind } from "@/jobs/wake"
 //      past it instead, unless its handed work all came back done: that
 //      one waits to settle. A request waiting on the owner is left alone; its
 //      question is what reminds them.
-//   2a. No due time (noqta#886, with `dueTimes.fillMissing`): an open
+//   2a. No due time (with `dueTimes.fillMissing`): an open
 //      item with no due time, older than NO_DUE_GRACE_MS, wakes its agent
 //      once, ever, to give its own: `NO_DUE_ASKS_PER_CHECK` a check, oldest
 //      first, so a back-fill of many does not start them all at once.
@@ -153,7 +153,7 @@ export interface RequestSweepResult {
   /** Promises whose agent was woken before their due time
    *  (retro:01M7ZMDDWBC76VKP5NXF9CE9ZY). */
   leadWoken: number
-  /** Open items with no due time whose agent was asked for one (noqta#886). */
+  /** Open items with no due time whose agent was asked for one. */
   dueAsked: number
 }
 
@@ -254,7 +254,7 @@ export function attentionText(r: RequestRecord, isAgent: (id: string) => boolean
   ].join("\n")
 }
 
-/** What the agent of an owner's request reads when it falls due (noqta#876). */
+/** What the agent of an owner's request reads when it falls due. */
 export function overdueText(r: RequestRecord): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   return `[agentx:request-overdue id=${r.id}] It fell due (${when(r.dueAt!)}) and is not finished: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
@@ -272,7 +272,7 @@ function wakeOverdue(deps: RequestSweepDeps, r: RequestRecord): string | null {
 }
 
 /** What the agent reads when its handed work came back done with no
- *  proof link (noqta#884): the request stays open until it brings one. */
+ *  proof link: the request stays open until it brings one. */
 export function noProofText(r: RequestRecord): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   const names = deliverablesOf(r, null)?.names ?? []
@@ -307,10 +307,10 @@ function wakePrDue(deps: RequestSweepDeps, r: RequestRecord, lead: string | null
 
 /** An item this new may still get its due time from its own accept. */
 export const NO_DUE_GRACE_MS = 30 * 60_000
-/** Agents asked for a missing due time per check (noqta#886). */
+/** Agents asked for a missing due time per check. */
 export const NO_DUE_ASKS_PER_CHECK = 3
 
-/** What the agent of an open item with no due time reads (noqta#886). */
+/** What the agent of an open item with no due time reads. */
 export function noDueText(r: RequestRecord): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   return `[agentx:request-no-due id=${r.id}] It is open and has no due time, so nothing wakes you for it: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
@@ -522,7 +522,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
         }
         const back = store.handBackProof(r.id)
         if (!back) {
-          // No proof, no close (noqta#884): its agent is asked once. A
+          // No proof, no close: its agent is asked once. A
           // held ask stays unspent until its step's wait is over.
           const w = waitOf(r)
           if (enforceWait && heldForWait(r, w)) continue
@@ -685,8 +685,8 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
       // Back done, and settled once quiet: no "Not finished" before that (#1214).
       // One whose last reply asks the owner is not settled, so it is raised.
       if (settling && r.state === "in_progress" && !deps.inPlan?.(r.id) && store.cameBack(r.id) && !asksOwner(r.id)) continue
-      // Its agent is woken at the due time, once per due time (noqta#876
-      // cause 3): before, only the owner was told. A tracked plan wakes its
+      // Its agent is woken at the due time, once per due time
+      // (cause 3): before, only the owner was told. A tracked plan wakes its
       // own steps; a promise was pushed above.
       // A promise is pushed above; with that push off (#1912) it keeps the
       // old rule: a touch after its due time holds it until quiet.

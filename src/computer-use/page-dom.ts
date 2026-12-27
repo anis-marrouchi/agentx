@@ -1,7 +1,7 @@
 // --- Page changes in the agent Chrome while the agent animates (#3027) ---
 //
 // The drawn cursor and marks are an overlay: nothing on the page moves.
-// Anis (2026-12-02): while an agent animates, it must be able to change
+// The owner (2026-12-02): while an agent animates, it must be able to change
 // the page itself, client side only, e.g. lift and carry a real element.
 // No clicks, submits, requests or saved changes; a reload restores it all.
 //

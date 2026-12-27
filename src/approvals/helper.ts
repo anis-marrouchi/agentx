@@ -6,8 +6,8 @@ import { approvalsDir, listCards, type DecisionCard } from "./cards"
 
 // --- The decision helper, in shadow (#2499 part 4) ---
 //
-// One step of the check-in pass (checkin.ts), not a schedule of its own
-// (noqta#609). For each card that has waited too long, or expires soon, it
+// One step of the check-in pass (checkin.ts), not a schedule of its own.
+// For each card that has waited too long, or expires soon, it
 // works out what it would do:
 //   - "decide": the owner gave the same answer on at least `minMatches`
 //     earlier cards of the same kind, the card's class is not client,
@@ -20,7 +20,7 @@ import { approvalsDir, listCards, type DecisionCard } from "./cards"
 //
 // In shadow nothing is changed: each plan is written to helper.jsonl and
 // shown on Waiting on you as "Would decide". Turning it on is a separate
-// change (rule #741), after Anis sees the shadow numbers.
+// change (rule #741), after the owner sees the shadow numbers.
 
 export interface HelperSettings {
   enabled: boolean

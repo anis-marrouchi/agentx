@@ -1,4 +1,4 @@
-// --- The kind of work, asked for in every close and accept hint (Anis 2026-11-25) ---
+// --- The kind of work, asked for in every close and accept hint (the owner 2026-11-25) ---
 //
 // Every request carries the kind of work it was. While a request has none,
 // the hints that tell an agent how to close or accept it ask for one, so the

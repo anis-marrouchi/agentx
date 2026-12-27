@@ -169,7 +169,7 @@ const OWN_KEPT = 200
  * (without it Live answers "Invalid client event"), and the endpoint
  * accepts only qwen-audio-3.1-realtime-flash or
  * qwen-audio-4.0-realtime-preview here, not the URL's qwen-audio-3.1-live
- * (live endpoint's own error, 2026-11-30). 3.1 flash is Anis's 3.1 pick;
+ * (live endpoint's own error, 2026-11-30). 3.1 flash is the owner's 3.1 pick;
  * the 4.0 preview failed at TTS setup with the provider's GPU out of memory.
  */
 export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-3.1-realtime-flash"

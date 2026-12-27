@@ -1,7 +1,7 @@
 /**
  * G1 (#2085): a new issue is complete when it is created: a milestone, an
  * estimate and a checklist (Rules Registry row "every new issue is complete
- * when it is created", Anis 2026-11-11, ksi/int.ksi.tn#581).
+ * when it is created", the owner 2026-11-11).
  *
  * One check function, used by the GitLab adapter and the guard. This file
  * holds only pure code and the "current" milestone lookup; callers decide

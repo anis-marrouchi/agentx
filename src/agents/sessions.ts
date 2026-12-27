@@ -112,7 +112,7 @@ const DEFAULT_TIER_TWO_THRESHOLD_TOKENS = 180_000
  *  (#2902): every turn re-reads the whole session before its first word. */
 export const MIN_CHANNEL_THRESHOLD_TOKENS = 20_000
 /** Per-channel limits used when the config names none for the channel.
- *  Voice: a lean start measured 44k live (pm-agent, 12-02), so the limit
+ *  Voice: a lean start measured 44k live (lead-agent, 12-02), so the limit
  *  must sit well above it or every turn rotates into a slow fresh start.
  *  80k keeps several turns of the talk resumed and still stops the
  *  100k–900k reads per spoken turn seen on 12-02 (#2902). */

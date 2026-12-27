@@ -35,7 +35,7 @@ export const HUB_NAV_SCRIPT = String.raw`
   // The shortcut's modifier for this computer: ⌘ on a Mac; Ctrl K and Alt 1…9 elsewhere.
   function haMod(key) { return HA_MAC ? '⌘' + key : (key === 'K' ? 'Ctrl K' : 'Alt+' + key); }
   document.querySelectorAll('[data-mod-key]').forEach(function (k) { k.textContent = haMod(k.getAttribute('data-mod-key')); });
-  // What the reader opened (Anis 2026-11-26, orca-design C21), saved:
+  // What the reader opened (the owner 2026-11-26, orca-design C21), saved:
   // Needs you and Working start open (the approved mock), the other groups
   // folded, live groups at 3 rows.
   var HA = { open: { needs: true, working: false, idle: false, work: true, done: false, needsAll: false }, last: '', rail: '', model: null, cur: '', prev: '', k: { q: '', sel: 0, hits: null, back: null }, menu: null };

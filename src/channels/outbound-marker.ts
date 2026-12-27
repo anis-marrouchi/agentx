@@ -7,7 +7,7 @@
 // causing reply loops.
 //
 // History:
-//   - 2026-04-20 GitHub coder-agent loop incident — fixed per-channel with
+//   - 2026-04-20 GitHub build-agent loop incident — fixed per-channel with
 //     an HTML comment marker. GitLab grew the same hack independently.
 //     Both adapters now drop comments containing `<!-- agentx:` early in
 //     their inbound paths.
@@ -58,7 +58,7 @@ export function markBody(body: string, agentId: string): string {
 
 /** Detect a marker in an inbound body, outside code and quotes. Returns
  *  the agentId that signed it (so logging can say "self-reply from
- *  coder-agent dropped") or null. */
+ *  build-agent dropped") or null. */
 export function detectAgentxMarker(body: string | undefined | null): string | null {
   if (!body) return null
   const m = ownText(body).match(MARKER_RE)

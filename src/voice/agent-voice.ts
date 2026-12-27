@@ -234,8 +234,8 @@ export function pickVoiceId(explicit?: string | null, agentVoiceId?: string | nu
 }
 
 /**
- * "Hello, this is Nadia, the marketing agent for Acme." from a system
- * prompt that opens "You are Nadia, the marketing agent for Acme (…).".
+ * "Hello, this is Maya, the marketing agent for Acme." from a system
+ * prompt that opens "You are Maya, the marketing agent for Acme (…).".
  *
  * Only the first sentence is used, because that is where every persona
  * says who it is; the rest is instructions, which make terrible speech.
@@ -248,7 +248,7 @@ export function deriveIntro(name: string, systemPrompt?: string): string {
   const who = m[1].replace(/\s*\([^)]*\)/g, "").trim()
   const [lead, ...rest] = who.split(/,\s*/)
   const role = rest.join(", ")
-  // "You are Nadia, the marketing agent" — lead is the name.
+  // "You are Maya, the marketing agent" — lead is the name.
   if (role && lead.toLowerCase() === name.toLowerCase()) return `Hello, this is ${name}, ${role}.`
   // "You are the Accountant agent for Acme" — the name is already in it.
   // Not for "a taxonomy/graph agent": a generic kind still needs the name.

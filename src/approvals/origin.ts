@@ -60,7 +60,7 @@ export interface WorkflowOrigin {
 }
 
 /** A popup-only card a running workflow step raised for its own agent
- *  (POST /approvals with popup_only and X-AgentX-Step, noqta#910). A later
+ *  (POST /approvals with popup_only and X-AgentX-Step). A later
  *  step of that workflow reads the answer itself, so the sweep sends the
  *  agent no result turn; the agent's steps may close it (resolveCard). */
 export interface StepRaisedOrigin {

@@ -1,4 +1,4 @@
-// --- Follow the newest reply, and a button back to it (#2101, Anis 11-25) ---
+// --- Follow the newest reply, and a button back to it (#2101, the owner 11-25) ---
 //
 // Orca's chat area: while a reply streams the view follows it. Scrolling up
 // stops following and shows a round "Jump to latest" button, centred above

@@ -111,7 +111,7 @@ export interface DecisionCard extends CardChoices {
 export type CardDecision = "client" | "internal"
 export const CARD_DECISIONS: readonly CardDecision[] = ["client", "internal"]
 
-// The owner's standing approval (Anis, 2026-11-07, #3275): anything that is
+// The owner's standing approval (the owner, 2026-11-07, #3275): anything that is
 // not a client decision is approved. Only the raising agent says which it
 // is; the daemon never guesses.
 export const STANDING_APPROVAL_BY = "standing-approval"
@@ -502,7 +502,7 @@ export function decideCard(
  *  step, a retro): only the operator closes those. A reminder card is the
  *  agent's own to act on, so it may close it like one it raised. A
  *  step-raised card is its workflow's own: its later steps close it
- *  (noqta#910, C1). */
+ *  (C1). */
 const AGENT_RESOLVABLE_ORIGINS = new Set<string | undefined>([undefined, "reminder", "step-raised"])
 
 /**
@@ -528,7 +528,7 @@ export function resolveCard(
     return { ok: false, status: 409, error: `card "${id}" is answered by the operator only` }
   }
   // A step-raised card is closed by a running step of a workflow, not by
-  // any running turn of its agent (noqta#910 C4).
+  // any running turn of its agent (C4).
   if (card.origin?.kind === "step-raised" && opts.via?.kind !== "workflow-step") {
     return { ok: false, status: 403, error: `card "${id}" was raised by a workflow step: only a running step of ${card.raised_by}'s workflow closes it (X-AgentX-Step)` }
   }

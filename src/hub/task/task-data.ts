@@ -270,7 +270,7 @@ export type TaskTab = "run" | "flow" | "plan" | "result" | "facts" | "links"
 
 /** The tabs that have something, in order, and the one open first. Run
  *  (the run's artifacts, then the request's other runs) comes first and
- *  opens first once the request has a run: Anis 2026-11-30, the side panel
+ *  opens first once the request has a run: The owner 2026-11-30, the side panel
  *  of a job shows its run's artifacts and its earlier runs, as it used to.
  *  Without a run: the result, else the plan, else the facts. Facts is
  *  always there. `runs` counts every run of the request, the live one too. */

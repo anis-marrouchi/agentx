@@ -839,7 +839,7 @@ export function approveHeld(
     return decide(wikiDir, h, "approved", opts.by, now, `${p.agentId}/${path}`)
   }
 
-  // In this order (noqta#910, design #906 §5): check the ledger, write the
+  // In this order (design #906 §5): check the ledger, write the
   // page, write the ledger, mark the patch. A crash between any two steps
   // is finished by the next approve, never refused for it.
   if (p.kind !== "remove" && (!p.attribute || !p.value)) return { ok: false, error: `"${id}" carries no fact to apply` }

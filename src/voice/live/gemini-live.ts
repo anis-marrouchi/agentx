@@ -396,7 +396,7 @@ export class GeminiLive {
     return before - this.news.length
   }
 
-  /** The person speaks (#3510, Anis 12-18: "she gives priority to me"):
+  /** The person speaks (#3510, the owner 12-18: "she gives priority to me"):
    *  while held, no result or news reaches the voice, so it answers the
    *  person instead of the agent's steps. On release everything held goes
    *  at once, but of each task's steps only the newest: the older ones are

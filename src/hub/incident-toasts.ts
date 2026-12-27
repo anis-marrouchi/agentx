@@ -1,4 +1,4 @@
-// --- Incident toasts (Anis 2026-12-09, voice, follow-up to the sensors) ---
+// --- Incident toasts (the owner 2026-12-09, voice, follow-up to the sensors) ---
 //
 // Every open sensor incident (disk, memory, swap, session limit, queue held)
 // shows as a small toast at the bottom right of the Hub, so of the desktop

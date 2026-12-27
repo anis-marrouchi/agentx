@@ -1,7 +1,7 @@
 // --- How a word is said, without changing how it is written (#433) ---
 //
 // voice.pronunciations pairs a written word with what the voice should
-// say instead ("Marrouchi" → "Ma-roo-shee"), and a person in `people` can
+// say instead ("Nguyen" → "Win"), and a person in `people` can
 // carry how their name is said. The swap is made only on text on its way
 // to a voice: the speaking queue, /ask's spoken `text`, and the phone's
 // answer audio. Cards, transcripts and messages keep the written form.
@@ -15,7 +15,7 @@ export interface Pronunciation {
   spoken: string
   /** Only lines in these languages; empty or unset: every line. */
   languages?: string[]
-  /** What speech to text hears instead of the written form ("KSI and"):
+  /** What speech to text hears instead of the written form ("Acme and"):
    *  swapped back to `written` in a live talk's hand-over briefs and kept
    *  transcript (#2996). Matched whole, without case. */
   heard?: string[]
@@ -69,7 +69,7 @@ export function pronounce(text: string, rules: Map<string, Rule>): string {
   const lang = detectLanguage(text)
   const live = [...rules.entries()].filter(([, r]) => !r.languages || (lang !== null && r.languages.includes(lang)))
   if (!live.length) return text
-  // Longest first, so "Anis Marrouchi" is taken whole before "Anis".
+  // Longest first, so "Sam Nguyen" is taken whole before "Sam".
   // One pass: a spoken form is never read again as a written one.
   live.sort(([a], [b]) => b.length - a.length)
   const alt = live.map(([w]) => escape(w).replace(/ /g, "\\s+")).join("|")

@@ -1,6 +1,6 @@
 // --- Caption mode: no talking agent, speech goes straight to screen actions (#3668) ---
 //
-// Anis, voice 2026-12-21: a setting in Orbit that drops the talking model.
+// The owner, voice 2026-12-21: a setting in Orbit that drops the talking model.
 // The orb's /voice/live socket is used as by the other engines, but nothing
 // is ever spoken back:
 //

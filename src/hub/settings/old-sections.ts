@@ -1,6 +1,6 @@
 // --- The old Settings' addresses, sent to the new Settings (#2101) ---
 //
-// Anis 2026-11-27: Settings from the side menu and the top bar must open the
+// The owner 2026-11-27: Settings from the side menu and the top bar must open the
 // new Settings, with only its own menu. Every pane is built in React now, so
 // each old `#page=settings&section=<old>` has a new pane (and a row) to
 // open instead. The old Hub script (wall.client.ts) sends the owner there,

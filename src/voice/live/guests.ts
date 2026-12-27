@@ -1,6 +1,6 @@
 // --- Guests in a Claude voice talk: one room, one voice at a time (#3075) ---
 //
-// A second agent (Nadia in Anis's talk with Hakim, #3053) joins the open
+// A second agent (Maya in the owner's talk with Omar, #3053) joins the open
 // talk as a guest instead of listening through the Mac's microphone with a
 // script of its own. The talk already has the owner's microphone, one way
 // to write speech down and one audio stream to the orb, so the guest hears
@@ -8,8 +8,8 @@
 // play over the host: every answer is a turn of the same talk, one after
 // the other, and the owner cuts in on whoever speaks.
 //
-// A turn goes to the participant its words name, at the start ("Nadia,
-// what…") or at the end ("…, Nadia?"); unnamed words go to the host, as
+// A turn goes to the participant its words name, at the start ("Maya,
+// what…") or at the end ("…, Maya?"); unnamed words go to the host, as
 // before. An agent whose answer names the other one hands it the word.
 // That turn waits until the voice is free, and is dropped when the owner
 // spoke in between. Each agent is told what the others said since its own
@@ -36,7 +36,7 @@ const ROOM_LINE_MAX = 400
 const norm = (s: string) =>
   s.toLowerCase().replace(/^@/, "").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim()
 
-/** The one participant the last one or two words name exactly ("…, Nadia?"). */
+/** The one participant the last one or two words name exactly ("…, Maya?"). */
 function lastNamed<A extends Addressable>(text: string, people: A[]): A | null {
   const words = norm(text).split(" ").filter(Boolean)
   for (const tail of [words.length > 1 ? words.slice(-2).join(" ") : "", words.at(-1) ?? ""]) {
@@ -50,11 +50,11 @@ function lastNamed<A extends Addressable>(text: string, people: A[]): A | null {
 
 /** The participant the words are for: the one a sentence names at its
  *  start (address.ts rules, misheard names too) or at its end. "Stop.
- *  Nadia, are you ready?" is for Nadia. The first sentence that names
+ *  Maya, are you ready?" is for Maya. The first sentence that names
  *  someone wins; `fromEnd`: the last one, for an answer that ends by
- *  handing the word on ("…, which line would you use, Nadia?"). */
+ *  handing the word on ("…, which line would you use, Maya?"). */
 export function namedIn<A extends Addressable>(text: string, people: A[], fromEnd = false): A | null {
-  // A colon starts a phrase too: "Mirage launch, first channel: Nadia, …".
+  // A colon starts a phrase too: "Mirage launch, first channel: Maya, …".
   const sentences = text.match(/[^.!?…:;]+[.!?…:;]*/g) ?? []
   if (fromEnd) sentences.reverse()
   for (const s of sentences) {
@@ -64,7 +64,7 @@ export function namedIn<A extends Addressable>(text: string, people: A[], fromEn
   return null
 }
 
-/** "Invite Nadia" or "remove Nadia" said in the talk (#2979). */
+/** "Invite Maya" or "remove Maya" said in the talk (#2979). */
 export type GuestCommand = { kind: "invite" | "remove"; agent: Addressable }
 
 // The name sits in the first group. Words around it are dropped first.
@@ -81,7 +81,7 @@ const REMOVE = [
 const commandText = (s: string): string =>
   s.toLowerCase().replace(/[.!?…]+\s*$/u, "").replace(/^\s*(?:ok(?:ay)?|so|and|alright|now)[,\s]+/u, "").replace(/\s+/g, " ").trim()
 
-/** "invite Nadia" / "remove Nadia" said as a whole turn, with the agent it
+/** "invite Maya" / "remove Maya" said as a whole turn, with the agent it
  *  names, or null (#2979). A name that matches no agent, or several, is no
  *  command: the turn goes on as words. */
 export function guestCommand(text: string, agents: Addressable[]): GuestCommand | null {
@@ -92,8 +92,8 @@ export function guestCommand(text: string, agents: Addressable[]): GuestCommand 
       if (!m) continue
       const name = m[1].replace(/^(?:the agent |agent )/, "").trim()
       // The name alone, set off as address.ts expects a misheard name. It
-      // must be the whole of what was captured: "get Nadia here please" is
-      // a sentence about Nadia, not a command.
+      // must be the whole of what was captured: "get Maya here please" is
+      // a sentence about Maya, not a command.
       const agent = findAddressed(`${name},`, agents)
       if (agent && wholeName(name, agent)) return { kind, agent }
     }

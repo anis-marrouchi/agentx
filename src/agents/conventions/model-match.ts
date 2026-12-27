@@ -4,7 +4,7 @@
 // keeps its model where that CLI offers it, and otherwise takes the model of
 // the same class there. Classes come from each CLI's own model descriptions:
 // `codex debug models` (codex-cli 0.171.0) and `agy models` (agy 1.5.19).
-// Neither the CLI nor its docs rank the Gemini 4 models; Anis set their ranks.
+// Neither the CLI nor its docs rank the Gemini 4 models; the owner set their ranks.
 //
 // It sits next to seed-models.ts so the #2349 live model list can replace the
 // ids without touching the rule. It imports only seed-models.ts, which has
@@ -19,7 +19,7 @@ export const MODEL_CLASSES: Partial<Record<ConventionTier, Record<ModelClass, re
   // "most capable … complex coding", "go-to … coding and everyday work", "fast and affordable … easier tasks"
   "codex-cli": { top: ["gpt-6.2-astra"], everyday: ["gpt-6.2-sol"], fast: ["gpt-6-luna"] },
   // Antigravity offers Claude Opus 5.5 and Sonnet 5.5 itself, on Google's limit.
-  // Gemini 4 ranks set by Anis (voice, 5 Dec 2026, #3071): Neon top, Carbon
+  // Gemini 4 ranks set by the owner (voice, 5 Dec 2026, #3071): Neon top, Carbon
   // everyday, Hydrogen fast. Argon is not ranked, so it is never guessed.
   "antigravity-cli": {
     // Every effort `agy models` (1.5.25) lists for each ranked family.

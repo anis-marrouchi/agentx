@@ -3,7 +3,7 @@
 // Top: "Jump to an agent or request ⌘K" (the switcher, V3). Then every
 // agent grouped by state with filter chips (hub-agents.ts). At the bottom,
 // as on the mock: Desk · Jobs · Workflows, plus the new Mobile app page
-// (Anis, 2026-11-24, c7127515359) and Settings for the owner. The old page
+// (the owner, 2026-11-24, c7127515359) and Settings for the owner. The old page
 // menu is gone from view (#2101 R22); every page is in the ⌘K switcher.
 //
 // Every link is a hash route on the same page, so it works inside the
@@ -116,7 +116,7 @@ export const HUB_FOLD_CHEVRON = `<span class="ha__chev" aria-hidden="true">${ICO
  *  Machines tree inside the side menu, wall.ts .mt). */
 export const HUB_CHEVRON_MASK = `url("data:image/svg+xml,${encodeURIComponent(hubIcon("chevron-right", "", 14))}")`
 
-// The docs website page, never the raw .md on GitHub (Anis 2026-11-25).
+// The docs website page, never the raw .md on GitHub (the owner 2026-11-25).
 const PAIR_DOC = "https://agentx-docs.pages.dev/dashboard/mobile-app"
 
 /** A command to type, with Copy beside it; Copy turns into a check for
@@ -125,7 +125,7 @@ function hmCmd(cmd: string): string {
   return `<div class="hm__cmd"><pre><code>${cmd}</code></pre><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7 hm__copy" data-slot="button" data-size="icon-7" data-hm-copy data-tip="Copy">${hubIcon("copy")}<span class="ax-sr">Copy the command</span></button></div>`
 }
 
-/** The Mobile app page (Anis, 2026-11-24): why to try it, then how. A
+/** The Mobile app page (the owner, 2026-11-24): why to try it, then how. A
  *  plain pane header, no hero card (orca-design anti-pattern, C6). */
 export function hubMobilePageHtml(): string {
   return `<section id="wall-mobile" class="hm" aria-labelledby="hm-h" hidden>
@@ -170,7 +170,7 @@ export const HUB_NAV_CSS = `
 .ha__kbd, .hk kbd, .ax-tip kbd { font: 500 11px/1 var(--ax-mono, ui-monospace, monospace); padding: 3px 5px; border: 1px solid var(--ax-border); border-radius: 4px; color: var(--ax-muted); background: var(--ax-surface); }
 .ha__lbl, .hf__lbl { padding: 4px 8px 6px; font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--ax-muted); }
 .ha { margin: 0 0 6px; }
-/* One scroller on a computer (Anis 2026-11-26): the whole menu scrolls, the
+/* One scroller on a computer (the owner 2026-11-26): the whole menu scrolls, the
    search stays at the top and Settings at the bottom. */
 /* The menu is a flex column: its parts keep their height and the menu
    scrolls, at every width (the Sheet too). */
