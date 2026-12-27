@@ -9,7 +9,7 @@
  * the key press itself.
  *
  *   QWEN_LIVE_API_KEY=… QWEN_LIVE_WORKSPACE=… npx tsx bench/voice-qwen-live.ts
- *        [--voice Samantha] [--only zoom] [--pause 300 [--model mlx-whisper-base]]
+ *        [--voice Samantha] [--only zoom] [--pause 300]
  *                                          with --pause, the short pause and this Mac's own speech to text
  *        [--part 1/2]                      every second sentence from the first, to run the parts at the same time
  *        [--raw]                           every message Qwen refused, as it came
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
     return b.subarray(b.indexOf("data") + 8)
   }
   // The same ears "This computer" gives a talk.
-  const transcribe = pause ? localTranscriber(undefined, opt("--model", "mlx-whisper")) : null
+  const transcribe = pause ? localTranscriber(undefined, opt("--model", "whisper-cpp")) : null
   const logs: string[] = []
   const mic = new Mic()
   let lastSent = ""

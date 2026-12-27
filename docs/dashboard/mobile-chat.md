@@ -217,7 +217,7 @@ Conversations are saved on the computer (in `.agentx/db.sqlite`, next to `agentx
 Your voice is recorded on the phone and turned into text on the computer the phone is paired with. That computer needs `ffmpeg`, a free program that reads audio files: AgentX uses it to measure how long each recording really is, and refuses voice input from the phone on a computer where it can't find `ffmpeg`. Then it tries these *speech-to-text engines* (programs that write down what was said) in order, the same order as [AgentX Voice](./voice.md) on a Mac:
 
 1. **ElevenLabs**, a paid online service, when an ElevenLabs key is set on the computer.
-2. **Whisper on the computer**, when whisper.cpp (`whisper-server` and its model file), `mlx_whisper` (Apple silicon Macs) or `whisper` is installed, together with `ffmpeg` to read the phone's recording. Nothing leaves the computer.
+2. **Whisper on the computer**, when whisper.cpp (`whisper-server` and its model file) is installed, together with `ffmpeg` to read the phone's recording. Nothing leaves the computer.
 
 To set up voice input:
 
@@ -228,13 +228,13 @@ To set up voice input:
    mkdir -p ~/.elevenlabs && printf '%s' 'your-elevenlabs-key' > ~/.elevenlabs/key
    ```
 
-3. **Terminal (computer):** or, for Whisper on a Mac with Apple silicon, install `mlx_whisper`:
+3. **Terminal (computer):** or, for Whisper on the computer, install whisper.cpp and its model (see [local Whisper](../requirements.md#option-b-local-whisper)):
 
    ```sh
-   pipx install mlx-whisper
+   brew install whisper-cpp
    ```
 
-   The first recording downloads the Whisper model, which takes a few minutes.
+   A recording with no speech in it is answered with nothing, before any engine hears it.
 
 4. **Terminal (computer):** restart AgentX so it picks up the key: `agentx daemon restart`.
 
@@ -248,9 +248,6 @@ To set up voice input:
 | `ELEVENLABS_API_KEY` | ElevenLabs key; read before `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt` |
 | `AGENTX_STT_MODEL` | ElevenLabs speech-to-text model, `scribe_v1` by default |
 | `AGENTX_GEMINI_STT_MODEL` | Gemini speech-to-text model, `gemini-3.5-flash-lite` by default; used when `voice.stt` is `gemini` |
-| `AGENTX_MLX_WHISPER` | Where `mlx_whisper` is, when it is not in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or the service's `PATH` |
-| `AGENTX_MLX_MODEL` | Model for `mlx_whisper`, `mlx-community/whisper-large-v3-turbo` by default |
-| `AGENTX_WHISPER`, `AGENTX_WHISPER_MODEL` | Where the `whisper` command is, and its model (`base` by default), for computers without `mlx_whisper` |
 | `AGENTX_FFMPEG` | Where `ffmpeg` is, when it is not in one of the folders above |
 
 A recording is at most 2 minutes long. The phone records at a fixed quality so 2 minutes stay under 1 MB, and the computer refuses anything over 2 MB. The computer also measures every recording itself with `ffmpeg` by reading all of it, whatever the phone says about its length, and refuses one longer than 2 minutes or one it can't read.

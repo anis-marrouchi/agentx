@@ -156,49 +156,31 @@ Choose **one** transcription option. You can later configure both for fallback.
 
 **Ready when:** holding Option–Space, speaking a short question, and releasing produces a transcript and reply. This option needs internet access and available provider quota. Official help: [ElevenLabs quickstart](https://elevenlabs.io/docs/eleven-api/quickstart).
 
-### Option B: local Whisper
+### Option B: local Whisper (whisper.cpp)
 
-This is an optional local transcription setup for Apple Silicon only. On an Intel Mac, use Option A, or, on macOS 14 or newer, let AgentX Voice download its on-device Parakeet model. Local Whisper needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
+This is an optional local transcription setup. It needs FFmpeg and `whisper.cpp`; there is no Python in it. The daemon runs `whisper-server` with the large-v3-turbo model (about 660 MB while it runs, ended after a few idle minutes), and a speech detector first, so silence and room noise come back empty.
 
-1. **Terminal:** install Python and FFmpeg (an audio converter). If you use [Homebrew](https://brew.sh/):
-
-   ```sh
-   brew install python ffmpeg
-   ```
-
-2. **Terminal:** install Whisper into its own Python environment (a *venv*: a private folder of Python packages that doesn't affect the rest of your Mac):
+1. **Terminal:** install whisper.cpp and FFmpeg. If you use [Homebrew](https://brew.sh/):
 
    ```sh
-   python3 -m venv ~/.agentx/whisper-env
-   ~/.agentx/whisper-env/bin/python -m pip install mlx-whisper
+   brew install whisper-cpp ffmpeg
    ```
 
-3. **Terminal:** create a launcher at the path AgentX expects. It also makes Homebrew's FFmpeg available to the login app:
+2. **Terminal:** download the two model files into `~/.cache/whisper.cpp` (the first run needs internet access and about 600 MB of free disk space):
 
    ```sh
-   mkdir -p ~/.local/bin
-   if [ ! -e ~/.local/bin/mlx_whisper ] && [ ! -L ~/.local/bin/mlx_whisper ]; then
-   cat > ~/.local/bin/mlx_whisper <<'SH'
-   #!/bin/sh
-   export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-   exec "$HOME/.agentx/whisper-env/bin/mlx_whisper" "$@"
-   SH
-   chmod +x ~/.local/bin/mlx_whisper
-   fi
-   ~/.local/bin/mlx_whisper --help
+   mkdir -p ~/.cache/whisper.cpp && cd ~/.cache/whisper.cpp
+   curl -LO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+   curl -LO https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
    ```
 
-   If you already have a launcher there, keep it and check that it works instead of replacing it.
-
-4. **Terminal:** test with a short audio file of your own:
+3. **Terminal:** test with a short audio file of your own:
 
    ```sh
-   ~/.local/bin/mlx_whisper /path/to/test.wav --model mlx-community/whisper-large-v3-turbo
+   whisper-cli -m ~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin -f /path/to/test.wav
    ```
 
-   Replace the audio path. The first run downloads the model and needs internet access and free disk space. Let it finish before testing the desktop hotkey.
-
-5. In the terminal, run the desktop install again so the assistant can find FFmpeg when it starts at login:
+4. In the terminal, run the desktop install again so the assistant can find FFmpeg when it starts at login:
 
    ```sh
    agentx desktop install --agent support
@@ -206,9 +188,9 @@ This is an optional local transcription setup for Apple Silicon only. On an Inte
 
    A login app does not see your terminal's settings. The installer records the folder where it found FFmpeg. If it prints `ffmpeg was not found`, finish step 1 and run it again.
 
-6. In the terminal, run `agentx doctor`. Under **Desktop**, it should report `ffmpeg reachable by the desktop app`.
+5. In the terminal, run `agentx doctor`. Under **Desktop**, it should report `ffmpeg reachable by the desktop app`.
 
-**Ready when:** the test creates a text transcript. Restart the desktop assistant and test Option–Space. Without ElevenLabs, spoken replies use macOS `say`. Local transcription does not make a remotely hosted agent model work offline.
+**Ready when:** the test prints a transcript. Restart the desktop assistant and test Option–Space. Without ElevenLabs, spoken replies use macOS `say`. Local transcription does not make a remotely hosted agent model work offline. A setting saved as `mlx-whisper` is read as `whisper-cpp`.
 
 ### Option C: Parakeet, built into the app
 

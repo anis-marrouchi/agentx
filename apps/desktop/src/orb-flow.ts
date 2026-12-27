@@ -324,7 +324,7 @@ export function failureNote(status: number, body: { error?: unknown; hint?: unkn
 }
 
 /** Engines that write the recording down on this computer, not in the cloud. */
-const LOCAL_STT = new Set(["mlx-whisper", "whisper"])
+const LOCAL_STT = new Set(["whisper-cpp", "mlx-whisper", "whisper"])
 /** With no engine known yet, the pill says it may be the slower local one after this long. */
 export const SLOW_STT_MS = 8_000
 /** A final pass may take this long. The local Whisper took about 56 s on a

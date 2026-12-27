@@ -869,7 +869,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | Setting | What it does | Saved as |
 |---|---|---|
 | **Speech to text** | **Automatic**: ElevenLabs when a key is set, the engine on this Mac otherwise. **ElevenLabs**: the same, and the app log says so when no key is set. **On this Mac**: your voice never leaves the Mac | `voice.stt` |
-| **On-this-Mac engine** | **Whisper**: mlx-whisper, every language. **Parakeet**: faster, no Arabic, needs macOS 14 or newer, downloads 483 MB the first time. See [Speech to text on this Mac](#speech-to-text-on-this-mac) | `voice.localStt` |
+| **On-this-Mac engine** | **Whisper**: whisper.cpp, every language. **Parakeet**: faster, no Arabic, needs macOS 14 or newer, downloads 483 MB the first time. See [Speech to text on this Mac](#speech-to-text-on-this-mac) | `voice.localStt` |
 | **End of a hands-free turn** | **Voice detection**: the turn ends when you stop talking. **Volume**: the older check, which ends it when the room goes quiet. An Intel Mac before macOS 26 always uses **Volume**. See [When a hands-free turn ends](#when-a-hands-free-turn-ends) | `voice.endOfTurn` |
 | **Default voice provider** | The voice provider for agents set to **Default** | `voice.provider` |
 
@@ -885,12 +885,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `ELEVENLABS_API_KEY` | Optional hosted transcription, and speech for agents whose provider is `elevenlabs` |
 | `AGENTX_VOICE_ID` | ElevenLabs voice ID for `elevenlabs` agents without `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system`; which engine speaks before the daemon has named one (e.g. an error line) |
-| `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper`, the local transcription executable |
-| `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo`; when set, it wins over the model picked in Settings |
-| `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
-| `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
-| `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
-| `AGENTX_WHISPER_CPP` | On by default: a live talk, a voice note and the call bot that hear on this computer use whisper.cpp when it is installed. `0` uses `mlx_whisper` instead |
+| `AGENTX_WHISPER_CPP` | On by default: a live talk, a voice note and the call bot that hear on this computer use whisper.cpp when it is installed. `0` turns it off, and then nothing on this computer hears |
 | `AGENTX_WHISPER_CPP_IDLE_MIN` | `2`: minutes without a turn before whisper.cpp ends and frees its memory. The next turn starts it again. `0` keeps it loaded |
 | `AGENTX_WHISPER_CPP_MODEL` | `~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin`, the whisper.cpp model file |
 | `AGENTX_WHISPER_CPP_VAD` | `~/.cache/whisper.cpp/ggml-silero-v5.1.2.bin`, the speech detector file ([download](https://huggingface.co/ggml-org/whisper-vad)). With it, silence and room noise give no words; without the file, Whisper may make some up. `0` turns it off |
@@ -898,7 +893,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
-Without an ElevenLabs key, transcription needs a working local `mlx_whisper` installation. Speech uses the free macOS voices unless you choose ElevenLabs (see [Agent voices](#agent-voices)). ElevenLabs usage and the agent's model usage are separate costs. The app checks the key environment variable first, then `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt`.
+Without an ElevenLabs key, transcription needs a working local whisper.cpp installation (`brew install whisper-cpp` and its model file). Speech uses the free macOS voices unless you choose ElevenLabs (see [Agent voices](#agent-voices)). ElevenLabs usage and the agent's model usage are separate costs. The app checks the key environment variable first, then `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt`.
 
 The installer persists the pinned agent (if any), daemon URL, helper path, and CLI command in the login service. Finder does not inherit terminal environment variables. Use a key file for speech credentials or configure the login service environment for advanced speech settings.
 
@@ -927,10 +922,10 @@ When the app can't use ElevenLabs (no key, no network, or **Speech to text** set
 
 | | Whisper (default) | Parakeet |
 |---|---|---|
-| Program | `mlx_whisper`, a Python tool you install (see [local Whisper](../requirements.md#option-b-local-whisper)) | Built into the app; nothing to install |
+| Program | `whisper-server` (whisper.cpp), which you install (see [local Whisper](../requirements.md#option-b-local-whisper)) | Built into the app; nothing to install |
 | Mac | Apple Silicon | Apple Silicon or Intel, macOS 14 or newer |
 | Languages | All Whisper languages, including Arabic | 25 European languages, including English and French. **No Arabic** |
-| Download | About 1.5 GB, by `mlx_whisper` the first time | 483 MB, by the app the first time |
+| Download | 574 MB, by you the first time | 483 MB, by the app the first time |
 | Speed | Several seconds per question | A fraction of a second per question |
 
 Parakeet is NVIDIA's Parakeet TDT 0.6B v3 speech model (licensed CC-BY-4.0), in the Core ML format that runs on the Mac's Neural Engine. The app downloads it from Hugging Face into `~/.agentx/models/parakeet-tdt-0.6b-v3-coreml` and checks every file against a fixed checksum before using it. Whisper stays the default until the comparison below has been reviewed.
@@ -952,7 +947,7 @@ To download the models ahead of time instead:
    It prints its progress and `parakeet: installed in …` when done.
 2. **Terminal:** run the same program with `status`. It loads each model to check it, so the first run can take about 30 seconds. Both models show `installed`. On macOS 12 or 13, `parakeet` shows `not available` and `fetch` does not download it. On an Intel Mac before macOS 26, the same is true of `vad`.
 
-In `agentx.json` the engine is `voice.localStt`: `"mlx-whisper"` (default) or `"parakeet"`.
+In `agentx.json` the engine is `voice.localStt`: `"whisper-cpp"` (default; a saved `"mlx-whisper"` is read as this) or `"parakeet"`.
 
 ### Compare the local engines
 
@@ -1035,7 +1030,7 @@ agentx voice set helper <voice-id> --provider elevenlabs   # this agent speaks t
 | agent `voice.priority` | `high`, `normal` (default) or `low`: where this agent's lines go in the speaking queue |
 | agent `voice.hotkey` | A shortcut that asks this agent from AgentX Voice, e.g. `"ctrl+opt+1"` (see [Settings window](#settings-window)) |
 | `voice.stt` | Speech to text for AgentX Voice and for [voice chat on your phone](./mobile-chat.md#what-the-computer-needs-for-voice): `auto` (default), `elevenlabs` or `local` |
-| `voice.localStt` | The engine on this Mac: `mlx-whisper` (default) or `parakeet` (see [Speech to text on this Mac](#speech-to-text-on-this-mac)) |
+| `voice.localStt` | The engine on this Mac: `whisper-cpp` (default) or `parakeet` (see [Speech to text on this Mac](#speech-to-text-on-this-mac)) |
 | `voice.endOfTurn` | How a hands-free turn ends: `vad` (default, voice detection) or `volume` (see [When a hands-free turn ends](#when-a-hands-free-turn-ends)) |
 | `voice.hotkeys` | AgentX Voice shortcuts: `talk` (default `opt+space`), `stop` (`cmd+opt+period`), `paste` (`cmd+opt+v`) |
 

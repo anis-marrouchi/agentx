@@ -12,7 +12,7 @@
  * and pause path; LiveSession with its quick path), the command parser, the
  * shared command queue (InstantQueue + queuedInstant, as the daemon wires
  * them). With --audio, the speech is recorded audio (macOS `say`) written
- * down by the real Whisper worker (mlx-whisper, model --model, default base).
+ * down by the real whisper.cpp worker.
  *
  * What is modelled, so it runs with no Mac screen and no cloud voice:
  *   - the action: ACTION_MS of the speed gate, per kind (estimates, except
@@ -43,7 +43,7 @@ import { instantCommand } from "../src/voice/instant"
 import { InstantQueue } from "../src/voice/instant-queue"
 import { barOf, type Engine } from "../src/voice/live/command-timing"
 import { queuedInstant } from "../src/daemon/voice-live-wiring"
-import { WhisperWorker, mlxRepo, scriptPython } from "../src/voice/whisper-worker"
+import { whisperCppFiles, WhisperCppWorker } from "../src/voice/whisper-cpp-worker"
 import { detectSttHost } from "../src/voice/transcribe"
 import { ACTION_MS } from "./voice-speed-gate"
 import { execFileSync } from "child_process"
@@ -271,7 +271,7 @@ function openMic(orb: Orb) {
   }
 }
 
-interface ClaudeOpts { /** Gemini and Qwen: the provider's delay before its words, with microphone audio; absent: words only. */ wordsMs?: number; sttMs: number; /** voice.live.quickPauseMs (#3615). */ quickPauseMs?: number; worker?: WhisperWorker | null; audioDir?: string; onAbort?: () => void }
+interface ClaudeOpts { /** Gemini and Qwen: the provider's delay before its words, with microphone audio; absent: words only. */ wordsMs?: number; sttMs: number; /** voice.live.quickPauseMs (#3615). */ quickPauseMs?: number; worker?: WhisperCppWorker | null; audioDir?: string; onAbort?: () => void }
 
 async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
   const screen = new Screen()
@@ -497,7 +497,7 @@ export async function soak(engine: Engine, n: number, o: ClaudeOpts = { sttMs: 1
       handlesEnd: handles(),
       listenersEnd: d.listeners(),
       queueEnd: d.screen.queue.size,
-      workerWaitingEnd: o.worker ? o.worker.waiting : null,
+      workerWaitingEnd: null,
     }
     d.stop()
   }
@@ -523,7 +523,7 @@ export async function soak(engine: Engine, n: number, o: ClaudeOpts = { sttMs: 1
  *  begun, so a turn stopped by newer speech still holds the worker until
  *  that transcription ends. Times a short command written down alone, then
  *  right after a long turn stopped 50 ms in. */
-export async function workerHold(worker: WhisperWorker, dir: string, runs = 3): Promise<{ cleanMs: number; afterAbortMs: number; holdMs: number; longMs: number }> {
+export async function workerHold(worker: WhisperCppWorker, dir: string, runs = 3): Promise<{ cleanMs: number; afterAbortMs: number; holdMs: number; longMs: number }> {
   const short = sayWav("Next tab.", dir)
   const long = sayWav("Open the report from last week, then scroll to the table of results, select the second column and copy it into a new note for the team.", dir)
   await worker.transcribe(short)
@@ -542,12 +542,12 @@ export async function workerHold(worker: WhisperWorker, dir: string, runs = 3): 
 
 // --- The command line --------------------------------------------------------
 
-/** The real Whisper worker, as the daemon starts it (mlx-whisper reads audio through ffmpeg). */
-function realWorker(model: string): WhisperWorker | null {
+/** The real whisper.cpp worker, as the daemon starts it. */
+function realWorker(_model: string): WhisperCppWorker | null {
   const host = detectSttHost(null)
-  const python = host.mlx ? scriptPython(host.mlx) : null
-  if (!python || !host.ffmpeg) return null
-  return new WhisperWorker(python, mlxRepo(model, {}), host.ffmpeg)
+  const files = whisperCppFiles()
+  if (!files || !host.ffmpeg) return null
+  return new WhisperCppWorker(files, host.ffmpeg)
 }
 
 const fmt = (ms: number | null) => ms === null || Number.isNaN(ms) ? "-" : `${Math.round(ms)}`
@@ -563,10 +563,10 @@ async function main(): Promise<void> {
   const engines = (opt("--engines")?.split(",") ?? ENGINES) as Engine[]
   const json = args.includes("--json")
   const audio = args.includes("--audio")
-  const model = opt("--model") ?? "mlx-whisper-base"
+  const model = opt("--model") ?? "whisper-cpp"
   const log = (s: string) => { if (!json) console.log(s) }
   const real = audio || args.includes("--hold") ? realWorker(model) : null
-  if ((audio || args.includes("--hold")) && !real) { console.error("No mlx-whisper script or ffmpeg here: --audio and --hold need them."); process.exit(2) }
+  if ((audio || args.includes("--hold")) && !real) { console.error("No whisper.cpp or ffmpeg here: --audio and --hold need them."); process.exit(2) }
   const dir = mkdtempSync(join(tmpdir(), "voice-bench-audio-"))
   const claudeOpts: ClaudeOpts = real && audio ? { sttMs: 0, quickPauseMs, worker: real, audioDir: dir } : { sttMs, quickPauseMs, wordsMs }
   if (real) { const t = Date.now(); await real.start(); log(`Whisper ${model} loaded in ${Date.now() - t} ms`) }

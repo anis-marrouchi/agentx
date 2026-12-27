@@ -1,9 +1,9 @@
 import { spawn } from "child_process"
 import { accessSync, constants, readFileSync } from "fs"
 import { homedir } from "os"
-import { basename, delimiter, dirname, extname, join } from "path"
-import { mlxRepo } from "./whisper-worker"
+import { basename, delimiter, join } from "path"
 import { whisperCppFiles, whisperCppWorker } from "./whisper-cpp-worker"
+import { holdsSpeech } from "./silence"
 
 // --- Speech to text for the phone app (and anything else holding a file) ---
 //
@@ -18,7 +18,7 @@ import { whisperCppFiles, whisperCppWorker } from "./whisper-cpp-worker"
 
 export type CloudStt = "openai" | "gemini" | "google"
 export type SttSetting = "auto" | "elevenlabs" | "local" | CloudStt
-export type SttEngine = "elevenlabs" | CloudStt | "whisper-cpp" | "mlx-whisper" | "whisper"
+export type SttEngine = "elevenlabs" | CloudStt | "whisper-cpp"
 
 /** The settings a person can pick, in the order the Mac app lists them. */
 export const STT_SETTINGS: readonly SttSetting[] = ["auto", "elevenlabs", "openai", "gemini", "google", "local"]
@@ -64,10 +64,8 @@ export function audioExt(contentType: string | undefined): string | null {
 /** What this computer has for speech to text. */
 export interface SttHost {
   key: string | null
-  /** whisper.cpp and its model are here: it answers before a Python Whisper. */
+  /** whisper.cpp and its model are here. */
   cpp?: boolean
-  mlx: string | null
-  whisper: string | null
   ffmpeg: string | null
   /** Keys for the cloud engines a person can pick (OPENAI_API_KEY,
    *  GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY). */
@@ -82,11 +80,7 @@ export function sttEngines(setting: SttSetting, host: SttHost): SttEngine[] {
   const out: SttEngine[] = []
   if (isCloud(setting) && host.cloud?.[setting]) out.push(setting)
   if ((setting === "auto" || setting === "elevenlabs" || isCloud(setting)) && host.key) out.push("elevenlabs")
-  if (host.ffmpeg) {
-    if (host.cpp) out.push("whisper-cpp")
-    if (host.mlx) out.push("mlx-whisper")
-    else if (host.whisper) out.push("whisper")
-  }
+  if (host.ffmpeg && host.cpp) out.push("whisper-cpp")
   return out
 }
 
@@ -97,8 +91,8 @@ export function sttSetupHint(setting: SttSetting, host: SttHost): string {
     return `Speech to text is set to ${setting}, and this computer has no ${env}. Add it, or pick another engine.`
   }
   if (setting === "local" && host.key && !host.ffmpeg) return "Speech to text is set to local, and this computer has no ffmpeg."
-  if ((host.cpp || host.mlx || host.whisper) && !host.ffmpeg) return "This computer has Whisper but no ffmpeg to read the recording."
-  return "Add an ElevenLabs key on this computer, or install mlx-whisper and ffmpeg."
+  if (host.cpp && !host.ffmpeg) return "This computer has Whisper but no ffmpeg to read the recording."
+  return "Add an ElevenLabs key on this computer, or install whisper.cpp and ffmpeg."
 }
 
 /** Looks for an executable: an explicit path, then the usual install
@@ -118,8 +112,6 @@ export function detectSttHost(key: string | null, cloud: SttHost["cloud"] = {}):
     key,
     cloud,
     cpp: whisperCppFiles() !== null,
-    mlx: findBinary("mlx_whisper", process.env.AGENTX_MLX_WHISPER),
-    whisper: findBinary("whisper", process.env.AGENTX_WHISPER),
     ffmpeg: findFfmpeg(),
   }
 }
@@ -235,34 +227,17 @@ export async function googleTranscribe(file: string, mime: string, key: string, 
   return (j.results ?? []).map((x) => (typeof x.alternatives?.[0]?.transcript === "string" ? x.alternatives[0].transcript : "")).join(" ").trim()
 }
 
-/** Runs one engine on a recording. The one place that knows how. */
-export function runStt(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string): Promise<string> {
+/** Runs one engine on a recording. The one place that knows how. A recording
+ *  with no speech is answered with nothing before any engine hears it (#3855). */
+export async function runStt(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string): Promise<string> {
+  if (!(await holdsSpeech(file))) return ""
   if (engine === "elevenlabs") return elevenLabsScribe(file, mime, host.key!)
   if (engine === "openai") return openaiTranscribe(file, mime, host.cloud!.openai!)
   if (engine === "gemini") return geminiTranscribe(file, mime, host.cloud!.gemini!)
   if (engine === "google") return googleTranscribe(file, mime, host.cloud!.google!)
-  if (engine === "whisper-cpp") {
-    const w = whisperCppWorker(host.ffmpeg!)
-    return w ? w.transcribe(file) : Promise.reject(new Error("whisper.cpp is not available now"))
-  }
-  return localWhisper(engine, engine === "mlx-whisper" ? host.mlx! : host.whisper!, file, host.ffmpeg!, dir)
-}
-
-/** A Whisper CLI on this computer. Both write <name>.txt into `outDir`;
- *  stdout is never taken as the words (mlx_whisper prints "Skipping …" there
- *  and exits 0 when it fails). */
-export async function localWhisper(engine: "mlx-whisper" | "whisper", bin: string, file: string, ffmpeg: string, outDir: string, signal?: AbortSignal, mlxModel?: string): Promise<string> {
-  const args = engine === "mlx-whisper"
-    ? ["--model", mlxRepo(mlxModel), "--output-format", "txt", "--output-dir", outDir, file]
-    : [file, "--model", process.env.AGENTX_WHISPER_MODEL || "base", "--output_format", "txt", "--output_dir", outDir, "--fp16", "False"]
-  // Both read the recording through ffmpeg, found by PATH.
-  const env = { ...process.env, PATH: `${dirname(ffmpeg)}${delimiter}${process.env.PATH ?? ""}` }
-  await run(bin, args, 120_000, env, signal)
-  try {
-    return readFileSync(join(outDir, basename(file, extname(file)) + ".txt"), "utf8").trim()
-  } catch {
-    throw new Error(`${engine} wrote no transcript`)
-  }
+  const w = whisperCppWorker(host.ffmpeg!)
+  if (!w) throw new Error("whisper.cpp is not available now")
+  return w.transcribe(file)
 }
 
 /** Runs to the end and resolves with the tail of stderr (ffmpeg's progress). */
@@ -274,22 +249,5 @@ function runStderr(cmd: string, args: string[], timeoutMs: number): Promise<stri
     child.stderr.on("data", (d) => { err = (err + d).slice(-8192) })
     child.on("error", (e) => { clearTimeout(timer); reject(e) })
     child.on("exit", (code) => { clearTimeout(timer); code === 0 ? resolve(err) : reject(new Error(`${basename(cmd)} exited ${code}`)) })
-  })
-}
-
-function run(cmd: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env, ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}) })
-    let out = ""
-    let err = ""
-    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`${basename(cmd)} took longer than ${timeoutMs / 1000}s`)) }, timeoutMs)
-    child.stdout.on("data", (d) => { if (out.length < 4096) out += d })
-    child.stderr.on("data", (d) => { if (err.length < 4096) err += d })
-    child.on("error", (e) => { clearTimeout(timer); reject(e) })
-    child.on("exit", (code) => {
-      clearTimeout(timer)
-      if (code === 0) resolve(out)
-      else reject(new Error(`${basename(cmd)} exited ${code}: ${err.trim().split("\n").pop()?.slice(0, 160) ?? ""}`))
-    })
   })
 }

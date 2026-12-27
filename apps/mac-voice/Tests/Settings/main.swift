@@ -57,7 +57,7 @@ check(writer?["rate"] as? Double == 1.1 && writer?["hotkey"] as? String == "ctrl
 check(writer?["narrate"] == nil, "unchanged agent fields are not")
 check(agents?["researcher"]?["color"] is NSNull && agents?["researcher"]?.count == 1, "Use default clears the colour")
 
-check(saved.general.localStt == "mlx-whisper" && saved.general.endOfTurn == "vad",
+check(saved.general.localStt == "whisper-cpp" && saved.general.endOfTurn == "vad",
       "a daemon that sends no engine or end-of-turn gets the defaults")
 var engine = saved
 engine.general.localStt = "parakeet"

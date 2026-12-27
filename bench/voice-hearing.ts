@@ -9,7 +9,7 @@
  * 100 ms of audio once the pass before it is done, so a slow ear falls behind
  * here as it would live.
  *
- *   npx tsx bench/voice-hearing.ts --ear parakeet|mlx-whisper-base|mlx-whisper-small|mlx-whisper
+ *   npx tsx bench/voice-hearing.ts --ear parakeet|whisper-cpp
  *        [--lang en,fr,ar] [--every N] [--extra] [--noise] [--out DIR]
  *   npx tsx bench/voice-early.ts DIR/parakeet.json   what a scroll done early would get wrong
  *
@@ -24,7 +24,7 @@ import { createInterface } from "readline"
 import { fileURLToPath } from "url"
 // @ts-expect-error a plain .mjs with no types
 import { normalize, pooledWer } from "../scripts/voice-stt-bench/wer.mjs"
-import { scriptPython, WhisperWorker, mlxRepo } from "../src/voice/whisper-worker"
+import { whisperCppFiles, WhisperCppWorker } from "../src/voice/whisper-cpp-worker"
 
 const args = process.argv.slice(2)
 const opt = (name: string, or: string): string => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] ?? or : or }
@@ -107,15 +107,13 @@ async function parakeet(files: string[]): Promise<Ear> {
   return { load, hear: async (p) => got.get(p)!, stop() {} }
 }
 
-async function whisper(model: string, warm: string): Promise<Ear> {
-  const bin = process.env.AGENTX_MLX_WHISPER || join(homedir(), ".local/bin/mlx_whisper")
-  const python = scriptPython(bin)
-  if (!python) throw new Error(`${bin} is not a Python script`)
+async function whisper(_model: string, warm: string): Promise<Ear> {
+  const files = whisperCppFiles()
+  if (!files) throw new Error("whisper.cpp or its model is not here")
   const ffmpeg = execFileSync("/usr/bin/which", ["ffmpeg"], { encoding: "utf8" }).trim()
-  const w = new WhisperWorker(python, mlxRepo(model), ffmpeg)
-  // The worker lets its process exit while it waits: hold it open here.
+  const w = new WhisperCppWorker(files, ffmpeg)
   const open = setInterval(() => {}, 1000)
-  const t =performance.now()
+  const t = performance.now()
   await w.start()
   const load = Math.round(performance.now() - t)
   await w.transcribe(warm)

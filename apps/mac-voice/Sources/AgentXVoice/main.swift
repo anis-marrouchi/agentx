@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 /// AgentX Voice — push-to-talk widget over the daemon's /ask endpoint.
 ///
 /// Hold ⌥Space, speak, release. Transcribe (ElevenLabs, falling back to
-/// on-device mlx-whisper), POST to /ask, speak the answer (ElevenLabs,
+/// on-device whisper.cpp), POST to /ask, speak the answer (ElevenLabs,
 /// falling back to `say`).
 ///
 /// Deliberately has NO computer-use capability in this slice. The point is
@@ -898,7 +898,7 @@ final class App: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             var heard = ""
             do { heard = try await Speech.transcribe(wav: wav, engine: settings?.general.stt ?? "auto",
-                                                          local: settings?.general.localStt ?? "mlx-whisper") }
+                                                          local: settings?.general.localStt ?? "whisper-cpp") }
             catch { Log.warn("transcription failed: \(error.localizedDescription)") }
             guard !heard.isEmpty else {
                 _ = await door.value

@@ -39,7 +39,7 @@ rm -rf "$DEST"
 cp -R "build/$APP_NAME" "$DEST"
 
 # A login item gets launchd's bare PATH (/usr/bin:/bin:/usr/sbin:/sbin),
-# where mlx_whisper cannot find ffmpeg. Put the folder of the ffmpeg found
+# where a tool cannot find ffmpeg. Put the folder of the ffmpeg found
 # now in front of it. AGENTX_VOICE_PATH replaces the whole value.
 # Skip wrapper scripts named ffmpeg (a shell's PATH can put one ahead of the
 # real binary): their folder would also shadow every other tool for the app.

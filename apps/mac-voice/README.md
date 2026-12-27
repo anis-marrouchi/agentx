@@ -27,7 +27,7 @@ places deciding how an agent sounds is how they drift apart.
 
 ```
 ⌥Space held  →  mic capture (16 kHz mono WAV)
-             →  STT   ElevenLabs Scribe, falling back to on-device mlx-whisper,
+             →  STT   ElevenLabs Scribe, falling back to on-device whisper.cpp (through the daemon),
                       or Parakeet (Core ML) when voice.localStt says so
              →  POST /ask  { message, agent }      [loopback: no token needed]
              →  TTS   the agent's macOS voice via `say`; ElevenLabs when the
@@ -63,7 +63,6 @@ All optional; every one has a working default.
 | `AGENTX_VOICE_ID` | Rachel | ElevenLabs voice for an `elevenlabs` agent with no `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system` | engine for lines spoken before the daemon names one |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models` | where Silero VAD and Parakeet are downloaded |
-| `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper` | offline STT |
 
 The ElevenLabs key is read from the environment first, then key files: an app launched from
 Finder inherits nothing from your login shell, so an env-only design works
@@ -213,7 +212,7 @@ installed only after every file checked out.
   Core ML export, decoded greedily in Swift. 25 European languages; no
   Arabic. The model needs macOS 14 (`minMacOS` in `ModelStore.swift`); an
   older Mac never downloads it. `LocalSTT.swift` never makes a turn wait for the download or the
-  first load (about 30 s, cached by Core ML); mlx-whisper answers meanwhile.
+  first load (about 30 s, cached by Core ML); whisper.cpp answers meanwhile.
 
 `agentx-voice-local` (built next to the app from the same sources) fetches
 the models, transcribes WAVs and shows where a turn would end;

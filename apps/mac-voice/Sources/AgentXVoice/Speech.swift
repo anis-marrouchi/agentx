@@ -33,7 +33,7 @@ struct VoiceChoice: Decodable {
 /// laptop: it will be used on hotel wifi, on a plane, and on the day the
 /// key expires. A voice assistant that answers "network error" out loud is
 /// worse than one that answers in a robot voice, so STT degrades to
-/// on-device mlx-whisper and ElevenLabs TTS degrades to `say`.
+/// on-device whisper.cpp and ElevenLabs TTS degrades to `say`.
 enum Speech {
     // MARK: Speech to text
 
@@ -42,8 +42,8 @@ enum Speech {
     /// "openai", "gemini" and "google" try that service first, then the
     /// same order (with no key for it, they go straight on);
     /// "local" never sends audio off the Mac. `local` is `voice.localStt`:
-    /// "mlx-whisper" or "parakeet".
-    static func transcribe(wav: Data, engine: String = "auto", local: String = "mlx-whisper") async throws -> String {
+    /// "whisper-cpp" or "parakeet" (a saved "mlx-whisper" counts as "whisper-cpp").
+    static func transcribe(wav: Data, engine: String = "auto", local: String = "whisper-cpp") async throws -> String {
         if let cloud = cloudSTT(engine) {
             if let key = cloud.key {
                 do { return try await cloud.run(wav, key) }
@@ -60,7 +60,7 @@ enum Speech {
             catch { Log.warn("ElevenLabs STT failed (\(error.localizedDescription)); falling back to \(local)") }
         }
         #if !arch(arm64)
-        // mlx-whisper runs on Apple Silicon only (#3673): an Intel Mac tries
+        // whisper.cpp is not used on an Intel Mac (#3673): an Intel Mac tries
         // every cloud service it has a key for before the on-device Parakeet.
         if engine != "local" {
             for name in ["openai", "gemini", "google"] where name != engine {
@@ -73,10 +73,10 @@ enum Speech {
             throw VoiceError.api("speech to text on an Intel Mac before macOS \(ModelStore.parakeet.minMacOS) needs a cloud key (ElevenLabs, OpenAI or Gemini)")
         }
         if let text = await LocalSTT.parakeet(wav: wav) { return text }
-        throw VoiceError.api("speech to text on an Intel Mac needs a cloud key (ElevenLabs, OpenAI or Gemini) or the Parakeet download; mlx-whisper runs on Apple Silicon only")
+        throw VoiceError.api("speech to text on an Intel Mac needs a cloud key (ElevenLabs, OpenAI or Gemini) or the Parakeet download")
         #else
         if local == "parakeet", let text = await LocalSTT.parakeet(wav: wav) { return text }
-        return try await mlxWhisper(wav: wav)
+        return try await daemonWhisper(wav: wav)
         #endif
     }
 
@@ -178,30 +178,14 @@ enum Speech {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// On-device fallback. Writes the WAV to a temp file because
-    /// mlx_whisper is a CLI that takes a path.
-    private static func mlxWhisper(wav: Data) async throws -> String {
-        guard FileManager.default.isExecutableFile(atPath: Config.mlxWhisper) else {
-            throw VoiceError.api("no ElevenLabs key and mlx_whisper not found at \(Config.mlxWhisper)")
+    /// On-device fallback: the daemon's whisper.cpp (the one Whisper on
+    /// this Mac; it runs the speech detector first, so silence comes back
+    /// empty). Only POST /voice/transcribe; no Python is involved.
+    private static func daemonWhisper(wav: Data) async throws -> String {
+        switch await AgentClient.transcribe(wav: wav) {
+        case .success(let text): return text
+        case .failure(let why): throw VoiceError.api("no ElevenLabs key and whisper.cpp did not answer: \(why)")
         }
-        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
-        let audio = dir.appendingPathComponent("agentx-voice-\(UUID().uuidString).wav")
-        try wav.write(to: audio)
-        defer { try? FileManager.default.removeItem(at: audio) }
-
-        let out = try run(Config.mlxWhisper,
-                          ["--model", Config.mlxModel, "--output-format", "txt",
-                           "--output-dir", dir.path, audio.path])
-        // mlx_whisper writes <name>.txt next to the audio. Without it the run
-        // failed, even on exit 0: it prints "Skipping … due to <error>" to
-        // stdout and moves on. Never pass stdout on as the user's words.
-        let txt = audio.deletingPathExtension().appendingPathExtension("txt")
-        defer { try? FileManager.default.removeItem(at: txt) }
-        guard let s = try? String(contentsOf: txt, encoding: .utf8) else {
-            let detail = out.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300)
-            throw VoiceError.api("mlx_whisper wrote no transcript: \(detail)")
-        }
-        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Text to speech

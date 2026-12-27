@@ -1395,24 +1395,16 @@ describe("sideEar wiring (#3615)", () => {
     expect(logs[0]).toContain("quick pause is not used: Gemini Live needs the ElevenLabs key")
   })
 
-  it.each([
-    ["without whisper.cpp", false, "mlx-whisper-base"],
-    ["with whisper.cpp", true, "whisper-cpp"],
-    ["with whisper.cpp turned off", true, "mlx-whisper-base", true],
-  ])("on this computer hears with the fastest Whisper in place of the 2 s one; another pick stays (#3597), %s (#3855)", (_, here, byDefault, off = false) => {
-    // This file and node stand in for the model and the server.
-    vi.stubEnv("AGENTX_WHISPER_CPP_MODEL", here ? import.meta.filename : "/nonexistent/model.bin")
-    vi.stubEnv("AGENTX_WHISPER_SERVER", process.execPath)
-    vi.stubEnv("AGENTX_WHISPER_CPP", off ? "0" : "")
+  it("on this computer hears with the one whisper.cpp ear, whatever model was saved (#3855)", () => {
     const picked = vi.spyOn(system, "transcriber").mockReturnValue(async () => "")
     try {
-      for (const model of ["mlx-whisper", undefined, "mlx-whisper-small"]) {
+      for (const model of ["mlx-whisper", undefined, "whisper-cpp"]) {
         const c = cfg(300)
         c.voice.jobs = { stt: { provider: "system", ...(model ? { model } : {}) } } as never
         expect(sideEar(c, () => null, () => {}, "Qwen Live").ear?.quickPauseMs).toBe(300)
       }
-      expect(picked.mock.calls.map((c) => c[1])).toEqual(["mlx-whisper-base", byDefault, "mlx-whisper-small"])
-    } finally { picked.mockRestore(); vi.unstubAllEnvs() }
+      expect(picked.mock.calls.map((c) => c[1])).toEqual(["mlx-whisper", "whisper-cpp", "whisper-cpp"])
+    } finally { picked.mockRestore() }
   })
 })
 

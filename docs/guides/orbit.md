@@ -177,7 +177,7 @@ That is Orbit's first example. From now on, hold **Option–Space** from any app
 - **The install says `AgentX Voice needs macOS 12.3 or newer`:** update macOS, or talk to your agents from the [phone app](../dashboard/mobile-app.md).
 - **The install says Apple's tools are missing:** finish [Step 1](#step-1-install-the-apple-command-line-tools), then run the install again.
 - **Nothing happens on Option–Space:** check the AgentX icon is in the menu bar. If not, run `npx agentix-cli desktop start`.
-- **The pill shows an error that mentions `mlx_whisper`:** Parakeet is not chosen or not downloaded yet, so the app fell back to Whisper, which is not installed. Repeat [Step 4](#step-4-get-the-speech-model-with-no-account) and check `agentx-voice-local status`.
+- **The pill shows an error that mentions `whisper`:** Parakeet is not chosen or not downloaded yet, so the app fell back to Whisper, which is not installed. Repeat [Step 4](#step-4-get-the-speech-model-with-no-account) and check `agentx-voice-local status`.
 - **The agent never answers:** the model connection is the problem, not voice. Send a message in the browser dashboard first; see [It's not answering](../help/its-not-answering.md).
 - **AgentX Helper is not in the Accessibility or Screen Recording list:** run its `ask-access` command from [Step 5](#step-5-turn-on-each-macos-permission) again; the app shows in the list only after it has asked.
 - More help: [AgentX Voice: If something is wrong](./agentx-voice.md#if-something-is-wrong) and [macOS permissions](../requirements.md#macos-permissions).

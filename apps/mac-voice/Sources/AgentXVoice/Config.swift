@@ -127,9 +127,6 @@ enum Config {
     }()
     static let ttsModel = env("AGENTX_TTS_MODEL") ?? "eleven_turbo_v2_5"
 
-    static let mlxWhisper = env("AGENTX_MLX_WHISPER")
-        ?? "\(NSHomeDirectory())/.local/bin/mlx_whisper"
-    static let mlxModel = env("AGENTX_MLX_MODEL") ?? "mlx-community/whisper-large-v3-turbo"
 
     /// nil when no key is available anywhere — the app still runs, falling
     /// back to local STT and `say`, which is the whole point of having a

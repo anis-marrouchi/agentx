@@ -187,6 +187,35 @@ enum AgentClient {
         return reply
     }
 
+    /// The daemon's whisper.cpp writes a recording down (POST /voice/transcribe).
+    /// "" when nobody spoke (the daemon answers 422 "No words were heard").
+    static func transcribe(wav: Data) async -> Result<String, TranscribeFailure> {
+        // 16 kHz mono PCM16 is 32000 bytes a second; the WAV header's byte rate says it exactly.
+        let rate = wav.count > 32 ? wav.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 28, as: UInt32.self)) } : 0
+        let ms = rate > 0 ? max(1, (wav.count - 44) * 1000 / rate) : 1000
+        var req = URLRequest(url: URL(string: "\(Config.daemonURL)/voice/transcribe")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120
+        req.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        req.setValue(String(ms), forHTTPHeaderField: "X-Audio-Duration-Ms")
+        req.httpBody = wav
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            if status == 200, let text = json?["text"] as? String { return .success(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if status == 422 { return .success("") }
+            return .failure(TranscribeFailure(text: (json?["error"] as? String) ?? "status \(status)"))
+        } catch {
+            return .failure(TranscribeFailure(text: error.localizedDescription))
+        }
+    }
+
+    struct TranscribeFailure: Error, CustomStringConvertible {
+        let text: String
+        var description: String { text }
+    }
+
     private static func post(_ path: String, _ body: [String: Any], timeout: TimeInterval) async throws -> (Data, URLResponse) {
         var req = URLRequest(url: URL(string: "\(Config.daemonURL)\(path)")!)
         req.httpMethod = "POST"
