@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.5](https://github.com/anis-marrouchi/agentx/compare/v0.492.4...v0.492.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **computer:** whole links, the right field, line breaks and a wait that ends ([#3880](https://github.com/anis-marrouchi/agentx/issues/3880)) ([#3883](https://github.com/anis-marrouchi/agentx/issues/3883)) ([3ad131b](https://github.com/anis-marrouchi/agentx/commit/3ad131b1559d571dcd66efc27920fe56acc5c9d9))
+* **daemon:** /health says when the light helper is missing ([#3844](https://github.com/anis-marrouchi/agentx/issues/3844)) ([#3878](https://github.com/anis-marrouchi/agentx/issues/3878)) ([0f1ee5b](https://github.com/anis-marrouchi/agentx/commit/0f1ee5b83389f68c0a300a004d846773c30275a0))
+
 ## [0.492.4](https://github.com/anis-marrouchi/agentx/compare/v0.492.3...v0.492.4) (2026-12-27)
 
 
