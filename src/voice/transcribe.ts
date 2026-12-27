@@ -3,6 +3,7 @@ import { accessSync, constants, readFileSync } from "fs"
 import { homedir } from "os"
 import { basename, delimiter, dirname, extname, join } from "path"
 import { mlxRepo } from "./whisper-worker"
+import { whisperCppFiles, whisperCppWorker } from "./whisper-cpp-worker"
 
 // --- Speech to text for the phone app (and anything else holding a file) ---
 //
@@ -17,7 +18,7 @@ import { mlxRepo } from "./whisper-worker"
 
 export type CloudStt = "openai" | "gemini" | "google"
 export type SttSetting = "auto" | "elevenlabs" | "local" | CloudStt
-export type SttEngine = "elevenlabs" | CloudStt | "mlx-whisper" | "whisper"
+export type SttEngine = "elevenlabs" | CloudStt | "whisper-cpp" | "mlx-whisper" | "whisper"
 
 /** The settings a person can pick, in the order the Mac app lists them. */
 export const STT_SETTINGS: readonly SttSetting[] = ["auto", "elevenlabs", "openai", "gemini", "google", "local"]
@@ -63,6 +64,8 @@ export function audioExt(contentType: string | undefined): string | null {
 /** What this computer has for speech to text. */
 export interface SttHost {
   key: string | null
+  /** whisper.cpp and its model are here: it answers before a Python Whisper. */
+  cpp?: boolean
   mlx: string | null
   whisper: string | null
   ffmpeg: string | null
@@ -80,6 +83,7 @@ export function sttEngines(setting: SttSetting, host: SttHost): SttEngine[] {
   if (isCloud(setting) && host.cloud?.[setting]) out.push(setting)
   if ((setting === "auto" || setting === "elevenlabs" || isCloud(setting)) && host.key) out.push("elevenlabs")
   if (host.ffmpeg) {
+    if (host.cpp) out.push("whisper-cpp")
     if (host.mlx) out.push("mlx-whisper")
     else if (host.whisper) out.push("whisper")
   }
@@ -93,7 +97,7 @@ export function sttSetupHint(setting: SttSetting, host: SttHost): string {
     return `Speech to text is set to ${setting}, and this computer has no ${env}. Add it, or pick another engine.`
   }
   if (setting === "local" && host.key && !host.ffmpeg) return "Speech to text is set to local, and this computer has no ffmpeg."
-  if ((host.mlx || host.whisper) && !host.ffmpeg) return "This computer has Whisper but no ffmpeg to read the recording."
+  if ((host.cpp || host.mlx || host.whisper) && !host.ffmpeg) return "This computer has Whisper but no ffmpeg to read the recording."
   return "Add an ElevenLabs key on this computer, or install mlx-whisper and ffmpeg."
 }
 
@@ -113,6 +117,7 @@ export function detectSttHost(key: string | null, cloud: SttHost["cloud"] = {}):
   return {
     key,
     cloud,
+    cpp: whisperCppFiles() !== null,
     mlx: findBinary("mlx_whisper", process.env.AGENTX_MLX_WHISPER),
     whisper: findBinary("whisper", process.env.AGENTX_WHISPER),
     ffmpeg: findFfmpeg(),
@@ -236,6 +241,10 @@ export function runStt(engine: SttEngine, file: string, mime: string, host: SttH
   if (engine === "openai") return openaiTranscribe(file, mime, host.cloud!.openai!)
   if (engine === "gemini") return geminiTranscribe(file, mime, host.cloud!.gemini!)
   if (engine === "google") return googleTranscribe(file, mime, host.cloud!.google!)
+  if (engine === "whisper-cpp") {
+    const w = whisperCppWorker(host.ffmpeg!)
+    return w ? w.transcribe(file) : Promise.reject(new Error("whisper.cpp is not available now"))
+  }
   return localWhisper(engine, engine === "mlx-whisper" ? host.mlx! : host.whisper!, file, host.ffmpeg!, dir)
 }
 

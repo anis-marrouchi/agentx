@@ -510,7 +510,7 @@ The call bot joins a call, writes down what is said and posts it to a chat. It d
 |---|---|---|---|
 | `channels.webrtc.bot.enabled` | boolean | `false` | Turns the call bot on. |
 | `channels.webrtc.bot.defaultAgentId` | string | — | Agent the transcript is credited to. |
-| `channels.webrtc.bot.whisperBackend` | `"auto"` \| `"mlx"` \| `"openai"` | `"auto"` | Speech-to-text engine. `auto` tries local MLX Whisper, then OpenAI. |
+| `channels.webrtc.bot.whisperBackend` | `"auto"` \| `"cpp"` \| `"mlx"` \| `"openai"` | `"auto"` | Speech-to-text engine. `auto` tries whisper.cpp, then MLX Whisper, then OpenAI. |
 | `channels.webrtc.bot.whisperModel` | string | — | Speech-to-text model name. |
 | `channels.webrtc.bot.whisperLanguage` | string | `"auto"` | Spoken language, or `auto` to detect it. |
 | `channels.webrtc.bot.mlxBinary` | string | — | Full path to `mlx_whisper` if the daemon can't find it. |

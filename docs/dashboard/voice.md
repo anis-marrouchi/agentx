@@ -890,7 +890,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
 | `AGENTX_MLX_WORKER_IDLE_MIN` | `5`: minutes without a turn before the loaded Whisper ends and frees its memory. The next turn starts it again and waits for the model to load. `0` keeps it loaded |
 | `AGENTX_MLX_WORKER_MAX_MB` | `4096`: when the loaded Whisper uses more memory than this (in MB), it starts afresh after the turn. Keep it well above what the model needs, or it reloads after every turn. `0` turns the limit off |
-| `AGENTX_WHISPER_CPP` | On by default: a live talk that hears on this computer uses whisper.cpp when it is installed. `0` uses `mlx_whisper` instead |
+| `AGENTX_WHISPER_CPP` | On by default: a live talk, a voice note and the call bot that hear on this computer use whisper.cpp when it is installed. `0` uses `mlx_whisper` instead |
 | `AGENTX_WHISPER_CPP_IDLE_MIN` | `2`: minutes without a turn before whisper.cpp ends and frees its memory. The next turn starts it again. `0` keeps it loaded |
 | `AGENTX_WHISPER_CPP_MODEL` | `~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin`, the whisper.cpp model file |
 | `AGENTX_WHISPER_CPP_VAD` | `~/.cache/whisper.cpp/ggml-silero-v5.1.2.bin`, the speech detector file ([download](https://huggingface.co/ggml-org/whisper-vad)). With it, silence and room noise give no words; without the file, Whisper may make some up. `0` turns it off |

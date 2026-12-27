@@ -114,7 +114,7 @@ export class WhisperCppWorker {
   }
 
   /** Writes one audio file down. */
-  async transcribe(path: string, signal?: AbortSignal): Promise<string> {
+  async transcribe(path: string, signal?: AbortSignal, language?: string): Promise<string> {
     this.busy++
     try {
       const port = await this.start()
@@ -123,6 +123,7 @@ export class WhisperCppWorker {
       fd.set("file", new Blob([readFileSync(path)], { type: "audio/wav" }), "turn.wav")
       fd.set("response_format", "json")
       fd.set("temperature", "0.0")
+      if (language && language !== "auto") fd.set("language", language)
       const r = await fetch(`http://127.0.0.1:${port}/inference`, { method: "POST", body: fd, signal: signal ?? AbortSignal.timeout(120_000) })
       if (!r.ok) throw new Error(`whisper.cpp ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)
       const j = await r.json() as { text?: unknown; error?: unknown }

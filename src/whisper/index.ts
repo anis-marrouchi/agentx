@@ -2,19 +2,23 @@ import { spawn } from "child_process"
 import { writeFile, mkdtemp, rm } from "fs/promises"
 import { tmpdir } from "os"
 import { join } from "path"
+import { findFfmpeg } from "@/voice/transcribe"
+import { whisperCppFiles, whisperCppWorker } from "@/voice/whisper-cpp-worker"
 
 // --- Whisper transcription drivers ---
 //
-// Two backends share one tiny interface so the call-side code doesn't care:
+// Three backends share one tiny interface so the call-side code doesn't care:
+//   - "cpp"     → the daemon's one whisper.cpp server, shared with the talk (#3855)
 //   - "mlx"     → spawns `mlx_whisper` CLI (Apple Silicon native, fast, free)
 //   - "openai"  → POSTs WAV to /v1/audio/transcriptions (works anywhere, paid)
-//   - "auto"    → tries mlx first; falls back to openai if mlx isn't available
+//   - "auto"    → tries cpp, then mlx, then openai
 //
 // Each backend takes a 16kHz mono WAV buffer and returns transcript text.
 // Errors return null instead of throwing so a single bad chunk doesn't take
 // down a long call.
 
-export type WhisperBackend = "auto" | "mlx" | "openai"
+type Backend = "cpp" | "mlx" | "openai"
+export type WhisperBackend = "auto" | Backend
 
 export interface WhisperOptions {
   backend: WhisperBackend
@@ -32,7 +36,7 @@ export interface WhisperOptions {
 export class Whisper {
   private opts: WhisperOptions
   /** Cached probe of which backend actually works. Set on first use. */
-  private resolvedBackend: "mlx" | "openai" | null = null
+  private resolvedBackend: Backend | null = null
 
   constructor(opts: WhisperOptions) {
     this.opts = opts
@@ -47,8 +51,8 @@ export class Whisper {
       return null
     }
     try {
-      const text = backend === "mlx"
-        ? await this.transcribeMlx(wav)
+      const text = backend === "cpp" ? await this.transcribeCpp(wav)
+        : backend === "mlx" ? await this.transcribeMlx(wav)
         : await this.transcribeOpenAI(wav)
       const trimmed = text?.trim() ?? ""
       return trimmed || null
@@ -59,16 +63,20 @@ export class Whisper {
   }
 
   /** Decide once which backend to use and cache the answer. */
-  private async resolveBackend(): Promise<"mlx" | "openai" | null> {
+  private async resolveBackend(): Promise<Backend | null> {
     if (this.resolvedBackend) return this.resolvedBackend
     const target = this.opts.backend
-    if (target === "mlx") {
+    const cpp = () => whisperCppFiles() !== null && findFfmpeg() !== null
+    if (target === "cpp") {
+      this.resolvedBackend = cpp() ? "cpp" : null
+    } else if (target === "mlx") {
       this.resolvedBackend = (await this.probeMlx()) ? "mlx" : null
     } else if (target === "openai") {
       this.resolvedBackend = process.env.OPENAI_API_KEY ? "openai" : null
     } else {
-      // auto: prefer mlx (no network, no spend)
-      if (await this.probeMlx()) this.resolvedBackend = "mlx"
+      // auto: prefer this computer (no network, no spend)
+      if (cpp()) this.resolvedBackend = "cpp"
+      else if (await this.probeMlx()) this.resolvedBackend = "mlx"
       else if (process.env.OPENAI_API_KEY) this.resolvedBackend = "openai"
     }
     if (!this.resolvedBackend) {
@@ -89,6 +97,20 @@ export class Whisper {
       child.on("error", () => resolve(false))
       child.on("exit", (code) => resolve(code === 0))
     })
+  }
+
+  private async transcribeCpp(wav: Buffer): Promise<string> {
+    const ffmpeg = findFfmpeg()
+    const worker = ffmpeg ? whisperCppWorker(ffmpeg) : null
+    if (!worker) throw new Error("whisper.cpp is not available now")
+    const dir = await mkdtemp(join(tmpdir(), "agentx-whisper-"))
+    try {
+      const wavPath = join(dir, "chunk.wav")
+      await writeFile(wavPath, wav)
+      return await worker.transcribe(wavPath, undefined, this.opts.language)
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   private async transcribeMlx(wav: Buffer): Promise<string> {

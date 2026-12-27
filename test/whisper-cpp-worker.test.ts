@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { oneLine, cppIdleMs, serverArgs, whisperCppVad, WhisperCppWorker } from "../src/voice/whisper-cpp-worker"
+import { sttEngines } from "../src/voice/transcribe"
 import { localTranscriber } from "../src/voice/providers/system"
 
 describe("whisper.cpp worker", () => {
@@ -46,5 +47,14 @@ describe("the talk picks the engine", () => {
     const cpp = { start: async () => 1, failed: false, transcribe: async () => { throw new Error("down") } } as any
     const mlx = { transcribe: async () => "from mlx", failed: false } as any
     expect(await localTranscriber(host, undefined, () => mlx, () => cpp)(Buffer.alloc(4), new AbortController().signal)).toBe("from mlx")
+  })
+})
+
+describe("voice notes on this computer", () => {
+  const host = { key: null, mlx: "/m", whisper: null, ffmpeg: "/bin/ffmpeg" }
+  it("tries whisper.cpp before the Python Whisper", () => {
+    expect(sttEngines("local", { ...host, cpp: true })).toEqual(["whisper-cpp", "mlx-whisper"])
+    expect(sttEngines("local", { ...host, cpp: true, mlx: null })).toEqual(["whisper-cpp"])
+    expect(sttEngines("local", { ...host, cpp: false })).toEqual(["mlx-whisper"])
   })
 })
