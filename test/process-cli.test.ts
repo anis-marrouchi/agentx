@@ -11,7 +11,7 @@ const cliPath = path.resolve(projectRoot, "src/cli.ts")
  * would block the test Node thread, preventing the HTTP server in
  * `withServer` from accepting the CLI's connection (deadlock).
  */
-function runCli(args: string[]): Promise<{ stdout: string; status: number }> {
+function runCli(args: string[]): Promise<{ stdout: string; json: string; status: number }> {
   return new Promise((resolve) => {
     const child = spawn("npx", ["tsx", cliPath, ...args], {
       cwd: projectRoot,
@@ -19,9 +19,10 @@ function runCli(args: string[]): Promise<{ stdout: string; status: number }> {
       stdio: ["ignore", "pipe", "pipe"],
     })
     let out = ""
-    child.stdout.on("data", (c) => { out += c.toString() })
+    let only = ""
+    child.stdout.on("data", (c) => { out += c.toString(); only += c.toString() })
     child.stderr.on("data", (c) => { out += c.toString() })
-    child.on("close", (code) => resolve({ stdout: out, status: code ?? 0 }))
+    child.on("close", (code) => resolve({ stdout: out, json: only, status: code ?? 0 }))
   })
 }
 
@@ -97,7 +98,7 @@ describe("agentx process CLI", () => {
       async (port) => {
         const r = await runCli(["process", "list", "--node", `http://127.0.0.1:${port}`, "--json"])
         expect(r.status).toBe(0)
-        const parsed = JSON.parse(r.stdout)
+        const parsed = JSON.parse(r.json)
         expect(parsed).toEqual(fakeProcs)
       },
     )
