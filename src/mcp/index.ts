@@ -703,7 +703,7 @@ const TOOLS = [
         summary: { type: "string", description: "One short line on what happened, for example `batch 3 done`." },
         ref: { type: "string", description: "Optional pointer to the details: an issue, a file path, a run id." },
         expiresIn: { type: "string", description: "Optional deadline, for example `90s`, `5m` or `2h`: a woken turn that has not started by then is dropped. Use it for time-bound warnings." },
-        urgent: { type: "boolean", description: "Optional. True only when subscribers must act now: a `notice` subscriber then gets a run instead of a notice. Costs a run per subscriber; leave it off for news." },
+        urgent: { type: "boolean", description: "Optional. True only when subscribers must act now: a `notice` subscriber then gets a run instead of a notice. Costs a run per subscriber; leave it off for news. `pr.merged` and `deploy.done` wake only who waits on that ref, urgent or not." },
       },
       required: ["name"],
     },
@@ -713,7 +713,7 @@ const TOOLS = [
     description:
       "Your standing listeners (#3194): events that wake you, or wait for your next run, without a schedule. " +
       "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.commented`, `pr.reviewed`, `pr.merge_ready`), " +
-      "and narrow it with refs (exact: `group/project#12`, `owner/repo#12` or its link, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
+      "and narrow it with refs (exact: `group/project#12`, `owner/repo#12` or its link, a hand-off id, a job id), agents or match. `pr.merged` and `deploy.done` start a run only for a listener whose refs name that exact pull request, version or run; without it they come as a notice. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
       "Say why, and the number that shows it is still useful. `remove`, `pause` or `resume` one by id. " +
       "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue. " +
       "`proposals` reads your schedules and proposes, for each one that only watches an issue, a merge request or a hand-off, the listener that would replace it; nothing is added or changed until you add it.",

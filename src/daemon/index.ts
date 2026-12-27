@@ -169,7 +169,7 @@ import type { OwnerPort } from "@/workflows/nodes/types"
 import { StepProofs, stepProofMinter, provenStep } from "@/workflows/step-proof"
 import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
-import { commentFact, loggedSignal, signalFact, workFact } from "@/workflows/facts"
+import { commentFact, loggedSignal, mergedFact, signalFact, workFact } from "@/workflows/facts"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
 import { threadHandoffEnd } from "@/requests/thread-store"
@@ -2431,6 +2431,12 @@ export class AgentXDaemon {
       held: (repo, number, sha) => this.codexTrial?.heldReason(repo, number, sha),
       log: (m) => this.log(`[merge-ready] ${m}`),
     })
+  }
+
+  /** A merged pull or merge request is an event with its exact ref (#3881). */
+  private noteMerged(event: { action: string; repo: string; number: number; merged?: boolean }, source: "github" | "gitlab"): void {
+    const fact = mergedFact(event, source)
+    if (fact) this.requests?.jobEvents.record(fact)
   }
 
   /** A pull or merge request that was merged or closed ended its job: the
@@ -5493,7 +5499,10 @@ export class AgentXDaemon {
       const readyFlow = this.buildMrReadyFlow()
       gitlab.onMergeRequestEvent((event) => readyFlow.onMergeRequest(event))
       // A merged or closed MR is a job that ended: its worktrees go (#3260).
-      gitlab.onMergeRequestEvent((event) => this.endWorktrees(event, "gitlab"))
+      gitlab.onMergeRequestEvent((event) => {
+        this.endWorktrees(event, "gitlab")
+        this.noteMerged(event, "gitlab")
+      })
       gitlab.onMergeRequestNote((note) => readyFlow.onNote(note))
       gitlab.onWorkActivity((a) => {
         // In the event log first (#3194), on this node only: a peer that
@@ -5578,6 +5587,7 @@ export class AgentXDaemon {
         void this.mergeReady?.onPullRequest(event).catch(cueFailed)
         void this.precedents?.service.onPullRequest(event)
         this.endWorktrees(event, "github")
+        this.noteMerged(event, "github")
       })
       this.github.onWorkflowRunCompleted((event) => {
         void this.checksArrived({ provider: "github", project: event.repo, commit: event.sha }).catch((e: any) => this.log(`[requests] checks of ${event.repo}@${event.sha.slice(0, 12)} not read: ${e?.message ?? e}`))

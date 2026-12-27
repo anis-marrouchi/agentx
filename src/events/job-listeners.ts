@@ -3,6 +3,8 @@ import type { EventEnvelope } from "./envelope"
 import { formatEventLine, normalizeRef } from "./subscriptions"
 import type { WakeJournal } from "./wake-journal"
 import type { MaybeOwn } from "./own-comment"
+import { EXACT_REF_EVENTS } from "./standard"
+import { homeRefsOf, normalizeHome } from "@/a2a/home"
 import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 
 // --- Listeners read from waiting jobs (#3194 B3, B4, PR 3) ---
@@ -19,6 +21,8 @@ import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 //   - `issue.*` / `mr.*`, `pr.commented` or `pr.reviewed` on its home, by
 //     a person (not AgentX's own note or label);
 //   - any event whose ref its waiter names (`waiting on dlg-…`, a job id).
+//     `pr.merged` and `deploy.done` need the exact ref (namesExactly): a
+//     link and the short ref of one pull request are the same.
 // A match moves the job from waiting to continue with its check time now
 // (JobStore.wakeOnEvent); the job wake (jobs/wake.ts) starts the run in
 // the job's own chat within a minute, under the job's caps of wakes and
@@ -116,6 +120,12 @@ export class JobListeners {
       (db.prepare(`${WAITING} AND instr(lower(COALESCE(waiting_on, '')), ?) > 0 LIMIT ${WAKE_MAX * 4}`).all(ref) as any[])
         .filter((r) => namesRef(r.waiting_on, ref))
 
+    const exactly = (ref: string) => {
+      const [, path, n] = /^(.*?)(?:[#!](\d+))?$/.exec(normalizeHome(ref) ?? normalizeRef(ref))!
+      return (db.prepare(`${WAITING} AND instr(lower(waiting_on), ?) > 0 AND instr(waiting_on, ?) > 0 LIMIT ${WAKE_MAX * 4}`).all(path, n ?? "") as any[])
+        .filter((r) => namesExactly(r.waiting_on, ref))
+    }
+
     if (e.type === "handoff.answered" && e.ref) {
       const h = db.prepare("SELECT request_id, way_home FROM handoffs WHERE id = ?").get(e.ref) as
         | { request_id: string | null; way_home: string | null } | undefined
@@ -144,7 +154,7 @@ export class JobListeners {
     // for a job move (its ref is the job's home, which many jobs share),
     // nor for a hand-off (read above: only an answer not delivered).
     if (e.type !== "job.state" && !e.type.startsWith("handoff.") && e.ref && e.ref.length >= REF_MIN && e.ref !== "*") {
-      add(named(normalizeRef(e.ref)), `its waiter names ${e.ref}`)
+      add(EXACT_REF_EVENTS.has(e.type) ? exactly(e.ref) : named(normalizeRef(e.ref)), `its waiter names ${e.ref}`)
     }
     return found
   }
@@ -206,6 +216,11 @@ export function jobListensFor(db: Database.Database, job: { id: string; state: s
   for (const m of text.matchAll(/(?<![\w./-])((?:[a-z0-9][\w.-]*\/)+[\w.-]*[a-z0-9])([#!])(\d+)\b/gi)) {
     push({ kind: "ref", ref: normalizeRef(m[0]) })
   }
+  // The link of a pull or merge request: its merge wakes the job.
+  for (const m of text.matchAll(/\bhttps?:\/\/\S+?\/(?:pull|merge_requests)\/\d+/gi)) {
+    const ref = homeRef(m[0])
+    if (ref) push({ kind: "ref", ref })
+  }
   return out.length ? out : [{ kind: "none" }]
 }
 
@@ -243,4 +258,18 @@ export function namesRef(text: string | null, ref: string): boolean {
     if (edge(t[i - 1]) && edge(t[i + ref.length])) return true
   }
   return false
+}
+
+/** True when `text` names exactly `ref`: as written, or as the link or the
+ *  short ref of the same pull or merge request. Stricter than namesRef:
+ *  `v1.4.0` is not in `v1.4.0-rc1`, nor `acme/app#12` in `x/acme/app#12`. */
+export function namesExactly(text: string | null, ref: string): boolean {
+  const t = (text ?? "").toLowerCase()
+  const home = normalizeHome(ref)
+  if (home && homeRefsOf(t).includes(home)) return true
+  return [normalizeRef(ref), home].some((r) => {
+    if (!r) return false
+    const literal = r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    return new RegExp(`(?<![\\w./@#+-])${literal}(?![\\w@#+-]|[./:]\\w)`).test(t)
+  })
 }
