@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, MAX_DOWN_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, scrollFront, settleScreen } from "../src/computer-use/act"
+import { MAX_LINK, coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, scrollFront, settleScreen } from "../src/computer-use/act"
 import { NO_SERVE_VERB } from "../src/computer-use/resident"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { onWheelTurned } from "../src/computer-use/wheel"
@@ -464,6 +464,14 @@ describe("openTarget", () => {
     expect(openTarget("javascript:alert(1)")).toMatchObject({ error: expect.any(String) })
     expect(openTarget("/bin/ls")).toMatchObject({ error: expect.stringContaining("program") })
     expect(openTarget("hello there")).toMatchObject({ error: expect.any(String) })
+  })
+
+  it("takes a whole compose link, and refuses one that is too long (#3880)", () => {
+    const link = `https://mail.example.com/?view=cm&body=${"a%0A".repeat(500)}&end=1`
+    expect(openTarget(link)).toEqual({ kind: "url", value: link })
+    expect(openTarget(`https://example.com/${"a".repeat(MAX_LINK)}`)).toMatchObject({ error: expect.stringContaining("nothing was opened") })
+    // Short as written, too long once encoded.
+    expect(openTarget(`https://example.com/?b=${"é".repeat(2000)}`)).toMatchObject({ error: expect.stringContaining("nothing was opened") })
   })
 
   it("refuses apps and scripts", () => {
@@ -1120,6 +1128,104 @@ describe("a yes to draft (#3819)", () => {
     const r = await s.call({ action: "type", target: "Send", text: "Hello", confirmed: true })
     expect(r.status).toBe(409)
     expect(s.drafts).toEqual([])
+  })
+})
+
+describe("a Gmail draft goes in whole, or not at all (#3880)", () => {
+  const FIELD = { role: "AXTextField", label: "Subject", app: "Chrome", ancestors: [] }
+  const desk = (over: { under?: any; answer?: any; clock?: { t: number } } = {}) => {
+    const into: unknown[] = []
+    const state: ComputerState = {} as ComputerState
+    const s = setup({
+      allow: true, state, ...(over.clock ? { now: () => over.clock!.t } : {}),
+      text: { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }),
+        under: async () => over.under === undefined ? FIELD : over.under,
+        typeHere: async (_t, _d, at) => { into.push(at); return over.answer?.(into.length) ?? { error: null, field: "Subject" } } },
+    })
+    return { ...s, into, state }
+  }
+  const click = { action: "click", x: 700, y: 560 }
+
+  it("opens a long link uncut, and shows it short", async () => {
+    const link = `https://mail.example.com/?view=cm&body=${"word%0A".repeat(300)}`
+    const s = setup()
+    const r = await s.call({ action: "open", target: link })
+    expect(s.pressed).toEqual([`open ${link}`])
+    expect(describeComputer(r.body, r.status)).toContain(`the whole link, ${link.length} characters`)
+  })
+
+  it("refuses a target or text that is too long instead of cutting it", async () => {
+    const s = desk()
+    const t = await s.call({ action: "click", target: "a".repeat(301) })
+    expect(t).toMatchObject({ status: 400, body: { error: expect.stringContaining("nothing was done") } })
+    const x = await s.call({ action: "type", text: "a".repeat(2001) })
+    expect(x).toMatchObject({ status: 400, body: { error: expect.stringContaining("nothing was typed") } })
+    expect([s.into, s.pressed]).toEqual([[], []])
+  })
+
+  it("typing after a click on a field is checked against that field, once", async () => {
+    const s = desk()
+    const c = await s.call(click)
+    expect(describeComputer(c.body, c.status)).toMatch(/^Clicked at 700,560, in the field "Subject"/)
+    const r = await s.call({ action: "type", text: "hello there" })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Typed 11 characters where the cursor is, in "Subject"/)
+    await s.call({ action: "type", text: "more" })
+    expect(s.into).toEqual([{ x: 700, y: 560 }, undefined])
+  })
+
+  it("the owner's mouse moving in between changes nothing: the clicked place counts", async () => {
+    const s = desk()
+    await s.call(click)
+    await s.call({ action: "point", rect: { x: 5, y: 5, width: 9, height: 9 } })
+    await s.call({ action: "look" })
+    await s.call({ action: "type", text: "hi" })
+    expect(s.into).toEqual([{ x: 700, y: 560 }])
+  })
+
+  it("the cursor elsewhere: nothing typed, and a plain retry is checked again", async () => {
+    const REFUSED = 'refusing to type: the cursor is in AXTextField "To", not in the field that was clicked, so nothing was typed.'
+    const s = desk({ answer: () => ({ error: REFUSED }) })
+    await s.call(click)
+    for (let i = 0; i < 2; i++) {
+      const r = await s.call({ action: "type", text: "hi" })
+      expect(r.status).toBe(502)
+      expect(r.body).toMatchObject({ error: REFUSED })
+      expect(r.body).not.toHaveProperty("effect")
+    }
+    expect(s.into).toEqual([{ x: 700, y: 560 }, { x: 700, y: 560 }])
+  })
+
+  it("no check after a key, on a canvas, for another agent's click, or a minute later", async () => {
+    const key = desk()
+    await key.call(click); await key.call({ action: "key", keys: "tab" }); await key.call({ action: "type", text: "hi" })
+    const canvas = desk({ under: { ...FIELD, role: "AXGroup" } })
+    await canvas.call(click); await canvas.call({ action: "type", text: "hi" })
+    const other = desk()
+    await other.call(click); other.state.clicked!.agentId = "someone"; await other.call({ action: "type", text: "hi" })
+    const clock = { t: 0 }, late = desk({ clock })
+    await late.call(click); clock.t = 61_000; await late.call({ action: "type", text: "hi" })
+    expect([key.into, canvas.into, other.into, late.into]).toEqual([[undefined], [undefined], [undefined], [undefined]])
+  })
+
+  it("an older helper that checked nothing says so", async () => {
+    const s = desk({ answer: () => ({ error: null, unchecked: true }) })
+    await s.call(click)
+    expect((await s.call({ action: "type", text: "hi" })).body).toMatchObject({ ok: true, note: expect.stringContaining("agentx desktop install") })
+  })
+
+  it("line breaks reach the helper as written once the person said yes", async () => {
+    const typed: string[] = []
+    const s = setup({ allow: true, text: { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null,
+      typeHere: async (t, draft) => { typed.push(`${draft}:${t}`); return { error: null, field: "Message Body" } } } })
+    await s.call({ action: "type", text: "Hello,\n\nBye", confirmed: true })
+    expect(typed).toEqual(["true:Hello,\n\nBye"])
+  })
+
+  it("look and a missing target say when the words could not be read", async () => {
+    const s = setup({ allow: true, sleep: async () => {}, read: async ({ ocr }) => ({ ...TREE, ...(ocr ? { ocrLate: true } : {}) }) })
+    const look = await s.call({ action: "look", ocr: true })
+    expect(describeComputer(look.body, look.status)).toContain("could not be read in time")
+    expect((await s.call({ action: "click", target: "Wallet" })).body).toMatchObject({ error: expect.stringContaining("could not be read in time") })
   })
 })
 

@@ -127,6 +127,8 @@ export interface ComputerItem {
 }
 export interface ComputerScreen {
   app: string; window: string | null; items: ComputerItem[]; ocr: boolean
+  /** The words on the window were wanted but not read in time (#3880). */
+  ocrLate?: boolean
   /** The dialog or sheet open in it, by its title or first words (#3612). */
   dialog?: string | null
 }
@@ -223,8 +225,10 @@ export interface TextDeps {
    *  null when it cannot be read or is a password. */
   field?(): Promise<string | null>
   /** Type into whatever has focus, the selection replaced. `draft`: the
-   *  person said yes, so a compose field takes it too (#3819). */
-  typeHere(text: string, draft: boolean): Promise<{ error: string | null }>
+   *  person said yes, so a compose field takes it too (#3819). `at`: the
+   *  field clicked for it; with the cursor elsewhere nothing is typed
+   *  (#3880). `field`: what it went into; `unchecked`: an older helper. */
+  typeHere(text: string, draft: boolean, at?: { x: number; y: number }): Promise<{ error: string | null; field?: string; unchecked?: true }>
   /** What is under a point, by accessibility; null when it cannot be told. */
   under(point: { x: number; y: number }): Promise<Hit | null>
 }
@@ -241,6 +245,9 @@ export interface ComputerState {
   front?: string | null
   /** The last thing the agent did to an app, for undo (#3418). */
   last?: { app: string; what: string } | null
+  /** Where an agent last clicked, while the cursor should still be there:
+   *  typing with no target checks it (#3880). */
+  clicked?: { agentId: string; at: { x: number; y: number }; when: number } | null
   /** The wait for the screen to settle, started as soon as a step changed
    *  it (#3410): it runs while the model thinks, so the next call seldom
    *  waits at all. Null once a call has taken it. */
@@ -254,6 +261,16 @@ export const SHARE_MS = 60
 /** `wait`: how long it waits unless told, and the most it may (#3612). */
 export const WAIT_SECONDS = 10
 export const MAX_WAIT_SECONDS = 30
+/** Longest target (not a link or path) and text in one call. Longer is
+ *  refused, never cut: a cut link opened a broken draft (#3880). */
+export const MAX_TARGET = 300
+export const MAX_TEXT = 2000
+/** How long a click says where the next typing should go. */
+const CLICKED_MS = 60_000
+/** Actions that leave the typing cursor where the last click put it. */
+const KEEPS_CURSOR = new Set<ComputerAction>(["look", "point", "wait", "screenshot", "draw", "show", "clear", "hover"])
+const OCR_LATE = "The words on the window could not be read in time (the text reader is slow just now), so only the controls the app declares were checked."
+const OLD_HELPER = "The desktop helper on this computer is older and did not check which field took the text: look, and tell the owner to run agentx desktop install."
 /** Between reads of a page that is still loading. */
 export const LOAD_POLL_MS = 750
 
@@ -464,13 +481,21 @@ async function computer(
   const action = String(body.action ?? "") as ComputerAction
   if (!COMPUTER_ACTIONS.includes(action)) return { status: 400, body: { error: `action is one of ${COMPUTER_ACTIONS.join(", ")}` } }
   if (!agentId || !deps.isRunningTurn(agentId, proof)) return { status: 403, body: { error: "Only an agent's own running turn can use the computer." } }
-  const target = typeof body.target === "string" ? body.target.trim().slice(0, 300) : ""
-  const text = typeof body.text === "string" ? body.text.slice(0, 2000) : ""
+  const target = typeof body.target === "string" ? body.target.trim() : ""
+  const wholeText = typeof body.text === "string" ? body.text : ""
+  const text = wholeText.slice(0, MAX_TEXT)
   const confirmed = body.confirmed === true
   const state = deps.state
   const refuse = (error: string, status = 409): Reply => {
     deps.log(`[computer] ${agentId} ${action} refused: ${error}`)
     return { status, body: { ok: false, action, error } }
+  }
+  // Links and paths have their own limit (openTarget).
+  if (target.length > MAX_TARGET && action !== "open" && action !== "app") {
+    return refuse(`target is ${target.length} characters long and at most ${MAX_TARGET} fit, so nothing was done: name it in fewer words.`, 400)
+  }
+  if (wholeText.length > MAX_TEXT && (action === "type" || action === "select")) {
+    return refuse(`text is ${wholeText.length} characters long and at most ${MAX_TEXT} fit in one call, so nothing was typed: type it in parts.`, 400)
   }
   // A press that changed nothing is not done (#3612 AC3), unless the
   // caller said nothing should change (expectNoChange). Null: it changed,
@@ -561,6 +586,11 @@ async function computer(
   // Dictation (#3457): type with no target goes where the cursor is.
   const here = action === "type" && !target
   if (here && !deps.text) return refuse("Typing where the cursor is is not available on this computer; name the field in target.", 501)
+
+  if (state && !here && !KEEPS_CURSOR.has(action)) state.clicked = null
+  const clickedAt = (how: { button?: string; modifiers?: string[] }, rect: Rect) => {
+    if (state && !how.button && !how.modifiers?.length) state.clicked = { agentId, at: middleOf(rect), when: now() }
+  }
 
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
@@ -712,22 +742,31 @@ async function computer(
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_WAIT_SECONDS) return refuse(`seconds: 1 to ${MAX_WAIT_SECONDS}`, 400)
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
     const until = t0 + seconds * 1000
-    let ready = false
+    // A read that hangs may not outlast the limit (#3880: 81 s of 10).
+    const left = () => Math.max(0, until - now())
+    // `late`: the words were asked for and not once read.
+    let ready = false, late = false, wordsRead = false
     while (!ready) {
       if (target) {
-        const read = await deps.read({ ocr: true, request: target })
-        if (isExcludedApp(read.app, excluded)) return off(read.app)
-        ready = !!pick(target, read.items)
+        // The declared controls first: quick, and there while OCR is stuck.
+        for (const ocr of [false, true]) {
+          const read = await within(deps.read({ ocr, request: target }), left())
+          if (ocr) { wordsRead ||= !!read && !read.ocrLate; late = !wordsRead }
+          if (!read) break
+          if (isExcludedApp(read.app, excluded)) return off(read.app)
+          ready = !!pick(target, read.items)
+          if (ready || left() <= 0) break
+        }
       } else {
         // No words: the screen has stopped changing. Not watched: not ready.
-        ready = (await deps.settle?.(0))?.stable === true
+        ready = (deps.settle ? await within(deps.settle(0), left()) : null)?.stable === true
       }
       if (ready || now() >= until) break
-      await sleep(LOAD_POLL_MS)
+      await sleep(Math.min(LOAD_POLL_MS, left()))
     }
     const waitedMs = now() - t0
     if (!ready) {
-      return refuse(`Still ${target ? `no "${target}" on screen` : "changing or not watchable"} after ${Math.round(waitedMs / 1000)} s: the page or app is slow. ` +
+      return refuse(`Still ${target ? `no "${target}" on screen` : "changing or not watchable"} after ${Math.round(waitedMs / 1000)} s: ${late ? OCR_LATE : "the page or app is slow."} ` +
         "Tell the person it is slow and ask whether to wait more; do not press anything on a screen that has not finished.")
     }
     if (state) { state.changedAt = null; state.settling = null }
@@ -938,16 +977,21 @@ async function computer(
       return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
     }
     drop()
+    // The field clicked just before is the one meant: the click may not
+    // have moved the cursor (#3880: a subject went into To).
+    const c = state?.clicked
+    const at = c && c.agentId === agentId && now() - c.when < CLICKED_MS && takesText(await deps.text!.under(c.at)) ? c.at : undefined
     const before = await deps.text!.field?.() ?? null
     if (stopped()) return refuse(STOPPED)
     const t1 = now()
-    const r = await deps.text!.typeHere(text, confirmed)
+    const r = await deps.text!.typeHere(text, confirmed, at)
     changed()
     if (r.error) return actFailed(r.error)
+    if (state) state.clicked = null
     const typeMs = now() - t1
     const checked = await readBack(deps, text, before)
     if (checked.landed === false) return notInField("Typed where the cursor is", checked.reads)
-    return done({ typed: { here: true, chars: text.length }, ...editEffect(checked.landed) }, { typeMs, readBackMs: now() - t1 - typeMs })
+    return done({ typed: { here: true, chars: text.length, ...(r.field ? { field: r.field.slice(0, 80) } : {}) }, ...editEffect(checked.landed, !!at && r.unchecked) }, { typeMs, readBackMs: now() - t1 - typeMs })
   }
 
   // The real pointer to a rect, or a small way from where it is.
@@ -981,9 +1025,10 @@ async function computer(
     drop()
     changed()
     if (r.error) return actFailed(r.error)
+    clickedAt(how, given)
     const none = await noEffect(r.changed, `Clicked at ${center(given)}`)
     if (none) return none
-    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
+    return done({ clicked: { at: center(given), rect: given, ...(hit?.label && takesText(hit) ? { field: hit.label.slice(0, 80) } : {}) }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
   }
 
   // Up with nothing named: all of it.
@@ -1196,18 +1241,19 @@ async function computer(
     const seen = matches && !matches.length && screen.ocr ? await lookAtIcons(deps, target, excluded) : null
     if (seen && isExcludedApp(seen.app, excluded)) return off(seen.app)
     const guesses = seen?.app === screen.app ? iconsFor(target, seen.icons).slice(0, MAX_GUESSES).map(asGuess) : []
-    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}), ...(guesses.length ? { guesses } : {}) },
+    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(screen.ocrLate ? { note: OCR_LATE } : {}), ...(matches ? { matches } : {}), ...(guesses.length ? { guesses } : {}) },
       { ...waited, readMs, ...(seen ? { iconMs: now() - t1 } : {}) })
   }
   if (!target) return refuse("target: the words on the control or text to find", 400)
   let found = pick(target, screen.items)
-  let ocrMs = 0
+  let ocrMs = 0, ocrLate = false
   // Not all in the accessibility tree: read the words off the window
   // (web pages and canvases publish little), and keep the better match.
   if ((!found || !coversRequest(target, found)) && !screen.ocr) {
     const t1 = now()
     const read = await deps.read({ ocr: true, request: target })
     ocrMs = now() - t1
+    ocrLate = !!read.ocrLate
     const again = pick(target, read.items)
     if (again && (!found || coversRequest(target, again))) { screen = read; found = again }
   }
@@ -1224,6 +1270,7 @@ async function computer(
       const read = await deps.read({ ocr: true, request: target })
       if (isExcludedApp(read.app, excluded)) return off(read.app)
       screen = read
+      ocrLate = !!read.ocrLate
       found = pick(target, read.items)
     }
     loadMs = now() - t1
@@ -1281,7 +1328,7 @@ async function computer(
     }
     iconMs = now() - t1
   }
-  if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
+  if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". ${ocrLate ? `${OCR_LATE} Try again in a minute.` : "Look first, or scroll to bring it into view."}`, 404)
   // Text read off the window often carries an icon read as a letter ("E
   // Files changed"): aim at the words asked for, not the whole line.
   const rect = tight(target, found as ComputerItem & { rect: Rect })
@@ -1404,8 +1451,9 @@ async function computer(
     // the words may have been there already.
     const checked = await readBack(deps, text, found.value ?? null)
     if (checked.landed === false) return notInField(`Typed into "${name}"`, checked.reads)
-    return done({ typed: { label: name, rect }, ...editEffect(checked.landed) }, { ...timings, actMs: typeMs, readBackMs: now() - t3 - typeMs })
+    return done({ typed: { label: name, rect }, ...editEffect(checked.landed, r.unchecked) }, { ...timings, actMs: typeMs, readBackMs: now() - t3 - typeMs })
   }
+  clickedAt(how, pressedAt)
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
   const none = await noEffect(r.changed, `Clicked "${name}"`)
   if (none) return none
@@ -1479,8 +1527,21 @@ async function readBack(deps: ComputerDeps, words: string, before: string | null
   }
   return { landed: editLanded(words, before, reads, gone), reads: reads ?? "" }
 }
-const editEffect = (landed: boolean | null) => landed ? { effect: "changed" }
-  : { effect: "unknown", note: "The field could not be checked: look before you say it is done." }
+const editEffect = (landed: boolean | null, unchecked = false) => ({
+  effect: landed ? "changed" : "unknown",
+  ...(landed && !unchecked ? {} : { note: [landed ? "" : "The field could not be checked: look before you say it is done.", unchecked ? OLD_HELPER : ""].filter(Boolean).join(" ") }),
+})
+
+/** Roles a person types into. */
+const TYPED_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"])
+/** A point is on or inside a field. */
+const takesText = (hit: Hit | null) => !!hit && [hit.role, ...hit.ancestors.map((a) => a.split(" ")[0] ?? "")].some((r) => TYPED_ROLES.has(r))
+
+/** What `p` answers, or null once `ms` are over. */
+async function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try { return await Promise.race([p, new Promise<null>((r) => { timer = setTimeout(() => r(null), ms) })]) } finally { clearTimeout(timer) }
+}
 
 /** Longest list of keys one burst takes, how long it may repeat, and
  *  the wait between presses (Skydive 2048 run, 12-17: 60 ms played well). */
@@ -2048,13 +2109,13 @@ export function describeComputer(data: any, status: number): string {
       const items = (data.items ?? []) as ComputerItem[]
       return [`${data.app}${data.window ? ` — "${data.window}"` : ""}: ${items.length} items${data.ocr ? " (with text read off the window)" : ""}${ms}`,
         ...items.map((i) => `${i.role} "${(i.shown ?? i.label).slice(0, 80)}"${i.rect ? ` @ ${r(i.rect)}` : ""}${i.closes ? " [closes]" : ""}`),
-        ...((data.guesses ?? []) as Array<{ label: string; confidence: number; rect: Rect }>).map((g) => `Guess from its picture: ${g.label} icon, ${Math.round(g.confidence * 100)}% sure @ ${r(g.rect)}. Ask before pressing it.`)].join("\n")
+        ...((data.guesses ?? []) as Array<{ label: string; confidence: number; rect: Rect }>).map((g) => `Guess from its picture: ${g.label} icon, ${Math.round(g.confidence * 100)}% sure @ ${r(g.rect)}. Ask before pressing it.`), ...(data.note ? [data.note] : [])].join("\n")
     }
     case "point": return `Pointing at ${data.pointed?.label ? `"${data.pointed.label}"` : r(data.pointed.rect)}${ms}.`
     case "scroll": return data.found
       ? `"${data.found.label}" shows at ${r(data.found.rect)} after ${data.steps} scroll${data.steps === 1 ? "" : "s"} ${data.scrolled}${ms}.`
       : `Scrolled ${data.scrolled}${data.over ? ` over "${data.over}"` : ""}${ms}.`
-    case "open": return `Opened ${data.opened}${data.moved ? `, ${placedLine(data.moved)}` : ""}${ms}.`
+    case "open": return `Opened ${shortLink(String(data.opened))}${data.moved ? `, ${placedLine(data.moved)}` : ""}${ms}.`
     case "window": return `Moved ${placedLine(data.moved)}${ms}.`
     case "layout": return [`Placed ${data.placed.length} window${data.placed.length === 1 ? "" : "s"}${ms}:`,
       ...data.placed.map((p: Placed) => `- ${placedLine(p)}`),
@@ -2064,12 +2125,12 @@ export function describeComputer(data: any, status: number): string {
       return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": {
       const kind = [data.modifiers?.join("+"), data.button, data.clicks === 2 ? "double" : data.clicks === 3 ? "triple" : ""].filter(Boolean).join(" ")
-      return `Clicked${kind ? ` (${kind})` : ""} ${data.clicked?.label ? `"${data.clicked.label}"` : `at ${data.clicked?.at}`}${ms}.${effect}`
+      return `Clicked${kind ? ` (${kind})` : ""} ${data.clicked?.label ? `"${data.clicked.label}"` : `at ${data.clicked?.at}`}${data.clicked?.field ? `, in the field "${data.clicked.field}"` : ""}${ms}.${effect}`
     }
     case "hover": return data.hovered?.by
       ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`
       : `Mouse over ${data.hovered?.label ? `"${data.hovered.label}"` : r(data.hovered.rect)}${ms}.`
-    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.${effect}` : `Typed into "${data.typed?.label}"${ms}.${effect}`
+    case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${data.typed.field ? `, in "${data.typed.field}"` : ""}${ms}.${effect}` : `Typed into "${data.typed?.label}"${ms}.${effect}`
     case "hold": return `Held ${data.held?.keys ?? (data.held?.label ? `the mouse on "${data.held.label}"` : "the mouse")} for ${data.held?.seconds} s${ms}.${effect}`
     case "key": return `Pressed ${data.pressed}${typeof data.pressed === "number" ? " keys" : ""}${ms}.${effect}`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
@@ -2101,6 +2162,9 @@ export function describeComputer(data: any, status: number): string {
     default: return JSON.stringify(data)
   }
 }
+
+/** A long link by its start and length: all of it was opened. */
+const shortLink = (s: string) => s.length <= 200 ? s : `${s.slice(0, 200)}… (the whole link, ${s.length} characters)`
 
 function placedLine(p: Placed): string {
   return `${p.app}${p.title ? ` "${p.title.slice(0, 60)}"` : ""} to ${p.tile ? `${p.tile} of ` : ""}${p.display} (${p.rect.x},${p.rect.y} ${p.rect.width}x${p.rect.height})`

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { actWith } from "../src/voice/live-teach-screen"
 
 const step = { action: "click" as const, rect: { x: 1, y: 2, width: 30, height: 20 }, label: "Equals" }
+const into = ["--at", "16,12", "--field", "Equals"]
 const calls = async (quick: boolean) => {
   const seen: string[][] = []
   await actWith(async (argv) => { seen.push(argv); return null }, quick)(step)
@@ -35,9 +36,21 @@ describe("act: how the real mouse reaches a click (#3410)", () => {
       await actWith(async (argv) => { seen.push(argv); return null }, true)({ ...step, action: "type", text: "hi", draft })
       return seen.at(-1)
     }
-    expect(await typed(true)).toEqual(["type", "--text", "hi", "--draft"])
-    expect(await typed(false)).toEqual(["type", "--text", "hi"])
-    expect(await typed()).toEqual(["type", "--text", "hi"])
+    expect(await typed(true)).toEqual(["type", "--text", "hi", "--draft", ...into])
+    expect(await typed(false)).toEqual(["type", "--text", "hi", ...into])
+    expect(await typed()).toEqual(["type", "--text", "hi", ...into])
+  })
+
+  it("names the field typing is meant for, and passes on which one took it (#3880)", async () => {
+    const type = (out: Record<string, unknown>, role?: string) => {
+      const seen: string[][] = []
+      return actWith(async (argv) => { seen.push(argv); return { error: null, out } }, true)({ ...step, role, action: "type", text: "hi" })
+        .then((r) => ({ r, argv: seen.at(-1) }))
+    }
+    expect((await type({ ok: true, field: "Subject" })).r).toEqual({ error: null, field: "Subject" })
+    expect((await type({ ok: true })).r).toEqual({ error: null, unchecked: true })
+    // A button may open its field anywhere: nothing to check against.
+    expect(await type({ ok: true }, "AXButton")).toEqual({ r: { error: null }, argv: ["type", "--text", "hi"] })
   })
 
   it("travels and holds in a lesson, as before", async () => {

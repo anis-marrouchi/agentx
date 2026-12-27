@@ -524,8 +524,8 @@ do {
 
 // Typing into a compose field (#3819): a yes lifts that check alone.
 do {
-    func no(_ text: String = "Hello", editable: Bool = true, risk: Bool = true, draft: Bool) -> String? {
-        TypeRule.refusal(role: "AXTextArea", label: "Message Body", editable: editable, publishRisk: risk, text: text, draft: draft)
+    func no(_ text: String = "Hello", label: String = "Message #general", role: String = "AXTextArea", editable: Bool = true, risk: Bool = true, draft: Bool) -> String? {
+        TypeRule.refusal(role: role, label: label, editable: editable, publishRisk: risk, text: text, draft: draft)
     }
     check(no(draft: false)?.contains("confirmed: true") == true, "a compose field needs a yes, and says how to pass it")
     check(no(draft: true) == nil, "a yes lets the draft be written")
@@ -533,7 +533,37 @@ do {
     for nl in ["Hello\n", "a\r\nb", "a\rb", "a\u{2028}b"] {
         check(no(nl, draft: true)?.contains("new line") == true, "a yes to draft does not cover a new line")
         check(no(nl, risk: false, draft: false) == nil, "a new line outside a compose field is the caller's check")
+        // An email's body (#3880): a line break there never sends.
+        for body in ["Message Body", "Corps du message", "message body, press Tab to leave"] {
+            check(no(nl, label: body, draft: true) == nil, "a yes to draft keeps the line breaks in \(body)")
+            check(no(nl, label: body, draft: false)?.contains("confirmed: true") == true, "with no yes, \(body) takes nothing")
+        }
+        for chat in ["Message", "Reply to message body", ""] {
+            check(no(nl, label: chat, draft: true)?.contains("new line") == true, "\"\(chat)\" is no email body")
+        }
+        check(no(nl, label: "Message Body", role: "AXTextField", draft: true) != nil, "a one-line field is no email body")
     }
+}
+
+// The focused field is the one meant (#3880): the mail window of the report.
+do {
+    let to = CGRect(x: 700, y: 300, width: 500, height: 30), subject = CGRect(x: 700, y: 340, width: 500, height: 30)
+    let clicked = CGPoint(x: 740, y: 355)
+    func no(_ label: String, _ frame: CGRect?, at: CGPoint? = clicked, field: String? = "Subject") -> String? {
+        TypeRule.elsewhere(role: "AXTextField", label: label, frame: frame, at: at, field: field)
+    }
+    let refused = no("To recipients", to)
+    check(refused?.hasPrefix("refusing to type") == true && refused?.contains("To recipients") == true && refused?.contains("\"Subject\"") == true,
+          "focus still in To: refused, both fields named: \(refused ?? "nil")")
+    check(no("To recipients", to, field: nil) != nil, "a click with no name is checked by its place")
+    // The mouse moved between the click and the typing: only focus counts.
+    check(no("Subject", subject) == nil, "focus in the field clicked")
+    check(no("", subject) == nil, "a field with no name, by its place")
+    check(no("Objet, SUBJECT", to) == nil, "the field's label was clicked: its name is enough")
+    check(no("Subject", nil, at: nil) == nil, "by name alone")
+    check(no("To recipients", to, at: nil, field: nil) == nil, "nothing to check against")
+    check(no("", CGRect(x: 10, y: 10, width: 1, height: 18)) == nil, "a hidden text box cannot be told apart")
+    check(no("Résumé", to, field: "resume") == nil, "accents and case do not matter")
 }
 
 // The icon network (#3806): the same answers as the one that was trained.

@@ -112,6 +112,22 @@ describe("wait (#3612 case 10)", () => {
     expect((r.body as any).error).toMatch(/do not press anything/)
   })
 
+  it("answers within its limit while the text reader hangs, and says why (#3880)", async () => {
+    const started = Date.now()
+    const s = setup({ now: () => Date.now(), read: ({ ocr }) => ocr ? new Promise(() => {}) : Promise.resolve({ ...TREE, items: [] }) })
+    const r = await s.call({ action: "wait", target: "Checkout", seconds: 1 })
+    expect(Date.now() - started).toBeLessThan(2500)
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toMatch(/could not be read in time.*is slow just now.*do not press anything/s)
+  })
+
+  it("finds a declared control without the text reader (#3880)", async () => {
+    const reads: boolean[] = []
+    const s = setup({ read: async ({ ocr }) => { reads.push(ocr); return TREE } })
+    expect((await s.call({ action: "wait", target: "Open", seconds: 5 })).status).toBe(200)
+    expect(reads).toEqual([false])
+  })
+
   it("with no words waits for the screen to stop changing", async () => {
     let n = 0
     const s = setup({ settle: async () => ({ stable: ++n >= 3 }) })

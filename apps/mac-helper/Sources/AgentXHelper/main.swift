@@ -271,19 +271,28 @@ case "type":
     // post composer. Refuses by default when focus looks publishable —
     // this exists because a lesson once got one keystroke from posting a
     // search query to a public timeline. --draft: the person said yes to
-    // writing there, which lifts that check alone (#3819).
+    // writing there, which lifts that check alone (#3819). --at "x,y" and
+    // --field NAME: the field meant; focus elsewhere types nothing (#3880).
     guard let text = flag("text") else { fail("type needs --text") }
+    var said: [String: Any] = ["ok": true, "typed": true]
+    var softBreaks = false
     if !args.contains("--force") {
-        guard let f = Focus.current() else {
+        let xy = (flag("at") ?? "").split(separator: ",").compactMap { Double($0) }
+        let at = xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
+        guard let f = Focus.settled(at: at, field: flag("field")) else {
             fail("refusing to type: nothing has keyboard focus")
         }
+        if let no = TypeRule.elsewhere(role: f.role, label: f.label, frame: f.frame, at: at, field: flag("field")) { fail(no) }
         if let no = TypeRule.refusal(role: f.role, label: f.label, editable: f.editable, publishRisk: f.publishRisk,
                                      text: text, draft: args.contains("--draft")) { fail(no) }
+        softBreaks = TypeRule.emailBody(role: f.role, label: f.label)
+        said["role"] = f.role
+        said["field"] = f.label
     }
     let typing = args.contains("--quiet") ? nil : Pointer.chip("Typing \(Focus.shown(text))")
-    Typer.type(text, wpm: TypePace.wpm(flag("wpm")))
+    Typer.type(text, wpm: TypePace.wpm(flag("wpm")), softBreaks: softBreaks)
     typing?.close()
-    FileHandle.standardOutput.write(#"{"ok":true,"typed":true}"#.data(using: .utf8)!)
+    FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: said)) ?? Data())
 
 case "key":
     answer { try Press.key($0) }

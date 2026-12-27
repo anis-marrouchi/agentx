@@ -3,7 +3,7 @@
 // live-teach.ts so the lesson loop can be tested without a Mac.
 
 import { HELPER, readScreen, rectFor } from "@/computer-use/screen"
-import { openOnScreen, scrollArgv, type HelperReply } from "@/computer-use/act"
+import { openOnScreen, scrollArgv, typedField, type HelperReply } from "@/computer-use/act"
 import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
@@ -118,7 +118,12 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   const clicked = replyOf(await call(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how]))
   if (clicked.error) return { error: clicked.error, changed: changedOf(clicked.out) }
   if (action === "click") return { error: null, changed: changedOf(clicked.out), via: "pointer" }
-  return { error: await run(["type", "--text", text ?? "", ...(step.draft ? ["--draft"] : [])]) }
+  // The click may not have moved the cursor there: the helper checks, and
+  // types nothing elsewhere (#3880). A button opens its field anywhere.
+  const into = role === "AXButton" ? [] : ["--at", `${Math.round(rect.x + rect.width / 2)},${Math.round(rect.y + rect.height / 2)}`,
+    ...(named ? ["--field", label.slice(0, 200)] : [])]
+  const typed = replyOf(await call(["type", "--text", text ?? "", ...(step.draft ? ["--draft"] : []), ...into]))
+  return { error: typed.error, ...(into.length ? typedField(typed) : {}) }
 }
 
 export const helperAct = actWith()

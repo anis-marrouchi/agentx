@@ -376,7 +376,7 @@ import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
 import { CAPTION_SIZE, PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
-import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns } from "@/computer-use/act"
+import { helperCall, helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns, typedField } from "@/computer-use/act"
 import { macIcons } from "@/computer-use/icons"
 import { onHelperLetGo } from "@/computer-use/resident"
 import { heldInput } from "@/daemon/held-input"
@@ -2126,7 +2126,8 @@ export class AgentXDaemon {
       } : undefined,
       text: process.platform === "darwin" ? {
         zoom: macZoom, selected: macSelectedText, field: macFieldText,
-        typeHere: (t, draft) => helperVerb(["type", "--text", t, ...(draft ? ["--draft"] : [])], HELPER).then((error) => ({ error })),
+        typeHere: (t, draft, at) => helperCall(["type", "--text", t, ...(draft ? ["--draft"] : []), ...(at ? ["--at", `${Math.round(at.x)},${Math.round(at.y)}`] : [])], HELPER)
+          .then((r) => ({ error: r.error, ...typedField(r) })),
         under: (p) => macHitTest(p, HELPER),
       } : undefined,
       annotate: process.platform === "darwin" ? () => this.ensureAnnotator()! : undefined,
