@@ -2,6 +2,7 @@ import type Database from "better-sqlite3"
 import type { EventEnvelope } from "./envelope"
 import { formatEventLine, normalizeRef } from "./subscriptions"
 import type { WakeJournal } from "./wake-journal"
+import type { MaybeOwn } from "./own-comment"
 import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 
 // --- Listeners read from waiting jobs (#3194 B3, B4, PR 3) ---
@@ -15,8 +16,8 @@ import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 //     answer starts the caller's run already;
 //   - `job.state` of one of its child jobs (requests.parent_id) reaching
 //     done, blocked, stalled or dropped;
-//   - `issue.*` / `mr.*` on its home, by a person (not AgentX's own note
-//     or label);
+//   - `issue.*` / `mr.*`, `pr.commented` or `pr.reviewed` on its home, by
+//     a person (not AgentX's own note or label);
 //   - any event whose ref its waiter names (`waiting on dlg-…`, a job id).
 // A match moves the job from waiting to continue with its check time now
 // (JobStore.wakeOnEvent); the job wake (jobs/wake.ts) starts the run in
@@ -27,7 +28,8 @@ import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 // child's answer comes back under the parent's own root. Dedup is the job
 // state itself: only a job still waiting is moved, so a second event for
 // the same wait does nothing. The own-event guard still applies: a job is
-// not woken by its own agent's event. Only events of this node count.
+// not woken by its own agent's event, nor by a comment its agent may have
+// written (own-comment.ts). Only events of this node count.
 // Nothing here keeps an `event_log` seq cursor: rows moved by a rollback
 // and upgrade get new seq numbers (#3306 review), so a replay is judged by
 // the job's state, never by seq.
@@ -47,6 +49,8 @@ export interface JobListenerDeps {
   wake: (jobId: string, why: string, now: number) => boolean
   /** True when the event was published on this node. */
   isLocal?: (e: EventEnvelope) => boolean
+  /** True when the job's agent may have written the comment itself. */
+  maybeOwn?: MaybeOwn
   journal?: WakeJournal
   log: (msg: string) => void
   /** Off: nothing is read or moved (`events.jobListeners`, default on). */
@@ -73,9 +77,11 @@ export class JobListeners {
     const now = (this.deps.now ?? Date.now)()
     for (const job of found.values()) {
       if (job.waiting_on === "owner") continue
-      if (e.agentId && e.agentId === job.agent_id) {
-        out.push({ jobId: job.id, agentId: job.agent_id, woke: false, reason: "own-event" })
-        this.deps.journal?.jobWake(job.agent_id, e, job.id, "own-event")
+      const own = e.agentId && e.agentId === job.agent_id ? "own-event"
+        : this.deps.maybeOwn?.(job.agent_id, e, payload) ? "maybe-own" : null
+      if (own) {
+        out.push({ jobId: job.id, agentId: job.agent_id, woke: false, reason: own })
+        this.deps.journal?.jobWake(job.agent_id, e, job.id, own)
         continue
       }
       const why = `woken by ${e.type}${e.ref ? ` ${e.ref}` : ""} (${job.why}) ${FULL_RUN_MARK}`
@@ -126,7 +132,7 @@ export class JobListeners {
         add(named(data.jobId.toLowerCase()), `job ${data.jobId} it waits on is ${data.to}`)
       }
     }
-    if (/^(issue|mr)\./.test(e.type) && e.ref && !data.byAgentx && !data.selfMarked) {
+    if (/^(?:(?:issue|mr)\.|pr\.(?:commented|reviewed)$)/.test(e.type) && e.ref && !data.byAgentx && !data.selfMarked) {
       const suffixes = homeSuffixes(e.ref)
       if (suffixes.length) {
         const where = suffixes.map(() => "lower(COALESCE(home_link, '')) LIKE ?").join(" OR ")
@@ -184,7 +190,7 @@ export function jobListensFor(db: Database.Database, job: { id: string; state: s
   for (const c of db.prepare(`SELECT id, agent_id FROM requests WHERE parent_id = ? AND COALESCE(job_state, '') NOT IN (${ends.map(() => "?").join(", ")}) LIMIT ?`).all(job.id, ...ends, WAKE_MAX) as any[]) {
     push({ kind: "job", ref: c.id, who: c.agent_id })
   }
-  // Its home, when it is a GitLab issue or MR: only GitLab publishes those facts.
+  // Its home, when it is an issue, a pull request or an MR.
   const home = homeRef(job.home?.link ?? "")
   if (home) push({ kind: "home", ref: home })
   // What its waiter names: an open hand-off as above, a job, an issue or MR.
@@ -204,10 +210,13 @@ export function jobListensFor(db: Database.Database, job: { id: string; state: s
 }
 
 /** A GitLab issue or MR link (`…/group/project/-/issues/12`, work items
- *  too) or a bare ref, as the ref its facts carry. "" for anything else. */
+ *  too), a GitHub issue or pull request link, or a bare ref, as the ref its
+ *  facts carry. "" for anything else. */
 export function homeRef(link: string): string {
   const url = /^https?:\/\/[^/]+\/(.+?)\/-\/(issues|work_items|merge_requests)\/(\d+)\b/i.exec(link.trim())
   if (url) return normalizeRef(`${url[1]}${url[2] === "merge_requests" ? "!" : "#"}${url[3]}`)
+  const gh = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)\b/i.exec(link.trim())
+  if (gh) return normalizeRef(`${gh[1]}#${gh[2]}`)
   return /^[a-z0-9._-]+(\/[a-z0-9._-]+)+[#!]\d+$/i.test(link.trim()) ? normalizeRef(link) : ""
 }
 
@@ -220,7 +229,7 @@ export function homeSuffixes(ref: string): string[] {
   const [, path, sep, n] = m
   return sep === "!"
     ? [`/${path}/-/merge_requests/${n}`, `/${path}/merge_requests/${n}`, `/${path}/pull/${n}`, normalizeRef(ref)]
-    : [`/${path}/-/issues/${n}`, `/${path}/-/work_items/${n}`, `/${path}/issues/${n}`, normalizeRef(ref)]
+    : [`/${path}/-/issues/${n}`, `/${path}/-/work_items/${n}`, `/${path}/issues/${n}`, `/${path}/pull/${n}`, normalizeRef(ref)]
 }
 
 /** True when `text` names `ref` (lower case) as a whole ref: the character

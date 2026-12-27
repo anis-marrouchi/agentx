@@ -712,8 +712,8 @@ const TOOLS = [
     name: "agentx_listen",
     description:
       "Your standing listeners (#3194): events that wake you, or wait for your next run, without a schedule. " +
-      "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.merge_ready`), " +
-      "and narrow it with refs (exact: `group/project#12`, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
+      "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.commented`, `pr.reviewed`, `pr.merge_ready`), " +
+      "and narrow it with refs (exact: `group/project#12`, `owner/repo#12` or its link, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
       "Say why, and the number that shows it is still useful. `remove`, `pause` or `resume` one by id. " +
       "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue. " +
       "`proposals` reads your schedules and proposes, for each one that only watches an issue, a merge request or a hand-off, the listener that would replace it; nothing is added or changed until you add it.",

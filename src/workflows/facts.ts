@@ -2,6 +2,7 @@ import type { Fact, JobEventRow } from "@/jobs/outbox"
 import type { SignalEmission } from "./signals"
 import type { WorkActivity } from "./wake"
 import { stripSecrets } from "./strip-secrets"
+import type { ForgeComment } from "@/channels/github"
 
 // --- Workflow happenings as event log facts (#3194 B1) ---
 
@@ -13,6 +14,25 @@ export function workFact(a: WorkActivity): Fact {
     type: `${a.ref.includes("!") ? "mr" : "issue"}.${a.on === "note" ? "commented" : "labeled"}`,
     ref: a.ref,
     data: { selfMarked: a.selfMarked, ...(a.labels ? { labels: a.labels } : {}), ...(a.byAgentx ? { byAgentx: true } : {}) },
+  }
+}
+
+/** A comment or review on GitHub (#3881): `issue.commented`,
+ *  `pr.commented` or `pr.reviewed`. The summary says who and, for a
+ *  review, its verdict, never the text. `agentId` is the author when it is
+ *  known, "unknown" from an account AgentX posts with too
+ *  (events/own-comment.ts), and absent for any other account. */
+export function commentFact(c: ForgeComment): Fact {
+  return {
+    family: "work",
+    type: c.type,
+    ref: c.ref,
+    ...(c.agentId ? { agentId: c.agentId } : {}),
+    data: {
+      summary: `${c.type} ${c.ref} by ${c.login}${c.state ? `: ${c.state}` : ""}`,
+      writtenAt: c.writtenAt,
+      ...(c.byAgentx ? { byAgentx: true } : {}),
+    },
   }
 }
 

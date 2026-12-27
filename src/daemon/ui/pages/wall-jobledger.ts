@@ -216,8 +216,8 @@ export function jlLastMove(j: { assignee: string; lastMove?: { from: string | nu
   // the move, who closed or opened it, else empty: the daemon moved it.
   const by = String(m.by || "")
   const ev = m.to === "continue" ? /^woken by ([\w.]+)(?: (\S+))?/.exec(String(m.note || "")) : null
-  const what: Record<string, string> = { "issue.commented": "a comment on", "issue.labeled": "a label on", "mr.commented": "a comment on", "mr.labeled": "a label on", "handoff.answered": "the answer to its hand-off", "job.state": "a job it waited on" }
-  const cause = ev ? "woken by " + (what[ev[1]] || ev[1]) + (ev[2] && /^(issue|mr)\./.test(ev[1]) ? " " + ev[2] : "")
+  const what: Record<string, string> = { "issue.commented": "a comment on", "issue.labeled": "a label on", "mr.commented": "a comment on", "mr.labeled": "a label on", "pr.commented": "a comment on", "pr.reviewed": "a review on", "handoff.answered": "the answer to its hand-off", "job.state": "a job it waited on" }
+  const cause = ev ? "woken by " + (what[ev[1]] || ev[1]) + (ev[2] && /^(issue|mr|pr)\./.test(ev[1]) ? " " + ev[2] : "")
     : /^run:/.test(by) ? "by " + jlName(j.assignee, names)
     : by ? "by " + jlName(by, names)
     : m.to === "stalled" ? "no word from its run"

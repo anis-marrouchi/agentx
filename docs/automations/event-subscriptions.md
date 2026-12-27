@@ -21,7 +21,7 @@ For events other agents send you, `notice` is usually the right choice: you hear
 
 A woken agent is protected against loops and floods. Notices follow the same rules, except the hourly limit:
 
-- An agent is never woken by its own events.
+- An agent is never woken by its own events. This covers its own comments on GitHub; see [Follow comments on GitHub](#follow-comments-on-github).
 - An agent is never woken by an event that came out of its own work. Events share a `rootId` with the message, schedule or webhook that started them. When an agent has worked on a `rootId`, later events with that `rootId` don't wake it.
 - One `rootId` wakes an agent at most once.
 - Each `wake` subscription wakes the agent at most its own `maxPerHour` times in any hour. When every matching subscription has used up its hour, the event is skipped, and the daemon log says `wake skipped for <agent>: rate-limit`.
@@ -41,7 +41,7 @@ Subscriptions go in `agentx.json`, under `agents.<id>.subscriptions`. It is a li
 | `agents` | list of text | — | Only events about these agents. |
 | `nodes` | list of text | — | Only events from these machines (their `node.name`). |
 | `match` | text | — | Only events whose summary contains this text. Upper and lower case count as the same. |
-| `refs` | list of text | — | Only events whose `ref` is one of these, for example `group/project#12`, a hand-off id or a job id. Compared exactly, ignoring upper and lower case and a trailing `/`. |
+| `refs` | list of text | — | Only events whose `ref` is one of these, for example `group/project#12`, `owner/repo#12`, a hand-off id or a job id. Compared exactly, ignoring upper and lower case and a trailing `/`. The link of an issue, pull request or merge request works too: it matches the short form. |
 | `delivery` | `"pull"` \| `"digest"` \| `"notice"` \| `"wake"` | `"pull"` | How the agent hears about a match (see the table above). |
 | `maxPerHour` | number (1–60) | `4` (`2` for events from another machine) | For `wake`, and `notice` on an urgent event: the most times this subscription wakes the agent in an hour. Each subscription counts its own wakes. Plain notices have no limit. |
 | `prompt` | text (up to 2,000 characters) | — | For `wake` and `notice`: what the agent should do when this event arrives. It is added after the event, in the woken task's message or the notice. |
@@ -142,7 +142,7 @@ An agent can add its own standing listeners with the `agentx_listen` tool, witho
 
 - the answer to a hand-off it sent, when the answer is not delivered to its chat (a delivered answer starts the run already);
 - one of its child jobs ending: done, blocked, stalled or dropped;
-- a person's note or label on its home issue or merge request (not AgentX's own);
+- a person's note or label on its home issue or merge request on GitLab, or a person's comment or review on its home issue or pull request on GitHub (not AgentX's own);
 - any event whose `ref` the waiter names, for example `waiting on DevOps (dlg-mxhf7p06)`.
 
 The job moves to `continue`, and that move starts its run in the job's own chat within seconds, under the job's limits on wakes and cost. Its check time stays the backup. Turn this off with `"events": { "jobListeners": false }`.
@@ -150,6 +150,38 @@ The job moves to `continue`, and that move starts its run in the job's own chat 
 **A job with more to do and nothing to wait for does not wait for a clock.** When a run ends its job as `continue` and names no time, the move itself (the `job.state` event) starts the next run. The hourly batch still applies: an agent that had a batched job wake in the last hour gets this one with its next batch. A `continue` that names a time sleeps until then. With `"events": { "jobResume": false }`, a `continue` with no time is looked at after one hour, and due wakes start at the daemon's check, once a minute.
 
 Every wake, from a subscription, a listener or a waiting job, is also written to the `wake_log` table (kept 30 days), with the listener that took it.
+
+### Follow comments on GitHub
+
+When GitHub sends its webhooks (messages about what happens in a repository) to your machine, each new comment and review becomes an event:
+
+| Event | When |
+|---|---|
+| `issue.commented` | someone comments on an issue |
+| `pr.commented` | someone comments on a pull request |
+| `pr.reviewed` | someone submits a review. Its line comments come with it, as one event |
+
+The `ref` is always `owner/repo#12`. The summary says who wrote it and, for a review, the verdict: `pr.reviewed owner/repo#12 by octocat: approved`. The text of the comment is never in it. Edited and deleted comments are not events.
+
+1. **Browser:** in the repository on GitHub, open **Settings → Webhooks** and edit the webhook that points to AgentX.
+2. **Browser:** under **Let me select individual events**, select **Issue comments**, **Pull request reviews** and **Pull request review comments**, then save.
+3. Ask the agent to follow the pull request. It calls `agentx_listen` like this:
+
+```json
+{ "action": "add", "kinds": ["pr.commented", "pr.reviewed"], "refs": ["owner/repo#12"], "why": "answer the review of my pull request" }
+```
+
+To hear only about approvals, add `"match": "approved"`.
+
+**An agent's own comment never wakes it.** AgentX knows who wrote a comment in this order:
+
+- A comment AgentX posts carries a hidden line, `<!-- agentx:<agent id> -->`, that names the agent. That agent is not woken; the others are.
+- A comment from an account AgentX posts with, without that line, could be from an agent or from a person who shares the account. An agent that was running when the comment was written is not woken by it. The others are.
+- A comment from any other account is a person's, and wakes every agent that follows it.
+
+So when you share your GitHub account with your agents, your own comment does not wake an agent that is busy at that moment. Give the agents an account of their own and every comment of yours counts. A script that an agent leaves running, and that comments after the agent's task has ended, must add the hidden line itself.
+
+Two agents that follow the same pull request and answer each other's comments wake each other. `maxPerHour` limits how often.
 
 ## See wakes and replies on the Hub
 
@@ -178,6 +210,7 @@ Anyone on the daemon's own machine can read any agent's list, just as they can r
 3. For a `wake` subscription, **Terminal:** run `agentx daemon logs`. You see `waking helper`, followed by a task for `helper` on the `events` channel.
 4. For a named event, **Terminal:** run `agentx events emit test:ping --summary "hello"`, then `agentx events --kind custom`. You see a `test:ping` line.
 5. For a `wake` subscription, **Browser:** open the Hub and select **Events**. The event's card lists the woken agent with **ran**.
+6. For GitHub comments, **Browser:** comment on an issue from a personal account. **Terminal:** run `agentx events --kind fact`. Within a few seconds you see an `issue.commented` line with the issue's `owner/repo#12`.
 
 ## If something is wrong
 
@@ -185,7 +218,8 @@ Anyone on the daemon's own machine can read any agent's list, just as they can r
 - **No events show up:** the event list is in memory only and starts empty after a restart. Events from other machines are only included when the mesh feed is on. Check `kinds`: use a `type` such as `task:completed` or a `kind` such as `agent`, as listed in the [events reference](/reference/events#kinds-and-types).
 - **`config check` names a field under `subscriptions`:** a value is wrong, for example an unknown `delivery` or an empty `kinds` list. Compare it with the settings table above.
 - **The agent isn't woken by another machine's events:** add that machine's `node.name` to the subscription's `nodes`.
-- **The agent isn't woken:** look in `agentx daemon logs` for `wake skipped for <agent>`. The reason follows: `rate-limit` (raise `maxPerHour` or wait), `own-root` (the event came from the agent's own work), `node-root` (an event from another machine that came out of work on this machine) or `duplicate-root` (it was already woken for that `rootId`).
+- **The agent isn't woken:** look in `agentx daemon logs` for `wake skipped for <agent>`. The reason follows: `rate-limit` (raise `maxPerHour` or wait), `maybe-own` (a comment from an account AgentX posts with, written while the agent was running, so it may be its own; see [Follow comments on GitHub](#follow-comments-on-github)), `own-root` (the event came from the agent's own work), `node-root` (an event from another machine that came out of work on this machine) or `duplicate-root` (it was already woken for that `rootId`).
+- **A GitHub comment gives no event:** the webhook does not send it, or it does not reach this machine. In the repository on GitHub, open **Settings → Webhooks**, select the webhook and check its events and **Recent Deliveries**.
 - **`agentx events emit` says `"…" is a name only the daemon sends`:** the name is reserved, so that an agent waiting on it can trust it. Use another one; the list is in [The event log](/reference/events#the-event-log).
 - **`agentx events emit` says `name must be 1-64 letters…`:** use only letters, digits and `:` `.` `_` `-`, and start with a letter or a digit.
 - **The log says `wake of <agent> held`:** a dispatch limit or the plan window is holding new conversations, or every slot of the agent stayed busy (`slot wait timed out`). The daemon tries again on its own. To let it through sooner, raise the limit named in the reason, or the agent's `maxConcurrent`.

@@ -8,7 +8,7 @@ import { CI_FIX_ATTEMPTS_DEFAULT, CI_HOLD_SECONDS_DEFAULT, CiFixLoop, ciFixKey, 
 import {
   REVIEW_OWNER_MINUTES_DEFAULT, REVIEW_WAKE_MINUTES_DEFAULT, ReviewWait, isReleasePr, reviewOwnerText, reviewWakeText, type ReviewWaitDue,
 } from "./review-wait"
-import { agentHeader, forgeAuthorLabel, forgeBody, forgeSender, detectAgentxMarker, isUnattributedEcho, mappedForgeUsernames, markBody, ownEchoOf, stripAgentxMarkers } from "./outbound-marker"
+import { UNKNOWN_AGENT, agentAuthorOf, agentHeader, forgeAuthorLabel, forgeBody, forgeSender, detectAgentxMarker, isUnattributedEcho, mappedForgeUsernames, markBody, ownEchoOf, stripAgentxMarkers } from "./outbound-marker"
 
 // --- GitHub webhook channel adapter ---
 //
@@ -170,6 +170,30 @@ export interface IssueCommentEventInfo {
   login: string
 }
 
+/** Comments remembered so a second delivery is not a second event. */
+const NOTED_COMMENTS_MAX = 1_000
+/** How long an inline comment waits for its review's own event. */
+const REVIEW_EVENT_WAIT_MS = 15_000
+
+/** A comment or review just written, for the event log (#3881). */
+export interface ForgeComment {
+  type: "issue.commented" | "pr.commented" | "pr.reviewed"
+  /** `owner/repo#12`, lower case. */
+  ref: string
+  /** GitHub login that wrote it. */
+  login: string
+  /** The agent its hidden mark names, when AgentX posts with that account;
+   *  UNKNOWN_AGENT when the account is one of those and nothing names the
+   *  author; absent for anyone else's account. */
+  agentId?: string
+  /** Certainly written by AgentX, not by a person. */
+  byAgentx: boolean
+  /** A review's verdict: approved, changes_requested or commented. */
+  state?: string
+  /** When it was written (ISO), as GitHub says. */
+  writtenAt: string
+}
+
 /** A pull_request event as the review gate sees it (#990). */
 export interface PullRequestEventInfo {
   action: string
@@ -203,6 +227,7 @@ interface GitHubIssueCommentEvent {
   action: string  // "created", "edited", "deleted"
   comment: {
     id: number
+    created_at?: string
     body: string
     html_url: string
     user: GitHubUser
@@ -245,6 +270,7 @@ interface GitHubPRReviewEvent {
   action: string
   review: {
     id: number
+    submitted_at?: string
     body: string
     state: string  // "approved", "changes_requested", "commented"
     html_url: string
@@ -266,6 +292,9 @@ interface GitHubPRReviewCommentEvent {
   action: string
   comment: {
     id: number
+    created_at?: string
+    /** The review it belongs to: a single inline comment has one too. */
+    pull_request_review_id?: number
     body: string
     html_url: string
     path: string
@@ -379,6 +408,9 @@ export class GitHubAdapter implements ChannelAdapter {
   /** An agent's configured `mentions` (#1719). */
   private agentMentions?: (agentId: string) => string[]
   private sentCommentIds: Set<string> = new Set()
+  private forgeCommentListener?: (c: ForgeComment) => void
+  /** Comments and reviews already noted, by kind and id. */
+  private notedComments: Set<string> = new Set()
   private log: (...args: unknown[]) => void
   private sendCommentForwarder?: (node: string, repo: string, issueNumber: number, agentId: string, text: string) => Promise<string>
   private editCommentForwarder?: (node: string, chatId: string, commentId: string, agentId: string, text: string) => Promise<boolean>
@@ -480,6 +512,59 @@ export class GitHubAdapter implements ChannelAdapter {
   /** What the red-CI wake did for one commit of a pull request (#3873). */
   redWake(repo: string, number: number, sha: string): "pending" | { agentId: string } | null {
     return this.ciFix.redWake(ciFixKey("github", repo, number), sha)
+  }
+
+  /** Every new comment and review, whoever wrote it, once each, before any
+   *  routing check (#3881). Our own status comments are left out. */
+  onForgeComment(listener: (c: ForgeComment) => void): void {
+    this.forgeCommentListener = listener
+  }
+
+  private noteForgeComment(key: string, repo: string, number: number, type: ForgeComment["type"], by: { login: string; body?: string | null; at?: string; state?: string }): void {
+    if (!this.forgeCommentListener || !number || this.notedComments.has(key)) return
+    // GitHub can deliver one comment twice (an App and a repository webhook).
+    this.notedComments.add(key)
+    if (this.notedComments.size > NOTED_COMMENTS_MAX) this.notedComments.delete(this.notedComments.values().next().value as string)
+    const shared = this.isAgentLogin(by.login)
+    if (shared && by.body && isStatusComment(by.body)) return
+    const author = agentAuthorOf(by.body, shared)
+    const agentId = author ?? (shared ? UNKNOWN_AGENT : undefined)
+    try {
+      this.forgeCommentListener({
+        type, ref: `${repo}#${number}`.toLowerCase(), login: by.login,
+        ...(agentId ? { agentId } : {}),
+        byAgentx: !!author || this.isBotUser(by.login) || isUnattributedEcho(by.body, shared),
+        ...(by.state ? { state: by.state.toLowerCase() } : {}),
+        writtenAt: by.at ?? new Date().toISOString(),
+      })
+    } catch (e: any) {
+      this.log(`comment listener failed: ${e?.message || e}`)
+    }
+  }
+
+  private noteIssueComment(event: GitHubIssueCommentEvent): void {
+    const c = event.comment
+    if (event.action !== "created" || !c?.id) return
+    this.noteForgeComment(`comment:${c.id}`, event.repository.full_name, event.issue?.number, event.issue?.pull_request ? "pr.commented" : "issue.commented",
+      { login: c.user?.login ?? "", body: c.body, at: c.created_at })
+  }
+
+  private noteReview(event: GitHubPRReviewEvent): void {
+    const r = event.review
+    if (event.action !== "submitted" || !r?.id) return
+    this.noteForgeComment(`review:${r.id}`, event.repository.full_name, event.pull_request?.number, "pr.reviewed",
+      { login: r.user?.login ?? "", body: r.body, at: r.submitted_at, state: r.state })
+  }
+
+  /** An inline comment belongs to a review, and the review's own event says
+   *  its verdict: a review with ten inline comments is one event. The
+   *  comment speaks only when no review event came shortly after it. */
+  private noteReviewComment(event: GitHubPRReviewCommentEvent): void {
+    const c = event.comment
+    if (event.action !== "created" || !c?.id || !this.forgeCommentListener) return
+    const key = c.pull_request_review_id ? `review:${c.pull_request_review_id}` : `review-comment:${c.id}`
+    setTimeout(() => this.noteForgeComment(key, event.repository.full_name, event.pull_request?.number, "pr.reviewed",
+      { login: c.user?.login ?? "", body: c.body, at: c.created_at }), REVIEW_EVENT_WAIT_MS).unref?.()
   }
 
   private notifyIssue(event: GitHubIssueEvent): void {
@@ -612,6 +697,7 @@ export class GitHubAdapter implements ChannelAdapter {
 
     switch (event) {
       case "issue_comment":
+        this.noteIssueComment(body as unknown as GitHubIssueCommentEvent)
         this.notifyIssueComment(body as unknown as GitHubIssueCommentEvent)
         await this.reviewCommentSeen(body as unknown as GitHubIssueCommentEvent)
         await this.handleIssueComment(body as unknown as GitHubIssueCommentEvent)
@@ -621,11 +707,13 @@ export class GitHubAdapter implements ChannelAdapter {
         await this.handlePR(body as unknown as GitHubPREvent)
         break
       case "pull_request_review":
+        this.noteReview(body as unknown as GitHubPRReviewEvent)
         this.notifyPullRequestReview(body as unknown as GitHubPRReviewEvent)
         this.reviewSeen(body as unknown as GitHubPRReviewEvent)
         await this.handlePRReview(body as unknown as GitHubPRReviewEvent)
         break
       case "pull_request_review_comment":
+        this.noteReviewComment(body as unknown as GitHubPRReviewCommentEvent)
         await this.handlePRReviewComment(body as unknown as GitHubPRReviewCommentEvent)
         break
       case "issues":

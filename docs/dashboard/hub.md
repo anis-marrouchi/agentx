@@ -1559,7 +1559,7 @@ The history lists named events (sent with `agentx events emit` or the `agentx_em
    - **held**: a dispatch limit is holding it. The daemon tries again on its own; **try 2** counts the tries.
    - **timed out**: it waited too long for a slot, or its run hit its time limit. **gave up**: it was held too many times.
    - **failed**: the task ended with an error, shown under the line.
-   - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `own-root` (the event came from its own work), `node-root` (an event from another machine that came out of work on this one), `duplicate-root` (it was already woken for it) or `notices-full` (the agent already has 20 notices waiting).
+   - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `maybe-own` (a comment the agent may have written itself), `own-root` (the event came from its own work), `node-root` (an event from another machine that came out of work on this one), `duplicate-root` (it was already woken for it) or `notices-full` (the agent already has 20 notices waiting).
    - **notice**: a `notice` subscription kept the event for the agent's next task; no task started for it.
    - **Open run** opens the woken task on the Hub's **Task** page.
 7. Events sent in reply are listed under the event that caused them, set in under a line on the left. Each has its own wakes.
