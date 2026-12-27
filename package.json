@@ -120,7 +120,7 @@
     "@types/js-yaml": "^4.0.9",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "@xyflow/react": "^12.10.2",
-    "better-sqlite3": "^12.9.0",
+    "better-sqlite3": "^13.2.0",
     "chalk": "5.2.0",
     "cli-highlight": "^2.1.11",
     "cmdk": "^1.1.1",
@@ -196,10 +196,8 @@
     "node": ">=22.19.0 <27"
   },
   "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3"
-    ],
     "ignoredBuiltDependencies": [
+      "better-sqlite3",
       "@openuidev/lang-core"
     ]
   },
