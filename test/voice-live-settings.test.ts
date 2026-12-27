@@ -169,7 +169,7 @@ describe("Settings › Voice pane", () => {
   }
   const unset = (provider: string, model: string) => ({ provider, model, set: false })
   const jobs = { live: unset("system", "classic"), stt: unset("elevenlabs", "scribe_v1"), tts: unset("elevenlabs", "eleven_flash_v2_5") }
-  const base = { stt: "auto", localStt: "mlx-whisper", provider: "elevenlabs", engine: "classic", liveEngine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
+  const base = { stt: "auto", localStt: "whisper-cpp", provider: "elevenlabs", engine: "classic", liveEngine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
   const claude = { ...base, engine: "claude", liveEngine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
   const rowsOf = (html: string) => [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
 

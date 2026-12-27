@@ -23,7 +23,7 @@ const KEY = ["settings", "voice"] as const
 interface VoiceView {
   general: {
     stt: "auto" | "elevenlabs" | "local"
-    localStt: "mlx-whisper" | "parakeet"
+    localStt: "whisper-cpp" | "parakeet"
     provider: "system" | "elevenlabs"
     /** For desktop apps before #3463; this page reads liveEngine. */
     engine: "classic" | "qwen" | "claude"
@@ -132,16 +132,16 @@ export default function VoicePane() {
                   options={[
                     { value: "auto", label: "Automatic" },
                     { value: "elevenlabs", label: "ElevenLabs" },
-                    { value: "mlx-whisper", label: "Whisper on this Mac" },
+                    { value: "whisper-cpp", label: "Whisper on this Mac" },
                     { value: "parakeet", label: "Parakeet on this Mac" },
                   ]}
                   disabled={off} className="h-8 w-[220px]"
-                  onChange={(value) => save(value === "mlx-whisper" || value === "parakeet"
+                  onChange={(value) => save(value === "whisper-cpp" || value === "parakeet"
                     ? { stt: "local", localStt: value } : { stt: value })} />
               } />
               <Disclosure id="whisper-setup" label="Set up Whisper on this Mac">
                 <p className="py-2.5 text-xs text-muted-foreground">
-                  On the Apple silicon Mac running the orb, install Python, FFmpeg and mlx-whisper.
+                  On the Apple silicon Mac running the orb, install FFmpeg and whisper.cpp (brew install whisper-cpp ffmpeg).
                   The first run downloads the model. Then choose Whisper on this Mac and try a short question.
                   No API key is needed.{" "}
                   <a className="underline" href="https://github.com/anis-marrouchi/agentx/blob/main/docs/requirements.md#option-b-local-whisper" target="_blank" rel="noreferrer">Installation steps and test command</a>

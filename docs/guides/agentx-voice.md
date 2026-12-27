@@ -235,7 +235,7 @@ For local transcription on Apple silicon, follow the [Whisper installation and a
 | Setting | What it does |
 |---|---|
 | **Speech to text** | **Automatic** (ElevenLabs when a key is set, this Mac otherwise), **ElevenLabs**, or **On this Mac**, which keeps your voice on the Mac |
-| **On-this-Mac engine** | **Whisper (mlx-whisper)**, the default, knows every language including Arabic. **Parakeet (downloads 483 MB)** is much faster but has no Arabic and needs macOS 14 or newer. It downloads the first time you pick it, and Whisper answers until it is ready. See [Speech to text on this Mac](../dashboard/voice.md#speech-to-text-on-this-mac) |
+| **On-this-Mac engine** | **Whisper (whisper.cpp)**, the default, knows every language including Arabic. **Parakeet (downloads 483 MB)** is much faster but has no Arabic and needs macOS 14 or newer. It downloads the first time you pick it, and Whisper answers until it is ready. See [Speech to text on this Mac](../dashboard/voice.md#speech-to-text-on-this-mac) |
 | **End of a hands-free turn** | How the app hears that you have finished when you are not holding a key. **Voice detection (Silero)**, the default, tells your voice apart from background noise. **Volume** stops when the room goes quiet. An Intel Mac before macOS 26 always uses **Volume** |
 | **Default voice provider** | The provider for agents set to **Default** |
 
@@ -430,7 +430,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.pronunciations` | `[]` | How a word is said aloud without changing how it is written, and (`heard`) what speech to text hears instead. See [Say a word the way it is said](#say-a-word-the-way-it-is-said) |
 | `voice.pointer` | `true` | `false` never draws an agent's pointer and name tag on screen; a lesson is then spoken only |
 | `voice.stt` | `"auto"` | Speech to text: `"auto"`, `"elevenlabs"`, `"openai"`, `"gemini"`, `"google"` or `"local"`. The cloud choices need `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_CLOUD_API_KEY`; with no key, or if the service fails, the next engine answers. `auto` never sends audio to OpenAI, Gemini or Google. Arabic, French and English work in all three |
-| `voice.localStt` | `"mlx-whisper"` | The engine on this Mac: `"mlx-whisper"` or `"parakeet"` |
+| `voice.localStt` | `"whisper-cpp"` | The engine on this Mac: `"whisper-cpp"` or `"parakeet"` (a saved `"mlx-whisper"` is read as `"whisper-cpp"`) |
 | `voice.endOfTurn` | `"vad"` | How a hands-free turn ends: `"vad"` (voice detection) or `"volume"` |
 | `voice.spokenMaxChars` | `500` | Longest answer read aloud, in characters, `300` to `1500`. A longer answer stops at the end of a sentence and says the rest is on screen. The written answer is always shown whole |
 | `voice.firstLine` | `true` | When answering takes work, the agent first writes one short sentence and you hear it at once (during a call, or with **Play answers at once**). The desktop orb shows it while the agent works. `false`: only the whole answer, at the end. See [Hear the first words sooner](#hear-the-first-words-sooner) |
@@ -498,8 +498,6 @@ These are menu choices, not in `agentx.json`. macOS saves them for your user, ex
 | `ELEVENLABS_API_KEY` | not set; the app also reads `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt` | ElevenLabs speech to text, and voices for ElevenLabs agents |
 | `AGENTX_VOICE_ID` | ElevenLabs' default voice | ElevenLabs voice for agents without `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system` | The engine for lines spoken before the daemon names one, such as an error |
-| `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper` | The Whisper program on your Mac |
-| `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo` | The Whisper model |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models` | Where voice detection and Parakeet are downloaded |
 | `AGENTX_STT_MODEL` | `scribe_v1` | The ElevenLabs speech-to-text model |
 | `AGENTX_GEMINI_STT_MODEL` | `gemini-3.5-flash-lite` | The Gemini speech-to-text model, used when `voice.stt` is `gemini` |

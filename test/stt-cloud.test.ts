@@ -80,7 +80,7 @@ describe("Google Cloud Speech-to-Text", () => {
 
 describe("runStt", () => {
   it("routes each cloud engine to its own API", async () => {
-    const host: SttHost = { key: null, mlx: null, whisper: null, ffmpeg: null, cloud: { openai: "o", gemini: "g", google: "x" } }
+    const host: SttHost = { key: null, cpp: false, ffmpeg: null, cloud: { openai: "o", gemini: "g", google: "x" } }
     mockFetch({ text: "t", candidates: [{ content: { parts: [{ text: "t" }] } }], results: [{ alternatives: [{ transcript: "t" }] }] })
     for (const e of ["openai", "gemini", "google"] as const) expect(await runStt(e, rec("a.webm"), "audio/webm", host, dir)).toBe("t")
     expect(calls.map((c) => new URL(c.url).host)).toEqual(["api.openai.com", "generativelanguage.googleapis.com", "speech.googleapis.com"])
@@ -88,22 +88,22 @@ describe("runStt", () => {
 })
 
 describe("engine order", () => {
-  const host: SttHost = { key: "k", mlx: "/bin/mlx", whisper: null, ffmpeg: "/bin/ffmpeg", cloud: { openai: "o", gemini: "g", google: "x" } }
+  const host: SttHost = { key: "k", cpp: true, ffmpeg: "/bin/ffmpeg", cloud: { openai: "o", gemini: "g", google: "x" } }
   it("auto never picks a cloud engine on its own", () => {
-    expect(sttEngines("auto", host)).toEqual(["elevenlabs", "mlx-whisper"])
+    expect(sttEngines("auto", host)).toEqual(["elevenlabs", "whisper-cpp"])
   })
   it.each(["openai", "gemini", "google"] as const)("%s goes first, then the rest", (s) => {
-    expect(sttEngines(s, host)).toEqual([s, "elevenlabs", "mlx-whisper"])
+    expect(sttEngines(s, host)).toEqual([s, "elevenlabs", "whisper-cpp"])
   })
   it("with no key for the pick, the rest answers", () => {
-    expect(sttEngines("gemini", { ...host, cloud: { openai: "o" } })).toEqual(["elevenlabs", "mlx-whisper"])
-    expect(sttEngines("google", { ...host, key: null, cloud: {} })).toEqual(["mlx-whisper"])
+    expect(sttEngines("gemini", { ...host, cloud: { openai: "o" } })).toEqual(["elevenlabs", "whisper-cpp"])
+    expect(sttEngines("google", { ...host, key: null, cloud: {} })).toEqual(["whisper-cpp"])
   })
   it("local never uses a cloud engine", () => {
-    expect(sttEngines("local", host)).toEqual(["mlx-whisper"])
+    expect(sttEngines("local", host)).toEqual(["whisper-cpp"])
   })
   it("says which key is missing when nothing can run", () => {
-    expect(sttSetupHint("google", { key: null, mlx: null, whisper: null, ffmpeg: null, cloud: {} })).toMatch(/GOOGLE_CLOUD_API_KEY/)
+    expect(sttSetupHint("google", { key: null, cpp: false, ffmpeg: null, cloud: {} })).toMatch(/GOOGLE_CLOUD_API_KEY/)
   })
 })
 

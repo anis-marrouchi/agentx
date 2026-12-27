@@ -1024,12 +1024,11 @@ const channelsConfigSchema = z.object({
       /** Default agent id used to attribute the transcript when the URL
        *  doesn't override via `?bot=<other-agent>`. */
       defaultAgentId: z.string().optional(),
-      /** "auto" tries whisper.cpp, then mlx-whisper, then OpenAI; explicit forces. */
+      /** "auto" tries whisper.cpp, then OpenAI; explicit forces. A saved "mlx" (the Python Whisper, removed) is read as "cpp". */
       whisperBackend: z.enum(["auto", "cpp", "mlx", "openai"]).default("auto"),
       whisperModel: z.string().optional(),
       whisperLanguage: z.string().default("auto"),
-      /** Absolute path to mlx_whisper if not on the daemon's PATH (common
-       *  on macOS launchd, where ~/.pyenv/shims is missing from the env). */
+      /** Not used any more (the Python Whisper was removed); kept so a saved config loads. */
       mlxBinary: z.string().optional(),
       /** Where to send each transcribed chunk. Same shape as ringNotify[]. */
       transcriptChannel: z.object({
@@ -3372,10 +3371,11 @@ export const daemonConfigSchema = z.object({
       markers: z.array(z.string()).default(NOISE_MARKERS),
     }).default({}),
     /** The on-device engine behind "local" and every fallback:
-     *  mlx-whisper (Python, all languages) or Parakeet (Core ML, 25
+     *  whisper.cpp (all languages) or Parakeet (Core ML, 25
      *  European languages, no Arabic; 483 MB downloaded on first use into
-     *  ~/.agentx/models). mlx-whisper answers until Parakeet is ready. */
-    localStt: z.enum(["mlx-whisper", "parakeet"]).default("mlx-whisper"),
+     *  ~/.agentx/models). whisper.cpp answers until Parakeet is ready.
+     *  A saved "mlx-whisper" (the Python Whisper, removed) is read as "whisper-cpp". */
+    localStt: z.preprocess((v) => (v === "mlx-whisper" ? "whisper-cpp" : v), z.enum(["whisper-cpp", "parakeet"])).default("whisper-cpp"),
     /** How AgentX Voice hears the end of a hands-free turn: "vad" (Silero
      *  voice detection, 0.9 MB downloaded on first use; the volume
      *  threshold until then) or "volume" (the old fixed threshold). */

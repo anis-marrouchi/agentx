@@ -22,12 +22,12 @@ let calls: Array<{ engine: string; file: string; mime: string; bytes: number }> 
 let fail: Set<string> = new Set()
 let spoken: Array<{ voice: VoiceRef; text: string }> = []
 let deps: VoiceIoDeps
-const host: SttHost = { key: "k", mlx: "/bin/mlx_whisper", whisper: null, ffmpeg: "/bin/ffmpeg" }
+const host: SttHost = { key: "k", cpp: true, ffmpeg: "/bin/ffmpeg" }
 
 const engine = (name: string) => async (file: string, mime: string) => {
   calls.push({ engine: name, file, mime, bytes: readFileSync(file).length })
   if (fail.has(name)) throw new Error(`${name} is down`)
-  return name === "mlx-whisper" ? "hello from whisper" : "hello from scribe"
+  return name === "whisper-cpp" ? "hello from whisper" : "hello from scribe"
 }
 
 beforeAll(async () => {
@@ -44,7 +44,7 @@ beforeEach(() => {
     voiceOf: (id, peer) => id === "alpha" ? ELEVEN : id === "sys" ? SYSTEM : peer === "peer-b" && id === "beta" ? ELEVEN : null,
     elevenLabsKey: () => "k",
     log: (l) => logs.push(l),
-    engines: { elevenlabs: engine("elevenlabs"), "mlx-whisper": engine("mlx-whisper"), whisper: engine("whisper") },
+    engines: { elevenlabs: engine("elevenlabs"), "whisper-cpp": engine("whisper-cpp") },
     synth: async (_key, voice, text) => { spoken.push({ voice, text }); return Buffer.from("ID3-mp3") },
     // The fake bytes can't be measured; the real measurement has its own tests.
     measure: async () => 3,
@@ -58,14 +58,13 @@ const speak = (body: unknown) => fetch(`${base}/voice/speak`, { method: "POST", 
 
 describe("engine order", () => {
   it("is ElevenLabs, then a local Whisper that has ffmpeg, as on the Mac", () => {
-    expect(sttEngines("auto", host)).toEqual(["elevenlabs", "mlx-whisper"])
-    expect(sttEngines("elevenlabs", host)).toEqual(["elevenlabs", "mlx-whisper"])
-    expect(sttEngines("local", host)).toEqual(["mlx-whisper"])
-    expect(sttEngines("auto", { ...host, key: null })).toEqual(["mlx-whisper"])
-    expect(sttEngines("auto", { ...host, mlx: null, whisper: "/bin/whisper" })).toEqual(["elevenlabs", "whisper"])
+    expect(sttEngines("auto", host)).toEqual(["elevenlabs", "whisper-cpp"])
+    expect(sttEngines("elevenlabs", host)).toEqual(["elevenlabs", "whisper-cpp"])
+    expect(sttEngines("local", host)).toEqual(["whisper-cpp"])
+    expect(sttEngines("auto", { ...host, key: null })).toEqual(["whisper-cpp"])
     // No ffmpeg: a local Whisper can't read the phone's webm or mp4.
     expect(sttEngines("auto", { ...host, ffmpeg: null })).toEqual(["elevenlabs"])
-    expect(sttEngines("local", { key: "k", mlx: null, whisper: null, ffmpeg: null })).toEqual([])
+    expect(sttEngines("local", { key: "k", cpp: false, ffmpeg: null })).toEqual([])
   })
 
   it("takes the formats phones record, codec parameters aside", () => {
@@ -96,27 +95,27 @@ describe("POST /voice/transcribe", () => {
   it("falls back to the local Whisper when ElevenLabs fails", async () => {
     fail.add("elevenlabs")
     const r = await transcribe(AUDIO, { "Content-Type": "audio/mp4", ...SHORT })
-    expect(await r.json()).toEqual({ text: "hello from whisper", engine: "mlx-whisper" })
-    expect(calls.map((c) => c.engine)).toEqual(["elevenlabs", "mlx-whisper"])
+    expect(await r.json()).toEqual({ text: "hello from whisper", engine: "whisper-cpp" })
+    expect(calls.map((c) => c.engine)).toEqual(["elevenlabs", "whisper-cpp"])
     expect(calls[1].file.endsWith("speech.m4a")).toBe(true)
   })
 
   it("answers 503 with what to install when this computer has no engine", async () => {
-    deps.host = () => ({ key: null, mlx: null, whisper: null, ffmpeg: null })
+    deps.host = () => ({ key: null, cpp: false, ffmpeg: null })
     const r = await transcribe(AUDIO)
     expect(r.status).toBe(503)
     const j = await r.json()
     expect(j.error).toMatch(/isn't set up/)
-    expect(j.hint).toMatch(/^Install ffmpeg on this computer.*ElevenLabs key.*mlx-whisper and ffmpeg/)
+    expect(j.hint).toMatch(/^Install ffmpeg on this computer.*ElevenLabs key.*whisper.cpp and ffmpeg/)
     expect(calls).toEqual([])
-    expect(sttSetupHint("auto", { key: null, mlx: "/x", whisper: null, ffmpeg: null })).toMatch(/no ffmpeg/)
+    expect(sttSetupHint("auto", { key: null, cpp: true, ffmpeg: null })).toMatch(/no ffmpeg/)
   })
 
   it("answers 502 when every engine fails, naming them", async () => {
-    fail.add("elevenlabs"); fail.add("mlx-whisper")
+    fail.add("elevenlabs"); fail.add("whisper-cpp")
     const r = await transcribe(AUDIO)
     expect(r.status).toBe(502)
-    expect((await r.json()).detail).toMatch(/elevenlabs: .*; mlx-whisper: /)
+    expect((await r.json()).detail).toMatch(/elevenlabs: .*; whisper-cpp: /)
   })
 
   it("bounds the size, the length and the type", async () => {

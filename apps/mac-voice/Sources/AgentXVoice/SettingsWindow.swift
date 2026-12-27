@@ -468,12 +468,12 @@ private struct SpeechTab: View {
                         Text("On this Mac (Whisper or Parakeet)").tag("local")
                     }
                     Picker("On-this-Mac engine", selection: binding(\.localStt)) {
-                        Text("Whisper (mlx-whisper)").tag("mlx-whisper")
+                        Text("Whisper (whisper.cpp)").tag("whisper-cpp")
                         Text(ModelStore.parakeet.isSupported ? "Parakeet (downloads 483 MB)"
                             : "Parakeet (needs macOS \(ModelStore.parakeet.minMacOS) or newer)").tag("parakeet")
                     }
                     DisclosureGroup("Set up Whisper on this Mac") {
-                        Text("On an Apple silicon Mac, install Python, FFmpeg and mlx-whisper. The first run downloads the model. Choose On this Mac and Whisper, then try a short question. No API key is needed.")
+                        Text("On an Apple silicon Mac, install FFmpeg and whisper.cpp (brew install whisper-cpp ffmpeg). The first run downloads the model. Choose On this Mac and Whisper, then try a short question. No API key is needed.")
                             .font(.axCaption).foregroundStyle(.secondary)
                         Link("Installation steps and test command", destination: URL(string: "https://github.com/anis-marrouchi/agentx/blob/main/docs/requirements.md#option-b-local-whisper")!)
                     }

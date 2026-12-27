@@ -5,8 +5,7 @@
 // and the Settings › Voice test (open a session, then close it).
 
 import type { ClaudeEffort } from "../agents/process-registry"
-import { WHISPER_CPP } from "@/voice/providers/system"
-import { whisperCppFiles } from "@/voice/whisper-cpp-worker"
+import { gateTranscriber } from "@/voice/silence"
 import { InstantQueue, DROPPED } from "@/voice/instant-queue"
 import { instantCommand } from "@/voice/instant"
 import { AppleModel } from "@/voice/apple-model"
@@ -733,9 +732,11 @@ export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) =>
   const spare = ears.id === "system" ? undefined
     : VOICE_PROVIDERS.find((p) => p.id !== ears.id && p.id !== "system" && p.transcriber && (!p.keyEnv || keyOf(p.id)))
   return {
+    // No ear hears a turn without speech (#3855): whisper.cpp holds the
+    // speech detector itself, the cloud ones are gated in front.
     transcribe: sturdyTranscriber(
-      { label: ears.label, run: ears.transcriber({ key: keyOf(ears.id) }, stt.model) },
-      spare ? { label: spare.label, run: spare.transcriber!({ key: keyOf(spare.id) }, "") } : null,
+      { label: ears.label, run: ears.id === "system" ? ears.transcriber({ key: keyOf(ears.id) }, stt.model) : gateTranscriber(ears.transcriber({ key: keyOf(ears.id) }, stt.model)) },
+      spare ? { label: spare.label, run: gateTranscriber(spare.transcriber!({ key: keyOf(spare.id) }, "")) } : null,
       log,
       // A local Whisper on a long turn may rightly be slow: no cap there.
       ears.id === "system" ? undefined : cloudEarsCap,
@@ -749,12 +750,7 @@ export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) =>
 export function sideEar(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => void, engine: string): Pick<LiveSessionDeps, "ear"> {
   const { quickPauseMs } = cfg.voice.live
   if (!quickPauseMs) return {}
-  // MLX's default Whisper takes about 2 s, longer than the engine's own
-  // words: short speech is heard with the fastest one (#3597). It also
-  // answers for whisper.cpp when that is not on this computer (#3855).
-  const stt = liveSttJob(cfg.voice)
-  const slow = stt.provider === "system" && (stt.model === "mlx-whisper" || (stt.model === WHISPER_CPP && !whisperCppFiles()))
-  const ears = liveEars(slow ? { ...cfg, voice: { ...cfg.voice, jobs: { ...cfg.voice.jobs, stt: { ...cfg.voice.jobs?.stt, provider: "system", model: "mlx-whisper-base" } } } } : cfg, keyOf, log, engine)
+  const ears = liveEars(cfg, keyOf, log, engine)
   if ("refuse" in ears) { log(`[voice-live] quick pause is not used: ${ears.refuse}`); return {} }
   const hear = hearOf(cfg)
   return { ear: { quickPauseMs, transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe } }

@@ -71,7 +71,7 @@ describe("POST /voice/speak with the real wiring", () => {
     server = createServer((req, res) => {
       void handleVoiceIo(req, res, "/voice/speak", {
         stt: () => "auto",
-        host: () => ({ key: "k", mlx: null, whisper: null, ffmpeg: "/usr/bin/ffmpeg" }),
+        host: () => ({ key: "k", cpp: false, ffmpeg: "/usr/bin/ffmpeg" }),
         voiceOf: (id, peer) => resolveVoice(id, peer, config, voices),
         elevenLabsKey: () => "k",
         log: () => {},

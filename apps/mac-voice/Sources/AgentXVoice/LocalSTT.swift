@@ -1,7 +1,7 @@
 import Foundation
 
 /// Parakeet as the app uses it: never makes a turn wait for a download or
-/// for the first model load, and answers nil whenever mlx-whisper should
+/// for the first model load, and answers nil whenever whisper.cpp should
 /// take this turn instead.
 ///
 /// The first load of Parakeet on a Mac takes about half a minute (Core ML
@@ -20,12 +20,12 @@ enum LocalSTT {
             return nil
         }
         guard ModelStore.parakeet.isInstalled else {
-            Log.warn("Parakeet is not downloaded yet; using mlx-whisper for now")
+            Log.warn("Parakeet is not downloaded yet; using whisper.cpp for now")
             ModelStore.installInBackground(ModelStore.parakeet) { Log.info($0) }
             return nil
         }
         guard let engine = await loader.engine(within: loadPatience) else {
-            Log.warn("Parakeet is still loading (the first load takes about 30 s); using mlx-whisper for this turn")
+            Log.warn("Parakeet is still loading (the first load takes about 30 s); using whisper.cpp for this turn")
             return nil
         }
         return await Task.detached(priority: .userInitiated) { () -> String? in
@@ -35,7 +35,7 @@ enum LocalSTT {
                 Log.info(String(format: "parakeet: %.2f s", Date().timeIntervalSince(t)))
                 return text
             } catch {
-                Log.warn("Parakeet failed (\(error.localizedDescription)); falling back to mlx-whisper")
+                Log.warn("Parakeet failed (\(error.localizedDescription)); falling back to whisper.cpp")
                 return nil
             }
         }.value

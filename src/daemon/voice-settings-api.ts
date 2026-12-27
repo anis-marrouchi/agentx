@@ -115,7 +115,7 @@ export interface VoiceSettingsPatch {
 
 export interface VoiceJobPatch { provider: VoiceProviderId; model?: string | null; voice?: string | null }
 
-type LocalStt = "mlx-whisper" | "parakeet"
+type LocalStt = "whisper-cpp" | "parakeet"
 /** When an answer is ready (#1455): wait until picked, or play at once. */
 type VoiceAnswers = "wait" | "play"
 type EndOfTurn = "vad" | "volume"
@@ -236,7 +236,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       provider: v.provider,
       fallback: v.fallback,
       stt: v.stt ?? "auto",
-      localStt: v.localStt ?? "mlx-whisper",
+      localStt: (v.localStt as string) === "mlx-whisper" ? "whisper-cpp" : v.localStt ?? "whisper-cpp",
       endOfTurn: v.endOfTurn ?? "vad",
       hotkeys: { ...DEFAULT_HOTKEYS, ...(v.hotkeys ?? {}) },
       card: { timeout: v.card.timeout, maxHeight: v.card.maxHeight },
@@ -326,7 +326,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
-  if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
+  if (g.localStt !== undefined && !["whisper-cpp", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be whisper-cpp or parakeet")
   if (g.endOfTurn !== undefined && !["vad", "volume"].includes(g.endOfTurn)) err("general.endOfTurn", "The end of a turn must be vad or volume")
   if (g.look !== undefined && !VOICE_LOOKS.includes(g.look)) err("general.look", `The assistant is shown as ${VOICE_LOOKS.join(" or ")}`)
   if (g.startReduced !== undefined && typeof g.startReduced !== "boolean") err("general.startReduced", "Start reduced must be on or off")

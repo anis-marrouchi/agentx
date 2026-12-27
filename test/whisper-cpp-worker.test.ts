@@ -32,29 +32,26 @@ describe("whisper.cpp worker", () => {
   })
 })
 
-describe("the talk picks the engine", () => {
-  const host = { key: null, mlx: "/m", whisper: null, ffmpeg: "/bin/ffmpeg" }
-  it("uses whisper.cpp by default and for its own id, not for an MLX model", async () => {
-    for (const [model, wantCpp] of [[undefined, true], ["whisper-cpp", true], ["mlx-whisper-base", false]] as const) {
+describe("the talk's ears", () => {
+  const host = { key: null, ffmpeg: "/bin/ffmpeg" }
+  it("is whisper.cpp, whatever model was saved", async () => {
+    for (const model of [undefined, "whisper-cpp", "mlx-whisper-base"]) {
       const used: string[] = []
       const cpp = { start: async () => 1, failed: false, transcribe: async () => { used.push("cpp"); return "hi" } } as any
-      const mlx = { transcribe: async () => { used.push("mlx"); return "hi" }, failed: false } as any
-      await localTranscriber(host, model, () => mlx, () => cpp)(Buffer.alloc(4), new AbortController().signal)
-      expect(used).toEqual([wantCpp ? "cpp" : "mlx"])
+      await localTranscriber(host, model, () => cpp)(Buffer.alloc(4), new AbortController().signal)
+      expect(used).toEqual(["cpp"])
     }
   })
-  it("falls back to MLX when whisper.cpp fails", async () => {
+  it("says so when whisper.cpp fails, with no Python Whisper behind it", async () => {
     const cpp = { start: async () => 1, failed: false, transcribe: async () => { throw new Error("down") } } as any
-    const mlx = { transcribe: async () => "from mlx", failed: false } as any
-    expect(await localTranscriber(host, undefined, () => mlx, () => cpp)(Buffer.alloc(4), new AbortController().signal)).toBe("from mlx")
+    await expect(localTranscriber(host, undefined, () => cpp)(Buffer.alloc(4), new AbortController().signal)).rejects.toThrow(/down/)
   })
 })
 
 describe("voice notes on this computer", () => {
-  const host = { key: null, mlx: "/m", whisper: null, ffmpeg: "/bin/ffmpeg" }
-  it("tries whisper.cpp before the Python Whisper", () => {
-    expect(sttEngines("local", { ...host, cpp: true })).toEqual(["whisper-cpp", "mlx-whisper"])
-    expect(sttEngines("local", { ...host, cpp: true, mlx: null })).toEqual(["whisper-cpp"])
-    expect(sttEngines("local", { ...host, cpp: false })).toEqual(["mlx-whisper"])
+  const host = { key: null, ffmpeg: "/bin/ffmpeg" }
+  it("uses whisper.cpp only", () => {
+    expect(sttEngines("local", { ...host, cpp: true })).toEqual(["whisper-cpp"])
+    expect(sttEngines("local", { ...host, cpp: false })).toEqual([])
   })
 })

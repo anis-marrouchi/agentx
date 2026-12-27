@@ -56,7 +56,7 @@ describe.skipIf(!canEncode)("measuring a recording", () => {
     writeFileSync(forged, forgeDuration(readFileSync(seekable), 60))
     const deps: VoiceIoDeps = {
       stt: () => "auto",
-      host: () => ({ key: "k", mlx: null, whisper: null, ffmpeg }),
+      host: () => ({ key: "k", cpp: false, ffmpeg }),
       voiceOf: () => null,
       elevenLabsKey: () => "k",
       log: () => {},

@@ -19,7 +19,7 @@ struct VoiceSettings: Codable, Equatable {
         var provider: String
         var fallback: String
         var stt: String
-        /// The on-device engine: "mlx-whisper" or "parakeet".
+        /// The on-device engine: "whisper-cpp" or "parakeet".
         var localStt: String
         /// How a hands-free turn's end is heard: "vad" or "volume".
         var endOfTurn: String
@@ -54,7 +54,7 @@ struct VoiceSettings: Codable, Equatable {
         /// Nil from an older daemon: on.
         var listOnHover: Bool?
 
-        init(provider: String, fallback: String, stt: String, localStt: String = "mlx-whisper",
+        init(provider: String, fallback: String, stt: String, localStt: String = "whisper-cpp",
              endOfTurn: String = "vad", hotkeys: Hotkeys, card: Card? = nil, look: String? = nil,
              startReduced: Bool? = nil, stroll: Bool? = nil, animations: String? = nil,
              answers: String? = nil, readySound: String? = nil, readySounds: [String]? = nil,
@@ -73,7 +73,7 @@ struct VoiceSettings: Codable, Equatable {
             provider = try c.decode(String.self, forKey: .provider)
             fallback = try c.decode(String.self, forKey: .fallback)
             stt = try c.decode(String.self, forKey: .stt)
-            localStt = try c.decodeIfPresent(String.self, forKey: .localStt) ?? "mlx-whisper"
+            localStt = try c.decodeIfPresent(String.self, forKey: .localStt).map { $0 == "mlx-whisper" ? "whisper-cpp" : $0 } ?? "whisper-cpp"
             endOfTurn = try c.decodeIfPresent(String.self, forKey: .endOfTurn) ?? "vad"
             hotkeys = try c.decode(Hotkeys.self, forKey: .hotkeys)
             card = try c.decodeIfPresent(Card.self, forKey: .card)

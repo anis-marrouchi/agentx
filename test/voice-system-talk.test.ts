@@ -57,8 +57,8 @@ describe("the computer's voice as talk PCM", () => {
 
 describe("local Whisper as the talk's ears", () => {
   it("says what is missing instead of calling a cloud", async () => {
-    await expect(localTranscriber({ key: null, mlx: null, whisper: null, ffmpeg: "/bin/ffmpeg" })(Buffer.alloc(0), signal())).rejects.toThrow(/install mlx-whisper/)
-    await expect(localTranscriber({ key: null, mlx: "/bin/mlx_whisper", whisper: null, ffmpeg: null })(Buffer.alloc(0), signal())).rejects.toThrow(/no ffmpeg/)
+    await expect(localTranscriber({ key: null, ffmpeg: "/bin/ffmpeg" }, undefined, () => null)(Buffer.alloc(0), signal())).rejects.toThrow(/no whisper\.cpp/)
+    await expect(localTranscriber({ key: null, cpp: true, ffmpeg: null })(Buffer.alloc(0), signal())).rejects.toThrow(/no ffmpeg/)
   })
 })
 

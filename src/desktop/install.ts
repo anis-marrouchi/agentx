@@ -47,7 +47,7 @@ export function shellQuote(value: string): string { return `'${value.replace(/'/
 /** launchd's default PATH, which is all a login item gets unless the plist sets one. */
 export const LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 /** PATH for the login item: AGENTX_VOICE_PATH when set, else the folder of
- *  the ffmpeg found at install time (mlx_whisper needs it) ahead of launchd's default. */
+ *  the ffmpeg found at install time (whisper.cpp needs it) ahead of launchd's default. */
 export function desktopPath(ffmpeg: string | null, override?: string): string {
   if (override) return override
   return [...new Set([...(ffmpeg ? [dirname(ffmpeg)] : []), ...LAUNCHD_PATH.split(':')])].join(':')
