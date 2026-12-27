@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.492.3](https://github.com/anis-marrouchi/agentx/compare/v0.492.2...v0.492.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **voice:** whisper.cpp writes no made-up words on silence ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3871](https://github.com/anis-marrouchi/agentx/issues/3871)) ([0504f30](https://github.com/anis-marrouchi/agentx/commit/0504f305b8236d457d8c85151e4199d1855f0c63))
+
+
+### Performance Improvements
+
+* **voice:** call bot and voice notes hear with whisper.cpp, not Python ([#3855](https://github.com/anis-marrouchi/agentx/issues/3855)) ([#3872](https://github.com/anis-marrouchi/agentx/issues/3872)) ([530498c](https://github.com/anis-marrouchi/agentx/commit/530498cb69d8320cf97b33b4d67857adce2b1d43))
+
 ## [0.492.2](https://github.com/anis-marrouchi/agentx/compare/v0.492.1...v0.492.2) (2026-12-27)
 
 
