@@ -319,7 +319,7 @@ function orgDiagram(
   }
   for (const [key, c] of cards) if (deptOf.has(key)) c.department = deptOf.get(key)
   // A reports-to or dotted-line to a client or guest is a line on the other
-  // end's card, "works with Zahra (guest)", and no node or arrow.
+  // end's card, "works with Sam (guest)", and no node or arrow.
   for (const r of relations) {
     if (r.type === "acts-for") continue
     for (const [mine, theirs] of [[r.from, r.to], [r.to, r.from]]) {
