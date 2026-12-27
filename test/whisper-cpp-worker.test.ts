@@ -19,7 +19,7 @@ describe("whisper.cpp worker", () => {
     expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: vad })).toBe(vad)
     expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: "/nonexistent" })).toBeNull()
     expect(whisperCppVad({ AGENTX_WHISPER_CPP_VAD: "0" })).toBeNull()
-    expect(serverArgs("/m", 1, vad).slice(-4)).toEqual(["--vad", "-vm", vad, "-sns"])
+    expect(serverArgs("/m", 1, vad).slice(-8)).toEqual(["--vad", "-vm", vad, "-vp", "400", "-vt", "0.35", "-sns"])
     expect(serverArgs("/m", 1, null)).not.toContain("--vad")
   })
   it("fails once when the program cannot start, and is not retried", async () => {

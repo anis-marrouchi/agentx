@@ -32,10 +32,12 @@ export function whisperCppVad(env: NodeJS.ProcessEnv = process.env): string | nu
 
 /** What whisper-server is started with. Given silence or room noise, Whisper
  *  makes up words ("you", subtitle credits); with the speech detector it
- *  writes only the parts with speech, and nothing for the rest (#3855). */
+ *  writes only the parts with speech, and nothing for the rest (#3855). With
+ *  its own margins (30 ms, 0.5) it cut the first word off a French sentence;
+ *  400 ms and 0.35 kept it, and silence and noise still came back empty. */
 export const serverArgs = (model: string, port: number, vad: string | null): string[] => [
   "-m", model, "--host", "127.0.0.1", "--port", String(port), "-l", "auto", "-t", "4", "--convert", "-nt",
-  ...(vad ? ["--vad", "-vm", vad, "-sns"] : []),
+  ...(vad ? ["--vad", "-vm", vad, "-vp", "400", "-vt", "0.35", "-sns"] : []),
 ]
 
 /** Minutes of quiet after which it ends (AGENTX_WHISPER_CPP_IDLE_MIN); 0 keeps it. */
