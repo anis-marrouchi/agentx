@@ -586,7 +586,7 @@ No flags.
 | `--no-deliver` | — | Send only failures to `--notify`, not each run's answer. |
 | `--only-exceptions` | — | The run decides: an answer of NOTHING_TO_REPORT sends nothing to `--notify`. |
 | `--on-error <modes>` | — | Comma list of "log\|notify\|disable" (default: log; notify implies "notify"). |
-| `--timezone <tz>` | `Africa/Tunis` | IANA timezone (default: Africa/Tunis). |
+| `--timezone <tz>` | this computer's | IANA timezone. |
 | `--timeout <seconds>` | `600` | Max run time. |
 | `--model <model>` | — | Override model. |
 | `--disabled` | — | Create but leave disabled. |
@@ -640,7 +640,7 @@ Preview a natural-language parse without writing anything.
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--timezone <tz>` | `Africa/Tunis` | IANA timezone a one-time date and time are read in. |
+| `--timezone <tz>` | this computer's | IANA timezone a one-time date and time are read in. |
 
 ## team
 
@@ -945,7 +945,7 @@ Show or change the requests settings (requests in agentx.json).
 | `--auto-resend <on\|off>` | — | Send a request stopped by a usage limit or a restart back to its agent once, on its own. |
 | `--resend-after <minutes>` | — | Minutes after it stopped before it is resent (a limit also waits for its reset). |
 | `--resend-hold-hours <n>` | — | Hours your notice waits for the resend before you are told anyway. |
-| `--flow-zone <zone>` | — | The time zone whose day the flow rate counts by, for example Africa/Tunis. |
+| `--flow-zone <zone>` | — | The time zone whose day the flow rate counts by, for example Europe/Paris. |
 
 ## attach
 
@@ -2675,7 +2675,7 @@ Set the extraction cadence: registers the cron + config the daemon runs on.
 | `--off` | — | Disable scheduled extraction. |
 | `--via <agentId>` | — | Agent that runs the extraction (LLM distillation goes through its session). |
 | `--min-occurrences <n>` | `3` | Recurrences before a pattern becomes a draft. |
-| `--timezone <tz>` | `Africa/Tunis` | IANA timezone (default: this machine's). |
+| `--timezone <tz>` | this computer's | IANA timezone (default: this machine's). |
 | `-c, --config <path>` | — | Path to agentx.json. |
 | `--dry-run` | — | Print what would be written without writing. |
 

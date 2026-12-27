@@ -74,7 +74,7 @@ Your approval covers the page's title and text as they are when you approve. If 
 
 `agentx wiki decisions list` shows only the pages each agent can read, the same pages that reach its new conversations.
 
-Run these commands from the AgentX folder (the one that holds `.agentx/wiki`), or add `--dir` with the path of the wiki. On the Mac that is `--dir ~/Developer/noqta/agentx/.agentx/wiki`. From any other folder the commands find no pages.
+Run these commands from the AgentX folder (the one that holds `.agentx/wiki`), or add `--dir` with the path of the wiki. On the Mac that is `--dir ~/agentx/.agentx/wiki`. From any other folder the commands find no pages.
 
 To approve a decision page:
 
@@ -91,9 +91,10 @@ Approve from your own terminal. The commands refuse to run inside an agent's wor
 If you keep your standing rules as one table on a wiki page, with the columns **Rule**, **Scope** and **Applies to**, AgentX can send each run only the rows that fit it. Off by default. To turn it on, set this in `agentx.json` and restart the daemon:
 
 ```json
-{ "rules": { "enabled": true, "registryAgent": "pm-agent", "registryPage": "decisions/rules-registry.md" } }
+{ "rules": { "enabled": true, "registryAgent": "ops-agent", "registryPage": "decisions/rules-registry.md" } }
 ```
 
+- **`registryAgent`** is the id of the agent whose wiki holds the page. It has no default: until you set it, no rules are sent.
 - **Scope** lists one or more terms, separated by `;`: `fleet`, `team`, `mesh:<machine name>`, `agent:<id>`, `project:<name>`, `run:workflow`, `run:schedule`, `run:daily` or `run:weekly`. A comma is an error, and the row is reported as not read.
 - **Applies to** names the agents the row is for. Empty means every agent.
 - A row reaches a run when one Scope term fits the run. Which terms count depends on Applies to:
@@ -440,7 +441,7 @@ Each run's record is in `.agentx/memory/_tidy/` for 14 days. The facts file is c
 - **Agents miss wiki pages they used to find since the start block lists counts only:** set `{ "wiki": { "startCatalog": "titles" } }` in `agentx.json` and restart the daemon. The titles come back at the next fresh conversation.
 
 - **An agent repeats an old status or asks for an approval you removed:** check that your decision is on a wiki page of type `decision`, updated in the last 7 days, with the current rule in a **Rule** or **Update** section. With approvals on, also check that `agentx wiki decisions list` shows it as `approved`. A decision said in one chat only reaches other conversations from that page.
-- **`agentx wiki decisions list` says there are no decision pages:** you ran it outside the AgentX folder. Run it from there, or add `--dir ~/Developer/noqta/agentx/.agentx/wiki` (the path on the Mac).
+- **`agentx wiki decisions list` says there are no decision pages:** you ran it outside the AgentX folder. Run it from there, or add `--dir ~/agentx/.agentx/wiki` (the path on the Mac).
 - **With approvals on, a decision page you approved stopped reaching new conversations:** someone changed its text after you approved it, so `agentx wiki decisions list` shows `changed since approval`. Read what changed, then approve it again. If the list shows it as `waiting for approval` instead, the page was renamed or moved: approve it under its new path.
 - **`agentx wiki decisions approve` says it must run from a terminal:** you ran it inside an agent's work. Run it from your own terminal instead.
 - **Another machine's wiki shows no agents or no articles, and `agentx wiki sync` finds nothing there:** update AgentX on that machine. Versions up to 0.120.0 took longer than the 5-second limit to list a large wiki (about 25 seconds for 30 agents and 10,000 entries), so the other machines gave up and showed it as empty.

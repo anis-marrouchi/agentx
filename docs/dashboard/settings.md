@@ -322,7 +322,7 @@ Agent voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** 
 ```json
 "voice-first-words": {
   "name": "Agent voice: median time to first words",
-  "owner": "pm-agent",
+  "owner": "ops-agent",
   "unit": "ms",
   "target": 3000,
   "direction": "down",
