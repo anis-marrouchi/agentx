@@ -10,8 +10,11 @@
 // so an end that happens while the daemon is down is found when it is back.
 
 import { execFileSync, spawn } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+
+export const SHELL = "/bin/sh"
+const HAS_PROC = existsSync("/proc/self/stat")
 
 export const PID_FILE = "pid"
 export const OUTPUT_FILE = "output.log"
@@ -28,7 +31,7 @@ const WRAPPER = [
 /** Start `command` detached, its files in `dir`. Resolves once it started. */
 export function startDetached(command: string[], dir: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("/bin/sh", ["-c", WRAPPER, "agentx-background", dir, ...command], { detached: true, stdio: "ignore" })
+    const child = spawn(SHELL, ["-c", WRAPPER, "agentx-background", dir, ...command], { detached: true, stdio: "ignore" })
     child.once("error", reject)
     child.once("spawn", () => { child.unref(); resolve() })
   })
@@ -59,7 +62,7 @@ function linuxProc(pid: number | string): { ended: boolean; pgid: number; start:
  *  the wrapper: with only the wrapper killed the command still runs. */
 export function groupAlive(pgid: number): boolean {
   try { process.kill(-pgid, 0) } catch (e: any) { return e?.code === "EPERM" }
-  if (process.platform !== "linux") return true
+  if (!HAS_PROC) return true
   // A container without an init keeps ended processes as zombies, and the
   // signal above still reaches those.
   const leader = linuxProc(pgid)
@@ -74,7 +77,7 @@ export function groupAlive(pgid: number): boolean {
  *  zone or language; null when it is gone. A pid used again by another
  *  process has another start time. */
 export function processStart(pid: number): string | null {
-  if (process.platform === "linux") return linuxProc(pid)?.start ?? null
+  if (HAS_PROC) return linuxProc(pid)?.start ?? null
   try {
     return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TZ: "UTC", LC_ALL: "C" },

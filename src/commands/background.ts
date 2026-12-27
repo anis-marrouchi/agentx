@@ -2,7 +2,7 @@ import { Command } from "commander"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { loadDaemonConfig } from "@/daemon/config"
-import { OUTPUT_FILE, startDetached } from "@/background/run"
+import { OUTPUT_FILE, SHELL, startDetached } from "@/background/run"
 
 // --- agentx background — a long command that wakes you when it ends (#3881) ---
 //
@@ -31,7 +31,7 @@ export const background = new Command()
   .argument("<command...>", "the command to run, after --")
   .action(async (command: string[], opts: { label?: string; config?: string; node?: string }) => {
     const fail = (why: string) => { process.stderr.write(`agentx background: not started: ${why}\n`); process.exitCode = 1 }
-    if (process.platform === "win32") return fail("Windows is not supported")
+    if (!existsSync(SHELL)) return fail(`it needs ${SHELL}, which this machine does not have`)
     let baseUrl = opts.node || ""
     let token = ""
     try {

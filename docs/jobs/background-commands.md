@@ -81,6 +81,7 @@ On Linux, a service started by systemd normally stops everything it started, thi
 | `run this from an agent's own run on this machine` | The command was typed in your own terminal. Only an agent's run can be woken: ask the agent to start it. |
 | `the daemon at … cannot be reached` | AgentX is not running. Start it, then try again. Nothing was started. |
 | `the daemon at … is on another machine` | Take `--node` away, or give the address of AgentX on this machine. |
+| `it needs /bin/sh` | This machine is not a Mac or Linux. The command is not supported there. |
 | `already has 20 background commands running` | Wait for one to end, or stop one. |
 | Exit code `127` | The program was not found. Check its name, or give its full path. |
 | "stopped without an exit code" after each restart on Linux | systemd stopped it. See [What a restart does](#what-a-restart-does). |
