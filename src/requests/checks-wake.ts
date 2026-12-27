@@ -5,7 +5,8 @@ import type { CheckResult, ChecksSpec } from "./checkers"
 import type { RequestRecord, RequestStore } from "./store"
 import { workHint } from "./work-hint.js"
 
-// --- A pull request's checks finished: wake the agent that waits (#3873) ---
+// --- A pull or merge request's checks finished: wake the agent that waits
+// (#3873) ---
 //
 // The other checks close their loop when met. Finished CI does not finish
 // the work: green has a next step and red has to be fixed. So a met
@@ -28,7 +29,7 @@ export interface ChecksWakeDeps {
   hasAgent?: (agentId: string) => boolean
   /** What the red-CI wake did for this commit: still deciding, the agent
    *  it woke, or null when it woke nobody. */
-  redWake?: (project: string, number: number, commit: string) => "pending" | { agentId: string } | null
+  redWake?: (provider: ChecksSpec["provider"], project: string, number: number, commit: string) => "pending" | { agentId: string } | null
 }
 
 /** woken: told now. later: asked again at the next look. covered: the
@@ -37,12 +38,12 @@ export type ChecksWakeOutcome = "woken" | "later" | "covered" | "nobody" | "gone
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s)
 
-export function checksDoneText(r: RequestRecord, detail: string): string {
+export function checksDoneText(r: RequestRecord, detail: string, provider: ChecksSpec["provider"]): string {
   return [
     `[agentx:checks-done id=${r.id}] ${clip((r.headline ?? r.text).replace(/\s+/g, " ").trim(), WORDS_MAX)}`,
     clip(detail, DETAIL_MAX),
     `Go on with the work now. This stays open: close it with agentx_request {action:"done", id:"${r.id}"${workHint(r)}, evidence:"<link>"}. ` +
-      `After a new push, wait again with accept and closeWhen {kind:"checks", ref, commit:"<new hash>"}.`,
+      `After a new push, wait again with accept and closeWhen {kind:"checks", provider:"${provider}", ref, commit:"<new hash>"}.`,
   ].join("\n")
 }
 
@@ -53,8 +54,10 @@ export function checksFinished(
   opts: { now: number; event?: boolean; log: (msg: string) => void }, deps: ChecksWakeDeps,
 ): ChecksWakeOutcome {
   if (res.ci?.red) {
-    const ref = parseRef("github", spec.ref)
-    const red = ref ? deps.redWake?.(ref.project, ref.number, spec.commit) ?? null : null
+    const ref = parseRef(spec.provider, spec.ref)
+    // That wake knows a pipeline by the commit it ran on.
+    const wakes = ref ? res.ci.commits.map((c) => deps.redWake?.(spec.provider, ref.project, ref.number, c) ?? null) : []
+    const red = wakes.find((w) => w === "pending") ?? wakes.find((w) => typeof w === "object" && w?.agentId === r.agentId) ?? wakes.find((w) => w) ?? null
     if (red === "pending") return "later"
     if (red && red.agentId === r.agentId) {
       if (!store.takeCheck(r.id, spec, opts.now)) return "gone"
@@ -67,7 +70,7 @@ export function checksFinished(
   // The run on the job would never see the note: the wake waits for it.
   if (deps.jobBusy?.(r.id)) return "later"
 
-  const text = checksDoneText(r, res.detail)
+  const text = checksDoneText(r, res.detail, spec.provider)
   const turn = !!deps.tellAgent && (!deps.hasAgent || deps.hasAgent(r.agentId))
   const how = store.tx((): "job wake" | "turn" | "nobody" | "gone" => {
     if (!store.takeCheck(r.id, spec, opts.now)) return "gone"

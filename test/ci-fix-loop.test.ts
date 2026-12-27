@@ -676,3 +676,34 @@ describe("GitHub: what an agent waiting for the checks is told", () => {
     expect(heard).toHaveLength(2)
   })
 })
+
+// #3881: the same for a GitLab merge request.
+describe("GitLab: what an agent waiting for the checks is told", () => {
+  it("says pending while a red is held, then the agent woken, also after a restart", async () => {
+    const { gl } = gitlab()
+    expect(gl.redWake(REPO, 12, SHA)).toBeNull()
+    await pipe(gl, pipeline("failed"))
+    expect(gl.redWake(REPO, 12, SHA)).toBe("pending")
+    await settle(gl)
+    expect(gl.redWake(REPO.toUpperCase(), 12, SHA)).toEqual({ agentId: "coder-agent" })
+    expect(gitlab().gl.redWake(REPO, 12, SHA)).toEqual({ agentId: "coder-agent" })
+  })
+
+  it("reports every pipeline that ended, after the red-CI wake heard it", async () => {
+    const { gl } = gitlab()
+    const heard: unknown[] = []
+    gl.onPipelineFinished((e) => heard.push([e, gl.redWake(REPO, 12, e.sha)]))
+    for (const s of ["created", "pending", "running"]) await pipe(gl, pipeline(s, { id: 1 }))
+    expect(heard).toHaveLength(0)
+    await pipe(gl, pipeline("failed", { id: 2 }))
+    expect(heard).toEqual([[{ project: REPO, sha: SHA, mr: 12 }, "pending"]])
+    for (const s of ["success", "canceled", "skipped", "manual"]) await pipe(gl, pipeline(s, { id: 3, sha: "def", mr: false }))
+    expect(heard.slice(1)).toEqual(Array(4).fill([{ project: REPO, sha: "def" }, null]))
+  })
+
+  it("a listener that fails does not fail the webhook", async () => {
+    const { gl } = gitlab()
+    gl.onPipelineFinished(() => { throw new Error("no") })
+    await expect(pipe(gl, pipeline("success"))).resolves.toBeUndefined()
+  })
+})

@@ -44,7 +44,7 @@ import { mappedForgeUsernames, markBody, UNKNOWN_AGENT } from "@/channels/outbou
 import { resolvePermission, warmProcessChat, type AgentTask } from "@/agents/runtime"
 import { isRestricted } from "@/guard/autonomy"
 import { writeGuardCliLink } from "@/guard/hook-command"
-import { firstLink, OPEN_STATES, type OpenState, type RequestRecord } from "@/requests/store"
+import { firstLink, OPEN_STATES, type ChecksArrived, type OpenState, type RequestRecord } from "@/requests/store"
 import { activePlanDeliverables, DEFAULT_CLOSE_PROOF, hasActivePlan, judgedPlanDeliverables, type CloseProofCtx } from "@/requests/close-proof"
 import { DELIVERABLES_SYSTEM, DeliverablesReader } from "@/requests/deliverables-reader"
 import { registerAllBuiltins, listBuiltins, runBuiltin, getBuiltin } from "@/actions/builtin"
@@ -4706,18 +4706,19 @@ export class AgentXDaemon {
       // Fire and forget: the check never waits on a model. The run is
       // linked to the request by its chat id, so a failure brings it back.
       tellAgent: async (agentId, text, r, kind) => this.tellRequestAgent(requests, agentId, text, r, kind),
-      redWake: (project, number, commit) => this.github?.redWake(project, number, commit) ?? null,
+      redWake: (provider, project, number, commit) => 
+        (provider === "gitlab" ? this.router.getChannel("gitlab") as GitLabAdapter | undefined : this.github)?.redWake(project, number, commit) ?? null,
     }
   }
 
-  /** A workflow run finished on `commit`: the loops waiting for its checks
-   *  are looked at now (#3873). The requests check does it otherwise. */
-  private async checksArrived(commit: string): Promise<void> {
+  /** A workflow run or pipeline finished: the loops waiting for its checks
+   *  are looked at now (#3873, #3881). The requests check does it otherwise. */
+  private async checksArrived(arrived: ChecksArrived): Promise<void> {
     const requests = this.requests
     if (!requests || !this.config.requests.enabled) return
     await checkLoops(requests.store, loopChecker(() => this.requestCheckContext(requests)), {
       everyMinutes: (this.config.requests.checkers ?? DEFAULT_CHECKER_SETTINGS).checkEveryMinutes,
-      now: Date.now(), log: this.log, wake: this.checksWakeDeps(requests), commit,
+      now: Date.now(), log: this.log, wake: this.checksWakeDeps(requests), arrived,
     })
   }
 
@@ -5363,6 +5364,10 @@ export class AgentXDaemon {
         this.log,
         this.hooks,
       )
+      gitlab.onPipelineFinished((event) => {
+        void this.checksArrived({ provider: "gitlab", project: event.project, commit: event.sha, number: event.mr })
+          .catch((e: any) => this.log(`[requests] checks of ${event.project}@${event.sha.slice(0, 12)} not read: ${e?.message ?? e}`))
+      })
       // Wire up mesh reaction forwarder — for agents hosted on remote peers
       if (this.mesh) {
         // Generic cross-mesh mention resolution — when an @-mention doesn't
@@ -5528,7 +5533,7 @@ export class AgentXDaemon {
         this.endWorktrees(event, "github")
       })
       this.github.onWorkflowRunCompleted((event) => {
-        void this.checksArrived(event.sha).catch((e: any) => this.log(`[requests] checks of ${event.repo}@${event.sha.slice(0, 12)} not read: ${e?.message ?? e}`))
+        void this.checksArrived({ provider: "github", project: event.repo, commit: event.sha }).catch((e: any) => this.log(`[requests] checks of ${event.repo}@${event.sha.slice(0, 12)} not read: ${e?.message ?? e}`))
       })
       this.github.onPullRequestReviewEvent((event) => {
         void this.mergePolicy?.onReview(event)

@@ -494,7 +494,7 @@ The checks:
 | `issue` | `provider` (`github` or `gitlab`), `ref`, `state` (optional), `notePattern` (optional) | The issue or merge request is in that state (default `closed`; a merged one counts as closed), or one of its comments contains the text `notePattern` (plain text, upper or lower case does not matter). Only comments written after the request was opened count, so a word that is already on the issue does not close it at once. `notePattern` must be at least 8 characters and not only digits (a number like `1959` is refused): use words the closing comment will hold, such as the request id. When a comment closes it, the evidence is that comment's link and its first 600 characters, so the owner-words check reads what was written. `ref` is `owner/repo#12`, `group/project!12` for a GitLab merge request, or the item's web address. |
 | `git-ancestor` | `repo`, `commit`, `ref` (optional, default `HEAD`) | The commit is part of that branch in a local copy of the repository. `repo` is a name you set up in `requests.checkers.repos`; the agent never gives a folder. |
 | `reply` | `channel`, `chatId`, `from` | The person `from` (an id from [people](./people.md)) wrote in that chat after the request was opened. |
-| `checks` | `provider` (`github`), `ref`, `commit` | Every check of that pull request at that commit has finished, green or red. This one wakes the agent and does not close the request. See [Wait for a pull request's checks](#wait-for-a-pull-requests-checks). |
+| `checks` | `provider` (`github` or `gitlab`), `ref`, `commit` | Every check of that pull request or merge request at that commit has finished, green or red. This one wakes the agent and does not close the request. See [Wait for a pull request's checks](#wait-for-a-pull-requests-checks). |
 
 For example: `closeWhen:{kind:"issue", provider:"github", ref:"example-org/app#12", state:"merged"}`.
 
@@ -502,10 +502,10 @@ The `issue` check reads through the GitHub and GitLab settings you already have 
 
 ### Wait for a pull request's checks
 
-After a push, an agent does not need to sit and wait for the checks. It ends its turn, and AgentX wakes it when they have finished.
+After a push, an agent does not need to sit and wait for the checks. It ends its turn, and AgentX wakes it when they have finished. This works for GitHub pull requests and for GitLab merge requests, where the checks are the jobs of the merge request's pipelines (a pipeline is one automatic run of the project's tests and builds).
 
 1. The agent pushes and reads the full hash of its commit with `git rev-parse HEAD`.
-2. It adds the check to its request with `accept` (or opens a `promise` with it): `closeWhen:{kind:"checks", provider:"github", ref:"example-org/app#12", commit:"<full hash>"}`.
+2. It adds the check to its request with `accept` (or opens a `promise` with it): `closeWhen:{kind:"checks", provider:"github", ref:"example-org/app#12", commit:"<full hash>"}`. For a GitLab merge request it is `closeWhen:{kind:"checks", provider:"gitlab", ref:"example-org/app!12", commit:"<full hash>"}`. The web address of the merge request works as `ref` too.
 3. It ends its turn.
 4. When every check of that commit has finished, AgentX wakes the agent once, with the result. A red result names the checks that did not pass.
 5. The request stays open. The agent goes on with the work, and closes it with `done` when the work is finished.
@@ -513,19 +513,35 @@ After a push, an agent does not need to sit and wait for the checks. It ends its
 Good to know:
 
 - Only that commit counts. After a new push, the agent gives a new `closeWhen` with the new hash.
-- If the wake for a failed workflow already went to the same agent for that commit, there is no second wake.
+- If the wake for a failed workflow or pipeline already went to the same agent for that commit, there is no second wake.
 - If the agent is still in a run on that request, the wake waits until the run ends.
 - If a check run finished before AgentX restarted, the wake still comes after the restart.
-- AgentX looks as soon as GitHub says a workflow has finished (the `workflow_run` webhook event). Without that event it looks every 10 minutes (`requests.checkers.checkEveryMinutes`).
-- It works for GitHub pull requests only. A goal cannot use it.
+- AgentX looks as soon as GitHub says a workflow has finished (the `workflow_run` webhook event), or GitLab says a pipeline has (**Pipeline events** on the [webhook](./watch-gitlab.md)). Without that event it looks every 10 minutes (`requests.checkers.checkEveryMinutes`).
+- A goal cannot use it.
+
+On GitLab, some jobs do not simply pass or fail:
+
+| The job or pipeline | What the agent is told |
+|---|---|
+| Failed or canceled, but allowed to fail | It counts as passed, as in GitLab. |
+| Canceled | Red. A canceled pipeline is left out when a newer pipeline ran for the same commit. |
+| Skipped | It counts as passed. When every job was skipped, the message says nothing ran. |
+| Manual (a person has to start it) and optional | It is left out. |
+| Manual, and the pipeline stops there | The agent is woken with the result so far, and the name of the job a person has to start. |
+| Run again | Only the newest pipeline of a branch or merge request counts. |
+| Merged-result pipeline (GitLab tests your commit already merged into the target) | It counts for the commit you pushed. |
+| A pipeline started by another pipeline | It counts through the job that started it. For GitLab to wait for its result, that job needs `strategy: depend`. |
+| No pipeline yet | Not finished. The agent keeps waiting. |
+
+Your own GitLab server needs no extra setting: AgentX uses the address in `channels.gitlab.host`, or `requests.checkers.gitlab.url` when you set it.
 
 **Check it worked:** the daemon log has a line with the request's id, the word `woken` and `Checks finished green` or `Checks finished red`.
 
 **If something is wrong:**
 
 - `the checks check is turned off on this node`: add `checks` to `requests.checkers.enabled`. A list you saved before this check existed does not have it.
-- The request is marked **unverified**: the GitHub connector cannot read the pull request. Its token needs read access to pull requests, checks and commit statuses.
-- `no check has started`: the hash is not the commit you pushed, or the repository runs no checks on pull requests.
+- The request is marked **unverified**: AgentX cannot read the pull request or merge request. On GitHub, the token needs read access to pull requests, checks and commit statuses. On GitLab, it needs the `read_api` scope and access to the project. If the message says `no gitlab connector`, set `channels.gitlab` or `requests.checkers.gitlab`.
+- `no check has started`: the hash is not the commit you pushed, or the repository runs no checks on pull requests or merge requests.
 
 ## When an issue's status is behind the work
 

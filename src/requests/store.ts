@@ -553,6 +553,10 @@ const JOB_ATTENTION = `job_state = CASE
 const jobClosed = (state: ClosedState) =>
   `job_state = '${state === "done" ? "done" : "dropped"}', declined = ${state === "declined" ? 1 : 0}, wake_at = NULL, due_line = NULL`
 
+/** A run of checks that just finished. `number`: the merge request it ran
+ *  for, when it may have run on another commit than the one pushed. */
+export interface ChecksArrived { provider: "github" | "gitlab"; project: string; commit: string; number?: number }
+
 export class RequestStore {
   /** Seen once: the job store's columns are on the table (`armDueWake`). */
   private jobColumns = false
@@ -1149,13 +1153,20 @@ export class RequestStore {
     ).all(...OPEN_STATES, before, limit).map(toRecord)
   }
 
-  /** Open loops that wait for the checks of `commit` (#3873). */
-  waitingOnChecks(commit: string): RequestRecord[] {
+  /** Open loops that wait for the checks of a finished run: of its commit,
+   *  or of its merge request at any commit (#3873, #3881). */
+  waitingOnChecks(run: ChecksArrived): RequestRecord[] {
     return this.db.prepare(
       `SELECT * FROM requests WHERE state IN (${placeholders(OPEN_STATES.length)}) AND close_when IS NOT NULL
-         AND json_extract(close_when, '$.kind') = 'checks' AND json_extract(close_when, '$.commit') = ?
+         AND json_extract(close_when, '$.kind') = 'checks' AND json_extract(close_when, '$.provider') = ?
        ORDER BY created_at`,
-    ).all(...OPEN_STATES, commit.toLowerCase()).map(toRecord)
+    ).all(...OPEN_STATES, run.provider).map(toRecord).filter((r) => {
+      const spec = r.closeWhen
+      if (spec?.kind !== "checks") return false
+      if (spec.commit === run.commit.toLowerCase()) return true
+      const ref = run.number ? parseRef(run.provider, spec.ref) : null
+      return !!ref && ref.number === run.number && ref.project.toLowerCase() === run.project.toLowerCase()
+    })
   }
 
   /** Take the check `spec` off an open loop. False when the loop closed or

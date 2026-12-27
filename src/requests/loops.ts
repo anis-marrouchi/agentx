@@ -1,4 +1,4 @@
-import { OPEN_STATES, OWED_TO_OWNER, type RequestRecord, type RequestStore } from "./store"
+import { OPEN_STATES, OWED_TO_OWNER, type ChecksArrived, type RequestRecord, type RequestStore } from "./store"
 import { runCheck, type CheckContext, type CheckResult, type CloseWhen } from "./checkers"
 import { closeByCheck, PROOF_OFF, type CloseProofCtx } from "./close-proof"
 import { checksFinished, type ChecksWakeDeps } from "./checks-wake"
@@ -130,16 +130,16 @@ const CHECK_BATCH = 10
  *  `everyMinutes`. Met closes it as done with the checker's evidence;
  *  unverifiable marks it unverified; not met leaves it as it is. A met
  *  `checks` check wakes the loop's agent instead (checks-wake.ts, #3873).
- *  With `commit`, only the loops that wait for that commit's checks run,
+ *  With `arrived`, only the loops that wait for those checks run,
  *  whenever they last did: a finished run was just delivered. */
 export async function checkLoops(
   store: RequestStore,
   check: LoopChecker,
-  opts: { everyMinutes: number; now: number; log: (msg: string) => void; proof?: CloseProofCtx; wake?: ChecksWakeDeps; commit?: string },
+  opts: { everyMinutes: number; now: number; log: (msg: string) => void; proof?: CloseProofCtx; wake?: ChecksWakeDeps; arrived?: ChecksArrived },
 ): Promise<{ checked: number; closed: number }> {
   const proof = opts.proof ?? PROOF_OFF
   const before = opts.now - opts.everyMinutes * 60_000
-  const due = opts.commit ? store.waitingOnChecks(opts.commit) : store.dueForCheck(before, CHECK_BATCH)
+  const due = opts.arrived ? store.waitingOnChecks(opts.arrived) : store.dueForCheck(before, CHECK_BATCH)
   let closed = 0
   await Promise.all(due.map(async (r) => {
     // Marked before the call: a check that hangs is not started again
@@ -149,12 +149,12 @@ export async function checkLoops(
     const res = await check(spec, r).catch((e: any): CheckResult => ({ verdict: "unverifiable", detail: String(e?.message ?? e) }))
     if (spec.kind === "checks") {
       const acted = res.verdict === "met"
-        ? checksFinished(store, r, spec, res, { now: opts.now, event: !!opts.commit, log: opts.log }, opts.wake ?? {})
+        ? checksFinished(store, r, spec, res, { now: opts.now, event: !!opts.arrived, log: opts.log }, opts.wake ?? {})
         : null
       if (acted && acted !== "later" && acted !== "nobody") return
       // Asked again at the next minute's look: a wake that has to wait, or
       // a delivered run the forge does not show as finished yet.
-      const soon = acted === "later" || (!acted && !!opts.commit)
+      const soon = acted === "later" || (!acted && !!opts.arrived)
       store.markChecked(r.id, res.verdict === "unverifiable" ? "unverified" : null, res.detail, soon ? before - 1 : opts.now)
       return
     }

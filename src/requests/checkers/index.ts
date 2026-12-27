@@ -31,8 +31,9 @@ export interface CheckResult {
    *  checked, otherwise. One line, for people. */
   detail: string
   /** checks, when met: the result, and when the last check finished
-   *  (epoch ms; null when the forge did not say). */
-  ci?: { red: boolean; finishedAt: number | null }
+   *  (epoch ms; null when the forge did not say). `commits`: the ones the
+   *  checks ran on, the one asked for included. */
+  ci?: { red: boolean; finishedAt: number | null; commits: string[] }
 }
 
 export interface UrlSpec { kind: "url"; url: string; contains?: string }
@@ -43,8 +44,8 @@ export type IssueState = "open" | "closed" | "merged"
 export interface IssueSpec { kind: "issue"; provider: "github" | "gitlab"; ref: string; state?: IssueState; notePattern?: string; after?: number }
 export interface GitAncestorSpec { kind: "git-ancestor"; repo: string; commit: string; ref?: string }
 export interface ReplySpec { kind: "reply"; channel: string; chatId: string; from: string; after?: number }
-/** The checks of one pull request at one head commit (#3873). */
-export interface ChecksSpec { kind: "checks"; provider: "github"; ref: string; commit: string }
+/** The checks of one pull or merge request at one head commit (#3873). */
+export interface ChecksSpec { kind: "checks"; provider: "github" | "gitlab"; ref: string; commit: string }
 export type CloseWhen = UrlSpec | IssueSpec | GitAncestorSpec | ReplySpec | ChecksSpec
 
 /** `requests.checkers` in agentx.json. */

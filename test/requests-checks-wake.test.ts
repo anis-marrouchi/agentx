@@ -90,7 +90,7 @@ const deps = (over: Partial<ChecksWakeDeps> = {}): ChecksWakeDeps => ({
 })
 const look = (over: Partial<ChecksWakeDeps> = {}, commit?: string) => checkLoops(store,
   (s) => runCheck(s, { now: clock, settings: DEFAULT_CHECKER_SETTINGS, checks: reader }),
-  { everyMinutes: 10, now: clock, log: () => {}, wake: deps(over), commit })
+  { everyMinutes: 10, now: clock, log: () => {}, wake: deps(over), arrived: commit ? { provider: "github", project: "acme/api", commit } : undefined })
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const tick = async () => { wake.tick(); await flush() }
 
@@ -285,10 +285,11 @@ describe("reading the checks", () => {
     expect((await run()).verdict).toBe("not_met")
   })
 
-  it("takes a GitHub pull request and a full hash only, and not for a goal", () => {
+  it("takes a pull request and a full hash only, and not for a goal", () => {
     const parse = (over: object) => parseCloseWhen({ kind: "checks", provider: "github", ref: REF, commit: OLD, ...over })
     expect(parse({ commit: "abc1234" })).toMatch(/full 40-character/)
-    expect(parse({ provider: "gitlab" })).toMatch(/GitHub pull requests only/)
+    expect(parse({ provider: "gitlab" })).toMatch(/merge request address/)
+    expect(parse({ provider: "bitbucket" })).toMatch(/github or gitlab/)
     expect(parse({ ref: "https://github.com/acme/api/issues/7" })).toMatch(/pull request address/)
     expect(parse({ commit: OLD.toUpperCase() })).toEqual(spec())
     expect(describeCloseWhen(spec())).toBe(`the checks of ${REF} at ${OLD.slice(0, 12)} have finished`)
