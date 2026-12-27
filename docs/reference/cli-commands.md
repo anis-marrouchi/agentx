@@ -940,7 +940,7 @@ Show or change the requests settings (requests in agentx.json).
 | `--stale-hours <n>` | — | Hours without activity before an open request comes back to you. |
 | `--retention-days <n>` | — | Days a closed request is kept. |
 | `--headlines <on\|off>` | — | Write a headline for a request its agent did not describe (one small model call each). |
-| `--checks <kind,...>` | — | Checks agents may use to close a request (url, issue, git-ancestor, reply); "none" to turn them all off. |
+| `--checks <kind,...>` | — | Checks agents may use to close a request (url, issue, git-ancestor, reply, checks); "none" to turn them all off. |
 | `--check-every <minutes>` | — | How often each open request's check runs. |
 | `--auto-resend <on\|off>` | — | Send a request stopped by a usage limit or a restart back to its agent once, on its own. |
 | `--resend-after <minutes>` | — | Minutes after it stopped before it is resent (a limit also waits for its reset). |

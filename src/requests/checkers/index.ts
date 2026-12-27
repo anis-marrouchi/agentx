@@ -1,6 +1,7 @@
 import { checkUrl, parseUrlSpec } from "./url"
 import { checkIssue, parseIssueSpec, type ForgeReader } from "./issue"
 import { checkGitAncestor, parseGitAncestorSpec, type GitRunner } from "./git-ancestor"
+import { checkChecks, parseChecksSpec, type ChecksReader } from "./checks"
 import { checkReply, parseReplySpec, type InboundLog } from "./reply"
 
 // --- Evidence that closes an open loop (#1039) ---
@@ -12,10 +13,14 @@ import { checkReply, parseReplySpec, type InboundLog } from "./reply"
 // leaves it open and marks it unverified. Only the owner closes a loop by
 // hand without the check.
 //
+// `checks` is the one that does not close the loop when the requests check
+// finds it met: finished CI is a result to act on, so it wakes the agent
+// that opened the loop instead (checks-wake.ts, #3873).
+//
 // Each checker answers met, not_met or unverifiable, never throws. Plan
 // steps (#788) use the `url` checker for their URL check.
 
-export const CHECK_KINDS = ["url", "issue", "git-ancestor", "reply"] as const
+export const CHECK_KINDS = ["url", "issue", "git-ancestor", "reply", "checks"] as const
 export type CheckKind = (typeof CHECK_KINDS)[number]
 
 export type CheckVerdict = "met" | "not_met" | "unverifiable"
@@ -25,6 +30,9 @@ export interface CheckResult {
   /** The evidence when met; what was seen, or why it could not be
    *  checked, otherwise. One line, for people. */
   detail: string
+  /** checks, when met: the result, and when the last check finished
+   *  (epoch ms; null when the forge did not say). */
+  ci?: { red: boolean; finishedAt: number | null }
 }
 
 export interface UrlSpec { kind: "url"; url: string; contains?: string }
@@ -35,7 +43,9 @@ export type IssueState = "open" | "closed" | "merged"
 export interface IssueSpec { kind: "issue"; provider: "github" | "gitlab"; ref: string; state?: IssueState; notePattern?: string; after?: number }
 export interface GitAncestorSpec { kind: "git-ancestor"; repo: string; commit: string; ref?: string }
 export interface ReplySpec { kind: "reply"; channel: string; chatId: string; from: string; after?: number }
-export type CloseWhen = UrlSpec | IssueSpec | GitAncestorSpec | ReplySpec
+/** The checks of one pull request at one head commit (#3873). */
+export interface ChecksSpec { kind: "checks"; provider: "github"; ref: string; commit: string }
+export type CloseWhen = UrlSpec | IssueSpec | GitAncestorSpec | ReplySpec | ChecksSpec
 
 /** `requests.checkers` in agentx.json. */
 export interface CheckerSettings {
@@ -61,6 +71,8 @@ export interface CheckContext {
   fetch?: typeof fetch
   /** issue: reads an issue or merge request through the connector. */
   forge?: ForgeReader
+  /** checks: reads a commit's checks through the connector. */
+  checks?: ChecksReader
   /** git-ancestor: runs git. Default: the git on this machine. */
   git?: GitRunner
   /** reply: the daemon's record of inbound turns. */
@@ -74,7 +86,7 @@ export const SPEC_MAX = 2000
  *  check with a note pattern: a reply or a note only counts once the loop
  *  is open. */
 export function parseCloseWhen(v: unknown, settings: CheckerSettings = DEFAULT_CHECKER_SETTINGS, now = Date.now()): CloseWhen | string {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return "closeWhen must be an object with a kind: url, issue, git-ancestor or reply"
+  if (!v || typeof v !== "object" || Array.isArray(v)) return "closeWhen must be an object with a kind: url, issue, git-ancestor, reply or checks"
   const raw = v as Record<string, unknown>
   const kind = typeof raw.kind === "string" ? raw.kind.trim().toLowerCase() : ""
   if (!(CHECK_KINDS as readonly string[]).includes(kind)) return `closeWhen.kind must be one of ${CHECK_KINDS.join(", ")}`
@@ -82,6 +94,7 @@ export function parseCloseWhen(v: unknown, settings: CheckerSettings = DEFAULT_C
   const spec = kind === "url" ? parseUrlSpec(raw)
     : kind === "issue" ? parseIssueSpec(raw, now)
     : kind === "git-ancestor" ? parseGitAncestorSpec(raw, settings)
+    : kind === "checks" ? parseChecksSpec(raw)
     : parseReplySpec(raw, now)
   if (typeof spec === "string") return `closeWhen: ${spec}`
   if (JSON.stringify(spec).length > SPEC_MAX) return `closeWhen is longer than ${SPEC_MAX} characters`
@@ -99,6 +112,7 @@ export async function runCheck(spec: CloseWhen, ctx: CheckContext): Promise<Chec
       case "issue": return await checkIssue(spec, ctx)
       case "git-ancestor": return await checkGitAncestor(spec, ctx)
       case "reply": return await checkReply(spec, ctx)
+      case "checks": return await checkChecks(spec, ctx)
     }
   } catch (e: any) {
     return { verdict: "unverifiable", detail: `the ${(spec as CloseWhen).kind} check failed: ${String(e?.message ?? e).slice(0, 200)}` }
@@ -115,6 +129,7 @@ export function describeCloseWhen(spec: CloseWhen): string {
     }
     case "git-ancestor": return `commit ${spec.commit} is in ${spec.ref ?? "HEAD"} of ${spec.repo}`
     case "reply": return `${spec.from} replies on ${spec.channel} chat ${spec.chatId}`
+    case "checks": return `the checks of ${spec.ref} at ${spec.commit.slice(0, 12)} have finished`
   }
 }
 
@@ -129,4 +144,4 @@ export function readCloseWhen(json: string | null | undefined): CloseWhen | null
   }
 }
 
-export type { ForgeReader, GitRunner, InboundLog }
+export type { ChecksReader, ForgeReader, GitRunner, InboundLog }

@@ -1,6 +1,7 @@
 import { OPEN_STATES, OWED_TO_OWNER, type RequestRecord, type RequestStore } from "./store"
 import { runCheck, type CheckContext, type CheckResult, type CloseWhen } from "./checkers"
 import { closeByCheck, PROOF_OFF, type CloseProofCtx } from "./close-proof"
+import { checksFinished, type ChecksWakeDeps } from "./checks-wake"
 import { wokenAgent } from "./owner-check"
 
 // --- Open loops: who each one waits on, and when it is stalled (#1039) ---
@@ -127,20 +128,36 @@ const CHECK_BATCH = 10
 
 /** Run the checker of every open loop whose last check is older than
  *  `everyMinutes`. Met closes it as done with the checker's evidence;
- *  unverifiable marks it unverified; not met leaves it as it is. */
+ *  unverifiable marks it unverified; not met leaves it as it is. A met
+ *  `checks` check wakes the loop's agent instead (checks-wake.ts, #3873).
+ *  With `commit`, only the loops that wait for that commit's checks run,
+ *  whenever they last did: a finished run was just delivered. */
 export async function checkLoops(
   store: RequestStore,
   check: LoopChecker,
-  opts: { everyMinutes: number; now: number; log: (msg: string) => void; proof?: CloseProofCtx },
+  opts: { everyMinutes: number; now: number; log: (msg: string) => void; proof?: CloseProofCtx; wake?: ChecksWakeDeps; commit?: string },
 ): Promise<{ checked: number; closed: number }> {
   const proof = opts.proof ?? PROOF_OFF
-  const due = store.dueForCheck(opts.now - opts.everyMinutes * 60_000, CHECK_BATCH)
+  const before = opts.now - opts.everyMinutes * 60_000
+  const due = opts.commit ? store.waitingOnChecks(opts.commit) : store.dueForCheck(before, CHECK_BATCH)
   let closed = 0
   await Promise.all(due.map(async (r) => {
     // Marked before the call: a check that hangs is not started again
     // at the next minute.
     store.markChecked(r.id, r.verifyState, r.verifyDetail ?? "", opts.now)
-    const res = await check(r.closeWhen!, r).catch((e: any): CheckResult => ({ verdict: "unverifiable", detail: String(e?.message ?? e) }))
+    const spec = r.closeWhen!
+    const res = await check(spec, r).catch((e: any): CheckResult => ({ verdict: "unverifiable", detail: String(e?.message ?? e) }))
+    if (spec.kind === "checks") {
+      const acted = res.verdict === "met"
+        ? checksFinished(store, r, spec, res, { now: opts.now, event: !!opts.commit, log: opts.log }, opts.wake ?? {})
+        : null
+      if (acted && acted !== "later" && acted !== "nobody") return
+      // Asked again at the next minute's look: a wake that has to wait, or
+      // a delivered run the forge does not show as finished yet.
+      const soon = acted === "later" || (!acted && !!opts.commit)
+      store.markChecked(r.id, res.verdict === "unverifiable" ? "unverified" : null, res.detail, soon ? before - 1 : opts.now)
+      return
+    }
     if (res.verdict === "met") {
       // Proof per deliverable and reopen once (close-proof.ts, #692).
       if ((await closeByCheck(store, r, res.detail, res.detail, opts.now, proof)).outcome === "closed") {

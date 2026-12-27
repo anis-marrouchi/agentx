@@ -2322,7 +2322,7 @@ export const requestsConfigSchema = z.object({
    *  agent's done on it is refused while the check says not met. */
   checkers: z.object({
     /** Kinds agents may use. A loop of a kind turned off is unverifiable. */
-    enabled: z.array(z.enum(["url", "issue", "git-ancestor", "reply"])).default(["url", "issue", "git-ancestor", "reply"]),
+    enabled: z.array(z.enum(["url", "issue", "git-ancestor", "reply", "checks"])).default(["url", "issue", "git-ancestor", "reply", "checks"]),
     /** How often each open loop's check runs. */
     checkEveryMinutes: z.number().positive().max(24 * 60).default(10),
     /** Local clones the git-ancestor check may read, by name: { "app": "/srv/app" }. */

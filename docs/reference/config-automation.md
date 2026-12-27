@@ -630,7 +630,7 @@ To turn it on by hand:
 | `requests.sprints.enabled` | boolean | `true` | Agents may start sprints, and the daemon follows them. |
 | `requests.sprints.idleMinutes` | number (up to 10080) | `30` | Minutes a lane may sit idle with issues left before you are told. A sprint can set its own. |
 | `requests.checkers` | object | `{}` | Checks that close a request or a promise on evidence (`closeWhen`). See [Close on evidence, not on a claim](/jobs/open-requests#close-on-evidence-not-on-a-claim). |
-| `requests.checkers.enabled` | list of strings | all four | Checks agents may use: `url`, `issue`, `git-ancestor`, `reply`. A request whose check is not on the list is unverified. |
+| `requests.checkers.enabled` | list of strings | all five | Checks agents may use: `url`, `issue`, `git-ancestor`, `reply`, `checks`. A request whose check is not on the list is unverified. |
 | `requests.checkers.checkEveryMinutes` | number (up to 1440) | `10` | Minutes between two runs of a request's check. |
 | `requests.checkers.repos` | object | `{}` | Local copies of repositories the `git-ancestor` check may read, by name: `{ "app": "/srv/app" }`. Agents give the name, never a folder. |
 | `requests.checkers.github` | object | — | The `issue` check's GitHub access: `apiUrl` (default `https://api.github.com`) and `token`. Unset: `channels.github.token` (or `tokenFile`). |

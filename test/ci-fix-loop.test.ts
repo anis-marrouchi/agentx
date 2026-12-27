@@ -651,3 +651,28 @@ describe("RequestStore.newestOpenOnIssue", () => {
     }
   })
 })
+
+// #3873: an agent that waits for the same checks must not be woken twice.
+describe("GitHub: what an agent waiting for the checks is told", () => {
+  it("says pending while a red is held, then the agent woken, also after a restart", async () => {
+    const { gh } = github()
+    expect(gh.redWake(REPO, 7, SHA)).toBeNull()
+    await hook(gh, "workflow_run", workflowRun("failure"))
+    expect(gh.redWake(REPO, 7, SHA)).toBe("pending")
+    await settle(gh)
+    expect(gh.redWake(REPO.toUpperCase(), 7, SHA)).toEqual({ agentId: "coder-agent" })
+    expect(gh.redWake(REPO, 7, "other")).toBeNull()
+    expect(github().gh.redWake(REPO, 7, SHA)).toEqual({ agentId: "coder-agent" })
+  })
+
+  it("reports every finished run once per delivery, green or red, after the red-CI wake heard it", async () => {
+    const { gh } = github()
+    const heard: unknown[] = []
+    gh.onWorkflowRunCompleted((e) => heard.push([e, gh.redWake(REPO, 7, e.sha)]))
+    await hook(gh, "workflow_run", workflowRun("failure"))
+    await hook(gh, "workflow_run", workflowRun("failure"))
+    expect(heard).toEqual([[{ repo: REPO, sha: SHA }, "pending"]])
+    await hook(gh, "workflow_run", workflowRun("success", { id: 901, sha: "def", prs: [] }))
+    expect(heard).toHaveLength(2)
+  })
+})

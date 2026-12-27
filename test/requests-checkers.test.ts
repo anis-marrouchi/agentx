@@ -28,7 +28,7 @@ const unreachable = (async () => { throw new Error("ECONNREFUSED") }) as unknown
 
 describe("parsing closeWhen", () => {
   it("refuses an unknown kind, a kind turned off, and a bad spec", () => {
-    expect(parseCloseWhen({ kind: "magic" })).toMatch(/one of url, issue, git-ancestor, reply/)
+    expect(parseCloseWhen({ kind: "magic" })).toMatch(/one of url, issue, git-ancestor, reply, checks/)
     expect(parseCloseWhen("url")).toMatch(/must be an object/)
     expect(parseCloseWhen({ kind: "url", url: "https://example.com" }, settings({ enabled: ["issue"] }))).toMatch(/turned off/)
     expect(parseCloseWhen({ kind: "url", url: "file:///etc/passwd" })).toMatch(/http\(s\)/)

@@ -188,7 +188,7 @@ export function forgeHeaders(provider: "github" | "gitlab", connectors: ForgeCon
 /** The reader over the REST APIs of GitHub and GitLab. One page of notes
  *  (the newest 100 on GitLab, the first 100 on GitHub). */
 /** One GET of a forge API: its JSON, or why it could not be read. */
-async function forgeGet(doFetch: typeof fetch, url: string, headers: Record<string, string>): Promise<{ ok: true; body: any } | { ok: false; error: string }> {
+export async function forgeGet(doFetch: typeof fetch, url: string, headers: Record<string, string>): Promise<{ ok: true; body: any } | { ok: false; error: string }> {
   let res: Response
   try {
     res = await doFetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) })

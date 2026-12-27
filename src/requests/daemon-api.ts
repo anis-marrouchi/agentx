@@ -1108,7 +1108,7 @@ export function handleRequestsApi(
         store.markChecked(request.id, "failed", v.detail, now)
         return {
           status: 409,
-          body: { error: `Not closed: its check says it is not finished (${v.detail}). It closes by itself once ${describeCloseWhen(closeWhen)}.` },
+          body: { error: `Not closed: its check says it is not finished (${v.detail}). ${closeWhen.kind === "checks" ? "You are woken" : "It closes by itself"} once ${describeCloseWhen(closeWhen)}.` },
         }
       }
       // Not a touch: an agent that keeps saying done must not reset the

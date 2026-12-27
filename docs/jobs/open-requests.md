@@ -494,10 +494,38 @@ The checks:
 | `issue` | `provider` (`github` or `gitlab`), `ref`, `state` (optional), `notePattern` (optional) | The issue or merge request is in that state (default `closed`; a merged one counts as closed), or one of its comments contains the text `notePattern` (plain text, upper or lower case does not matter). Only comments written after the request was opened count, so a word that is already on the issue does not close it at once. `notePattern` must be at least 8 characters and not only digits (a number like `1959` is refused): use words the closing comment will hold, such as the request id. When a comment closes it, the evidence is that comment's link and its first 600 characters, so the owner-words check reads what was written. `ref` is `owner/repo#12`, `group/project!12` for a GitLab merge request, or the item's web address. |
 | `git-ancestor` | `repo`, `commit`, `ref` (optional, default `HEAD`) | The commit is part of that branch in a local copy of the repository. `repo` is a name you set up in `requests.checkers.repos`; the agent never gives a folder. |
 | `reply` | `channel`, `chatId`, `from` | The person `from` (an id from [people](./people.md)) wrote in that chat after the request was opened. |
+| `checks` | `provider` (`github`), `ref`, `commit` | Every check of that pull request at that commit has finished, green or red. This one wakes the agent and does not close the request. See [Wait for a pull request's checks](#wait-for-a-pull-requests-checks). |
 
 For example: `closeWhen:{kind:"issue", provider:"github", ref:"example-org/app#12", state:"merged"}`.
 
 The `issue` check reads through the GitHub and GitLab settings you already have (`channels.github`, `channels.gitlab`), or through `requests.checkers.github` and `requests.checkers.gitlab` when you set them. The `git-ancestor` check does not download anything: keep the local copy up to date yourself. For another computer, check the build it reports with a `url` check on its version address.
+
+### Wait for a pull request's checks
+
+After a push, an agent does not need to sit and wait for the checks. It ends its turn, and AgentX wakes it when they have finished.
+
+1. The agent pushes and reads the full hash of its commit with `git rev-parse HEAD`.
+2. It adds the check to its request with `accept` (or opens a `promise` with it): `closeWhen:{kind:"checks", provider:"github", ref:"example-org/app#12", commit:"<full hash>"}`.
+3. It ends its turn.
+4. When every check of that commit has finished, AgentX wakes the agent once, with the result. A red result names the checks that did not pass.
+5. The request stays open. The agent goes on with the work, and closes it with `done` when the work is finished.
+
+Good to know:
+
+- Only that commit counts. After a new push, the agent gives a new `closeWhen` with the new hash.
+- If the wake for a failed workflow already went to the same agent for that commit, there is no second wake.
+- If the agent is still in a run on that request, the wake waits until the run ends.
+- If a check run finished before AgentX restarted, the wake still comes after the restart.
+- AgentX looks as soon as GitHub says a workflow has finished (the `workflow_run` webhook event). Without that event it looks every 10 minutes (`requests.checkers.checkEveryMinutes`).
+- It works for GitHub pull requests only. A goal cannot use it.
+
+**Check it worked:** the daemon log has a line with the request's id, the word `woken` and `Checks finished green` or `Checks finished red`.
+
+**If something is wrong:**
+
+- `the checks check is turned off on this node`: add `checks` to `requests.checkers.enabled`. A list you saved before this check existed does not have it.
+- The request is marked **unverified**: the GitHub connector cannot read the pull request. Its token needs read access to pull requests, checks and commit statuses.
+- `no check has started`: the hash is not the commit you pushed, or the repository runs no checks on pull requests.
 
 ## When an issue's status is behind the work
 
@@ -602,7 +630,7 @@ A goal is also a record of its own, so it can end, and so crons can point at it.
 
 A record has a state: **active**, **done** or **dropped**.
 
-- With a `check`, the daemon runs it at the pace of the loop checks (every 10 minutes by default) and closes the goal as done when it is met. `check` is any `closeWhen` (`url`, `issue`, `git-ancestor`, `reply`), a `count`, as on a plan step, or a `number`: the newest reading of a [tracked number](./numbers.md#close-a-goal-on-a-number) crossing a threshold.
+- With a `check`, the daemon runs it at the pace of the loop checks (every 10 minutes by default) and closes the goal as done when it is met. `check` is any `closeWhen` but `checks` (`url`, `issue`, `git-ancestor`, `reply`), a `count`, as on a plan step, or a `number`: the newest reading of a [tracked number](./numbers.md#close-a-goal-on-a-number) crossing a threshold.
 - Its owner closes it by hand with `{action:"goal", goalAction:"close", id:"zero-issues", evidence:"<link>"}`, or gives it up with `goalAction:"drop"` and a `reason`. Only the owner closes or drops it.
 - `{action:"goal", id:"zero-issues"}` shows the record and its requests. `{action:"goals"}` gives each goal's state next to its counts.
 
@@ -768,7 +796,7 @@ When a request takes two or more steps (build, deploy, check it is live, tell th
 | `agentx requests settings --retention-days 30` | Days a closed request is kept. Default 90. |
 | `agentx requests settings --headlines off` | Stops AgentX from writing a headline for a request its agent did not describe. Such a request is then titled with the start of your words. `on` turns it back on. Default on. |
 | `agentx requests settings --settle off` | A quiet request whose handed-on work all came back done comes back to you instead of being closed. `on` turns closing back on. Default on. See [When handed-on work came back](#when-handed-on-work-came-back-and-nobody-closed-it). |
-| `agentx requests settings --checks url,issue` | The checks agents may use to close a request. Default all four: `url`, `issue`, `git-ancestor`, `reply`. `none` turns them all off; a request whose check is off is then unverified. |
+| `agentx requests settings --checks url,issue` | The checks agents may use to close a request. Default all five: `url`, `issue`, `git-ancestor`, `reply`, `checks`. `none` turns them all off; a request whose check is off is then unverified. |
 | `agentx requests settings --check-every 30` | Minutes between two runs of a request's check. Default 10. |
 | `agentx requests settings --auto-resend off` | Stops sending a request stopped by a usage limit or a restart back to its agent once. `on` turns it back on. Default on. See [Resend once](#resend-once-after-a-limit-or-a-restart). |
 | `agentx requests settings --resend-after 10` | Minutes after it stopped before such a request is resent. Default 5. |
