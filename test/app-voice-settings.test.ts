@@ -89,7 +89,7 @@ describe("/api/app/voice/settings", () => {
   it("shows only the phone's part", async () => {
     const { status, body } = await call("GET")
     expect(status).toBe(200)
-    expect(body.general).toEqual({ phoneMode: "hold", liveEngine: "classic", talkModel: "", jobs: { live: { provider: "system", model: "classic", set: false } } })
+    expect(body.general).toEqual({ phoneMode: "hold", engine: "classic", talkModel: "", jobs: { live: { provider: "system", model: "classic", set: false } } })
     expect(Object.keys(body)).toEqual(["general", "providers"])
     expect(body.providers.map((p: any) => p.id)).toEqual(view().providers.filter((p) => p.jobs.includes("live")).map((p) => p.id))
     for (const p of body.providers) expect(Object.keys(p).filter((k) => !["id", "label", "keySet"].includes(k))).toEqual([])
@@ -98,14 +98,18 @@ describe("/api/app/voice/settings", () => {
   it("round trip: a change on the phone shows on the desktop, and the reverse", async () => {
     const r = await save({ phoneMode: "conversation", talkModel: "sonnet", jobs: { live: { provider: "claude", model: "haiku" } } })
     expect(r.status).toBe(200)
-    expect(r.body.general).toEqual({ phoneMode: "conversation", liveEngine: "claude", talkModel: "sonnet", jobs: { live: { provider: "claude", model: "haiku", set: true } } })
+    expect(r.body.general).toEqual({ phoneMode: "conversation", engine: "claude", talkModel: "sonnet", jobs: { live: { provider: "claude", model: "haiku", set: true } } })
     // What desktop Settings › Voice reads.
     expect(view().general).toMatchObject({ phoneMode: "conversation", liveEngine: "claude", talkModel: "sonnet", stt: "local", jobs: { live: { provider: "claude", model: "haiku" } } })
     expect(raw().voice).toMatchObject({ stt: "local", phone: { mode: "conversation" }, talk: { model: "sonnet" } })
 
     // Saved on the desktop, by the daemon's own route.
     await fetch(daemonUrl, { method: "POST", body: JSON.stringify({ general: { phoneMode: "hold", engine: "caption", talkModel: null } }) })
-    expect((await call("GET")).body.general).toMatchObject({ phoneMode: "hold", liveEngine: "caption", talkModel: "" })
+    expect((await call("GET")).body.general).toMatchObject({ phoneMode: "hold", engine: "caption", talkModel: "" })
+
+    // The engine is read and saved under one name.
+    expect((await save({ engine: "gemini" })).body.general.engine).toBe("gemini")
+    expect(view().general).toMatchObject({ liveEngine: "gemini", jobs: { live: { provider: "gemini" } } })
   })
 
   it("refuses every other setting and saves nothing", async () => {

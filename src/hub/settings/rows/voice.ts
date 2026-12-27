@@ -15,6 +15,7 @@ export const VOICE_ROWS = [
   { id: "vo-tts-model", label: "Speaking model", words: "voice tts model flash" },
   { id: "vo-tts-voice", label: "Voice", help: "Empty keeps each agent's own voice.", words: "voice tts speaker pick" },
   { id: "vo-provider", label: "Speaking voice", help: "Who speaks classic answers, narration and calls: the Mac's voices or ElevenLabs.", words: "voice provider elevenlabs system mac say tts integrations" },
+  { id: "vo-phone-mode", label: "Phone Chat", help: "How the microphone works in the phone app's Chat.", words: "voice phone mobile app chat hold talk live conversation microphone mode" },
   { id: "vo-orb-text", label: "Always show the orb's text", help: "Off: the words show while you point at the orb. Calls and live talks always show.", words: "voice orb text words pill hover pin always show caption" },
   { id: "vo-talk-model", label: "Talk model", help: "Plans Captions only actions and lessons, and writes spoken lines.", words: "voice talk model planner captions only caption lesson narration spoken lines opus sonnet haiku claude", open: "talk-more" },
   { id: "vo-talk-effort", label: "Talk model effort", help: "How hard the talk model thinks. Higher is slower.", words: "voice talk model planner captions only effort think reasoning low medium high max opus sonnet haiku", open: "talk-more" },
