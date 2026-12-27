@@ -142,6 +142,20 @@ When **Settings › Voice** uses live voice, the Android app's Talk call talks l
 
 If the phone's key is missing or revoked, the talk is refused and written to the dashboard's log, as any other refused phone request is. If the live voice is off, can't start or stops, the call says so and goes on turn by turn.
 
+### Voice settings from the phone
+
+A paired phone can read and change three of the computer's voice settings at `/api/app/voice/settings`. They are the ones **Settings › Voice** uses, saved in the same `agentx.json`, so a change on one side shows on the other after a reload. The phone app has no page for them yet ([#3269](https://github.com/anis-marrouchi/agentx/issues/3269)).
+
+| Field in `general` | What it sets |
+|---|---|
+| `phoneMode` | How you talk in the phone's **Chat**: `"hold"` or `"conversation"` ([`voice.phone.mode`](../guides/agentx-voice.md)). It is only saved for now |
+| `jobs.live`, `engine` | The live talk's engine and its model. Only **Captions only** is set with `engine` (`"caption"`), because it has no provider |
+| `talkModel` | The talk model of **Captions only**, lessons and spoken lines. Empty is the default |
+
+- **`GET`** gives these values and the engines you can pick, with whether each one's key is set. It never gives a key.
+- **`POST`** saves `{"general": {…}}`. Any other voice setting is refused, and nothing is saved then.
+- **The phone's key is needed**, as for the rest of the app. A removed phone can't read or change them.
+
 ## Check it worked
 
 1. **Terminal (computer):** run `agentx app devices`. Your phone is listed as `active`.

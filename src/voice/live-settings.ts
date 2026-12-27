@@ -14,6 +14,11 @@
 // agentx.json refers to). The key is never sent back, logged or put in an
 // error.
 
+/** How the phone app's Chat talks (#3269): "conversation" is the live talk,
+ *  "hold" is hold-to-talk, one turn at a time. */
+export const PHONE_VOICE_MODES = ["conversation", "hold"] as const
+export type PhoneVoiceMode = (typeof PHONE_VOICE_MODES)[number]
+
 export const LIVE_ENGINES = ["classic", "qwen", "claude", "gemini", "caption"] as const
 export type LiveEngine = (typeof LIVE_ENGINES)[number]
 /** Qwen Live's regions, from the model page (read 2026-11-30). */

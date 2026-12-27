@@ -14,7 +14,7 @@ import { sshServerSchema } from "@/agents/ssh-run"
 import { agyModelProblem } from "@/agents/antigravity-guard"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
-import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
+import { LIVE_ENGINES, PHONE_VOICE_MODES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
@@ -3474,6 +3474,11 @@ export const daemonConfigSchema = z.object({
     talk: z.object({
       model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,79}$/, "a model name such as opus, sonnet or haiku").optional(),
       effort: z.enum(TALK_EFFORTS).optional(),
+    }).default({}),
+    /** The phone app's Chat (#3269): "conversation" is a live talk, "hold"
+     *  is hold-to-talk. Outside `live`, whose changes end an open talk. */
+    phone: z.object({
+      mode: z.enum(PHONE_VOICE_MODES).default("hold"),
     }).default({}),
     /** Which provider, model and voice each voice job uses (#2859; see
      *  src/voice/providers/jobs.ts). A job left out keeps the settings

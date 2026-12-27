@@ -28,7 +28,7 @@ import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
 import type { Pronunciation } from "@/voice/pronounce"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
-import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
+import { LIVE_ENGINES, PHONE_VOICE_MODES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type PhoneVoiceMode, type QwenLiveRegion } from "@/voice/live-settings"
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { voiceProvider, VOICE_JOBS, type VoiceJob, type VoiceProviderId } from "@/voice/providers"
 import { TALK_EFFORTS, type TalkEffort } from "@/voice/talk-model"
@@ -93,6 +93,8 @@ export interface VoiceSettingsPatch {
     /** voice.talk (#3833): opus, sonnet or haiku; null or "" is the default. */
     talkModel?: string | null
     talkEffort?: TalkEffort | "" | null
+    /** How the phone app's Chat talks (#3269): voice.phone.mode. */
+    phoneMode?: PhoneVoiceMode
     /** Say or show the first sentence before the work is done: voice.firstLine. */
     firstLine?: boolean
     /** The longest answer said aloud, in characters: voice.spokenMaxChars. */
@@ -176,6 +178,7 @@ export interface VoiceSettingsView {
     workEffort: WorkEffort | ""
     talkModel: string
     talkEffort: TalkEffort | ""
+    phoneMode: PhoneVoiceMode
     firstLine: boolean
     spokenMaxChars: number
     /** What agents call the person; "" when not set. */
@@ -260,6 +263,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       workEffort: v.live?.workEffort ?? "",
       talkModel: v.talk?.model ?? "",
       talkEffort: v.talk?.effort ?? "",
+      phoneMode: v.phone?.mode ?? "hold",
       firstLine: v.firstLine ?? true,
       spokenMaxChars: v.spokenMaxChars ?? SPOKEN_MAX_CHARS,
       listener: v.listener ?? "",
@@ -323,7 +327,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "phoneMode", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["whisper-cpp", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be whisper-cpp or parakeet")
@@ -345,6 +349,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.workEffort !== undefined && !clear(g.workEffort) && !(WORK_EFFORTS as readonly unknown[]).includes(g.workEffort)) err("general.workEffort", `The effort must be ${WORK_EFFORTS.join(", ")}, or empty for not set`)
   if (g.talkModel !== undefined && !clear(g.talkModel) && !(typeof g.talkModel === "string" && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(g.talkModel))) err("general.talkModel", "The talk model is a name such as opus, sonnet or haiku, or empty for the default")
   if (g.talkEffort !== undefined && !clear(g.talkEffort) && !(TALK_EFFORTS as readonly unknown[]).includes(g.talkEffort)) err("general.talkEffort", `The effort must be ${TALK_EFFORTS.join(", ")}, or empty for the default`)
+  if (g.phoneMode !== undefined && !PHONE_VOICE_MODES.includes(g.phoneMode)) err("general.phoneMode", `Voice in the phone's Chat must be ${PHONE_VOICE_MODES.join(" or ")}`)
   if (g.firstLine !== undefined && typeof g.firstLine !== "boolean") err("general.firstLine", "First sentence early must be on or off")
   if (g.spokenMaxChars !== undefined && !between(g.spokenMaxChars, SPOKEN_LIMITS)) err("general.spokenMaxChars", `The longest spoken answer is ${SPOKEN_LIMITS.join(" to ")} characters`)
   if (g.fallback !== undefined && !["system", "none"].includes(g.fallback)) err("general.fallback", "When ElevenLabs cannot speak must be system or none")
@@ -514,6 +519,10 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
       raw.voice.talk ??= {}
       if (clear(value)) delete raw.voice.talk[key]
       else raw.voice.talk[key] = value
+    }
+    if (g.phoneMode !== undefined) {
+      raw.voice.phone ??= {}
+      raw.voice.phone.mode = g.phoneMode
     }
     if (g.firstLine !== undefined) raw.voice.firstLine = g.firstLine
     if (g.spokenMaxChars !== undefined) raw.voice.spokenMaxChars = g.spokenMaxChars
