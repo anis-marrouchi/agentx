@@ -88,6 +88,6 @@ Next: [follow the annotated workflow walkthrough](tutorials/first-workflow.md), 
 - **`npx` asks `Need to install the following packages: agentix-cli`:** answer `y`. It's the download mentioned in step 1.
 - **`Cannot find module … dist/cli.js`:** you ran the source version and the source hasn't been built. Run `pnpm install`, then `pnpm build`. Or use `npx agentix-cli demo`, which needs no build.
 - **`Ports … already in use on this machine. Another demo is probably running.`:** the demo stopped before starting anything. Another demo, or another program, uses its ports. Stop the other demo with Ctrl-C in its terminal, or start this one on other ports with `npx agentix-cli demo --base-port 19021` (the dashboard is then on port 19031).
-- **`AgentX needs Node.js 22.19 or newer, up to 26`:** the command stopped because this Node.js is too old or too new. Install Node.js 22, check with `node --version`, and run it again.
+- **`AgentX needs Node.js 22.19 or newer, up to 26`:** the command stopped because this Node.js is too old or too new. Install a version in that range, check with `node --version`, and run it again.
 - **Nothing happens for a minute or two after `npx agentix-cli demo`:** the first run is downloading the package. Wait; `npm warn deprecated` lines along the way are harmless.
 - **The Docker demo shows old data:** run `docker compose -f docker-compose.demo.yml down -v` to start fresh.
