@@ -1481,7 +1481,10 @@ const TOOLS = [
           type: "object",
           description: "promise, accept, wait, optional: what proves it is finished; the daemon checks it and closes the loop when it is met, and refuses your done while it is not. " +
             "One of {kind:'url', url, contains?}, {kind:'issue', provider:'github'|'gitlab', ref:'owner/repo#12', state?:'closed'|'merged'|'open', notePattern?:<plain text a comment written after now contains, 8+ characters and not only digits, e.g. the request id>}, " +
-            "{kind:'git-ancestor', repo:<name>, commit, ref?}, {kind:'reply', channel, chatId, from:<person id, or on an a2a chat one of its two agents>}.",
+            "{kind:'git-ancestor', repo:<name>, commit, ref?}, {kind:'reply', channel, chatId, from:<person id, or on an a2a chat one of its two agents>}, " +
+            "{kind:'checks', provider:'github', ref:'owner/repo#12', commit:<full hash you pushed>}. " +
+            "Use checks instead of a sleep loop or a watch command after a push: open the loop, end your turn, and you are woken once with the result (green or red) when every check of that commit has finished. " +
+            "It does not close the loop; after a new push, give accept a new closeWhen with the new commit.",
         },
         home: {
           type: "object",

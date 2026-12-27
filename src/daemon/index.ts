@@ -234,6 +234,7 @@ import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_D
 import { keepDroppedNotices, keepDroppedTurn } from "@/agents/unheard"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
+import { forgeChecksReader } from "@/requests/checkers/checks"
 import { forgeCommitReader, forgeReader } from "@/requests/checkers/issue"
 import { proofChecker, type ProofChecker } from "@/requests/proof-check"
 import { fetchAllowFromConfig, setFetchAllow } from "@/requests/checkers/fetch-guard"
@@ -242,7 +243,8 @@ import { driftForge } from "@/requests/drift/forge"
 import { defaultForgeOf, forgeConnectorsOf, liveReader } from "@/requests/drift/live"
 import { syncSourceIssue } from "@/business/backlog-sync"
 import { meshPeerNames } from "@/business/relations"
-import { loopChecker, parseDue } from "@/requests/loops"
+import { checkLoops, loopChecker, parseDue } from "@/requests/loops"
+import type { ChecksWakeDeps } from "@/requests/checks-wake"
 import { retireStatusTables } from "@/requests/status-retire"
 import { popNext } from "@/approvals/popup-runner"
 import { HUB_NEEDS_YOU } from "./ui/hub-name"
@@ -4461,6 +4463,7 @@ export class AgentXDaemon {
       now: Date.now(),
       settings,
       forge: forgeReader(forgeConnectorsOf(this.config)),
+      checks: forgeChecksReader(forgeConnectorsOf(this.config)),
       inbound: requests.inbound,
     }
   }
@@ -4675,18 +4678,13 @@ export class AgentXDaemon {
       // the one escalation of every loop).
       notify: (title, message, r, kind, key) => this.notifyRequestOwner(title, message, r, kind ?? "nag", key),
       noticeFor: (r) => planNotice(requests.plans, r),
-      hasAgent: (id) => !!this.registry.getAgent(id),
       inPlan: (id) => requests.plans.get(id)?.state === "active",
       // Not woken before its active step's wait (retro:01M8FPNNPQ9M0QZ7FPCKZR5TVY).
       waitsUntil: (id, now) => requests.plans.get(id)?.state === "active" ? latestWait(requests.plans.steps(id), now) : null,
       // A request a usage limit stopped is resent once the hold lifts (#1542).
       limitHeld: () => activeProviderHolds().length > 0,
       // That resend is the job's next run when its wake takes it (#1861 box 4).
-      wakeJob: (id, note) => this.jobWake?.wakeFor(id, note) ?? false,
-      jobBusy: (id) => this.jobWake?.busy(id) ?? false,
-      // Fire and forget: the check never waits on a model. The run is
-      // linked to the request by its chat id, so a failure brings it back.
-      tellAgent: async (agentId, text, r, kind) => this.tellRequestAgent(requests, agentId, text, r, kind),
+      ...this.checksWakeDeps(requests),
       // An agent that waits on a promise reads that it fell due as a
       // notice, at the head of its next run (#1908).
       tellRequester: (agentId, text) => {
@@ -4695,6 +4693,31 @@ export class AgentXDaemon {
         return true
       },
       log: this.log,
+    })
+  }
+
+  /** How the requests check wakes an agent. Shared with the check a
+   *  finished workflow run starts (#3873). */
+  private checksWakeDeps(requests: AttachedRequests): ChecksWakeDeps {
+    return {
+      hasAgent: (id) => !!this.registry.getAgent(id),
+      wakeJob: (id, note) => this.jobWake?.wakeFor(id, note) ?? false,
+      jobBusy: (id) => this.jobWake?.busy(id) ?? false,
+      // Fire and forget: the check never waits on a model. The run is
+      // linked to the request by its chat id, so a failure brings it back.
+      tellAgent: async (agentId, text, r, kind) => this.tellRequestAgent(requests, agentId, text, r, kind),
+      redWake: (project, number, commit) => this.github?.redWake(project, number, commit) ?? null,
+    }
+  }
+
+  /** A workflow run finished on `commit`: the loops waiting for its checks
+   *  are looked at now (#3873). The requests check does it otherwise. */
+  private async checksArrived(commit: string): Promise<void> {
+    const requests = this.requests
+    if (!requests || !this.config.requests.enabled) return
+    await checkLoops(requests.store, loopChecker(() => this.requestCheckContext(requests)), {
+      everyMinutes: (this.config.requests.checkers ?? DEFAULT_CHECKER_SETTINGS).checkEveryMinutes,
+      now: Date.now(), log: this.log, wake: this.checksWakeDeps(requests), commit,
     })
   }
 
@@ -5503,6 +5526,9 @@ export class AgentXDaemon {
         void this.mergeReady?.onPullRequest(event).catch(cueFailed)
         void this.precedents?.service.onPullRequest(event)
         this.endWorktrees(event, "github")
+      })
+      this.github.onWorkflowRunCompleted((event) => {
+        void this.checksArrived(event.sha).catch((e: any) => this.log(`[requests] checks of ${event.repo}@${event.sha.slice(0, 12)} not read: ${e?.message ?? e}`))
       })
       this.github.onPullRequestReviewEvent((event) => {
         void this.mergePolicy?.onReview(event)

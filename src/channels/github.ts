@@ -366,6 +366,7 @@ export class GitHubAdapter implements ChannelAdapter {
   private reviewListener?: (event: PullRequestReviewEventInfo) => void
   private issueListener?: (event: IssueEventInfo) => void
   private commentListener?: (event: IssueCommentEventInfo) => void
+  private workflowRunListener?: (event: { repo: string; sha: string }) => void
   private globalToken?: string
   private botUsernames: Set<string> = new Set()
   /** Logins AgentX posts with: the App bot and the owners of its PATs.
@@ -468,6 +469,17 @@ export class GitHubAdapter implements ChannelAdapter {
   /** Every issue_comment event, before any routing check. */
   onIssueCommentEvent(listener: (event: IssueCommentEventInfo) => void): void {
     this.commentListener = listener
+  }
+
+  /** Every completed workflow run, whatever its conclusion, once per
+   *  delivery and after the red-CI wake has heard of it (#3873). */
+  onWorkflowRunCompleted(listener: (event: { repo: string; sha: string }) => void): void {
+    this.workflowRunListener = listener
+  }
+
+  /** What the red-CI wake did for one commit of a pull request (#3873). */
+  redWake(repo: string, number: number, sha: string): "pending" | { agentId: string } | null {
+    return this.ciFix.redWake(ciFixKey("github", repo, number), sha)
   }
 
   private notifyIssue(event: GitHubIssueEvent): void {
@@ -1272,6 +1284,19 @@ export class GitHubAdapter implements ChannelAdapter {
       this.log(`[github] workflow run ${run.id} attempt ${run.run_attempt ?? 1} on ${repo} delivered again, dropped`)
       return
     }
+    try {
+      await this.workflowRunCompleted(event, run)
+    } finally {
+      try {
+        this.workflowRunListener?.({ repo, sha: run.head_sha })
+      } catch (e: any) {
+        this.log(`[github] workflow run listener failed: ${e?.message ?? e}`)
+      }
+    }
+  }
+
+  private async workflowRunCompleted(event: GitHubWorkflowRunEvent, run: NonNullable<GitHubWorkflowRunEvent["workflow_run"]>): Promise<void> {
+    const repo = event.repository.full_name
     const prs = run.pull_requests ?? []
     if (run.conclusion === "success") {
       const reviewer = this.config.ci?.reviewer

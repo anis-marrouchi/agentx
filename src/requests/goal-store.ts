@@ -52,6 +52,9 @@ export function parseGoalCheck(v: unknown, settings: CheckerSettings = DEFAULT_C
   if (v && typeof v === "object" && !Array.isArray(v) && String((v as any).kind).trim().toLowerCase() === "number") {
     return parseNumberCheck(v as Record<string, unknown>)
   }
+  if (v && typeof v === "object" && !Array.isArray(v) && String((v as any).kind).trim().toLowerCase() === "checks") {
+    return "a goal cannot wait for a pull request's checks: finished checks wake an agent, they do not close a goal"
+  }
   const spec = parseCloseWhen(v, settings, now)
   if (typeof spec !== "string") return spec
   return /^closeWhen(\.kind)? must be/.test(spec) ? "check must be an object with a kind: url, issue, git-ancestor, reply, count or number" : spec.replace(/^closeWhen/, "check")

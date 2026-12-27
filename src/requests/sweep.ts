@@ -3,6 +3,7 @@ import { workHint } from "./work-hint.js"
 import { OVERDUE_REASON, WALL_CHANNEL, type RequestRecord, type RequestStore } from "./store"
 import type { RequestSettings } from "./tracker"
 import { checkLoops, waitsOn, waitsOnWords, when, type LoopChecker } from "./loops"
+import type { ChecksWakeDeps } from "./checks-wake"
 import { checkHomes, type HomeChecker, type PlanStepLeft } from "./home-check"
 import { DEFAULT_CLOSE_PROOF, deliverablesOf, type CloseProofCtx } from "./close-proof"
 import { DEFAULT_CHECKER_SETTINGS } from "./checkers"
@@ -24,7 +25,8 @@ import type { WakeKind } from "@/jobs/wake"
 //      the checker's evidence. An open request with no checker whose home
 //      is an issue or merge request has that home read as often: merged,
 //      or closed as completed, closes it as done (#1522, home-check.ts).
-//      `homeCloses: false` turns that off.
+//      `homeCloses: false` turns that off. A met `checks` check wakes its
+//      agent and leaves the loop open (#3873, checks-wake.ts).
 //   1. Settle (#1138): a request in progress, quiet for `staleAfterHours`,
 //      whose handed work all came back done, closes as done with the link
 //      its delegate gave. The owner is not told: the work came back, and
@@ -97,6 +99,8 @@ export interface RequestSweepDeps {
   wakeJob?: (requestId: string, note: string) => boolean
   /** A run is on the request's job now, so a wake waits for it (#2383). */
   jobBusy?: (requestId: string) => boolean
+  /** What the red-CI wake did for a commit (#3873, checks-wake.ts). */
+  redWake?: ChecksWakeDeps["redWake"]
   /** Gives an agent that waits on a promise the line that says it fell
    *  due, without a run of its own (#1908). False: it could not take it
    *  now. Unset: only the owner is told. */
@@ -403,7 +407,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
   if (deps.check) {
     try {
       const every = (settings.checkers ?? DEFAULT_CHECKER_SETTINGS).checkEveryMinutes
-      const r = await checkLoops(store, deps.check, { everyMinutes: every, now, log, proof })
+      const r = await checkLoops(store, deps.check, { everyMinutes: every, now, log, proof, wake: deps })
       result.checked = r.checked
       result.verified = r.closed
     } catch (e: any) {

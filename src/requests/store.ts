@@ -1149,6 +1149,24 @@ export class RequestStore {
     ).all(...OPEN_STATES, before, limit).map(toRecord)
   }
 
+  /** Open loops that wait for the checks of `commit` (#3873). */
+  waitingOnChecks(commit: string): RequestRecord[] {
+    return this.db.prepare(
+      `SELECT * FROM requests WHERE state IN (${placeholders(OPEN_STATES.length)}) AND close_when IS NOT NULL
+         AND json_extract(close_when, '$.kind') = 'checks' AND json_extract(close_when, '$.commit') = ?
+       ORDER BY created_at`,
+    ).all(...OPEN_STATES, commit.toLowerCase()).map(toRecord)
+  }
+
+  /** Take the check `spec` off an open loop. False when the loop closed or
+   *  its check is no longer this one: whoever took it first acts on it. */
+  takeCheck(id: string, spec: CloseWhen, now: number): boolean {
+    return this.db.prepare(
+      `UPDATE requests SET close_when = NULL, verify_state = NULL, verify_detail = NULL, updated_at = ?
+       WHERE id = ? AND close_when = ? AND state IN (${placeholders(OPEN_STATES.length)})`,
+    ).run(now, id, JSON.stringify(spec), ...OPEN_STATES).changes > 0
+  }
+
   /** Open requests whose home is an issue or merge request and that have
    *  no checker of their own, last looked at before `before` (#1522). A
    *  request waiting on the owner keeps its question and a pick-up not

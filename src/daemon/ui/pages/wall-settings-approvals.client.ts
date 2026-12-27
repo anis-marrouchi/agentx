@@ -84,7 +84,7 @@ export const WALL_SETTINGS_APPROVALS_SCRIPT = String.raw`
         stChField('st-rq-work', 'Kinds of work an agent must plan before it starts', stCsv(p.requireForWork), 'code', '(comma-separated; empty for none)') +
         stNum('st-rq-over', 'Work estimated over this many minutes needs a plan', p.requireOverMinutes == null ? 30 : p.requireOverMinutes, '(0: never)') + '</section>' +
       '<section class="wsc"><h3>Loop checks</h3>' +
-        stChField('st-rq-checks', 'Checks agents may use to close a loop', stCsv(c.enabled), 'url, issue, git-ancestor, reply', '(comma-separated)') +
+        stChField('st-rq-checks', 'Checks agents may use to close a loop', stCsv(c.enabled), 'url, issue, git-ancestor, reply, checks', '(comma-separated)') +
         stNum('st-rq-every', 'Run each loop\'s check every (minutes)', c.checkEveryMinutes || 10) + '</section>' +
       '<div class="wsf__foot"><button type="submit" class="ax-btn">Save</button>' + stNoteHtml('req') + '</div></form>';
   }

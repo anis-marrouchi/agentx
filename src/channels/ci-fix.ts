@@ -36,6 +36,9 @@ interface Entry {
   ownerNoted?: boolean
   /** The still-red note's details, for the Hub's Needs you list (#2212). */
   red?: CiStillRed
+  /** The last wake sent: its commit and agent (#3873: an agent waiting on
+   *  the same checks is not woken a second time). */
+  woke?: { sha: string; agentId: string }
 }
 
 /** One MR/PR whose CI stayed red past the cap (#2212). It is on Needs you
@@ -76,6 +79,8 @@ export class CiFixLoop<F> {
   private entries: Record<string, Entry> = {}
   private held = new Map<string, Held<F>>()
   private deliveries = new Map<string, number>()
+  /** The commit whose flush runs now, per key: its wake is not decided. */
+  private deciding = new Map<string, string>()
   private inflight = new Set<Promise<void>>()
   private readonly log: (msg: string) => void
 
@@ -120,9 +125,13 @@ export class CiFixLoop<F> {
       // Claim the commit now: a red arriving while flush reads the forge
       // must not start a second wake.
       this.entries[key] = { ...(this.entries[key] ?? { count: 0 }), sha }
+      this.deciding.set(key, sha)
       const p = flush(sha, failures)
         .catch((err: Error) => this.log(`${key}: CI fix wake failed: ${err?.message ?? err}`))
-        .finally(() => this.inflight.delete(p))
+        .finally(() => {
+          if (this.deciding.get(key) === sha) this.deciding.delete(key)
+          this.inflight.delete(p)
+        })
       this.inflight.add(p)
     }
     const ms = Math.max(0, this.opts.holdSeconds()) * 1000
@@ -166,9 +175,22 @@ export class CiFixLoop<F> {
       this.save()
       return { action: "note", count: e.count }
     }
-    this.entries[key] = { ...e, count: e.count + 1 }
+    this.entries[key] = { ...e, count: e.count + 1, ...(still ? { woke: { sha: still.sha, agentId: still.agentId } } : {}) }
     this.save()
     return { action: "wake", count: e.count + 1 }
+  }
+
+  /** What became of the red runs of `sha` on `key` (#3873): "pending"
+   *  while they are held or being decided, the agent woken for them, or
+   *  null when none was. The key's letter case does not count: an agent
+   *  types the repository, the forge sends it. */
+  redWake(wanted: string, sha: string): "pending" | { agentId: string } | null {
+    const same = (k: string) => k.toLowerCase() === wanted.toLowerCase()
+    const key = [...this.held.keys(), ...this.deciding.keys(), ...Object.keys(this.entries)].find(same)
+    if (!key) return null
+    if (this.held.get(key)?.sha === sha || this.deciding.get(key) === sha) return "pending"
+    const woke = this.entries[key]?.woke
+    return woke?.sha === sha ? { agentId: woke.agentId } : null
   }
 
   /** The MR/PR closed or merged: its count, notes and held red go (#2212).

@@ -32,6 +32,7 @@ A *pattern* is a recurring shape of agent work with a name. Each entry below say
 - **Shape**: an owner, who it is owed to, a due time, and the proof that closes it.
 - **Lives in**: `src/requests/store.ts` (the `promise`, `owed_to`, `due_at` and `close_when` columns), `src/requests/promise.ts` (the one way to open, raise and close one; closing with a proof writes a fact), `src/requests/tool.ts` (the `promise` action agents call), `src/requests/catch.ts` (reads "I'll do X" from a reply, when switched on).
 - **Do it well**: record a promise when you make it, not when you finish. Give it a `closeWhen` check wherever one exists, so the daemon closes it and not your memory.
+- **Wait for checks without a run**: after a push, give the request a `checks` `closeWhen` and end the turn. The daemon wakes the agent with the result, so no run sits idle in a sleep loop.
 
 ### Fact
 
