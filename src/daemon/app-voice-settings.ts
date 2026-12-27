@@ -5,8 +5,11 @@ import type { VoiceSettingsPatch, VoiceSettingsView } from "./voice-settings-api
 
 // --- Phone app: voice settings (/api/app/voice/settings, #3269) ---
 //
-//   GET   how the phone's Chat talks, the live engine and the talk model
+//   GET   {general: {phoneMode, engine, talkModel, jobs: {live}}, providers}
 //   POST  {general: {phoneMode?, engine?, talkModel?, jobs?: {live}}}
+//
+// `engine` is the live talk's engine in both. The daemon's own answer calls
+// it liveEngine, as its `engine` is what older desktop apps read.
 //
 // Runs behind the device-token check in app-routes.ts: a paired phone is
 // the owner's, as for the live talk (app-voice-live.ts). Nothing is kept
@@ -23,7 +26,7 @@ const FIELDS = new Set(["phoneMode", "engine", "talkModel", "jobs"])
 export function phoneVoiceSettings(view: VoiceSettingsView) {
   const g = view.general
   return {
-    general: { phoneMode: g.phoneMode, liveEngine: g.liveEngine, talkModel: g.talkModel, jobs: { live: g.jobs.live } },
+    general: { phoneMode: g.phoneMode, engine: g.liveEngine, talkModel: g.talkModel, jobs: { live: g.jobs.live } },
     providers: view.providers
       .filter((p) => p.jobs.includes("live"))
       .map((p) => ({ id: p.id, label: p.label, ...("keySet" in p ? { keySet: p.keySet } : {}) })),

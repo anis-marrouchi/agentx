@@ -144,12 +144,15 @@ If the phone's key is missing or revoked, the talk is refused and written to the
 
 ### Voice settings from the phone
 
-A paired phone can read and change three of the computer's voice settings at `/api/app/voice/settings`. They are the ones **Settings › Voice** uses, saved in the same `agentx.json`, so a change on one side shows on the other after a reload. The phone app has no page for them yet ([#3269](https://github.com/anis-marrouchi/agentx/issues/3269)).
+A paired phone can read and change three of the computer's voice settings at `/api/app/voice/settings`. They are the ones **Settings › Voice** uses, saved in the same `agentx.json`, so a change on one side shows on the other after a reload. On the phone, open **More › Settings**: **Chat talks**, **Live talk engine** and **Talk model** save as you change them. An engine whose key is missing can't be picked: add the key on the computer first ([#3269](https://github.com/anis-marrouchi/agentx/issues/3269)).
+
+![Settings on the phone: Chat talks, the live talk engine and the talk model](/phone-settings-voice.png)
 
 | Field in `general` | What it sets |
 |---|---|
 | `phoneMode` | How you talk in the phone's **Chat**: `"hold"` or `"conversation"` ([`voice.phone.mode`](../guides/agentx-voice.md)). It is only saved for now |
-| `jobs.live`, `engine` | The live talk's engine and its model. Only **Captions only** is set with `engine` (`"caption"`), because it has no provider |
+| `engine` | The live talk's engine: `"classic"`, `"claude"`, `"gemini"`, `"qwen"` or `"caption"` (**Captions only**). The same name when you read and when you save |
+| `jobs.live` | The live talk's provider and its own model, for a phone app that sets both. The page shows the model and does not change it |
 | `talkModel` | The talk model of **Captions only**, lessons and spoken lines. Empty is the default |
 
 - **`GET`** gives these values and the engines you can pick, with whether each one's key is set. It never gives a key.

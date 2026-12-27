@@ -173,6 +173,11 @@ describe("Settings › Voice pane", () => {
   const claude = { ...base, engine: "claude", liveEngine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
   const rowsOf = (html: string) => [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
 
+  it("shows how the phone's Chat talks (#3269), and nothing from a daemon before it", () => {
+    expect(rowsOf(render(base))).not.toContain("vo-phone-mode")
+    expect(rowsOf(render({ ...base, phoneMode: "conversation" }))).toContain("vo-phone-mode")
+  })
+
   it("offers local Whisper and setup help only for turn-by-turn speech", () => {
     const html = render({ ...base, stt: "local" })
     expect(html).toContain("Whisper on this Mac")

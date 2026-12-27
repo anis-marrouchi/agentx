@@ -185,6 +185,7 @@ To change how often peers are checked:
 
 - **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works), **Gemini Live, full duplex** (Google's Live Duplex 1, opt-in; see below), **Captions only** (your words become actions on the screen, with no spoken reply; see **Caption mode** below), or **Agent voice, hands-free** (your agent answers, each sentence spoken in its ElevenLabs voice as soon as it is written; it was called Claude voice before [#3583](https://github.com/anis-marrouchi/agentx/issues/3583), and its saved id is still `claude`). Saved as `voice.live.engine`.
 - **Speaking voice:** **Mac voices** or **ElevenLabs**, for classic answers, narration and calls. Saved as `voice.provider`.
+- **Phone Chat:** **Hold to talk** or **Live conversation**, for the microphone in the phone app's Chat. The phone's own **More › Settings** has the same choice. Saved as `voice.phone.mode`.
 - **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address, such as `llm-…` or `ws-…`; copy it as it is) and the **Region**. **Model** is under **Advanced**.
 
 **Test the connection** opens a Qwen Live session with the saved settings, then closes it, and says **Connected** or why it failed.

@@ -53,6 +53,7 @@ import { APP_AGENTS_CSS, APP_AGENTS_SCRIPT } from "./app-agents.client"
 import { agTapOpens } from "./app-agents-logic"
 import { APP_AGENTS_MANAGE_CSS, APP_AGENTS_MANAGE_SCRIPT } from "./app-agents-manage.client"
 import { APP_IDEAS_CSS, APP_IDEAS_SCRIPT } from "./app-ideas.client"
+import { APP_VOICE_SETTINGS_CSS, APP_VOICE_SETTINGS_SCRIPT } from "./app-voice-settings.client"
 import { agmCreateErrors, agmCreateSteps, agmEditSteps, agmField, agmFieldProblem, agmFields, agmFirstError, agmFormOf, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmWorkspacePath } from "@/agents/agent-form"
 import { agmEsc, agmFormHtml, agmIcon, agmModelListHtml, agmRemoveHtml, agmTrapTarget, agmWorkspaceLine } from "./wall-agents"
 import { haFace, haGroups, haListHtml, haLiveRunsHtml, haRowHref, haRowHtml, haRunKey, haRunsHtml, haStateIcon, haStateIconName, haStateWord } from "./hub-agents"
@@ -112,6 +113,7 @@ const TAB_ICONS: Record<string, IconName> = {
   alerts: "bell",
   desk: "inbox",
   ideas: "lightbulb",
+  settings: "settings",
 }
 
 // The bottom tabs (#2101 C1a): Agents · Chat · Desk · Alerts · More.
@@ -130,6 +132,7 @@ const MORE_PAGES: ReadonlyArray<{ id: string; label: string; soon: string; hint:
   { id: "fleet", label: "Fleet", soon: "Loading your machines…", hint: "Your machines, their health and updates" },
   { id: "activity", label: "Activity", soon: "Loading what your agents are doing…", hint: "Runs going now and what waits for approval" },
   { id: "ideas", label: "Ideas", soon: "Loading your ideas…", hint: "Catch an idea; start it as work when it is ready", scope: "ideas" },
+  { id: "settings", label: "Settings", soon: "Loading your voice settings…", hint: "How Chat talks to you" },
 ]
 
 export function renderAppPage(): string {
@@ -153,7 +156,7 @@ export function renderAppPage(): string {
 
   return `<!doctype html>
 <html lang="en">
-<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}${APP_AGENTS_MANAGE_CSS}${APP_IDEAS_CSS}</style></head>
+<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}${APP_AGENTS_MANAGE_CSS}${APP_IDEAS_CSS}${APP_VOICE_SETTINGS_CSS}</style></head>
 <body>
 <header class="bar">
   <div>
@@ -190,6 +193,7 @@ ${CAMERA_BODY}
 <script>${injectFns({ cameraConstraints, shareClock, streamLabel, talkRelease })}${CAMERA_SCRIPT}</script>
 <script>${CAMERA_ASKS_SCRIPT}</script>
 <script>${APP_IDEAS_SCRIPT}</script>
+<script>${APP_VOICE_SETTINGS_SCRIPT}</script>
 <script>${injectFns({ phoneCallTick })}${CALLS_SCRIPT}</script>
 </body>
 </html>`

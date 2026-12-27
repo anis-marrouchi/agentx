@@ -28,6 +28,8 @@ interface VoiceView {
     /** For desktop apps before #3463; this page reads liveEngine. */
     engine: "classic" | "qwen" | "claude"
     liveEngine: "classic" | "qwen" | "claude" | "gemini" | "caption"
+    /** How the phone's Chat talks (#3269); also on the phone's own Settings. */
+    phoneMode?: "conversation" | "hold"
     /** The orb's words always shown, or only on hover (#3576). */
     orbTextAlways?: boolean
     /** Gemini Live sees the front window (#3693). */
@@ -55,6 +57,10 @@ interface VoiceView {
 const PROVIDERS = [
   { value: "system", label: "Mac voices" },
   { value: "elevenlabs", label: "ElevenLabs" },
+]
+const PHONE_MODES = [
+  { value: "hold", label: "Hold to talk" },
+  { value: "conversation", label: "Live conversation" },
 ]
 const REGIONS = [
   { value: "ap-southeast-1", label: "Singapore (ap-southeast-1)" },
@@ -158,6 +164,12 @@ export default function VoicePane() {
                 control={<Choice label={rowDef(PANE, "vo-provider").label} value={g.provider} options={PROVIDERS} disabled={off} className="h-8 w-[220px]" onChange={(provider) => save({ provider })} />}
               />
             </div>
+            {g.phoneMode !== undefined && (
+              <SettingsRow
+                pane={PANE} row="vo-phone-mode"
+                control={<Choice label={rowDef(PANE, "vo-phone-mode").label} value={g.phoneMode} options={PHONE_MODES} disabled={off} className="h-8 w-[220px]" onChange={(phoneMode) => save({ phoneMode })} />}
+              />
+            )}
             {g.orbTextAlways !== undefined && (
               <SettingsRow
                 pane={PANE} row="vo-orb-text"
