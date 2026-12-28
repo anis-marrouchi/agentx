@@ -43,6 +43,7 @@ interface VoiceView {
     talkEffort?: string
     appleModel?: boolean
     appleModelAvailable?: boolean
+    earlyAnswer?: boolean
     firstLine?: boolean
     spokenMaxChars?: number
     fallback?: "system" | "none"
@@ -190,6 +191,7 @@ export default function VoicePane() {
                   <NumberField label={rowDef(PANE, "vo-quick-pause").label} value={g.quickPause} unit="ms" check={range(0, 400)} disabled={off}
                     onCommit={(quickPause) => void save({ quickPause })} />
                 } />
+                {g.earlyAnswer !== undefined && toggle("vo-early-answer", g.earlyAnswer, (earlyAnswer) => void save({ earlyAnswer }), off)}
                 <SettingsRow pane={PANE} row="vo-work-effort" control={
                   <Choice label={rowDef(PANE, "vo-work-effort").label} value={g.workEffort ?? ""} options={EFFORTS} disabled={off} className="h-8 w-[220px]"
                     onChange={(workEffort) => save({ workEffort: workEffort || null })} />

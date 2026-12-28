@@ -19,6 +19,7 @@ import type { TalkRecordStore } from "@/voice/live/talk-records"
 import { callInstructions, geminiInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import { earlyAnswers } from "@/voice/live/early-answer"
 import { CaptionSession, type CaptionDeps } from "@/voice/live/caption"
 import type { VoiceGuest } from "@/voice/live/guests"
 import { AGENT_MODEL } from "@/voice/providers/claude"
@@ -400,6 +401,14 @@ export function talkModelOf(cfg: DaemonConfig): string | undefined {
 /** How hard a Claude voice turn thinks before it speaks (#2839), unless
  *  voice.live.workEffort says otherwise. */
 export const CLAUDE_VOICE_EFFORT = "low"
+
+/** The model that prepares an answer at the first pause (#3894): the talk's
+ *  own, else the agent's. Null: off, or the agent does not run on Claude. */
+export function earlyModelOf(cfg: DaemonConfig, agent: string): string | null {
+  const a = cfg.agents[agent]
+  if (!cfg.voice.live.earlyAnswer || a?.tier !== "claude-code") return null
+  return talkModelOf(cfg) ?? a.model ?? "default"
+}
 
 /** When the queue names what holds a talk's work (#3767): a little before
  *  the plain "Not started yet." would go. */
@@ -810,7 +819,12 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   // What the person said reaches the agent with names as written (#2996).
   const hear = hearOf(cfg)
   const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
+  const a = cfg.agents[agent]
+  const name = a?.name || agent
+  const early = earlyModelOf(cfg, agent)
+  if (cfg.voice.live.earlyAnswer && !early) o.log(`[voice-live] ${agent} does not run on Claude: no early answers`)
   return new ClaudeVoiceSession(socket, {
+    ...(early ? { early: earlyAnswers({ persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style, model: early, effort: CLAUDE_VOICE_EFFORT, log: o.log }) } : {}),
     agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
