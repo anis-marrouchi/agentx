@@ -7,6 +7,8 @@ const queue: IncidentLite = { id: "queue.held@2026-12-09T15:01:00Z", name: "queu
 describe("incident toasts", () => {
   it("says what is wrong and who has it", () => {
     expect(toastText(disk)).toEqual({ id: disk.id, title: "Disk space low", body: "3.1 GB free on /\ndevops-agent is handling it\nDelete or move large files to free space.", tone: "warning" })
+    // Its run has not started: nobody handles it yet (#3901).
+    expect(toastText({ ...disk, waiting: true }).body).toContain("Waiting for devops-agent to start")
     expect(toastText(queue).tone).toBe("error")
     expect(toastText(queue).body).toContain("No agent has it: no agent listens for queue.held")
     expect(toastText({ ...disk, status: "handled", owner: { kind: "handled", agentId: "devops-agent" } }).body).toContain("devops-agent fixed it")

@@ -30,6 +30,7 @@ import type { MessageRouter } from "@/channels/router"
 import type { DaemonConfig } from "./config"
 import { isLoopback } from "./mesh-auth"
 import { getEventBus } from "@/events/bus"
+import { alertKeyOf } from "@/agents/machine-alert"
 import { DEFAULT_WAKE_SETTINGS } from "@/jobs/wake"
 
 /** Channels with no adapter or thread of their own: a callback reply
@@ -167,6 +168,21 @@ export function agentCallerOf(
   if (turn) return turn.agentId
   if (hint.meshForwarded || !hint.local || !hint.senderAgentId) return null
   return registry.getAgent(hint.senderAgentId) ? hint.senderAgentId : null
+}
+
+/** The shortage a send reports (`alert`, #3901), or why the mark is not
+ *  taken. Only a script on this machine may mark one: an agent's own
+ *  message must not use the slot kept for the machine's alerts. */
+export function alertMarkOf(
+  hint: CallerHint,
+  alert: unknown,
+  registry: Pick<AgentRegistry, "findRunningTurn" | "runningTaskOwner" | "getAgent">,
+): { key: string } | { ignored: string } {
+  const key = alertKeyOf(alert)
+  if (!key) return { ignored: "not a shortage name" }
+  if (!hint.local || hint.meshForwarded) return { ignored: "not from this machine" }
+  if (agentCallerOf(hint, resolveCallerTurn(hint, registry), registry)) return { ignored: "sent by an agent, not a script" }
+  return { key }
 }
 
 /** What an agent caller asked for that it does not get (#2007 B4): a
@@ -670,7 +686,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
     holdWhenBusy: cfg.holdWhenBusy,
     busyDueMs: cfg.busyDueMinutes * 60_000,
     busyHoldMaxMs: cfg.busyHoldMaxHours * 60 * 60_000,
-    calleeFree: (callee) => w.registry.hasFreeSlot(callee),
+    calleeFree: (callee, alert) => w.registry.hasFreeSlot(callee, alert),
     // A hand-off waiting past its due time wakes its owner, then its
     // sender (#3122 AC2), with a notice: its next run, or a run of its own.
     waitingWakeMs: cfg.waitingWakeMinutes * 60_000,
@@ -732,6 +748,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
         onStart: opts.onStart,
         ...(opts.signal ? { callerSignal: opts.signal } : {}),
         ...(opts.slotWaitMs ? { slotWaitMs: opts.slotWaitMs } : {}),
+        ...(opts.alert ? { machineAlert: { key: opts.alert, from: String(context.sender ?? "a script") } } : {}),
         ...(opts.extras?.intentRef ? { intentRef: opts.extras.intentRef as { eventId: string; decidedBy: string } } : {}),
       }, liveOutput)
     },

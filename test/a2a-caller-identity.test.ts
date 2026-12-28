@@ -4,7 +4,7 @@ import { join } from "path"
 import Database from "better-sqlite3"
 import { HandoffStore } from "../src/a2a/handoff-store"
 import { DelegationManager, NONE_ORIGIN, type CallerTurn, type DelegationDeps, type DelegationRecord } from "../src/a2a/delegation"
-import { agentCallerOf, ignoredFlags, noneBody, type CallerHint } from "../src/daemon/delegation-wiring"
+import { agentCallerOf, alertMarkOf, ignoredFlags, noneBody, type CallerHint } from "../src/daemon/delegation-wiring"
 import * as sendAgent from "../src/daemon/send-agent"
 import { waitForHandoffReply } from "../src/commands/demo-handoff"
 import { buildAgentContext } from "../src/agents/context"
@@ -91,6 +91,16 @@ describe("who counts as an agent caller (B4, C1)", () => {
   it("is nobody for the CLI, a workflow step, the phone relay or a script naming no local agent", () => {
     expect(agentCallerOf(hint({}), null, registry)).toBeNull()
     expect(agentCallerOf(hint({ senderAgentId: "someone-else" }), null, registry)).toBeNull()
+  })
+
+  it("only a script on this machine may mark a machine alert (#3901)", () => {
+    const reg = { ...registry, runningTaskOwner: () => undefined, findRunningTurn: () => undefined } as any
+    expect(alertMarkOf(hint({}), "disk", reg)).toEqual({ key: "disk" })
+    expect(alertMarkOf(hint({ senderAgentId: "watchdog" }), "machine.disk_low", reg)).toEqual({ key: "disk" })
+    expect(alertMarkOf(hint({ senderAgentId: "builder" }), "disk", reg)).toEqual({ ignored: "sent by an agent, not a script" })
+    expect(alertMarkOf(hint({ local: false }), "disk", reg)).toEqual({ ignored: "not from this machine" })
+    expect(alertMarkOf(hint({ meshForwarded: true }), "disk", reg)).toEqual({ ignored: "not from this machine" })
+    expect(alertMarkOf(hint({}), "a disk alert", reg)).toEqual({ ignored: "not a shortage name" })
   })
 })
 

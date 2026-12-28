@@ -122,6 +122,7 @@ export interface ResendSpec {
   calleeContext?: Record<string, unknown>
   timeoutMs?: number
   slotWaitMs?: number
+  alert?: string
 }
 
 /** The first line of a hand-off sent again after a restart: the callee
@@ -278,6 +279,8 @@ export interface DelegationDeps {
       /** How long the run may wait for a free slot of a busy callee
        *  (registry.execute's slotWaitMs). */
       slotWaitMs?: number
+      /** The shortage a machine alert reports (#3901, AgentTask.machineAlert). */
+      alert?: string
       /** Read once the run may start (after its home lease, #2084), in
        *  place of `resumeFrom`: by then the run ahead on the home ended,
        *  so its session is free to continue. */
@@ -380,8 +383,9 @@ export interface DelegationDeps {
   /** How often a queued hand-off checks its callee. Default BUSY_RECHECK_MS. */
   busyRecheckMs?: number
   /** True when the callee has a free slot now. Absent: sent again at each
-   *  recheck, and the registry waits for the slot as usual. */
-  calleeFree?(callee: string): boolean
+   *  recheck, and the registry waits for the slot as usual. `alert`: the
+   *  slot of its machine alerts (#3901). */
+  calleeFree?(callee: string, alert?: boolean): boolean
   /** On (#3122 AC2), in ms: a local hand-off that ended waiting and is
    *  past its due time, or this long after it ended when it named none,
    *  wakes its callee (the owner of the wait); still waiting this long
@@ -925,6 +929,9 @@ export class DelegationManager {
     /** Passed to runLocal: how long a busy callee's slot may be waited for
      *  (a none send keeps the queued send's wait, #1258). */
     slotWaitMs?: number
+    /** Passed to runLocal: the shortage a machine alert reports (#3901).
+     *  Not in `calleeContext`, which a caller of /task writes itself. */
+    alert?: string
   }): { taskId: string; record: DelegationRecord; duplicate?: true; carried?: true } {
     const origin = opts.wayHome === "none" ? NONE_ORIGIN : originOf(opts.caller.context)
     if (!origin) throw new Error("caller turn has no channel/chatId to call back to")
@@ -963,6 +970,7 @@ export class DelegationManager {
             ...(opts.calleeContext ? { calleeContext: opts.calleeContext } : {}),
             ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
             ...(opts.slotWaitMs ? { slotWaitMs: opts.slotWaitMs } : {}),
+            ...(opts.alert ? { alert: opts.alert } : {}),
           } }
         : {}),
     }
@@ -1252,6 +1260,7 @@ export class DelegationManager {
           ...(resumeFrom?.length ? { resumeFrom, ...(useTopic ? { topic: true as const } : {}) } : {}),
           ...(later ? { resumeLater: resumable } : {}),
           ...(opts.slotWaitMs ? { slotWaitMs: opts.slotWaitMs } : {}),
+          ...(opts.alert ? { alert: opts.alert } : {}),
           signal: gone.signal,
         })
       } catch (e) {
@@ -1680,7 +1689,7 @@ export class DelegationManager {
         return
       }
       let free = true
-      try { free = this.deps.calleeFree ? this.deps.calleeFree(who) : true } catch { free = true }
+      try { free = this.deps.calleeFree ? this.deps.calleeFree(who, !!opts.alert) : true } catch { free = true }
       if (!free) return arm()
       this.deps.log(`[delegation ${id}] ${record.caller} -> ${who}: ${who} is free; sent from the queue`)
       try {
@@ -1718,6 +1727,7 @@ export class DelegationManager {
         ...(rec.resend.calleeContext ? { calleeContext: rec.resend.calleeContext } : {}),
         ...(rec.resend.timeoutMs ? { timeoutMs: rec.resend.timeoutMs } : {}),
         ...(rec.resend.slotWaitMs ? { slotWaitMs: rec.resend.slotWaitMs } : {}),
+        ...(rec.resend.alert ? { alert: rec.resend.alert } : {}),
         ...(rec.kind ? { kind: rec.kind } : {}),
         ...(rec.home ? { home: rec.home } : {}),
         ...(rec.wayHome ? { wayHome: rec.wayHome } : {}),

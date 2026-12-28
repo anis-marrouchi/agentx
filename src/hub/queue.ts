@@ -87,6 +87,8 @@ export interface QueueIncident {
   owners: string[]
   /** Why it is unhandled, or where the owner's run is. */
   why: string
+  /** No run on it has started yet (#3901). */
+  waiting?: boolean
   owner?: { kind: "handled" | "no_fix"; agentId: string }
 }
 export interface IncidentsReply { open: QueueIncident[]; closed: QueueIncident[]; unhandled: number }
@@ -111,7 +113,8 @@ export function incidentOwnerWords(i: QueueIncident, nameOf: (id: string) => str
   const who = i.owner?.agentId ?? i.owners[0]
   if (!who) return i.why || "No agent has it"
   if (i.status === "handled") return `${nameOf(who)} fixed it. Waiting for the next reading to confirm`
-  return `${i.owners.map(nameOf).join(", ")} is handling it`
+  const owners = i.owners.map(nameOf).join(", ")
+  return i.waiting ? `Waiting for ${owners} to start` : `${owners} is handling it`
 }
 
 const CHANNEL_WORDS: Record<string, string> = {

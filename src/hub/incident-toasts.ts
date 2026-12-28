@@ -17,6 +17,8 @@ export interface IncidentLite {
   status: "with-owner" | "handled" | "unhandled" | "closed"
   owners: string[]
   why: string
+  /** No run on it has started yet (#3901). */
+  waiting?: boolean
   owner?: { kind: "handled" | "no_fix"; agentId: string }
 }
 
@@ -54,6 +56,7 @@ export function toastText(i: IncidentLite): ToastText {
   const who =
     i.status === "unhandled" ? `No agent has it: ${i.why}`
     : i.status === "handled" ? `${i.owner?.agentId ?? i.owners[0]} fixed it, waiting for the reading to come back`
+    : i.waiting ? `Waiting for ${i.owners.join(", ")} to start`
     : `${i.owners.join(", ")} is handling it`
   const todo = TODO[i.name]
   return { id: i.id, title, body: `${i.summary}\n${who}${todo ? `\n${todo}` : ""}`, tone: i.status === "unhandled" ? "error" : "warning" }

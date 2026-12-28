@@ -197,6 +197,7 @@ describe("incidents on the Queue page", () => {
   it("says who has it", () => {
     const name = (id: string) => id
     expect(incidentOwnerWords(incident("a"), name)).toBe("devops-agent is handling it")
+    expect(incidentOwnerWords(incident("a", { waiting: true }), name)).toBe("Waiting for devops-agent to start")
     expect(incidentOwnerWords(incident("a", { status: "unhandled", owners: [], why: "no agent listens for it" }), name)).toBe("No agent has it: no agent listens for it")
     expect(incidentOwnerWords(incident("a", { status: "handled", owner: { kind: "handled", agentId: "devops-agent" } }), name)).toBe("devops-agent fixed it. Waiting for the next reading to confirm")
   })
