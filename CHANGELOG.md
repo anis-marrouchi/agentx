@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.495.0](https://github.com/anis-marrouchi/agentx/compare/v0.494.0...v0.495.0) (2026-12-28)
+
+
+### Features
+
+* **sessions:** chosen agentx tools are ready from the first turn ([#3881](https://github.com/anis-marrouchi/agentx/issues/3881)) ([#3900](https://github.com/anis-marrouchi/agentx/issues/3900)) ([311c529](https://github.com/anis-marrouchi/agentx/commit/311c529b31c0999d9f998f07e7b64902cc71d11a))
+
 ## [0.494.0](https://github.com/anis-marrouchi/agentx/compare/v0.493.0...v0.494.0) (2026-12-28)
 
 
