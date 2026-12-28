@@ -374,6 +374,15 @@ On Gemini Live and Qwen Live, AgentX also sends each short piece of speech to yo
 - **It can only talk.** It has no tools and cannot hand over work. A request to do something, or a question about your work, your files or today's news, goes to your agent at the end of your turn, as before.
 - **It uses more tokens** (the units a model is billed in), because a dropped answer is still paid for. Each one read about 1,200 tokens in our test.
 - **Your agent hears about it later.** An early answer is in the saved talk at once. Your agent's own chat gets it as a note with your next question.
+- **It helps most when your words are written down fast.** In our test on one Mac the answer began 1.2 seconds sooner when that took 0.25 seconds, and 0.15 seconds sooner when it took 1.5 seconds.
+
+To see what it does, look in the daemon log. It has a line for each early answer, and the totals when the talk ends:
+
+```
+[voice-live] live-1a2b early answer used: 1242 tokens read, 39 written
+[voice-live] live-1a2b early answer dropped (the person went on): 1240 tokens read, 12 written
+[voice-live] live-1a2b early answers: 1 used (1281 tokens), 1 dropped (1252 extra tokens)
+```
 
 **Act while I speak.** Agent voice normally does a short command when you pause. With this on, it listens as you talk and does two kinds of command as soon as it is sure of the words: "scroll down" or "scroll up", and "open" with the full name of an app on your Mac. In our test on an M2 Mac, the action started about 30 ms after the last word instead of 680 ms (the middle value of 16 spoken commands).
 
@@ -390,15 +399,6 @@ To set it up:
    ```
 2. **Browser:** open **Settings › Voice**, then **More talk settings**, and turn on **Act while I speak**.
 3. **Browser:** open a talk. The model loads in the background, up to a minute the first time. Until then, commands wait for your pause.
-- **It helps most when your words are written down fast.** In our test on one Mac the answer began 1.2 seconds sooner when that took 0.25 seconds, and 0.15 seconds sooner when it took 1.5 seconds.
-
-To see what it does, look in the daemon log. It has a line for each early answer, and the totals when the talk ends:
-
-```
-[voice-live] live-1a2b early answer used: 1242 tokens read, 39 written
-[voice-live] live-1a2b early answer dropped (the person went on): 1240 tokens read, 12 written
-[voice-live] live-1a2b early answers: 1 used (1281 tokens), 1 dropped (1252 extra tokens)
-```
 
 **Effort in a live talk.** Higher effort means longer waits and more tokens (the units a model is billed in). With **Not set**, the agent answers in the talk at low effort and does the work it is handed at its own effort. A lighter talk model stays at low effort; only the work it hands over uses this setting.
 
