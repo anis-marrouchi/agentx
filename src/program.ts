@@ -37,6 +37,7 @@ import { queue } from "@/commands/queue"
 import { sessions } from "@/commands/sessions"
 import { incidents, selfCareCmd } from "@/commands/incidents"
 import { heavy } from "@/commands/heavy"
+import { background } from "@/commands/background"
 import { node as nodeCmd } from "@/commands/node"
 import { reviewGateCmd } from "@/commands/review-gate"
 import { cloudSessionsCmd } from "@/commands/cloud-sessions"
@@ -125,6 +126,7 @@ export async function buildProgram(): Promise<Command> {
     sessions,                    // move a chat's session to another computer
     incidents, selfCareCmd,      // what the sensors raised, who has it; the owner's fixes
     heavy,                       // heavy work: wait for room, run, clean up
+    background,                  // a long command that wakes its agent when it ends
     nodeCmd,                     // what the node knows about its machine and account
     agent, channel, schedule,    // configure the things that carry work
     team,                        // ready-made teams, installed in one step
