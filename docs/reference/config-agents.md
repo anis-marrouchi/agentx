@@ -347,6 +347,7 @@ When a conversation's memory is rotated or treated as stale.
 | `session.lean.tools`, `session.lean.toolsByChannel` | | | Moved to `session.tools` and `session.toolsByChannel`. Still read for one release where the new keys say nothing; the daemon prints a warning at start. |
 | `session.lean.agentxTools` | list of string | `[]` | The `agentx_` tools a lean session is told about, such as `agentx_channel_reply`. Empty lists every `agentx` tool. Saves little while `ToolSearch` is on. A name that is not an `agentx` tool fails `agentx config check`. `agentx_approval`, `agentx_request`, `agentx_events`, `agentx_attach_next`, `agentx_workflow`, `agentx_waiting`, `agentx_job_state`, `agentx_situation` and `agentx_version` are always kept, and so are `agentx_agents`, `agentx_recent`, `agentx_wiki_query` and `agentx_lookup` while `session.lean.contextOnDemand` is on. `claude-code` agents only. See [Fewer agentx tools](#fewer-agentx-tools). |
 | `session.lean.agentxToolsByChannel` | object of channel → list of string | `{}` | The same list per channel. A channel's own list wins over `session.lean.agentxTools`; an empty list falls back to it. |
+| `session.agentxToolsAtStart` | list of string | `[]` | The `agentx_` tools a session can call straight away, full or lean, without looking them up with `ToolSearch` first. Each one adds its description to every first turn. Empty leaves them all to `ToolSearch`. A name that is not an `agentx` tool fails `agentx config check`. `claude-code` agents only. See [Tools ready at the start](#tools-ready-at-the-start). |
 | `session.midTurnMessages` | boolean | `true` | A message that arrives while an agent works in the same conversation is read by that run after its next step, instead of waiting for the next turn. Also a message on an owner's request that another run of the agent holds, from another chat. `claude-code` agents only. See [Talk to an agent while it works](/jobs/talk-while-it-works). |
 | `session.triage.models.claude-code` | string | unset (off) | A cheaper Claude model, such as `claude-haiku-4-5-20251001`, for runs a GitHub triage event started. See [A cheaper model for triage events](#a-cheaper-model-for-triage-events). |
 | `session.triage.models.codex-cli` | string | unset (off) | The same for `codex-cli` agents, such as a `gpt-` model. |
@@ -459,6 +460,26 @@ To tell lean sessions about fewer `agentx` tools:
 4. **Terminal:** run `agentx daemon restart --when-idle`. The daemon log line for the next lean session ends with `agentx-tools=N`, the number of `agentx` tools it was told about.
 
 The list applies to `claude-code` agents on lean channels only. It works when the `agentx` tool server is started as a command, which is the default. If the workspace's `.mcp.json` points `agentx` at a web address (`"type": "http"`) instead, the session still gets every `agentx` tool.
+
+#### Tools ready at the start
+
+A session starts with only the names of the `agentx` tools. Before the agent calls one for the first time, it takes one extra step, `ToolSearch`, to read how the tool works. If most of your sessions use the same few tools, you can have those ready from the first turn.
+
+The cost: the description of each tool you list is added to every new session, also when the session never uses the tool. Descriptions differ a lot in size: `agentx_job_state` is about 1,500 characters and `agentx_request` about 15,800. Five tools (`agentx_request`, `agentx_job_state`, `agentx_lookup`, `agentx_recent` and `agentx_send_agent`) added about 6,300 tokens to the first turn, measured on Claude Code 2.1.355. So list only tools that most sessions call, short ones first.
+
+1. **Terminal:** look at what your agents look up. Run `agentx trace show <taskId>` on a few recent runs and note the tools named in its `ToolSearch` steps.
+2. **Terminal:** open `agentx.json` and list them, without the `mcp__agentx__` start:
+
+   ```json
+   "session": {
+     "agentxToolsAtStart": ["agentx_job_state", "agentx_lookup"]
+   }
+   ```
+
+3. **Terminal:** run `agentx config check`. It prints `✓ Config valid`. A misspelt name stops here with `not an agentx tool: …`.
+4. **Terminal:** run `agentx daemon restart --when-idle`. The `session profile for …` line in the daemon log then has `agentx-at-start=N`, the number of tools you listed.
+
+The list applies to `claude-code` agents on every channel, full and lean. Every other `agentx` tool stays available through `ToolSearch`. It works when the `agentx` tool server is started as a command, which is the default; an `agentx` entry with `"type": "http"` in the workspace's `.mcp.json` leaves every tool to `ToolSearch`.
 
 #### The memory list at the start
 
@@ -729,7 +750,7 @@ A process is not stopped for being quiet while it still has work of its own: a b
 - **`session.observationPack.enabled` is on and nothing is packed:** restart the daemon; the hook is written into the workspaces at start. Then check that the agent's `tier` is `claude-code`, that its `permissionMode` is `bypassPermissions` and that the result was over `limitBytes`.
 - **A session with `session.tools` set starts no smaller than one without it:** update AgentX. Versions up to 0.115.0 left `ToolSearch` out of the list, so Claude Code loaded every `agentx` tool description in full.
 - **An agent on a lean channel says it has no tool to reply, label or send a message:** that `agentx` tool is not in `session.lean.agentxTools` (or the channel's own list). Add it, or empty the list, and run `agentx daemon restart --when-idle`.
-- **`agentx config check` says `not an agentx tool: …`:** a name in `session.lean.agentxTools` or `agentxToolsByChannel` is misspelt, or starts with `mcp__agentx__`. Use the name exactly as `agentx trace show` prints it after `mcp__agentx__`.
+- **`agentx config check` says `not an agentx tool: …`:** a name in `session.lean.agentxTools`, `agentxToolsByChannel` or `session.agentxToolsAtStart` is misspelt, or starts with `mcp__agentx__`. Use the name exactly as `agentx trace show` prints it after `mcp__agentx__`.
 - **The daemon log shows no `agentx-tools=` for a lean session with a list set:** the channel's own list in `session.lean.agentxToolsByChannel` and the shared list are both empty, or the agent's `tier` is not `claude-code`.
 - **A lean session still loads the user-level skills or the global `CLAUDE.md`:** `session.lean.settingSources` contains `user`. Remove it, or check that the agent's `tier` is `claude-code`; other engines ignore these settings.
 - **`session.resumeGate` is set and the log has no `resume gate` line:** the line only appears when a `claude-code` agent picks up an earlier conversation that no other rule ended. A conversation that is new, silent for longer than `staleMinutes`, near its size limit or past `maxTurnsPerSession` starts fresh before the gate looks at it.

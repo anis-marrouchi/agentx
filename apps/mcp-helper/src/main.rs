@@ -17,13 +17,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Keep in step with CALLER_ENV_KEYS in src/mcp/caller.ts (a test compares them).
-const CALLER_ENV_KEYS: [&str; 8] = [
+const CALLER_ENV_KEYS: [&str; 9] = [
     "AGENTX_AGENT_ID",
     "AGENTX_TASK_ID",
     "AGENTX_CHANNEL",
     "AGENTX_CHAT_ID",
     "CLAUDE_CODE_SESSION_ID",
     "AGENTX_MCP_TOOLS",
+    "AGENTX_MCP_START_TOOLS",
     "AGENTX_SITUATION_TOOL",
     "AGENTX_SOURCES_TOOL",
 ];
