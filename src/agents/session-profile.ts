@@ -59,7 +59,7 @@ export interface LeanProfileConfig {
 
 export interface SessionProfileConfig {
   profileByChannel: Record<string, SessionProfileName>
-  lean: LeanProfileConfig
+  lean: Omit<LeanProfileConfig, "agentxToolsAtStart">
   /** Built-in tools for full and lean starts alike (#2009 part 2, Q2);
    *  replaces `lean.tools`, which is read while this is empty. */
   tools?: string[]
