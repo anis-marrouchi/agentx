@@ -136,7 +136,7 @@ Notes, Messages, Mail and the apps in `voice.excludedApps` are refused before an
 - **`Not started: …`** (from `pnpm bench:computer`): a voice talk may be going on, or the Mac was used less than 60 seconds ago. The test takes over the screen, so it waits for a free Mac. End the talk, leave the Mac alone, and run it again.
 - **`Going by the pictures, it may be: … nothing was pressed`** (macOS): the button has no name, and the icon model was not sure enough or saw more than one that fits. Tell the agent which one you mean, for example "the star at the top right".
 - **The agent says nothing reads "the gear icon", but you can see it** (macOS): the icon model did not recognise it, or the helper is older than this feature. Run `agentx desktop install` again, or say what is next to the button.
-- **`helper not built`** (macOS): run `agentx desktop install`, or build it with `apps/mac-helper/build.sh`.
+- **`helper not built`** (macOS): run `agentx desktop install`, or build it with `apps/mac-helper/build.sh`. Both build for this Mac's chip only.
 - **`Windows helper not found`:** the Windows helper is not released yet. If you have a test build, put `agentx-helper.exe` in `%LOCALAPPDATA%\Programs\AgentX`, or set `AGENTX_DESKTOP_HELPER` to its path.
 - **`AGENTX_MAC_HELPER` is ignored on Windows:** that name only works on a Mac. Use `AGENTX_DESKTOP_HELPER`.
 - **No banner appears on Windows:** open **Settings → System → Notifications** and check that notifications are on, and that **Windows PowerShell** is allowed to show them.

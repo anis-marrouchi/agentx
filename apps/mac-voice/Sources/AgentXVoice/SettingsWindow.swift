@@ -518,8 +518,8 @@ private struct HotkeyField: View {
     let optional: Bool
     @ObservedObject var model: SettingsModel
     let id: String
-    @State private var monitor: Any?
-    @State private var hint = ""
+    @ViewState private var monitor: Any?
+    @ViewState private var hint = ""
 
     private var recording: Bool { model.recording == id }
 

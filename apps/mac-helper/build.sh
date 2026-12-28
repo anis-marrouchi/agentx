@@ -22,11 +22,12 @@ APP="build/AgentX Helper.app"
 BIN="$APP/Contents/MacOS"
 rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 
-# Apple Silicon and Intel, macOS 12.3 or newer (ScreenCaptureKit's first
-# release), with Swift 5.7 as on macOS 12 (#3673). AGENTX_VOICE_ARCHS narrows it.
+# For this Mac's chip, Apple Silicon or Intel, macOS 12.3 or newer
+# (ScreenCaptureKit's first release), with Swift 5.7 as on macOS 12 (#3673).
+# AGENTX_VOICE_ARCHS picks the chips, as in apps/mac-voice/build.sh (#3888).
 mkdir -p build/slices
 SLICES=()
-for arch in ${AGENTX_VOICE_ARCHS:-arm64 x86_64}; do
+for arch in ${AGENTX_VOICE_ARCHS:-$(uname -m)}; do
   swiftc -O -o "build/slices/agentx-mac-helper-$arch" \
     Sources/AgentXHelper/*.swift \
     -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
