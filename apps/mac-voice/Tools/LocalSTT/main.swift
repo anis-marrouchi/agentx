@@ -3,6 +3,9 @@
 //   agentx-voice-local status                 what is installed and loads, and where
 //   agentx-voice-local fetch vad|parakeet|all download and verify
 //   agentx-voice-local transcribe <wav>...    Parakeet; one JSON line per file
+//   agentx-voice-local serve                  Parakeet, kept loaded: one WAV path
+//                                             per line in, one JSON line out,
+//                                             until the input closes (#3894)
 //   agentx-voice-local turn <wav>             where a hands-free turn would end,
 //                                             with Silero VAD and with the old
 //                                             volume threshold
@@ -77,15 +80,23 @@ case "fetch":
         }
     }
 
-case "transcribe":
+case "transcribe", "serve":
     let files = Array(args.dropFirst())
-    guard !files.isEmpty else { fail("transcribe needs at least one WAV") }
+    let serve = args.first == "serve"
+    guard serve || !files.isEmpty else { fail("transcribe needs at least one WAV") }
     let t0 = Date()
     let engine: Parakeet
     do { engine = try Parakeet.loaded() } catch { fail(error.localizedDescription) }
+    // The first pass after a load is slower: taken before anyone waits for it.
+    if serve { _ = try? engine.transcribe(samples: [Float](repeating: 0, count: Parakeet.sampleRate)) }
     print(json(["event": "loaded", "ms": ms(since: t0)]))
-    for f in files {
-        let samples = wavSamples(f)
+    func write(_ f: String) {
+        guard let d = FileManager.default.contents(atPath: f) else {
+            if !serve { fail("cannot read \(f)") }
+            print(json(["file": f, "error": "cannot read it"]))
+            return
+        }
+        let samples = Parakeet.samples(wav: d)
         let t = Date()
         do {
             let text = try engine.transcribe(samples: samples)
@@ -94,6 +105,8 @@ case "transcribe":
             print(json(["file": f, "error": error.localizedDescription]))
         }
     }
+    // Core ML's buffers are freed after each file, not at the end.
+    if serve { while let f = readLine() { autoreleasepool { write(f) } } } else { files.forEach(write) }
 
 case "turn":
     guard args.count > 1 else { fail("turn needs a WAV") }
@@ -147,6 +160,6 @@ case "turn":
     report("volume", ended, started)
 
 default:
-    print("usage: agentx-voice-local status | fetch vad|parakeet|all | transcribe <wav>... | turn <wav>")
+    print("usage: agentx-voice-local status | fetch vad|parakeet|all | transcribe <wav>... | serve | turn <wav>")
     exit(args.isEmpty ? 0 : 1)
 }

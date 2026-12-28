@@ -20,6 +20,7 @@ import { callInstructions, geminiInstructions, liveInstructions, personaOf, LIVE
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
 import { earlyAnswers } from "@/voice/live/early-answer"
+import { parakeetWorker } from "@/voice/parakeet-worker"
 import { CaptionSession, type CaptionDeps } from "@/voice/live/caption"
 import type { VoiceGuest } from "@/voice/live/guests"
 import { AGENT_MODEL } from "@/voice/providers/claude"
@@ -823,8 +824,12 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const name = a?.name || agent
   const early = earlyModelOf(cfg, agent)
   if (cfg.voice.live.earlyAnswer && !early) o.log(`[voice-live] ${agent} does not run on Claude: no early answers`)
+  // Under the test runner no model is started.
+  const ear = cfg.voice.live.actWhileSpeaking && !process.env.VITEST ? parakeetWorker(o.log) : null
+  if (cfg.voice.live.actWhileSpeaking && !ear) o.log("[voice-ahead] AgentX Voice's speech tool is not on this computer: commands wait for the pause")
   return new ClaudeVoiceSession(socket, {
     ...(early ? { early: earlyAnswers({ persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style, model: early, effort: CLAUDE_VOICE_EFFORT, log: o.log }) } : {}),
+    ...(ear ? { ahead: { get ready() { return ear.ready }, start: () => ear.start(), hear: async (wav) => { const w = await ear.hear(wav); return hear ? hear(w) : w } } } : {}),
     agent, via, ...o.claude, ...io, transcribe, ...(o.held ? { held: o.held } : {}), ...(o.onEnd ? { onEnd: o.onEnd } : {}),
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],

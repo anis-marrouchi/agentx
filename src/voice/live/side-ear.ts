@@ -76,7 +76,7 @@ export class SideEar {
 const ECHO_MS = 15_000
 
 const tokens = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
-const sameCommand = (a: InstantCommand, b: InstantCommand | null): boolean =>
+export const sameCommand = (a: InstantCommand, b: InstantCommand | null): boolean =>
   !!b && a.kind === b.kind && ("what" in a ? a.what : "") === ("what" in b ? b.what : "")
 
 /** Commands the side ear did, until the provider's words for them came. */

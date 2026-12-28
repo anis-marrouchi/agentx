@@ -218,7 +218,7 @@ describe("applyVoiceSettings", () => {
   })
 
   it("saves each live-talk and spoken-answer setting without resetting the others (#3802)", () => {
-    const changes = { turnPause: 2500, quickPause: 200, appleModel: true, earlyAnswer: true, workEffort: "high", firstLine: false, spokenMaxChars: 900, fallback: "none", listener: "Sam", pointer: false } as const
+    const changes = { turnPause: 2500, quickPause: 200, appleModel: true, earlyAnswer: true, actWhileSpeaking: true, workEffort: "high", firstLine: false, spokenMaxChars: 900, fallback: "none", listener: "Sam", pointer: false } as const
     const raw = { ...rawConfig(), voice: { live: { engine: "gemini", screen: true, qwen: { workspace: "ws-abc123" } } } } as any
     for (const [k, v] of Object.entries(changes)) {
       const patch = { general: { [k]: v } } as any
@@ -226,18 +226,18 @@ describe("applyVoiceSettings", () => {
       applyVoiceSettings(raw, patch)
     }
     expect(raw.voice).toEqual({
-      live: { engine: "gemini", screen: true, qwen: { workspace: "ws-abc123" }, turnPauseMs: 2500, quickPauseMs: 200, appleModel: true, earlyAnswer: true, workEffort: "high" },
+      live: { engine: "gemini", screen: true, qwen: { workspace: "ws-abc123" }, turnPauseMs: 2500, quickPauseMs: 200, appleModel: true, earlyAnswer: true, actWhileSpeaking: true, workEffort: "high" },
       firstLine: false, spokenMaxChars: 900, fallback: "none", listener: "Sam", pointer: false,
     })
     expect(voiceSettingsView(daemonConfigSchema.parse(raw), [], true).general).toMatchObject({ ...changes, appleModelAvailable: true, liveScreen: true })
   })
 
   it("takes a setting back to not set, and 0 and false are values, not empty (#3802)", () => {
-    const raw = { ...rawConfig(), voice: { listener: "Sam", live: { turnPauseMs: 2500, workEffort: "max", quickPauseMs: 200, appleModel: true, earlyAnswer: true } } } as any
-    const patch = { general: { turnPause: null, workEffort: null, listener: "", quickPause: 0, appleModel: false, earlyAnswer: false } }
+    const raw = { ...rawConfig(), voice: { listener: "Sam", live: { turnPauseMs: 2500, workEffort: "max", quickPauseMs: 200, appleModel: true, earlyAnswer: true, actWhileSpeaking: true } } } as any
+    const patch = { general: { turnPause: null, workEffort: null, listener: "", quickPause: 0, appleModel: false, earlyAnswer: false, actWhileSpeaking: false } }
     expect(checkVoiceSettings(patch, config())).toEqual([])
     applyVoiceSettings(raw, patch)
-    expect(raw.voice).toEqual({ live: { quickPauseMs: 0, appleModel: false, earlyAnswer: false } })
+    expect(raw.voice).toEqual({ live: { quickPauseMs: 0, appleModel: false, earlyAnswer: false, actWhileSpeaking: false } })
     // Caption mode acts sooner again only when the pause is really gone (#3668).
     expect(daemonConfigSchema.parse(raw).voice.live.turnPauseSet).toBeUndefined()
   })
@@ -257,7 +257,7 @@ describe("applyVoiceSettings", () => {
   })
 
   it("refuses values the config would refuse, naming the setting (#3802)", () => {
-    const bad = { quickPause: [-1, 401, 1.5, "200", null], appleModel: ["on", null], earlyAnswer: ["on", null], workEffort: ["huge", 3], firstLine: ["yes"], spokenMaxChars: [299, 1501, null], fallback: ["off"], listener: [7, "a\nb", "x".repeat(81)], pointer: [1] }
+    const bad = { quickPause: [-1, 401, 1.5, "200", null], appleModel: ["on", null], earlyAnswer: ["on", null], actWhileSpeaking: ["on", null], workEffort: ["huge", 3], firstLine: ["yes"], spokenMaxChars: [299, 1501, null], fallback: ["off"], listener: [7, "a\nb", "x".repeat(81)], pointer: [1] }
     for (const [k, values] of Object.entries(bad)) for (const v of values) {
       expect(checkVoiceSettings({ general: { [k]: v } } as never, config()).map((e) => e.path), `${k}=${v}`).toEqual([`general.${k}`])
     }
@@ -367,7 +367,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "whisper-cpp", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, liveScreen: false, quickPause: 0, appleModel: false, appleModelAvailable: false, earlyAnswer: false, workEffort: "", talkModel: "", talkEffort: "", phoneMode: "hold", firstLine: true, spokenMaxChars: 500, listener: "", pointer: true, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "whisper-cpp", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, liveScreen: false, quickPause: 0, appleModel: false, appleModelAvailable: false, earlyAnswer: false, actWhileSpeaking: false, workEffort: "", talkModel: "", talkEffort: "", phoneMode: "hold", firstLine: true, spokenMaxChars: 500, listener: "", pointer: true, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 

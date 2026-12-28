@@ -342,7 +342,7 @@ These settings fine-tune how the orb listens and answers. All of them have a sen
 2. **Browser:** under **Talking with the orb**, open **More talk settings**.
 3. **Browser:** change a value. It is saved at once and applies from your next talk, with no restart. A live talk that is open ends, unless you changed only **Talk model** or **Talk model effort**.
 
-![Settings › Voice with More talk settings open: Talk model, Talk model effort, End of your turn, Fast hearing, Early answer, Effort in a live talk and the short commands trial](/screenshots/voice/settings-talk-more-light.png)
+![Settings › Voice with More talk settings open: Talk model, Talk model effort, End of your turn, Fast hearing, Early answer, Act while I speak, Effort in a live talk and the short commands trial](/screenshots/voice/settings-talk-more-light.png)
 
 | Setting | What it does | Works with | Name in `agentx.json` |
 |---|---|---|---|
@@ -351,6 +351,7 @@ These settings fine-tune how the orb listens and answers. All of them have a sen
 | **End of your turn** | How long you are quiet before the agent answers: 800 to 5000 ms, normally 2000 ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)) | Agent voice, Captions only | `voice.live.turnPauseMs` |
 | **Fast hearing** | Does a short command after this much quiet: up to 400 ms. 0 is off, the normal value ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)) | Agent voice, Captions only, Gemini Live, Qwen Live | `voice.live.quickPauseMs` |
 | **Early answer** | Prepares the answer at your first pause, and drops it if you go on. Off is the normal value ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) | Agent voice, when the agent runs on Claude Code | `voice.live.earlyAnswer` |
+| **Act while I speak** | Scrolls, or opens a named app, before you finish the sentence. Off is the normal value ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) | Agent voice, on a Mac with the AgentX Voice app and its Parakeet model | `voice.live.actWhileSpeaking` |
 | **Effort in a live talk** | How hard the agent thinks: **Not set**, **Low**, **Medium**, **High**, **Extra high** or **Maximum** | Agent voice and Captions only for answers; every live engine for work handed to the agent | `voice.live.workEffort` |
 | **Short commands in your own words (trial)** | Apple's model on your Mac reads short commands. Off is the normal value ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) | Gemini Live, Qwen Live | `voice.live.appleModel` |
 
@@ -373,6 +374,22 @@ On Gemini Live and Qwen Live, AgentX also sends each short piece of speech to yo
 - **It can only talk.** It has no tools and cannot hand over work. A request to do something, or a question about your work, your files or today's news, goes to your agent at the end of your turn, as before.
 - **It uses more tokens** (the units a model is billed in), because a dropped answer is still paid for. Each one read about 1,200 tokens in our test.
 - **Your agent hears about it later.** An early answer is in the saved talk at once. Your agent's own chat gets it as a note with your next question.
+
+**Act while I speak.** Agent voice normally does a short command when you pause. With this on, it listens as you talk and does two kinds of command as soon as it is sure of the words: "scroll down" or "scroll up", and "open" with the full name of an app on your Mac. In our test on an M2 Mac, the action started about 30 ms after the last word instead of 680 ms (the middle value of 16 spoken commands).
+
+- **Nothing else is done early.** Typing, sending, clicking and closing still wait for your pause. So does "scroll" without "up" or "down".
+- **It is done once.** When you finish, AgentX compares the whole sentence with what it did. "Scroll down a page" scrolls the rest of the page, not a page more.
+- **It can act too soon.** "Scroll down is what she said" may scroll. Your agent is told, and the daemon log gets a `[voice-false-start]` line.
+- **Your voice stays on the Mac for this.** It uses Parakeet, the speech model in the AgentX Voice app: macOS 14 or newer, 25 European languages, no Arabic. **Hears with** still writes down the whole sentence.
+
+To set it up:
+
+1. **Terminal:** download the model (483 MB):
+   ```sh
+   ~/Applications/"AgentX Voice.app"/Contents/MacOS/agentx-voice-local fetch parakeet
+   ```
+2. **Browser:** open **Settings › Voice**, then **More talk settings**, and turn on **Act while I speak**.
+3. **Browser:** open a talk. The model loads in the background, up to a minute the first time. Until then, commands wait for your pause.
 - **It helps most when your words are written down fast.** In our test on one Mac the answer began 1.2 seconds sooner when that took 0.25 seconds, and 0.15 seconds sooner when it took 1.5 seconds.
 
 To see what it does, look in the daemon log. It has a line for each early answer, and the totals when the talk ends:
@@ -580,10 +597,13 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 8. For Agent voice with an agent on Claude Code, open a talk and say nothing. **Terminal:** run `agentx process list`. The agent's `voice` conversation is in the list.
 9. Reload **Settings › Voice** and open **More talk settings**. The values you set are still there, and the ones you did not touch are unchanged.
 10. For **Talk model**, pick a model, then start a Captions only talk or a lesson. **Terminal:** search the daemon log for `[talk-model]`. The line names the model and effort that run, for example `[talk-model] claude-opus-5-6, effort medium`.
+11. For **Act while I speak**, open a long page, start an Agent voice talk, wait for `[voice-ahead] Parakeet loaded` in the daemon log, and say "scroll down". The page moves as you finish, and the log has a line with `while speaking: done`.
 
 ## If something is wrong
 
 - **Early answer is on, but answers are not faster:** look for `early answer` lines in the daemon log. `it needs the agent` means the question was one only your agent can take. `it came too late` means your words took too long to write down: pick a faster model in **Hears with**. `does not run on Claude` means this agent cannot use it.
+- **Act while I speak is on, but commands still wait for the pause:** look for `[voice-ahead]` in the daemon log. `Parakeet loaded in` means it is ready. `speech tool is not on this computer` means the AgentX Voice app is missing: run `agentx desktop install`. `Parakeet is not available` gives the reason: an app from before this setting (run `agentx desktop install` again), or a model that is not downloaded. AgentX tries again after five minutes.
+- **Act while I speak does things you did not ask for:** turn it off, or pause before you quote a command.
 - **The first Agent voice answer is slow, the next ones are not:** the agent's program was still starting. Open the talk half a minute before you need it. If every answer is slow, compare the times on the `timings` line in the daemon's error log to see which part takes long.
 - **Short commands in your own words cannot be turned on:** Apple's model is not ready on the computer that runs AgentX. **System Settings:** turn on **Apple Intelligence** and wait for its download. **Terminal:** run `fm models`; the `system` line starts with a tick when it is ready. Reload the page after a minute.
 - **A live talk ended when you changed a setting:** that is expected for **More talk settings**, except **Talk model** and **Talk model effort**. Start the talk again; it uses the new value.
