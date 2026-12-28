@@ -1870,7 +1870,7 @@ export class AgentRegistry {
         ? talkOnlyClaudeArgs(def.workspace, lean)
         : profile === "lean"
           ? leanClaudeArgs(def.workspace, lean, undefined, channel)
-          : fullClaudeArgs(def.workspace, undefined, startTools(this.config.session, channel))
+          : fullClaudeArgs(def.workspace, undefined, startTools(this.config.session, channel), lean.agentxToolsAtStart)
     // The caller's effort (a voice turn, #2839) is a flag of the process too.
     return { args: task.effort ? [...args, "--effort", task.effort] : args, sources }
   }
@@ -5681,7 +5681,7 @@ export class AgentRegistry {
 
     if (claudeArgs && task.talkOnly && !resumeSessionId) {
       this.log(`[${task.agentId}] session profile for ${channel}: talk only (no built-in tools, agentx_computer)`)
-    } else if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
+    } else if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length || lean.agentxToolsAtStart.length)) {
       this.log(`[${task.agentId}] session profile for ${channel}: ${describeProfile(sessionProfile, lean, channel)}`)
     }
 

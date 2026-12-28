@@ -2930,6 +2930,15 @@ export function listedTools(env: NodeJS.ProcessEnv = callerEnv(), toolSet: McpTo
   return kept.length ? kept : offered
 }
 
+/** `tools` with the ones named in AGENTX_MCP_START_TOOLS marked to load at
+ *  the start (#3881). Claude Code puts a marked tool's full description in
+ *  the first turn instead of leaving it to ToolSearch; other clients ignore
+ *  the mark. Unset: no tool is marked. */
+export function withStartTools<T extends { name: string }>(tools: readonly T[], env: NodeJS.ProcessEnv = callerEnv()): Array<T & { _meta?: Record<string, unknown> }> {
+  const atStart = new Set((env.AGENTX_MCP_START_TOOLS ?? "").split(",").map((t) => t.trim()).filter(Boolean))
+  return tools.map((t) => atStart.has(t.name) ? { ...t, _meta: { "anthropic/alwaysLoad": true } } : t)
+}
+
 /** Every tool in a set (#794). Unlike AGENTX_MCP_TOOLS, a set is a
  *  boundary: a call to a tool outside it is refused, not only unlisted. */
 export function toolSetTools(toolSet: McpToolSet): typeof TOOLS {
@@ -2983,7 +2992,7 @@ async function handleMessage(
       send({
         jsonrpc: "2.0",
         id,
-        result: { tools: listedTools() },
+        result: { tools: withStartTools(listedTools()) },
       })
       break
     }

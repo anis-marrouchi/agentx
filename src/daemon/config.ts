@@ -62,7 +62,8 @@ export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): v
 
 // --- Daemon configuration schema & loader ---
 
-/** A list of agentx MCP tool names (session.lean.agentxTools). An unknown
+/** A list of agentx MCP tool names (session.lean.agentxTools,
+ *  session.agentxToolsAtStart). An unknown
  *  name is an error, not ignored: a misspelt `agentx_channel_reply` would
  *  otherwise leave a lean GitHub session with no way to reply. */
 const agentxToolListSchema = z.array(z.string().min(1)).superRefine((list, ctx) => {
@@ -3854,6 +3855,14 @@ export const daemonConfigSchema = z.object({
      *  `tools`. Replaces `lean.toolsByChannel` (still read for one
      *  release; an entry here wins). */
     toolsByChannel: z.record(z.array(z.string().min(1))).default({}),
+    /** agentx tools a claude-code session has from its first turn, full and
+     *  lean starts alike (#3881). Claude Code defers MCP tools: the agent
+     *  sees a name and needs a ToolSearch step to read the description
+     *  before its first call. A tool listed here skips that step and puts
+     *  its description in every first turn instead, so list only the ones
+     *  most sessions call. Empty, the default, defers them all. Only an
+     *  agentx server started as a command (stdio) can be told. */
+    agentxToolsAtStart: agentxToolListSchema.default([]),
     /** Resume or start fresh (#621, step 3). Before a claude-code session
      *  is resumed, compare what the coming turn costs when it replays the
      *  transcript with what a fresh lean start costs, and start fresh when

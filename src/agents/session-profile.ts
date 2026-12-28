@@ -53,6 +53,8 @@ export interface LeanProfileConfig {
   /** Per-channel agentx tool lists; a non-empty entry wins over
    *  `agentxTools`. */
   agentxToolsByChannel: Record<string, string[]>
+  /** From `session.agentxToolsAtStart`: see SessionProfileConfig. */
+  agentxToolsAtStart: string[]
 }
 
 export interface SessionProfileConfig {
@@ -63,6 +65,10 @@ export interface SessionProfileConfig {
   tools?: string[]
   /** The same per channel; an entry here wins over `lean.toolsByChannel`. */
   toolsByChannel?: Record<string, string[]>
+  /** agentx tools whose full description is in the first turn, so the agent
+   *  calls them without a ToolSearch step first (#3881). Full and lean
+   *  starts alike. Empty: every agentx tool is deferred. */
+  agentxToolsAtStart?: string[]
 }
 
 /** Channels that are lean unless `session.profileByChannel` says otherwise. */
@@ -88,10 +94,14 @@ export const DEFAULT_LEAN: LeanProfileConfig = {
   toolsByChannel: {},
   agentxTools: [],
   agentxToolsByChannel: {},
+  agentxToolsAtStart: [],
 }
 
 /** The agentx tool server reads its tool list from this variable. */
 export const AGENTX_MCP_TOOLS_ENV = "AGENTX_MCP_TOOLS"
+
+/** The agentx tool server marks the tools named here to load at the start. */
+export const AGENTX_MCP_START_TOOLS_ENV = "AGENTX_MCP_START_TOOLS"
 
 /** agentx tools a shortened list always keeps: AgentX's own prompts ask
  *  for them by name, whatever started the session — request follow-ups
@@ -151,12 +161,13 @@ export const DEFAULT_START_TOOLS: readonly string[] = [
 /** The agentx MCP tools a lean session on `channel` lists: the channel's
  *  own list when one is set, else the shared `agentxTools` list, plus the
  *  tools daemon prompts name (AGENTX_CORE_TOOLS, and the on-demand context
- *  tools when `contextOnDemand` is on). Empty means every agentx tool. */
+ *  tools when `contextOnDemand` is on) and the ones loaded at the start.
+ *  Empty means every agentx tool. */
 export function leanAgentxTools(lean: LeanProfileConfig, channel?: string): string[] {
   const own = channel ? lean.agentxToolsByChannel?.[channel] : undefined
   const list = (own && own.length ? own : (lean.agentxTools ?? [])).map((t) => t.trim()).filter(Boolean)
   if (!list.length) return []
-  const kept = [...AGENTX_CORE_TOOLS, ...(lean.contextOnDemand ? AGENTX_ON_DEMAND_TOOLS : []), ...list]
+  const kept = [...AGENTX_CORE_TOOLS, ...(lean.contextOnDemand ? AGENTX_ON_DEMAND_TOOLS : []), ...list, ...lean.agentxToolsAtStart]
   return Array.from(new Set(kept))
 }
 
@@ -166,8 +177,18 @@ export function leanAgentxTools(lean: LeanProfileConfig, channel?: string): stri
  *  the server still gets PATH and the daemon's variables), so adding the
  *  one variable does not cut the server off from the rest. */
 export function withAgentxToolList(server: McpServerConfig, tools: string[]): McpServerConfig {
+  return withToolNames(server, AGENTX_MCP_TOOLS_ENV, tools)
+}
+
+/** `server` told to load `tools` at the start (#3881), with the same limit:
+ *  an http entry is returned as it is and defers every tool. */
+export function withAgentxStartTools(server: McpServerConfig, tools: string[]): McpServerConfig {
+  return withToolNames(server, AGENTX_MCP_START_TOOLS_ENV, tools)
+}
+
+function withToolNames(server: McpServerConfig, key: string, tools: string[]): McpServerConfig {
   if (!tools.length || server.type === "http") return server
-  return { ...server, env: { ...(server.env ?? {}), [AGENTX_MCP_TOOLS_ENV]: tools.join(",") } }
+  return { ...server, env: { ...(server.env ?? {}), [key]: tools.join(",") } }
 }
 
 /** The profile a channel's sessions start with. Listed channels win;
@@ -194,7 +215,7 @@ export function leanConfig(config: Partial<SessionProfileConfig> | undefined): L
   for (const [channel, list] of Object.entries(config?.toolsByChannel ?? {})) {
     if (list.length) byChannel[channel] = list
   }
-  return { ...lean, tools: shared, toolsByChannel: byChannel }
+  return { ...lean, tools: shared, toolsByChannel: byChannel, agentxToolsAtStart: config?.agentxToolsAtStart ?? [] }
 }
 
 /** The built-in tools a claude-code start on `channel` gets, full or lean:
@@ -223,7 +244,8 @@ export function leanMcpServers(
   for (const name of lean.mcpServers) {
     if (declared[name]) kept[name] = declared[name]
   }
-  kept.agentx = withAgentxToolList(kept.agentx ?? declared.agentx ?? agentx, leanAgentxTools(lean, channel))
+  const listed = withAgentxToolList(kept.agentx ?? declared.agentx ?? agentx, leanAgentxTools(lean, channel))
+  kept.agentx = withAgentxStartTools(listed, lean.agentxToolsAtStart)
   return kept
 }
 
@@ -345,9 +367,11 @@ export function fullClaudeArgs(
   workspace: string,
   agentx: McpServerConfig = agentxToolServer(),
   tools: string[] = [],
+  atStart: string[] = [],
 ): string[] {
   const declared = readWorkspaceMcp(workspace)
-  const args = ["--mcp-config", JSON.stringify({ mcpServers: { agentx: declared.agentx ?? agentx } })]
+  const server = withAgentxStartTools(declared.agentx ?? agentx, atStart)
+  const args = ["--mcp-config", JSON.stringify({ mcpServers: { agentx: server } })]
   if (tools.length) args.push("--tools", withToolSearch(tools).join(","))
   return args
 }
@@ -379,9 +403,11 @@ export function onDemandContextNote(channel: string, chatId: string, opts: { his
 /** What a lean start changes, for logs and the context benchmark. The
  *  tool list is the one passed to `--tools`, ToolSearch included. */
 export function describeProfile(profile: SessionProfileName, lean: LeanProfileConfig, channel?: string): string {
+  const atStart = lean.agentxToolsAtStart.length ? [`agentx-at-start=${lean.agentxToolsAtStart.length}`] : []
   if (profile === "full") {
     const tools = leanTools(lean, channel)
-    return tools.length ? `full (tools=${withToolSearch(tools).join("+")})` : "full"
+    const parts = [...(tools.length ? [`tools=${withToolSearch(tools).join("+")}`] : []), ...atStart]
+    return parts.length ? `full (${parts.join(" ")})` : "full"
   }
   const parts = [
     `mcp=${lean.mcpServers.join("+") || "agentx"}`,
@@ -392,5 +418,6 @@ export function describeProfile(profile: SessionProfileName, lean: LeanProfileCo
   if (tools.length) parts.push(`tools=${withToolSearch(tools).join("+")}`)
   const agentxTools = leanAgentxTools(lean, channel)
   if (agentxTools.length) parts.push(`agentx-tools=${agentxTools.length}`)
+  parts.push(...atStart)
   return `lean (${parts.join(" ")})`
 }

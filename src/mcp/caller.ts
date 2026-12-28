@@ -26,7 +26,7 @@ export const runAsCaller = <T>(caller: McpCaller, fn: () => T): T => calls.run(c
  *  the helper; anything else it sends is dropped. */
 export const CALLER_ENV_KEYS = [
   "AGENTX_AGENT_ID", "AGENTX_TASK_ID", "AGENTX_CHANNEL", "AGENTX_CHAT_ID", "CLAUDE_CODE_SESSION_ID",
-  "AGENTX_MCP_TOOLS", "AGENTX_SITUATION_TOOL", "AGENTX_SOURCES_TOOL",
+  "AGENTX_MCP_TOOLS", "AGENTX_MCP_START_TOOLS", "AGENTX_SITUATION_TOOL", "AGENTX_SOURCES_TOOL",
 ] as const
 
 /** The daemon's environment with the caller's own values in it. A value the
