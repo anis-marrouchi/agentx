@@ -977,6 +977,13 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
 /** A live talk's turn, or the work asked for in one: no slot holds it. */
 const ownLane = (task: Pick<AgentTask, "liveTalk" | "voiceWork">): boolean => !!(task.liveTalk || task.voiceWork)
 
+/** A machine alert's merge key (context.machineAlert, #3901): the run takes
+ *  the agent's alert lane, one at a time, past project and voice runs. */
+const alertKeyOf = (task?: Pick<AgentTask, "context">): string | undefined => {
+  const k = (task?.context as { machineAlert?: unknown } | undefined)?.machineAlert
+  return typeof k === "string" && k ? k : undefined
+}
+
 interface AgentState {
   id: string
   def: AgentDef
@@ -984,6 +991,8 @@ interface AgentState {
   /** Live talk turns (#2902) and the work asked for in a talk (#3767) among
    *  activeTasks: they run in their own lane. */
   liveTalks: number
+  /** Machine alert runs among activeTasks (#3901): at most one, in its own lane. */
+  alertRuns: number
   totalTasks: number
   lastActive?: Date
   errors: number
@@ -1287,6 +1296,7 @@ export class AgentRegistry {
         def,
         activeTasks: 0,
         liveTalks: 0,
+        alertRuns: 0,
         totalTasks: 0,
         errors: 0,
         runningTasks: [],
@@ -1694,12 +1704,15 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork">): boolean {
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork" | "context">): boolean {
     if (state.activeTasks > 0 && this.pendingTiers.has(state.id)) return true
     // A live talk turn has its own lane (#2902): it never waits for the
     // agent's other runs, nor for work it handed over, and takes no slot
     // from them. Work asked for in the talk has one too (#3767).
     if (task && ownLane(task)) return false
+    // A machine alert has a lane of its own too, but one run at a time (#3901):
+    // a second alert waits for the first, never for the agent's other work.
+    if (alertKeyOf(task)) return state.alertRuns >= 1
     return state.activeTasks - state.liveTalks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
   }
 
@@ -3805,7 +3818,8 @@ export class AgentRegistry {
         owner: person?.role === "owner",
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
-        live: !!task.extraSlot || ownLane(task),
+        live: !!task.extraSlot || ownLane(task) || !!alertKeyOf(task),
+        ...(alertKeyOf(task) ? { replaces: alertKeyOf(task) } : {}),
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
@@ -3850,10 +3864,12 @@ export class AgentRegistry {
               : null,
             claim: () => {
               state.activeTasks++
-              if (ownLane(task)) state.liveTalks++
+              if (ownLane(task) || alertKeyOf(task)) state.liveTalks++
+              if (alertKeyOf(task)) state.alertRuns++
               return () => {
                 state.activeTasks--
-                if (ownLane(task)) state.liveTalks--
+                if (ownLane(task) || alertKeyOf(task)) state.liveTalks--
+                if (alertKeyOf(task)) state.alertRuns--
                 this.applyPendingTier(state)
               }
             },
@@ -3885,6 +3901,10 @@ export class AgentRegistry {
             : chatKey && this.messageQueue.isBusy(task.agentId, qChannel, qChatId) ? "chat wait"
             : task.requestWait?.check() ? "the wait for its request"
             : task.homeWait?.check() ? `the wait for ${task.homeWait.home}` : "node queue")
+        }
+        if (outcome.reason === "replaced") {
+          this.log(`[${task.agentId}] machine alert replaced by a newer one for the same shortage; not run`)
+          return { content: "A newer alert for the same shortage replaced this one while it waited; the newer run handles it." }
         }
         if (outcome.reason === "delivered") {
           if (task.requestWait?.delivered()) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }

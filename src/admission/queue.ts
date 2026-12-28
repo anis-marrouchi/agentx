@@ -164,6 +164,9 @@ export const DEFAULT_ADMISSION_SETTINGS: AdmissionSettings = {
 
 export interface AdmissionRequest {
   agentId: string
+  /** A machine alert's merge key (#3901): a newer run of the same agent with
+   *  the same key replaces this one while it waits, answered "replaced". */
+  replaces?: string
   channel: string
   chatId?: string
   /** The person behind the turn (config.people id), when known. */
@@ -327,7 +330,7 @@ export interface AdmissionTicket {
   release(): void
 }
 
-export type AdmissionRefusal = "caller-gone" | "closed" | "timeout" | "cancelled" | "start-failed" | "delivered"
+export type AdmissionRefusal = "caller-gone" | "closed" | "timeout" | "cancelled" | "start-failed" | "delivered" | "replaced"
 
 export type AdmissionOutcome =
   | { ok: true; ticket: AdmissionTicket }
@@ -607,6 +610,12 @@ export class AdmissionQueue {
       return Promise.resolve({ ok: false, reason: "closed", waitedMs: 0, blockedBy: [] })
     }
     if (req.signal?.aborted) return Promise.resolve({ ok: false, reason: "caller-gone", waitedMs: 0, blockedBy: [] })
+    if (req.replaces) {
+      for (const old of this.waiting.filter((w) => w.agentId === req.agentId && w.req.replaces === req.replaces)) {
+        this.logLeft(old, "dropped", "a newer alert for the same shortage replaced it")
+        this.refuse(old, "replaced")
+      }
+    }
     return new Promise((resolve) => {
       const entry: Entry = {
         ...base, seq: this.seq, delegated: !!req.delegated, enqueuedAt: this.now(), nodeHeldSince: null, blockedBy: [], waits: [], noticed: false, heldBy: new Set(), req, resolve,

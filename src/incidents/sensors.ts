@@ -57,6 +57,19 @@ export function incidentWakeAdmission(name: string, local: boolean): { admission
   return { admissionPriority: "critical", ...(r ? { admissionReports: [r] } : {}) }
 }
 
+/** Senders of machine alerts to an owner agent (the Mac watchdog, the disk
+ *  watch): a critical /send/agent from one of them runs in the agent's alert
+ *  lane (#3901). Any other critical sender keeps waiting its turn. */
+const MACHINE_ALERT_SENDER = /^(watchdog|disk-watch)(-[a-z0-9]+)*$/i
+
+/** The merge key of a machine alert, or undefined when the send is none:
+ *  one waiting alert per sender and agent, the newest replaces the older. */
+export function machineAlertKey(sender: string | undefined, priority: string | undefined, agentId: string): string | undefined {
+  if (priority !== "critical" || !sender) return undefined
+  const name = sender.replace(/^script:/, "")
+  return MACHINE_ALERT_SENDER.test(name) ? `alert:${name.toLowerCase()}:${agentId}` : undefined
+}
+
 export interface SensorLines {
   enabled: boolean
   /** Free disk under this many MB. */

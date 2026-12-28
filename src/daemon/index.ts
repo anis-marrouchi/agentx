@@ -492,7 +492,7 @@ import { startIdleChrome } from "@/daemon/idle-chrome"
 import { ResourceSampler } from "@/native/resources"
 import { IncidentLedger } from "@/incidents/ledger"
 import { SensorLoop } from "@/incidents/loop"
-import { DEFAULT_LINES, incidentWakeAdmission, isIncidentName, queueReading } from "@/incidents/sensors"
+import { DEFAULT_LINES, incidentWakeAdmission, isIncidentName, machineAlertKey, queueReading } from "@/incidents/sensors"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -929,11 +929,10 @@ export class AgentXDaemon {
           message: wakeMessage(e, sub.prompt, deadline),
           agentId,
           // An incident's owner runs critical, past the shortage it reports (#3177).
-          context: { channel: "events", chatId: agentId, ...incidentWakeAdmission(e.type, local) } as any,
-          // ...and past its own busy run: a local incident wake takes one
-          // slot over maxConcurrent instead of waiting up to 25 min behind
-          // the owner's current turn (AgentTask.extraSlot).
-          ...(local && isIncidentName(e.type) ? { extraSlot: true } : {}),
+          // ...and past its own busy run: a local incident wake runs in the
+          // agent's alert lane (one at a time, past project and voice runs,
+          // #3901); a repeat of the same incident replaces the waiting one.
+          context: { channel: "events", chatId: agentId, ...incidentWakeAdmission(e.type, local), ...(local && isIncidentName(e.type) ? { machineAlert: `incident:${e.type}:${agentId}` } : {}) } as any,
           ...(deadline !== undefined ? { slotWaitMs: Math.max(1_000, Math.min(DEFAULT_SLOT_WAIT_MS, deadline - Date.now())) } : {}),
         }))
         return response.errorKind === "dispatch_hold" || response.errorKind === "agent_busy"
@@ -6620,6 +6619,8 @@ export class AgentXDaemon {
       ...(senderAgentId ? {} : { sender: senderName ?? "agent" }),
       ...(taskType ? { taskType } : {}),
       ...(priority ? { admissionPriority: priority } : {}),
+      // A machine alert (the watchdog, the disk watch) runs in the agent's alert lane (#3901).
+      ...(machineAlertKey(senderName ?? senderAgentId, priority, targetAgent) ? { machineAlert: machineAlertKey(senderName ?? senderAgentId, priority, targetAgent) } : {}),
     }
     const gate = this.delegationGate(req, body, { callee: targetAgent, message: text, ...(Object.keys(calleeContext).length ? { calleeContext } : {}) }, { send: true, identity: true, unnamed: true })
     if (!("track" in gate)) {
