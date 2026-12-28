@@ -32,7 +32,7 @@ const parse = (raw: any) => daemonConfigSchema.parse(raw)
 describe("voice.live in agentx.json", () => {
   it("defaults to the classic engine, so nothing changes for anyone who does not pick Qwen", () => {
     const v = parse(rawConfig()).voice
-    expect(v.live).toEqual({ engine: "classic", turnPauseMs: 2000, quickPauseMs: 0, appleModel: false, earlyAnswer: false, screen: false, qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
+    expect(v.live).toEqual({ engine: "classic", turnPauseMs: 2000, quickPauseMs: 0, appleModel: false, earlyAnswer: false, actWhileSpeaking: false, screen: false, qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
     expect(v.provider).toBe("system")
   })
 
@@ -231,7 +231,7 @@ describe("Settings › Voice pane", () => {
   })
 
   it("keeps the extra talk and answer settings in two closed folds, on every engine (#3802)", () => {
-    const more = { turnPause: 2000, quickPause: 0, earlyAnswer: false, workEffort: "", appleModel: false, appleModelAvailable: true, firstLine: true, spokenMaxChars: 500, fallback: "system", listener: "", pointer: true }
+    const more = { turnPause: 2000, quickPause: 0, earlyAnswer: false, actWhileSpeaking: false, workEffort: "", appleModel: false, appleModelAvailable: true, firstLine: true, spokenMaxChars: 500, fallback: "system", listener: "", pointer: true }
     const rows = ["vo-turn-pause", "vo-quick-pause", "vo-early-answer", "vo-work-effort", "vo-apple-model", "vo-first-line", "vo-spoken-max", "vo-fallback", "vo-listener", "vo-pointer"]
     for (const general of [{ ...base, ...more }, { ...claude, ...more }]) {
       const html = render(general)

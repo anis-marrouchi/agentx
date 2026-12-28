@@ -44,6 +44,7 @@ interface VoiceView {
     appleModel?: boolean
     appleModelAvailable?: boolean
     earlyAnswer?: boolean
+    actWhileSpeaking?: boolean
     firstLine?: boolean
     spokenMaxChars?: number
     fallback?: "system" | "none"
@@ -192,6 +193,7 @@ export default function VoicePane() {
                     onCommit={(quickPause) => void save({ quickPause })} />
                 } />
                 {g.earlyAnswer !== undefined && toggle("vo-early-answer", g.earlyAnswer, (earlyAnswer) => void save({ earlyAnswer }), off)}
+                {g.actWhileSpeaking !== undefined && toggle("vo-act-while-speaking", g.actWhileSpeaking, (actWhileSpeaking) => void save({ actWhileSpeaking }), off)}
                 <SettingsRow pane={PANE} row="vo-work-effort" control={
                   <Choice label={rowDef(PANE, "vo-work-effort").label} value={g.workEffort ?? ""} options={EFFORTS} disabled={off} className="h-8 w-[220px]"
                     onChange={(workEffort) => save({ workEffort: workEffort || null })} />

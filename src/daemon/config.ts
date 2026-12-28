@@ -3458,6 +3458,10 @@ export const daemonConfigSchema = z.object({
        *  short pause and used only if the words are still the same at the
        *  end of the turn (#3894). Dropped ones cost tokens, so off. */
       earlyAnswer: z.boolean().default(false),
+      /** Agent voice on a Mac with the AgentX Voice app and Parakeet: a scroll
+       *  or a named app is done while the person is still speaking (#3894).
+       *  It can be wrong when they change the sentence, so off. */
+      actWhileSpeaking: z.boolean().default(false),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
        *  Messages, Mail and excludedApps are never sent. Off by default:

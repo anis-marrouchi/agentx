@@ -90,6 +90,10 @@ export const DEFAULT_END_MS = 2_000
 export const TURN_PAUSE_MIN_MS = 800
 export const TURN_PAUSE_MAX_MS = 5_000
 
+/** Least speech, and most quiet after it, for it to be heard before it ends. */
+const SO_FAR_VOICED_MS = 300
+const SO_FAR_QUIET_MS = 200
+
 /** `level`: the mean level of the turn's voiced frames, for `learnOwner`.
  *  `early`: no speech since the last "pause", so its audio has the same words. */
 export type EndpointEvent =
@@ -107,6 +111,7 @@ export class Endpointer {
   private frames: Buffer[] = []
   private preroll: Buffer[] = []
   private inSpeech = false
+  private speeches = 0
   private above = 0
   private below = 0
   private voiced = 0
@@ -138,6 +143,18 @@ export class Endpointer {
 
   get speaking(): boolean {
     return this.inSpeech
+  }
+
+  /** Counts the speeches, so what belongs to one is not taken for the next (#3894). */
+  get speech(): number {
+    return this.speeches
+  }
+
+  /** The speech under way so far, to hear it before it ends (#3894). Null
+   *  when there is none, or too little, or its quiet is a pause already. */
+  soFar(): Buffer | null {
+    if (!this.inSpeech || this.voiced * FRAME_MS < SO_FAR_VOICED_MS || this.quietMs > SO_FAR_QUIET_MS) return null
+    return Buffer.concat(this.frames)
   }
 
   /** The silence that ends a turn: a wait before every turn's timings start. */
@@ -282,6 +299,7 @@ export class Endpointer {
       if (loud) this.peak(level, gate, on)
       if (this.above * FRAME_MS < startMs) return null
       this.inSpeech = true
+      this.speeches++
       this.cut = loud
       this.frames = this.preroll
       this.preroll = []

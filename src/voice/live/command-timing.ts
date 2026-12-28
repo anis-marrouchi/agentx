@@ -101,6 +101,12 @@ export class FalseStart {
     this.armed = { at: this.now(), line: `[voice-false-start] ${engine} ${talk} ${cmd.kind} "${what}": done ${Math.max(0, Math.round(quietMs))} ms after the last loud mic audio (${how})` }
   }
 
+  /** A command was done while the person was still speaking (#3894), and
+   *  their whole words were not it. */
+  wrong(engine: Engine, talk: string, cmd: InstantCommand): void {
+    this.log(`[voice-false-start] ${engine} ${talk} ${cmd.kind} "${"what" in cmd ? cmd.what : cmd.kind}": done while the person was speaking; the whole words were another request`)
+  }
+
   /** The microphone heard the person. */
   heard(): void {
     const a = this.armed

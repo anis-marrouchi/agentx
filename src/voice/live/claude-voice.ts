@@ -67,6 +67,8 @@ import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, R
 import { runMeant, type RunOffer } from "./session"
 import { asksWhatRuns } from "./running"
 import { EarlyAnswer, EarlyCount, passes, type EarlyAnswers } from "./early-answer"
+import { AheadListener, type AheadEar } from "./ahead"
+import { sameCommand } from "./side-ear"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -275,6 +277,9 @@ export interface ClaudeVoiceDeps {
   /** Prepares an answer at the first pause (#3894, voice.live.earlyAnswer);
    *  absent: off. */
   early?: EarlyAnswers
+  /** Hears the speech under way, so a safe screen command is done before it
+   *  ends (#3894, voice.live.actWhileSpeaking); absent: off. */
+  ahead?: AheadEar
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
   held?: HeldVoice
 }
@@ -293,6 +298,18 @@ interface Early {
   fired?: { words: string; result: Promise<{ what: string; error: string | null } | null>; wheelAt: () => number }
   /** The answer prepared from the words (#3894). */
   answer?: EarlyAnswer
+}
+
+/** A command done while the person was still speaking (#3894). */
+interface Ahead {
+  cmd: InstantCommand
+  words: string
+  passes: number
+  result: Promise<{ what: string; error: string | null; ask?: string } | null>
+  /** When its action began, and ended (0: not yet). */
+  at: number
+  doneAt: number
+  wheelAt: number
 }
 
 interface Turn {
@@ -338,6 +355,11 @@ export class ClaudeVoiceSession {
   private earlyCount = new EarlyCount()
   /** Turns answered early: the agent's chat does not hold them, so its next turn is told (#3894). */
   private earlyTold: string[] = []
+  /** The command done in the speech under way, until its whole words are known (#3894). */
+  private ahead: Ahead | null = null
+  private listener: AheadListener | null = null
+  /** When the voice last played: speech with its echo in it is not acted on early. */
+  private playedAt = -Infinity
   /** The person speaking again right after a command done on a pause (#3597). */
   private mic: MicClock
   private falseStart: FalseStart
@@ -403,6 +425,7 @@ export class ClaudeVoiceSession {
     this.ep = new Endpointer(d.endpointer)
     this.mic = new MicClock(this.now)
     this.falseStart = new FalseStart(this.now, (l) => this.d.log(l))
+    if (d.ahead) this.listener = new AheadListener(d.ahead, (cmd, words, n) => this.actAhead(cmd, words, n), (l) => d.log(`[voice-live] ${this.id} ${l}`))
     orb.on("message", (data, isBinary) => {
       if (isBinary) { this.audio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
@@ -420,6 +443,7 @@ export class ClaudeVoiceSession {
   async start(): Promise<boolean> {
     this.text({ type: "ready" })
     this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice${this.d.opener ? ", answering a call" : ""})`)
+    this.d.ahead?.start()
     if (!this.ended) this.letGo = this.d.warm?.(this.d.agent, this.d.talkModel ? { model: this.d.talkModel } : undefined) ?? null
     this.watchIdle()
     if (this.d.opener) void this.speakFirst(this.d.opener)
@@ -731,11 +755,85 @@ export class ClaudeVoiceSession {
         const early = ev.early ? this.early : null
         if (!early) this.early?.ac.abort()
         this.early = null
-        void this.run(ev.audio, ev.level, early).finally(() => { if (early?.answer) this.endEarly(early.answer, "the turn did not need it") })
+        void this.run(ev.audio, ev.level, early, this.ep.endMs, this.takeAhead()).finally(() => { if (early?.answer) this.endEarly(early.answer, "the turn did not need it") })
       }
     }
     // The person goes on: the answer to half their words stops now (#3894).
     if (this.early?.answer && !this.ep.stillPaused) this.endEarly(this.early.answer, "the person went on")
+    this.listenAhead()
+  }
+
+  /** Hears the speech under way (#3894). Not while guests are in, over the
+   *  voice, or when earlier words still wait: those go to the turn. */
+  private listenAhead(): void {
+    if (this.playing) this.playedAt = this.now()
+    if (!this.listener || !this.d.instant || this.ended || this.guests.size || this.hearing.size || this.waiting) return
+    const audio = this.ep.soFar()
+    if (!audio || this.now() - this.playedAt <= audio.length / 32) return
+    this.listener.push(this.ep.speech, audio, () => !this.ended && this.ep.speaking && !this.early?.fired ? this.ep.speech : null)
+  }
+
+  /** Earlier words not answered yet: the next ones go with them. */
+  private get waiting(): boolean {
+    return !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
+  }
+
+  /** Two passes agreed on a safe command (#3894): done now, once. */
+  private actAhead(cmd: InstantCommand, words: string, passes: number): void {
+    const a: Ahead = { cmd, words, passes, at: this.now(), doneAt: 0, wheelAt: 0, result: Promise.resolve(null) }
+    const unwheel = onWheelTurned(() => { a.wheelAt ||= this.now() })
+    a.result = this.d.instant!([words]).catch((e: any) => {
+      this.d.log(`[voice-live] ${this.id} ${"what" in cmd ? cmd.what : cmd.kind} while speaking failed: ${String(e?.message ?? e).slice(0, 160)}`)
+      return null
+    }).finally(() => { a.doneAt = this.now(); unwheel() })
+    this.ahead = a
+  }
+
+  private takeAhead(): Ahead | null {
+    const a = this.ahead
+    this.ahead = null
+    return a
+  }
+
+  /** The whole words of a speech whose command was done before it ended
+   *  (#3894). Gives the result the turn takes over, so it is not done a second
+   *  time; nothing when the words are another command, or none. */
+  private settleAhead(a: Ahead, said: string, speechEnd: number): Early["fired"] {
+    void a.result.then((r) => {
+      if (!r || r.error) return
+      this.d.log(timingLine("claude", this.id, a.cmd, a.doneAt - speechEnd, `while speaking: done ${Math.round(a.doneAt - speechEnd)} ms from the last word's end, action ${a.doneAt - a.at} ms, ${a.passes} passes`))
+    })
+    const cmd = instantCommand(said)
+    if (cmd?.kind === "scroll" && a.cmd.kind === "scroll") {
+      const lines = (text: string): number => { const [dir, n] = text.split(" "); return dir === "up" ? -Number(n) : Number(n) }
+      const want = lines(cmd.text)
+      const did = lines(a.cmd.text)
+      const turned = Math.sign(want) !== Math.sign(did)
+      if (turned) this.falseStart.wrong("claude", this.id, a.cmd)
+      const more = want - did
+      // "Scroll down" went 8 lines; "scroll down a page" is 17 more, and
+      // "no, scroll up" takes them back. Already further than asked: nothing.
+      const rest = turned || Math.abs(want) > Math.abs(did) ? `scroll ${more < 0 ? "up" : "down"} ${Math.abs(more)} lines` : null
+      const result = a.result.then(async (r) => {
+        if (!r) return null
+        const all = r.error ? await this.d.instant!([said]) : rest ? await this.d.instant!([rest]) : r
+        return all && { ...all, what: cmd.what }
+      })
+      result.catch(() => { /* the turn logs it */ })
+      return { words: said, result, wheelAt: () => a.wheelAt }
+    }
+    if (sameCommand(a.cmd, cmd)) return { words: said, result: a.result, wheelAt: () => a.wheelAt }
+    // "Open Calendar and add a meeting" goes on from it; "open Calendar is
+    // what they said" was never a command.
+    const rest = said.toLowerCase().startsWith(a.words.toLowerCase().replace(/[\s.!?,]+$/u, "")) ? said.slice(a.words.replace(/[\s.!?,]+$/u, "").length) : null
+    if (cmd || rest === null || !/^[\s.,;]*(?:and|then|et|puis)\s/iu.test(rest)) this.falseStart.wrong("claude", this.id, a.cmd)
+    return undefined
+  }
+
+  /** The agent takes words whose first part was done already: it is told. */
+  private async tellAhead(a: Ahead): Promise<void> {
+    const r = await a.result
+    if (r && !r.error) this.earlyTold.push(`[Done on the screen already, while the person was still speaking: ${r.what}. Do not do it again; if their words below did not ask for it, undo it only if they want that.]`)
   }
 
   private onPauseWords(early: Early, words: string): void {
@@ -746,7 +844,7 @@ export class ClaudeVoiceSession {
   /** Starts an answer to a pause's words while the turn waits for its end
    *  (#3894). It cannot act: no tools, no hand-over, not the agent's chat. */
   private prepareEarly(early: Early, words: string): void {
-    if (!this.d.early || early.answer || early.quick || early.fired || this.ended) return
+    if (!this.d.early || early.answer || early.quick || early.fired || this.ahead || this.ended) return
     if (early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
     // An answer under way, or earlier words this turn answers too.
     if (this.turn || (this.last && !this.last.spoke && this.last.words)) return
@@ -851,24 +949,11 @@ export class ClaudeVoiceSession {
     if (!cmd || cmd.kind === "queue" || this.guests.size || unfinished(said)) return
     // The quick pause (#3615): the next word could still change these.
     if (early.quick && careful(cmd)) return
-    const waiting = !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
-    if (waiting) return
+    if (this.waiting) return
     this.newestWins(said, "the pause")
-    const t0 = this.now()
-    // Speech right after this says the pause came mid-command (quickPauseMs, #3615).
-    this.falseStart.acted("claude", this.id, cmd, t0 - early.wordsAt, early.quick ? "quick pause" : "pause")
-    let wheelAt = 0
-    const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
-    const result = this.d.instant([said]).then((r) => {
-      if (r) {
-        this.d.log(`[voice-live] ${this.id} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done at once on the pause in ${this.now() - t0} ms, ` +
-          `${this.now() - early.wordsAt}ms after the last words`)
-        this.d.log(timingLine("claude", this.id, cmd, this.now() - early.wordsAt, `pause and writing down ${t0 - early.wordsAt} ms, action ${this.now() - t0} ms`))
-      }
-      return r
-    }).finally(unwheel)
-    result.catch(() => { /* the turn logs it */ })
-    early.fired = { words: said, result, wheelAt: () => wheelAt }
+    const ahead = this.takeAhead()
+    early.fired = ahead ? this.settleAhead(ahead, said, early.wordsAt) : undefined
+    if (!early.fired) this.fireOnPause(early, said, cmd)
     // Its line is said as soon as it is done, not after the rest of the
     // end silence (#3476, #3588): the turn ends here. Speech after this
     // pause makes a new turn.
@@ -878,6 +963,24 @@ export class ClaudeVoiceSession {
     this.early = null
     this.d.log(`[voice-live] ${this.id} screen command at the pause: turn ended after ${quiet} ms of silence, not ${this.ep.endMs}`)
     void this.run(end.audio, end.level, early, quiet)
+  }
+
+  private fireOnPause(early: Early, said: string, cmd: InstantCommand): void {
+    const t0 = this.now()
+    // Speech right after this says the pause came mid-command (quickPauseMs, #3615).
+    this.falseStart.acted("claude", this.id, cmd, t0 - early.wordsAt, early.quick ? "quick pause" : "pause")
+    let wheelAt = 0
+    const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
+    const result = this.d.instant!([said]).then((r) => {
+      if (r) {
+        this.d.log(`[voice-live] ${this.id} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done at once on the pause in ${this.now() - t0} ms, ` +
+          `${this.now() - early.wordsAt}ms after the last words`)
+        this.d.log(timingLine("claude", this.id, cmd, this.now() - early.wordsAt, `pause and writing down ${t0 - early.wordsAt} ms, action ${this.now() - t0} ms`))
+      }
+      return r
+    }).finally(unwheel)
+    result.catch(() => { /* the turn logs it */ })
+    early.fired = { words: said, result, wheelAt: () => wheelAt }
   }
 
   /** "Stop" with keys or the mouse held (#3718): all of it up, whatever else
@@ -937,7 +1040,7 @@ export class ClaudeVoiceSession {
     if (this.turn === t) this.turn = null
   }
 
-  private async run(audio: Buffer, level = 0, early: Early | null = null, silenceMs = this.ep.endMs): Promise<void> {
+  private async run(audio: Buffer, level = 0, early: Early | null = null, silenceMs = this.ep.endMs, ahead: Ahead | null = null): Promise<void> {
     const endAt = this.now()
     const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - silenceMs, silenceMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
@@ -968,6 +1071,7 @@ export class ClaudeVoiceSession {
       // words still wait for more (#2848).
       const why = heard.trim() ? "noise" : "empty"
       this.dropped[why]++
+      if (ahead) this.falseStart.wrong("claude", this.id, ahead.cmd)
       this.d.log(`[voice-live] ${this.id} turn ${t.n} dropped: ${why}${this.turn ? `, turn ${this.turn.n} goes on` : ""}`)
       // Two in a row in a quiet room: more likely the person, not heard,
       // than the room. Asked once, and only with no answer under way.
@@ -979,6 +1083,10 @@ export class ClaudeVoiceSession {
       return
     }
     this.droppedRun = 0
+    // Its command was done while they spoke (#3894): this turn takes it over.
+    const settled = ahead && !failed ? this.settleAhead(ahead, heard.trim(), t.speechEnd ?? endAt) : undefined
+    const fired = early?.fired ?? settled
+    const told = ahead && (failed || !instantCommand(heard)) ? this.tellAhead(ahead) : null
     // Words from the owner: the near gate learns how loud they speak.
     if (!failed) {
       if (early?.fired?.words !== heard.trim()) this.letGoOn(heard, t.speechEnd ?? endAt)
@@ -1004,7 +1112,7 @@ export class ClaudeVoiceSession {
         this.text({ type: "flush" })
         this.playUntil = 0
         this.abort(this.turn)
-      } else if (cmd && cmd.kind !== "queue" && await this.actOverAnswer(t, heard, cmd, early?.fired)) return
+      } else if (cmd && cmd.kind !== "queue" && await this.actOverAnswer(t, heard.trim(), cmd, fired)) return
     }
     if (this.turn?.spoke) {
       const going = this.turn
@@ -1075,7 +1183,8 @@ export class ClaudeVoiceSession {
       if (t.agent !== this.d.agent) this.d.log(`[voice-live] ${this.id} turn ${t.n} goes to ${t.agent}`)
     }
     // Only the owner's own short command, with no earlier words waiting.
-    if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times, early?.fired)) return
+    if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times, fired)) return
+    await told
     if (await this.earlyReply(t, early?.answer, mark, times)) return
     await this.reply(t, mark, times)
   }

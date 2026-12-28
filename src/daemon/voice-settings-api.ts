@@ -90,6 +90,8 @@ export interface VoiceSettingsPatch {
     appleModel?: boolean
     /** An answer prepared at the first pause (#3894): voice.live.earlyAnswer. */
     earlyAnswer?: boolean
+    /** A safe screen command done before the person stops (#3894): voice.live.actWhileSpeaking. */
+    actWhileSpeaking?: boolean
     /** voice.live.workEffort; null or "" is "not set". */
     workEffort?: WorkEffort | "" | null
     /** voice.talk (#3833): opus, sonnet or haiku; null or "" is the default. */
@@ -177,6 +179,7 @@ export interface VoiceSettingsView {
     appleModel: boolean
     appleModelAvailable: boolean
     earlyAnswer: boolean
+    actWhileSpeaking: boolean
     /** How hard the agent thinks in a live talk; "" when not set. */
     workEffort: WorkEffort | ""
     talkModel: string
@@ -264,6 +267,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       appleModel: v.live?.appleModel ?? false,
       appleModelAvailable: onDeviceModel,
       earlyAnswer: v.live?.earlyAnswer ?? false,
+      actWhileSpeaking: v.live?.actWhileSpeaking ?? false,
       workEffort: v.live?.workEffort ?? "",
       talkModel: v.talk?.model ?? "",
       talkEffort: v.talk?.effort ?? "",
@@ -331,7 +335,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "earlyAnswer", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "phoneMode", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "earlyAnswer", "actWhileSpeaking", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "phoneMode", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["whisper-cpp", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be whisper-cpp or parakeet")
@@ -351,6 +355,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.quickPause !== undefined && !between(g.quickPause, QUICK_PAUSE_LIMITS)) err("general.quickPause", `Fast hearing is ${QUICK_PAUSE_LIMITS.join(" to ")} ms; 0 is off`)
   if (g.appleModel !== undefined && typeof g.appleModel !== "boolean") err("general.appleModel", "Short commands in your own words must be on or off")
   if (g.earlyAnswer !== undefined && typeof g.earlyAnswer !== "boolean") err("general.earlyAnswer", "Early answer must be on or off")
+  if (g.actWhileSpeaking !== undefined && typeof g.actWhileSpeaking !== "boolean") err("general.actWhileSpeaking", "Act while I speak must be on or off")
   if (g.workEffort !== undefined && !clear(g.workEffort) && !(WORK_EFFORTS as readonly unknown[]).includes(g.workEffort)) err("general.workEffort", `The effort must be ${WORK_EFFORTS.join(", ")}, or empty for not set`)
   if (g.talkModel !== undefined && !clear(g.talkModel) && !(typeof g.talkModel === "string" && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(g.talkModel))) err("general.talkModel", "The talk model is a name such as opus, sonnet or haiku, or empty for the default")
   if (g.talkEffort !== undefined && !clear(g.talkEffort) && !(TALK_EFFORTS as readonly unknown[]).includes(g.talkEffort)) err("general.talkEffort", `The effort must be ${TALK_EFFORTS.join(", ")}, or empty for the default`)
@@ -517,6 +522,10 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.earlyAnswer !== undefined) {
       raw.voice.live ??= {}
       raw.voice.live.earlyAnswer = g.earlyAnswer
+    }
+    if (g.actWhileSpeaking !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.actWhileSpeaking = g.actWhileSpeaking
     }
     if (g.workEffort !== undefined) {
       raw.voice.live ??= {}

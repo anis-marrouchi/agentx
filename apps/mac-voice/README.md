@@ -216,6 +216,9 @@ installed only after every file checked out.
 
 `agentx-voice-local` (built next to the app from the same sources) fetches
 the models, transcribes WAVs and shows where a turn would end;
+`serve` keeps Parakeet loaded and writes down each WAV path it reads on
+stdin (one JSON line back), which is how the daemon hears a command while
+it is still being said (`voice.live.actWhileSpeaking`, #3894);
 `scripts/voice-stt-bench` uses it to compare engines.
 
 ## Permissions
