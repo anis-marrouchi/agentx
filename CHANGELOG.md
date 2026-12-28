@@ -2,6 +2,31 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.494.0](https://github.com/anis-marrouchi/agentx/compare/v0.493.0...v0.494.0) (2026-12-28)
+
+
+### Features
+
+* **events:** a merge or a deploy wakes only the agent waiting on that exact ref ([#3881](https://github.com/anis-marrouchi/agentx/issues/3881)) ([#3887](https://github.com/anis-marrouchi/agentx/issues/3887)) ([647106c](https://github.com/anis-marrouchi/agentx/commit/647106ca85e2edb05731eeaec479124d59d2a6fd))
+* **events:** GitHub comments and reviews wake the agents that follow them ([#3881](https://github.com/anis-marrouchi/agentx/issues/3881)) ([#3886](https://github.com/anis-marrouchi/agentx/issues/3886)) ([ad8f8be](https://github.com/anis-marrouchi/agentx/commit/ad8f8bee0eaad918776df16a44239466d964ddf8))
+* **jobs:** a background command that ends wakes the agent that started it ([#3881](https://github.com/anis-marrouchi/agentx/issues/3881)) ([#3885](https://github.com/anis-marrouchi/agentx/issues/3885)) ([bdad2ff](https://github.com/anis-marrouchi/agentx/commit/bdad2ff724304cd75bae523fdc7a8fecddc1545c))
+* **requests:** wake the agent when a GitLab merge request's pipelines finish ([#3881](https://github.com/anis-marrouchi/agentx/issues/3881)) ([#3884](https://github.com/anis-marrouchi/agentx/issues/3884)) ([084d9a7](https://github.com/anis-marrouchi/agentx/commit/084d9a7f844d44b2d5bf5a34cf456595f6332422))
+* **voice:** prepare an answer at the first pause, off by default ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) ([6b8e24e](https://github.com/anis-marrouchi/agentx/commit/6b8e24e733a24806289c2472d4e5cc6257dedd7a))
+* **voice:** prepare an answer at the first pause, off by default ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) ([ce21dfe](https://github.com/anis-marrouchi/agentx/commit/ce21dfea6448cc899c510bb4f6ce9230987aeb18))
+* **voice:** start a scroll or an app while the person still speaks, off by default ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) ([eb5d3f4](https://github.com/anis-marrouchi/agentx/commit/eb5d3f4c9cb40a855c478511f7cf736f24f1c899))
+* **voice:** start a scroll or an app while the person still speaks, off by default ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) ([ef1a72e](https://github.com/anis-marrouchi/agentx/commit/ef1a72ea73703b4eb3d2447998ca41e14d252f66))
+
+
+### Bug Fixes
+
+* **desktop:** build Voice and the helper with Command Line Tools 27 ([#3888](https://github.com/anis-marrouchi/agentx/issues/3888)) ([fa097e4](https://github.com/anis-marrouchi/agentx/commit/fa097e467e589ac0e7cc051ed48f85e250f36d0b))
+* **desktop:** build Voice and the helper with Command Line Tools 27 ([#3888](https://github.com/anis-marrouchi/agentx/issues/3888)) ([7ebca69](https://github.com/anis-marrouchi/agentx/commit/7ebca697fa864daf9b3cd0ba17c33c9397f1e728))
+
+
+### Performance Improvements
+
+* **computer:** read the screen sooner after a scroll ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) ([#3898](https://github.com/anis-marrouchi/agentx/issues/3898)) ([bd2d261](https://github.com/anis-marrouchi/agentx/commit/bd2d261b43ec95a437ba66fd7c8cbfe281e73588))
+
 ## [0.493.0](https://github.com/anis-marrouchi/agentx/compare/v0.492.5...v0.493.0) (2026-12-28)
 
 
