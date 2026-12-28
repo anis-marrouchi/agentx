@@ -63,6 +63,8 @@ import { nextSpeech, queueSpeech } from "./app-speech-queue"
 import { APP_CHAT_CSS } from "./app-chat.css"
 import { APP_ORB_SCRIPT } from "./app-orb.client"
 import { APP_VOICE_AUDIO_SCRIPT } from "./app-voice-audio.client"
+import { APP_LIVE_TALK_SCRIPT } from "./app-live-talk.client"
+import { liveTalkAfter, liveTalkFrame, liveTalkLine, liveTalkPcm, liveTalkPhase, liveTalkSamples, liveTalkStart, liveTalkStep, liveTalkUrl } from "./app-live-talk-logic"
 import { APP_VOICE_SCRIPT } from "./app-voice.client"
 import { APP_VOICE_CSS } from "./app-voice.css"
 import { APP_DICTATE_CSS, APP_DICTATE_SCRIPT } from "./app-dictate.client"
@@ -184,7 +186,7 @@ ${CAMERA_BODY}
 <script>${APP_PINS_SCRIPT}</script>
 <script>${APP_ANNOUNCE_SCRIPT}</script>
 <script>${injectFns({ markdownToHtml })}${APP_CHAT_VIEW_SCRIPT}${APP_CHAT_LOG_SCRIPT}${APP_CHAT_SHEETS_SCRIPT}${APP_CHAT_SCRIPT}</script>
-<script>${injectFns({ queueSpeech, nextSpeech })}${APP_ORB_SCRIPT}${APP_VOICE_AUDIO_SCRIPT}${APP_VOICE_SCRIPT}</script>
+<script>${injectFns({ queueSpeech, nextSpeech, liveTalkAfter, liveTalkFrame, liveTalkLine, liveTalkPcm, liveTalkPhase, liveTalkSamples, liveTalkStart, liveTalkStep, liveTalkUrl })}${APP_ORB_SCRIPT}${APP_VOICE_AUDIO_SCRIPT}${APP_LIVE_TALK_SCRIPT}${APP_VOICE_SCRIPT}</script>
 <script>${injectFns({ dictateLabel })}${APP_DICTATE_SCRIPT}</script>
 <script>${APP_CHAT_STRIP_SCRIPT}</script>
 <script>${injectFns({ chFace, chEngine, appPlanHtml, appProofsHtml })}${APP_CHANGES_SCRIPT}${APP_CHAT_HEAD_SCRIPT}</script>

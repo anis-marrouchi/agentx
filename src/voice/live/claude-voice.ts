@@ -868,6 +868,8 @@ export class ClaudeVoiceSession {
       if (early?.fired?.words !== heard.trim()) this.letGoOn(heard, t.speechEnd ?? endAt)
       this.ep.learnOwner(level)
       this.talk.add(TALK_OWNER, "You", heard, endAt)
+      // The phone's Chat shows both sides as text (#3269).
+      if (this.d.via === "phone") this.text({ type: "turn", n: t.n, you: heard.trim() })
     }
     // The owner spoke: a word one agent handed another drops, and the
     // agents may hand it on again (#3075).
@@ -1538,6 +1540,7 @@ export class ClaudeVoiceSession {
           // Who says it, when it is a guest (#3075), so the orb can show them.
           this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
           t.said = t.said ? `${t.said} ${line}` : line
+          if (this.d.via === "phone") this.text({ type: "turn", n: t.n, agent: t.said })
           this.talk.add(t.agent, this.nameOf(t.agent), line)
           if (this.guests.size) this.room.add(t.agent, line)
         }

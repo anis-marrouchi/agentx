@@ -132,15 +132,27 @@ The pairing code gives the phone the same key. The computer keeps only a scrambl
 
 ### Live talk from the phone
 
-When **Settings › Voice** uses live voice, the Android app's Talk call talks live, the same way as the desktop orb. You can cut in while the agent is speaking. The phone opens `/api/app/voice/live`, which `tailscale serve` already shares under `/api/app/…`, so there is nothing more to set up. The dashboard checks the phone's key, then passes the talk on to the computer's own live voice. It sends nothing the phone sent with it: no key, cookie or page address. The computer's live voice itself stays closed to the tailnet.
+When **Settings › Voice** uses live voice, the Android app's Talk call talks live, the same way as the desktop orb. So does the phone's **Chat** when **Chat talks** is set to **Live conversation**: see [Talk live in Chat](#talk-live-in-chat). You can cut in while the agent is speaking. The phone opens `/api/app/voice/live`, which `tailscale serve` already shares under `/api/app/…`, so there is nothing more to set up. The dashboard checks the phone's key, then passes the talk on to the computer's own live voice. It sends nothing the phone sent with it: no key, cookie or page address. The computer's live voice itself stays closed to the tailnet.
 
 - **One talk per phone.** A new talk from the same phone ends the one before it.
 - **A quiet talk ends.** After 2 minutes with no speech from the phone, no voice from the computer and no task running, the talk ends, so a call left open in a pocket does not use live voice minutes.
 - **Only this computer's agents.** A live talk with an agent on another connected computer goes on turn by turn.
-- **What is said is kept in the Hub.** A live talk is added to the agent's chat in the Hub. It does not show in the phone's **Chat** tab.
+- **What is said is kept in the Hub.** A live talk is added to the agent's chat in the Hub. A live talk in the phone's **Chat** shows its words there too, until you open another conversation.
 - **Minutes from the phone are counted apart.** The usage count (`GET /api/admin/voice/usage`) gives `last30DaysPhoneSeconds` next to `last30DaysSeconds`, and each talk's line says `"via": "phone"`.
 
 If the phone's key is missing or revoked, the talk is refused and written to the dashboard's log, as any other refused phone request is. If the live voice is off, can't start or stops, the call says so and goes on turn by turn.
+
+### Talk live in Chat
+
+Open **More › Settings** and set **Chat talks** to **Live conversation**. In **Chat**, pick an agent and tap the orb once, then just talk ([#3269](https://github.com/anis-marrouchi/agentx/issues/3269)).
+
+- **Cut in any time.** When you speak over the voice, it stops.
+- **The line under the orb says what is happening:** listening, speaking, or what an agent you handed work to is doing. You can keep talking while it works, and you hear the result when it is ready.
+- **Both sides show as text** in the conversation as you talk. With **Captions only** they show on the computer's screen instead.
+- **To end the talk,** tap **End talk** or the orb. It also ends when you leave **Chat**, pick another agent, lock the phone or stay quiet for 2 minutes. The microphone closes each time.
+- **If live talk can't start or is cut off,** one line says so and the orb goes back to hold to talk. Open **Chat** again or pick another agent to try live talk again. This is also what happens with an agent on another computer.
+
+![A live talk in Chat: listening, speaking, handing work to an agent, and ended](/phone-live-talk.png)
 
 ### Voice settings from the phone
 
@@ -150,7 +162,7 @@ A paired phone can read and change three of the computer's voice settings at `/a
 
 | Field in `general` | What it sets |
 |---|---|
-| `phoneMode` | How you talk in the phone's **Chat**: `"hold"` or `"conversation"` ([`voice.phone.mode`](../guides/agentx-voice.md)). It is only saved for now |
+| `phoneMode` | How you talk in the phone's **Chat**: `"hold"` or `"conversation"` ([`voice.phone.mode`](../guides/agentx-voice.md)). See [Talk live in Chat](#talk-live-in-chat) |
 | `engine` | The live talk's engine: `"classic"`, `"claude"`, `"gemini"`, `"qwen"` or `"caption"` (**Captions only**). The same name when you read and when you save |
 | `jobs.live` | The live talk's provider and its own model, for a phone app that sets both. The page shows the model and does not change it |
 | `talkModel` | The talk model of **Captions only**, lessons and spoken lines. Empty is the default |

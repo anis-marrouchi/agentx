@@ -72,7 +72,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; reconnectMs?: number[]; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
+function session(opts: { via?: LiveSessionDeps["via"]; auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; claimEarlyMs?: number; now?: () => number; unsaidMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"]; records?: TalkRecordStore; reconnectMs?: number[]; held?: LiveSessionDeps["held"]; instantQueue?: InstantQueue } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -81,6 +81,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     qwen: QCFG, agent: "coder", usage: store, log: (l) => logs.push(l),
     ask: opts.ask ?? (async () => "Three issues are open."),
     taskLimitMs: opts.taskLimitMs,
+    ...(opts.via ? { via: opts.via } : {}),
     claimGuardMs: opts.claimGuardMs ?? 20,
     unsaidMs: opts.unsaidMs,
     // One connection per talk here; coming back is tested in live-provider-errors-3797.
@@ -137,6 +138,27 @@ describe("Qwen Live client (Live reference, client mode)", () => {
     expect(e.kind).toBe("rate")
     expect(e.message).toMatch(/request limit/)
   })
+})
+
+describe("the phone's Chat shows a live talk as text (#3269)", () => {
+  const talk = async (via?: "phone") => {
+    const t = session({ via })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "What is" })
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: " open?" })
+    t.qwen.emit({ type: "session.output_transcript.delta", delta: "Three issues." })
+    const turns = t.orb.events.filter((e) => e.type === "turn")
+    t.s.stop("close_requested")
+    return turns
+  }
+
+  it("sends the phone each side's words so far", async () => {
+    const turns = await talk("phone")
+    expect(turns[0]).toEqual({ type: "turn", n: 1, you: "What is", agent: "" })
+    expect(turns.at(-1)).toMatchObject({ n: 1, you: "What is open?", agent: "Three issues." })
+  })
+
+  it("the orb gets no such frame", async () => { expect(await talk()).toEqual([]) })
 })
 
 describe("held keys in a live talk (#3718)", () => {

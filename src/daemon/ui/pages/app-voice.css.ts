@@ -41,6 +41,9 @@ export const APP_VOICE_CSS = `
 .cx-typing-on .vx-orb { width: 88px; height: 88px; }
 .cx-typing-on .vx-row { gap: 16px; }
 @media (prefers-reduced-motion: reduce) { .vx-orb { transition: none; } }
+.vx-words { display: contents; }
+.vx-live #vx-speaker { visibility: hidden; }
+.vx-end { min-height: 44px; padding: 0 20px; margin-top: 4px; }
 .vx-talk {
   position: fixed; left: 0; right: 0; z-index: 30; pointer-events: none;
   display: grid; justify-items: center; gap: 14px; padding: 18px 16px 16px;

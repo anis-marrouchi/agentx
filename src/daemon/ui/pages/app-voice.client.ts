@@ -9,6 +9,12 @@
 // is done it is spoken (POST /api/app/voice/speak, or the phone's own voice)
 // while the orb pulses; a tap on the orb stops it.
 //
+// With "Chat talks" on Live conversation (Settings › Voice, #3269) a tap on
+// the orb starts a live talk instead (app-live-talk.client.ts) and a tap or
+// End talk stops it. Both sides show as text in the log. When live talk
+// can't start or is cut off, one line says so and the orb goes back to hold
+// to talk, until another agent is picked or Chat is opened again.
+//
 // The keyboard button shows the text box; the speaker button turns spoken
 // answers off. Both are remembered on this phone.
 //
@@ -24,7 +30,7 @@
 
 export const APP_VOICE_SCRIPT = `
 (function () {
-  var panel = document.getElementById('panel-chat'), C = window.AXChat, IO = window.AXVoiceIO, O = window.AXOrb;
+  var panel = document.getElementById('panel-chat'), C = window.AXChat, IO = window.AXVoiceIO, O = window.AXOrb, Live = window.AXLive;
   if (!panel || !C || !IO || !O) return;
   var cx = panel.querySelector('.cx'), input = document.getElementById('cx-input'), empty = document.getElementById('cx-empty');
   var MAX_MS = 120000, MIN_MS = 350;
@@ -35,7 +41,7 @@ export const APP_VOICE_SCRIPT = `
   bar.innerHTML = '<p id="vx-status" class="vx-status" role="status" aria-live="polite"></p><div class="vx-row">' +
     '<button type="button" id="vx-keys" class="vx-side" aria-pressed="false" aria-label="Type a message">' + KEYS + '</button>' +
     '<button type="button" id="vx-orb" class="vx-orb" aria-describedby="vx-status"><canvas aria-hidden="true"></canvas><svg class="vx-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span class="cx-sr">Hold to talk</span></button>' +
-    '<button type="button" id="vx-speaker" class="vx-side" aria-pressed="true" aria-label="Speak answers aloud">' + SPK + '</button></div>';
+    '<button type="button" id="vx-speaker" class="vx-side" aria-pressed="true" aria-label="Speak answers aloud">' + SPK + '</button></div><button type="button" id="vx-end" class="fx-btn fx-danger vx-end" hidden>End talk</button>';
   cx.appendChild(bar);
   // The text box and Stop move into the dock; CSS places them below the orb.
   bar.insertBefore(document.getElementById('cx-form'), bar.firstChild);
@@ -43,6 +49,8 @@ export const APP_VOICE_SCRIPT = `
   var keysBtn = document.getElementById('vx-keys'), spkBtn = document.getElementById('vx-speaker');
   bar.insertBefore(document.getElementById('cx-pick'), bar.firstChild);
   bar.appendChild(status);
+  var endBtn = document.getElementById('vx-end');
+  bar.appendChild(endBtn);
   var row = bar.querySelector('.vx-row');
   row.insertBefore(spkBtn, row.firstChild);
   row.appendChild(keysBtn);
@@ -74,27 +82,38 @@ export const APP_VOICE_SCRIPT = `
     if (!meter) { wave.style.setProperty('--l', '0.15'); return; }
     (function frame() { wave.style.setProperty('--l', String(0.15 + 0.85 * O.levelFromRms(meter()))); waveRaf = requestAnimationFrame(frame); })();
   }
-  empty.textContent = 'Pick an agent, then hold the orb and speak. Let go to send. Its answer appears here, and is read out when it is done.';
 
   function recall(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v === '1'; } catch (e) { return d; } }
   function remember(k, on) { try { localStorage.setItem(k, on ? '1' : '0'); } catch (e) {} }
-  var v = { state: 'idle', rec: null, pressed: false, cancel: false, t0: 0, timer: 0, speakOn: recall('ax-voice-speaker', true), typing: recall('ax-voice-typing', false), said: 0 };
+  var v = { state: 'idle', rec: null, pressed: false, cancel: false, t0: 0, timer: 0, speakOn: recall('ax-voice-speaker', true), typing: recall('ax-voice-typing', false), said: 0,
+    // mode: how Chat talks (Settings › Voice). turns: live talk failed here, so hold to talk for now. live: the talk that is on.
+    mode: 'hold', turns: false, live: null };
   // Answers waiting to be said, oldest first.
   var speech = [], SPEECH_MAX = 5;
 
   var TEXT = {
-    idle: 'Hold to talk', arming: 'Opening the microphone…', listening: 'Listening… let go to send, slide away to cancel',
+    arming: 'Opening the microphone…', listening: 'Listening… let go to send, slide away to cancel',
     cancel: 'Let go to cancel', sending: 'Writing down what you said…', thinking: 'Thinking…', speaking: 'Speaking. Tap the orb to stop.',
   };
   var PHASE = { idle: 'idle', arming: 'listening', listening: 'listening', cancel: 'listening', sending: 'thinking', thinking: 'thinking', speaking: 'speaking' };
+  function tapToTalk() { return v.mode === 'conversation' && !v.turns; }
+  function orbName() { return v.live ? 'End the live talk' : v.state === 'speaking' ? 'Stop speaking' : tapToTalk() ? 'Start a live talk' : 'Hold to talk'; }
+  function idleText() {
+    if (!C.target()) return tapToTalk() ? 'Choose an agent, then tap to talk' : 'Choose an agent, then hold to talk';
+    return tapToTalk() ? 'Tap to talk live' : 'Hold to talk';
+  }
+  function intro() {
+    empty.textContent = tapToTalk() ? 'Pick an agent, then tap the orb and talk. Cut in any time. What you both say appears here.'
+      : 'Pick an agent, then hold the orb and speak. Let go to send. Its answer appears here, and is read out when it is done.';
+  }
   // Every state change goes through here; tests and screenshots drive it too.
   function show(state, msg, bad, meter) {
     v.state = state;
     orb.show(PHASE[state] || 'idle', meter);
     bar.setAttribute('data-state', state);
-    status.textContent = msg || (state === 'idle' && !C.target() ? 'Choose an agent, then hold to talk' : TEXT[state] || '');
+    status.textContent = msg || (state === 'idle' ? idleText() : TEXT[state] || '');
     status.classList.toggle('vx-bad', !!bad);
-    orbBtn.querySelector('.cx-sr').textContent = state === 'speaking' ? 'Stop speaking' : 'Hold to talk';
+    orbBtn.querySelector('.cx-sr').textContent = orbName();
     showTalk(state, meter);
   }
   function idle(msg, bad) { show(C.busy() ? 'thinking' : 'idle', msg, bad); setTimeout(pump, 0); }
@@ -119,7 +138,89 @@ export const APP_VOICE_SCRIPT = `
   keysBtn.addEventListener('click', function () { setTyping(!v.typing, true); });
   spkBtn.addEventListener('click', function () { IO.unlock(); setSpeaker(!v.speakOn); });
 
+  // --- Live talk (#3269) ---
+  var log = document.getElementById('cx-log'), words = null;
+  function showWords(turns) {
+    if (!turns.length) return;
+    // The conversation may be drawn anew under a talk: the words go back in.
+    if (!words.isConnected) log.appendChild(words);
+    empty.hidden = true;
+    var rows = [];
+    turns.forEach(function (t) { if (t.you) rows.push(['cx-user', t.you]); if (t.agent) rows.push(['cx-agent', t.agent]); });
+    rows.forEach(function (r, i) {
+      var el = words.children[i] || words.appendChild(document.createElement('div'));
+      if (el.className !== 'cx-msg ' + r[0]) el.className = 'cx-msg ' + r[0];
+      if (el.textContent !== r[1]) el.textContent = r[1];
+    });
+    log.scrollTop = log.scrollHeight;
+  }
+  function liveOff(line, bad) {
+    v.live = null;
+    bar.classList.remove('vx-live');
+    endBtn.hidden = true;
+    if (words.children.length && words.isConnected) {
+      var end = document.createElement('div');
+      end.className = 'cx-msg cx-callnote'; end.textContent = 'Live talk ended';
+      words.appendChild(end);
+    }
+    intro();
+    idle(line, bad);
+  }
+  function startLive() {
+    if (v.state === 'speaking') { stopSpeaking(); return; }
+    if (v.state !== 'idle' && v.state !== 'thinking') return;
+    var t = C.target();
+    if (!t) { C.pick(); show('idle', 'Choose an agent first, then tap the orb to talk.'); return; }
+    if (!Live.canTalk()) { v.turns = true; intro(); idle('Live talk does not work in this browser. Hold the orb to talk.', true); return; }
+    speech = [];
+    words = document.createElement('div');
+    // Said aloud already: a screen reader does not say it again.
+    words.className = 'vx-words'; words.setAttribute('aria-live', 'off');
+    bar.classList.add('vx-live');
+    endBtn.hidden = false;
+    buzz(12);
+    var last = '';
+    v.live = Live.open({
+      agent: t.agent, node: t.node,
+      onChange: function (s, speaking, meter) {
+        showWords(s.turns);
+        var phase = liveTalkPhase(s, speaking), line = liveTalkLine(s, phase);
+        if (phase + line + !!meter === last) return;
+        last = phase + line + !!meter;
+        show('live', line, false, meter);
+        orb.show(phase === 'opening' || phase === 'working' ? 'thinking' : phase, meter);
+      },
+      onEnd: function (s, end) {
+        var after = liveTalkAfter(s, end);
+        if (after.turns) v.turns = true;
+        buzz(8);
+        liveOff(after.line, after.bad);
+      },
+      onMicError: function (e) { liveOff(micProblem(e), true); },
+    });
+    show('live', 'Connecting…');
+    orb.show('thinking', null);
+  }
+  function endLive() { if (v.live) v.live.stop(); }
+  endBtn.addEventListener('click', endLive);
+  // How Chat talks, as Settings › Voice has it. It can't be read: hold to talk.
+  function readMode() {
+    return fetch('/api/app/voice/settings', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
+      var mode = s && s.general && s.general.phoneMode === 'conversation' ? 'conversation' : 'hold';
+      if (mode === v.mode && !v.turns) return;
+      v.mode = mode; v.turns = false;
+      intro();
+      if (v.state === 'idle') idle();
+    }).catch(function () {});
+  }
+  document.addEventListener('ax-tab', function () { if (panel.hidden) endLive(); else readMode(); });
+
   // --- Hold to talk ---
+  function micProblem(e) {
+    var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    return denied ? 'The microphone is blocked. Allow it for this app in the phone’s settings, or tap the keyboard to type.'
+      : 'Could not open the microphone. Tap the keyboard to type.';
+  }
   function press() {
     IO.unlock();
     if (v.state === 'speaking') { stopSpeaking(); return; }
@@ -139,9 +240,7 @@ export const APP_VOICE_SCRIPT = `
       v.timer = setTimeout(function () { release(true); }, MAX_MS);
     }).catch(function (e) {
       v.pressed = false;
-      var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
-      idle(denied ? 'The microphone is blocked. Allow it for this app in the phone’s settings, or tap the keyboard to type.'
-        : 'Could not open the microphone. Tap the keyboard to type.', true);
+      idle(micProblem(e), true);
     });
   }
   function release(auto) {
@@ -177,6 +276,7 @@ export const APP_VOICE_SCRIPT = `
   }
   orbBtn.addEventListener('pointerdown', function (ev) {
     if (ev.button > 0) return;
+    if (v.live || tapToTalk()) return;
     ev.preventDefault();
     try { orbBtn.setPointerCapture(ev.pointerId); } catch (e) {}
     press();
@@ -191,16 +291,24 @@ export const APP_VOICE_SCRIPT = `
   orbBtn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
   // Keyboard: hold Space or Enter to talk, Escape cancels.
   orbBtn.addEventListener('keydown', function (ev) {
+    if (v.live || tapToTalk()) return;
     if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) { ev.preventDefault(); press(); }
     else if (ev.key === 'Escape' && v.rec) { v.cancel = true; release(false); }
   });
   orbBtn.addEventListener('keyup', function (ev) { if ((ev.key === ' ' || ev.key === 'Enter') && (v.pressed || v.rec)) release(false); });
-  orbBtn.addEventListener('click', function (ev) { ev.preventDefault(); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden && v.rec) { v.cancel = true; release(false); } });
+  // Live conversation: a tap, or Space and Enter, starts and ends the talk.
+  orbBtn.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    if (v.live) endLive();
+    else if (tapToTalk()) { IO.unlock(); startLive(); }
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) endLive(); if (document.hidden && v.rec) { v.cancel = true; release(false); } });
 
   // --- Speaking answers, one at a time ---
   function stopSpeaking() { IO.stop(); speech = []; v.said++; idle(); }
   function enqueue(item) {
+    // Asked for before a live talk began: one voice only.
+    if (v.live) return;
     if (!v.speakOn) return;
     var r = queueSpeech(speech, item, SPEECH_MAX);
     speech = r.queue;
@@ -247,12 +355,12 @@ export const APP_VOICE_SCRIPT = `
 
   document.addEventListener('ax-chat', function (ev) {
     var d = ev.detail || {};
-    if (d.type === 'target') { tint(); if (v.state === 'idle') idle(); }
+    if (d.type === 'target') { tint(); endLive(); if (v.turns) { v.turns = false; intro(); } if (v.state === 'idle') idle(); }
     else if (d.type === 'busy') {
       if (d.on && (v.state === 'idle' || v.state === 'sending')) show('thinking');
       else if (!d.on && v.state === 'thinking') idle();
-    } else if (v.phoneCall) {
-      // The phone's call screen speaks this call (#2713): one voice only.
+    } else if (v.phoneCall || v.live) {
+      // The phone's call screen (#2713) or the live talk speaks: one voice only.
     } else if (d.type === 'final') {
       // Answers to what this phone just sent, spoken or typed; not one it
       // came back to later.
@@ -265,12 +373,15 @@ export const APP_VOICE_SCRIPT = `
   setTyping(v.typing, false);
   setSpeaker(v.speakOn);
   tint();
+  intro();
   idle();
+  readMode();
   // A call the Android app's call screen answered (#2713): the phone speaks
   // it, so this page reads nothing aloud and the orb gives way to the text
   // box (the call bar shows Hang up). Off again when the call ends.
   function phoneCall(on) {
     v.phoneCall = !!on;
+    if (on) endLive();
     bar.classList.toggle('vx-phone-call', !!on);
     if (on) { speech = []; if (v.state === 'speaking') stopSpeaking(); }
     cx.classList.toggle('cx-typing-on', on ? true : v.typing);

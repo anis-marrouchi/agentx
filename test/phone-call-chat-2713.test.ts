@@ -58,9 +58,9 @@ describe("the 2 s refresh while the phone's call is on", () => {
 
 describe("one voice during the phone's call", () => {
   it("the page reads nothing aloud and hides the orb while the phone speaks", () => {
-    expect(APP_VOICE_SCRIPT).toContain("} else if (v.phoneCall) {")
+    expect(APP_VOICE_SCRIPT).toContain("} else if (v.phoneCall || v.live) {")
     // The check comes before the answer is queued to be said.
-    expect(APP_VOICE_SCRIPT.indexOf("} else if (v.phoneCall) {")).toBeLessThan(APP_VOICE_SCRIPT.indexOf("} else if (d.type === 'final') {"))
+    expect(APP_VOICE_SCRIPT.indexOf("} else if (v.phoneCall || v.live) {")).toBeLessThan(APP_VOICE_SCRIPT.indexOf("} else if (d.type === 'final') {"))
     expect(APP_VOICE_SCRIPT).toContain("phoneCall: phoneCall")
     expect(APP_VOICE_CSS).toContain(".vx-phone-call .vx-row")
   })

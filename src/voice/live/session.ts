@@ -10,6 +10,7 @@
 //                          {"type":"working","tasks":n} agent runs under way
 //                          (Claude voice adds "doing": the step line, #2838)
 //                          {"type":"said","text":…}    Claude voice: the line whose audio comes next (#2950)
+//                          {"type":"turn","n":n,"you":…,"agent":…} phone only: the words of exchange n so far (#3269)
 //                          {"type":"note","text":…}    something went wrong, to say aloud
 //                          {"type":"end","reason":…,"fallback":bool}
 //
@@ -823,6 +824,7 @@ export class LiveSession {
         const part = standIn ? ` ${words}` : words
         if (!this.heard) this.heardAt = this.lastHeardAt
         this.heard += part
+        this.showTurn()
         // The voice already answered something real: these words are new.
         // An unchecked answer waits for its question, as a claim does. Read
         // before `told` resets: a told result is checked (live-75e994f9).
@@ -887,6 +889,7 @@ export class LiveSession {
           this.line.words = ""
           return
         }
+        this.showTurn()
         if (this.mutedUntil && !staleWorking(this.line.words)) this.mutedUntil = 0
         if (this.failure) { this.failure.said += words; this.armFailure() }
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
@@ -1433,6 +1436,7 @@ export class LiveSession {
     if (this.said.trim()) this.keepExchange()
     if (!this.heard) this.heardAt = this.lastHeardAt
     this.heard += ` ${words}`
+    this.showTurn()
     this.told = false; this.guarded = null; this.delegated = false
     this.clearClaim()
     this.dropQuick()
@@ -2004,6 +2008,7 @@ export class LiveSession {
     this.told = true
     if (!this.said) this.saidAt = at
     this.said += (this.said ? " " : "") + clean
+    this.showTurn()
     this.text({ type: "said", text: clean })
     if (!this.d.speakFallback) return
     const ac = new AbortController()
@@ -2629,6 +2634,14 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} task ${u.task} voiced ${at - u.sentAt}ms after its part was sent` +
         (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
     }
+  }
+
+  /** The exchange so far, for the phone's Chat to show as text (#3269). The
+   *  orb does not show the person's words, so it is not sent them. */
+  private showTurn(): void {
+    if (this.d.via !== "phone") return
+    const hear = this.d.hear ?? ((s: string) => s)
+    this.text({ type: "turn", n: this.turnNo + 1, you: hear(this.heard.trim()), agent: hear(this.said.trim()) })
   }
 
   /** Logs the finished exchange and writes it to the chat, when the person
