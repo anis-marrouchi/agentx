@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -105,6 +105,17 @@ describe('desktop installation', () => {
     expect(item(only.keep.label, desktop)).toContain('<key>Label</key><string>tn.example.agentx.voice</string>')
     expect(adoptLoginItem(dir, [])).toEqual({ keep: { file: `${dir}/${DESKTOP_LABEL}.plist`, label: DESKTOP_LABEL }, remove: [] })
     expect(['tn.example.agentx.voice.plist', 'tn.acme.agentx.voice.plist.disabled-20260928', 'tn.example.agentx.voice.plist.bak-1', 'other.plist'].filter(isVoiceLoginItemFile)).toEqual(['tn.example.agentx.voice.plist'])
+  })
+  it('keeps the Mac apps buildable with Command Line Tools alone (#3888)', () => {
+    const apps = resolve(fileURLToPath(import.meta.url), '../../apps')
+    const swift = join(apps, 'mac-voice/Sources/AgentXVoice')
+    // The macOS 27 SDK's @State macro needs a plugin only Xcode has: use @ViewState (Compat.swift).
+    const macro = readdirSync(swift).filter(f => f.endsWith('.swift') && /^\s*@State\b/m.test(readFileSync(join(swift, f), 'utf8')))
+    expect(macro).toEqual([])
+    // Command Line Tools 27 cannot link the Intel slice, so a plain build makes this Mac's chip only.
+    for (const app of ['mac-voice', 'mac-helper']) {
+      expect(readFileSync(join(apps, app, 'build.sh'), 'utf8')).toContain('${AGENTX_VOICE_ARCHS:-$(uname -m)}')
+    }
   })
   it('honors an explicit helper path', () => {
     expect(resolveHelper('/tmp/repo', '/tmp/home', '/custom/helper')).toBe('/custom/helper')

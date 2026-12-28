@@ -651,7 +651,7 @@ struct RequestRow: View {
     let pick: () -> Void
     /// The × on hover and on the keyboard's row.
     let close: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     /// The "not heard" blue: AgentX blue, lighter in dark (Brand.accent).
     static let blue = Color(nsColor: Brand.accent)
@@ -750,7 +750,7 @@ struct RequestRow: View {
 struct HubStateIcon: View {
     let state: HubState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turning = false
+    @ViewState private var turning = false
 
     static func color(_ state: HubState) -> Color {
         switch state.tone {

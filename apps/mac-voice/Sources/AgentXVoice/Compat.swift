@@ -19,6 +19,12 @@ extension MainActor {
 }
 #endif
 
+/// SwiftUI's `State` property wrapper under a name of our own. The macOS 27
+/// SDK also has a `@State` macro, whose plugin ships with Xcode but not with
+/// the Command Line Tools, so writing `@State` breaks `agentx desktop
+/// install` there (#3888). Use `@ViewState` in this app instead.
+typealias ViewState = SwiftUI.State
+
 extension Task where Success == Never, Failure == Never {
     /// Task.sleep(for: .seconds(n)) needs macOS 13.
     static func sleep(seconds: Double) async throws {

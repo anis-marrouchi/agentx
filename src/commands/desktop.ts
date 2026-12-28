@@ -104,8 +104,8 @@ desktop.command('install').description('build, install, and start voice and comp
         cpSync(join(root, 'apps', name), join(stage, name), { recursive: true, filter: source => !source.split('/').includes('build') })
         const args = name === 'mac-helper' ? helperBuildArgs(config.notifications.local.icon) : []
         // The staged copy has no package.json or git: build.sh stamps these into the app.
-        // Only this Mac's chip: build.sh makes both by default, which doubles
-        // the build on an older Intel Mac (#3673).
+        // Only this Mac's chip: both would double the build on an older Intel
+        // Mac (#3673), and newer toolchains cannot link the Intel one (#3888).
         const env = { AGENTX_VOICE_ARCHS: process.arch === 'arm64' ? 'arm64' : 'x86_64', ...process.env, AGENTX_VERSION: version, AGENTX_COMMIT: gitCommit(root) }
         try { execFileSync('/bin/bash', [join(stage, name, 'build.sh'), ...args], { stdio: 'inherit', env }) }
         catch {

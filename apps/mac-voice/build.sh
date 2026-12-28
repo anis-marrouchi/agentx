@@ -15,12 +15,14 @@ APP="build/AgentX Voice.app"
 BIN="$APP/Contents/MacOS"
 rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 
-# One app for Apple Silicon and Intel Macs, macOS 12 or newer (#3673).
+# For this Mac's chip, Apple Silicon or Intel, macOS 12 or newer (#3673).
 # macOS 12 is the oldest that compiles: it is also the newest an older
 # Intel Mac runs, with Swift 5.7, so the sources keep to that compiler
-# (Sources/AgentXVoice/Compat.swift). AGENTX_VOICE_ARCHS narrows it.
+# (Sources/AgentXVoice/Compat.swift). AGENTX_VOICE_ARCHS="arm64 x86_64"
+# makes one app for both; it needs a toolchain that still has the Intel
+# Swift libraries, which Command Line Tools 27 does not (#3888).
 MIN_MACOS=12.0
-ARCHS="${AGENTX_VOICE_ARCHS:-arm64 x86_64}"
+ARCHS="${AGENTX_VOICE_ARCHS:-$(uname -m)}"
 FRAMEWORKS=(-framework AppKit -framework AVFoundation -framework Carbon -framework CoreML -framework SwiftUI -framework Vision)
 mkdir -p build/slices
 # Builds one executable for every arch in ARCHS and joins them with lipo.
