@@ -162,8 +162,9 @@ export interface ComputerDeps {
   /** `voice.excludedApps`; unset: the default list. */
   excludedApps?(): string[] | undefined
   /** Wait, bounded, until the screen stops changing; `sinceMs` since the
-   *  step that changed it. Null when it could not be watched. */
-  settle?(sinceMs: number): Promise<{ stable: boolean } | null>
+   *  step that changed it; `moved`: that change was seen on screen. Null
+   *  when it could not be watched. */
+  settle?(sinceMs: number, moved?: boolean): Promise<{ stable: boolean } | null>
   /** Kept between calls: see ComputerState. */
   state?: ComputerState
   /** Waits between reads of a page that is still loading; unset: a timer. */
@@ -596,12 +597,12 @@ async function computer(
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
 
   let switched = false
-  const changed = () => {
+  const changed = (moved = false) => {
     if (!state) return
     state.changedAt = now()
     state.openedAt = null
     // Watch the screen settle from now, not from the next call (#3410).
-    state.settling = deps.settle ? deps.settle(0).catch(() => null) : null
+    state.settling = deps.settle ? deps.settle(0, moved).catch(() => null) : null
   }
   // The drawn highlight and the line said with it mark where things were:
   // both go when the screen moves on.
@@ -1161,7 +1162,7 @@ async function computer(
     narrate()
     const err = await deps.scroll(text || "down", given)
     if (err) return refuse(err, 400)
-    changed()
+    changed(true)
     return done({ scrolled: text || "down" }, { scrollMs: now() - t0 })
   }
 
@@ -1357,7 +1358,7 @@ async function computer(
     narrate()
     const err = await deps.scroll(text || "down", rect)
     if (err) return refuse(err, 400)
-    changed()
+    changed(true)
     return done({ scrolled: text || "down", over: name }, timings)
   }
 
@@ -1708,7 +1709,7 @@ export const MAX_UNTIL_SCROLLS = 12
 async function scrollUntil(deps: ComputerDeps, c: {
   until: string; step: string; over: Rect | null; excluded: string[]
   refuse: Refuse; off: (app: string) => Reply; done: Done; now: () => number
-  drop: () => void; changed: () => void; settle: () => Promise<Record<string, number>>
+  drop: () => void; changed: (moved?: boolean) => void; settle: () => Promise<Record<string, number>>
 }): Promise<Reply> {
   const t0 = c.now()
   let before = ""
@@ -1728,7 +1729,7 @@ async function scrollUntil(deps: ComputerDeps, c: {
     c.drop()
     const err = await deps.scroll(c.step, c.over)
     if (err) return c.refuse(err, 400)
-    c.changed()
+    c.changed(true)
   }
 }
 

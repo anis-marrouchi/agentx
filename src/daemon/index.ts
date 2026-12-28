@@ -2122,7 +2122,7 @@ export class AgentXDaemon {
       frontApp: helperFrontmostApp,
       frontWindow: process.platform === "darwin" ? macFrontWindow : undefined,
       excludedApps: () => this.config.voice?.excludedApps,
-      settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
+      settle: (sinceMs, moved) => settleScreen(sinceMs, screenSettings(this.config.screen), {}, moved),
       state: this.computerState,
       desk: process.platform === "darwin" ? {
         displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
