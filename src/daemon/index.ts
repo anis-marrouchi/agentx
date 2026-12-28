@@ -169,7 +169,7 @@ import type { OwnerPort } from "@/workflows/nodes/types"
 import { StepProofs, stepProofMinter, provenStep } from "@/workflows/step-proof"
 import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
-import { loggedSignal, signalFact, workFact } from "@/workflows/facts"
+import { commentFact, loggedSignal, signalFact, workFact } from "@/workflows/facts"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
 import { threadHandoffEnd } from "@/requests/thread-store"
@@ -435,6 +435,7 @@ import { EventWaker, noticeText, wakeMessage } from "@/events/wake"
 import { ListenerStore, listenerLine } from "@/events/listeners"
 import { WakeLog } from "@/events/wake-log"
 import { JobListeners } from "@/events/job-listeners"
+import { maybeOwnComment } from "@/events/own-comment"
 import { cronProposals, gitHubReposOf } from "@/events/cron-proposals"
 import { JobResume } from "@/events/job-resume"
 import { BackgroundCommands } from "@/background/commands"
@@ -951,6 +952,7 @@ export class AgentXDaemon {
       isLocal: (e) => getAgentEventBus().isLocal(e),
       // The listeners an agent added itself with agentx_listen (#3194 B3).
       listeners: () => this.listenerStore?.active() ?? new Map(),
+      maybeOwn: (agentId, e, data) => maybeOwnComment(this.tracesDb, agentId, e, data),
     }).attach(getAgentEventBus())
     this.stopEventWaker = () => { stopWaker(); getAgentEventBus().off("task:started", noteWakeStart) }
 
@@ -3590,6 +3592,8 @@ export class AgentXDaemon {
 
   /** Standing listeners (#3194 B3, events/listeners.ts). */
   private listenerStore: ListenerStore | null = null
+  /** Read to tell whether an agent was running when a comment was written (#3881). */
+  private tracesDb: import("better-sqlite3").Database | null = null
   private stopListeners?: () => void
   private wakeLog: WakeLog | null = null
 
@@ -3602,12 +3606,14 @@ export class AgentXDaemon {
       const store = new ListenerStore(db)
       const n = store.syncConfig(this.config.agents)
       this.listenerStore = store
+      this.tracesDb = db
       this.wakeLog = new WakeLog(db, this.log)
       const stopLog = this.wakeLog.follow(this.wakeJournal)
       const jobs = new JobListeners({
         db,
         wake: (id, why, now) => requests.jobs.wakeOnEvent(id, why, now),
         isLocal: (e) => getAgentEventBus().isLocal(e),
+        maybeOwn: (agentId, e, data) => maybeOwnComment(db, agentId, e, data),
         journal: this.wakeJournal,
         log: (msg) => this.log(msg),
         enabled: () => this.config.events.jobListeners !== false,
@@ -5589,6 +5595,7 @@ export class AgentXDaemon {
         if (event.action === "closed") void this.registry.endTargetWorktrees({ source: "github", repo: event.repo, id: String(event.number) }, undefined, "closed")
           .catch((e) => this.log(`[worktrees] ${event.repo}#${event.number} cleanup failed: ${e?.message ?? e}`))
       })
+      this.github.onForgeComment((c) => this.requests?.jobEvents.record(commentFact(c)))
       this.github.onIssueCommentEvent((event) => {
         if (event.action === "created") this.precedents?.service.onReviewText({ key: `comment:${event.id}`, repo: event.repo, number: event.number, text: event.body })
         void this.mergeReady?.onComment(event).catch(cueFailed)

@@ -541,6 +541,13 @@ export function lastRunStartedAt(db: Database.Database, agentId: string): number
   return row?.at ?? undefined
 }
 
+/** True when a run of the agent was going at any moment between the two
+ *  times (ms epoch). A run not finished yet counts. */
+export function agentRanBetween(db: Database.Database, agentId: string, from: number, to: number): boolean {
+  return !!db.prepare("SELECT 1 FROM task_traces WHERE agent_id = ? AND started_at <= ? AND (finished_at IS NULL OR finished_at >= ?) LIMIT 1")
+    .get(agentId, to, from)
+}
+
 /** Triage / dashboard surface — list traces newest-first, filtered. */
 export function listTraces(db: Database.Database, filters: ListTracesFilters = {}): TraceRecord[] {
   const where: string[] = []

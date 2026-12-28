@@ -15,9 +15,10 @@ import type { ListenerInput } from "./listeners"
 // schedule wakes an agent"). Adopting one is `agentx_listen add` with the
 // proposal's fields.
 //
-// Only exact refs count. A bare `#12` names no project, and a GitHub ref
-// never moves on the bus yet (GitHub webhooks come later), so neither
-// gets a proposal: the line says why.
+// Only exact refs count. A bare `#12` names no project, so it gets no
+// proposal: the line says why. A GitHub number does not say whether it is
+// an issue or a pull request, so its listener hears both (#3881); GitHub
+// label changes are not on the bus.
 
 export interface CronProposal {
   cronId: string
@@ -93,14 +94,13 @@ export function proposeForCron(cron: CronLike, gitHubRepos: ReadonlySet<string> 
   const kinds: string[] = []
   if (refs.issues.length) kinds.push("issue.commented", "issue.labeled")
   if (refs.mrs.length) kinds.push("mr.commented", "mr.labeled")
+  if (refs.github.length) kinds.push(...["issue.commented", "pr.commented", "pr.reviewed"].filter((k) => !kinds.includes(k)))
   if (refs.handoffs.length) kinds.push("handoff.answered")
-  const all = [...refs.issues, ...refs.mrs, ...refs.handoffs]
+  const all = [...refs.issues, ...refs.mrs, ...refs.github, ...refs.handoffs]
   if (!all.length) {
-    const reason = refs.github.length
-      ? `names only GitHub refs (${refs.github.slice(0, 3).join(", ")}): their events are not on the bus yet`
-      : refs.bare
-        ? "names only a bare #number, with no project: no exact ref to listen to"
-        : "names no issue, merge request or hand-off: it may need its clock (a digest, a report)"
+    const reason = refs.bare
+      ? "names only a bare #number, with no project: no exact ref to listen to"
+      : "names no issue, merge request or hand-off: it may need its clock (a digest, a report)"
     return { ...base, listener: null, reason }
   }
   const kept = all.slice(0, PROPOSAL_REFS_MAX)
@@ -114,7 +114,7 @@ export function proposeForCron(cron: CronLike, gitHubRepos: ReadonlySet<string> 
       delivery: "wake",
       why: `instead of the schedule ${cron.id} (${cron.schedule}): wake when ${kept.join(", ")} moves`,
     },
-    reason: `wakes on a comment or label on ${kept.join(", ")}${refs.handoffs.length ? " or the hand-off's answer (it comes only once)" : ""}` +
+    reason: `wakes on ${refs.issues.length || refs.mrs.length ? "a comment or label" : "a comment or review"} on ${kept.join(", ")}${refs.handoffs.length ? " or the hand-off's answer (it comes only once)" : ""}` +
       `${more > 0 ? `; ${more} more ref${more > 1 ? "s" : ""} left out` : ""}`,
   }
 }

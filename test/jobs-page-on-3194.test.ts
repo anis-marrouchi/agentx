@@ -54,6 +54,8 @@ describe("homeRef", () => {
     expect(homeRef("https://gitlab.example.test/acme/shop/-/work_items/7#note_3")).toBe("acme/shop#7")
     expect(homeRef("https://gitlab.example.test/acme/sub/shop/-/merge_requests/3")).toBe("acme/sub/shop!3")
     expect(homeRef("acme/shop#12")).toBe("acme/shop#12")
+    expect(homeRef("https://github.com/Acme/api/pull/9#issuecomment-1")).toBe("acme/api#9")
+    expect(homeRef("https://github.com/acme/api/issues/7")).toBe("acme/api#7")
     expect(homeRef("https://example.test/page")).toBe("")
     expect(homeRef("")).toBe("")
   })

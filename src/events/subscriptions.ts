@@ -1,5 +1,6 @@
 import type { EventSubscription } from "@/daemon/config"
 import type { EventEnvelope } from "./envelope"
+import { normalizeHome } from "@/a2a/home"
 
 // --- Per-agent event subscriptions ---
 //
@@ -38,7 +39,7 @@ export function matchesFilters(sub: SubscriptionInput, e: EventEnvelope): boolea
   if (sub.agents?.length && (!e.agentId || !sub.agents.includes(e.agentId))) return false
   if (sub.nodes?.length && !sub.nodes.includes(e.node)) return false
   if (sub.match && !e.summary.toLowerCase().includes(sub.match.toLowerCase())) return false
-  if (sub.refs?.length && (!e.ref || !sub.refs.some((r) => normalizeRef(r) === normalizeRef(e.ref!)))) return false
+  if (sub.refs?.length && (!e.ref || !sub.refs.some((r) => sameRef(r, e.ref!)))) return false
   return true
 }
 
@@ -46,6 +47,16 @@ export function matchesFilters(sub: SubscriptionInput, e: EventEnvelope): boolea
  *  case, no trailing slash. */
 export function normalizeRef(ref: string): string {
   return ref.trim().toLowerCase().replace(/\/+$/, "")
+}
+
+const isLink = (ref: string): boolean => /^https?:\/\//i.test(ref.trim())
+
+/** Do two refs name the same thing? Equal after normalizing, or one is the
+ *  link of the issue or pull request the other names as `owner/repo#12`
+ *  (#3881). Two links are the same only when they are equal. */
+export function sameRef(a: string, b: string): boolean {
+  if (normalizeRef(a) === normalizeRef(b)) return true
+  return isLink(a) !== isLink(b) && normalizeHome(a) !== undefined && normalizeHome(a) === normalizeHome(b)
 }
 
 /** Subscriptions of one delivery mode. `pull` reads every subscription:

@@ -1,6 +1,7 @@
 import { expiryOf, type EventEnvelope } from "./envelope"
 import { formatEventLine, matchesFilters, matchesSubscription, subscriptionsFor, type SubscriptionInput } from "./subscriptions"
 import type { WakeJournal } from "./wake-journal"
+import type { MaybeOwn } from "./own-comment"
 
 // --- Wake on event ---
 //
@@ -10,6 +11,7 @@ import type { WakeJournal } from "./wake-journal"
 //      whose rootId the agent has already worked under. A woken turn runs
 //      under the event's root, so anything it causes shares that root and
 //      cannot wake it again.
+//      Nor on a comment it may have written itself (own-comment.ts).
 //   2. Dedup: one wake per rootId, however many matching events it has.
 //   3. Rate limit: each wake subscription wakes the agent at most its
 //      `maxPerHour` times in a sliding hour.
@@ -47,7 +49,9 @@ import type { WakeJournal } from "./wake-journal"
 export type WakeOutcome =
   | { agentId: string; eventId: string; woke: true }
   | { agentId: string; eventId: string; woke: false; noticed: true }
-  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "own-root" | "node-root" | "duplicate-root" | "rate-limit" | "expired" | "notices-full" }
+  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "maybe-own" | "own-root" | "node-root" | "duplicate-root" | "rate-limit" | "expired" | "notices-full" }
+
+interface Decision { outcome: WakeOutcome; sub?: SubscriptionInput; key?: string }
 
 /** Subscriptions the waker acts on: wake and notice. */
 const ACTED: ReadonlySet<string | undefined> = new Set(["wake", "notice"])
@@ -73,6 +77,9 @@ export interface WakeDeps {
   /** True for events this node published itself (bus.isLocal). Without
    *  it every event counts as local. */
   isLocal?: (e: EventEnvelope) => boolean
+  /** True when the event is a comment the agent may have written itself
+   *  (own-comment.ts): it is not woken, nor given a notice. */
+  maybeOwn?: MaybeOwn
   /** Records what each wake did, for the Hub's events feed (#1648). */
   journal?: WakeJournal
   now?: () => number
@@ -140,7 +147,7 @@ export class EventWaker {
   }
 
   /** Decide, and dispatch, the wakes one envelope causes. */
-  handle(e: EventEnvelope): WakeOutcome[] {
+  handle(e: EventEnvelope, data?: unknown): WakeOutcome[] {
     const out: WakeOutcome[] = []
     const agents = this.deps.agents()
     const t = this.now()
@@ -176,7 +183,9 @@ export class EventWaker {
         .filter(({ s }) => ACTED.has(s.delivery) && (s.delivery === "wake" || !!this.deps.notice) &&
           matchesSubscription(s, e, agentId) && (local || (s.nodes?.includes(e.node) ?? false)))
       if (hits.length === 0) continue
-      let { outcome, sub, key } = this.decide(agentId, e, hits, t)
+      let { outcome, sub, key }: Decision = this.deps.maybeOwn?.(agentId, e, data)
+        ? { outcome: { agentId, eventId: e.id, woke: false, reason: "maybe-own" } }
+        : this.decide(agentId, e, hits, t)
       // Which listener took it, for wake_log: `l:<id>` for an agent's own
       // row, `config:<index>` for agentx.json.
       const listener = key === undefined ? undefined : key.startsWith("l:") ? key.slice(2) : `config:${key}`
@@ -287,7 +296,7 @@ export class EventWaker {
 
   private decide(
     agentId: string, e: EventEnvelope, hits: Array<{ s: SubscriptionInput; index: string }>, t: number,
-  ): { outcome: WakeOutcome; sub?: SubscriptionInput; key?: string } {
+  ): Decision {
     const base = { agentId, eventId: e.id }
     if (seen(this.own, agentId, e.rootId, t)) return { outcome: { ...base, woke: false, reason: "own-root" } }
     const peer = !this.isLocal(e)
@@ -328,8 +337,8 @@ export class EventWaker {
 
   /** Subscribe to a bus; returns the function that unsubscribes and
    *  cancels queued retries. */
-  attach(bus: { subscribe(fn: (e: EventEnvelope) => void): () => void }): () => void {
-    const off = bus.subscribe((e) => { this.handle(e) })
+  attach(bus: { subscribe(fn: (e: EventEnvelope, data?: unknown) => void): () => void }): () => void {
+    const off = bus.subscribe((e, data) => { this.handle(e, data) })
     return () => { off(); this.stop() }
   }
 }

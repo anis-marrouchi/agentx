@@ -62,6 +62,12 @@ describe("proposeForCron (#3194 PR 7)", () => {
     expect(p.reason).toContain("only once")
   })
 
+  it("listens to comments and reviews on a GitHub ref (#3881)", () => {
+    const p = proposeForCron(cron("gh", "https://github.com/o/r/pull/1"))
+    expect(p.listener).toMatchObject({ kinds: ["issue.commented", "pr.commented", "pr.reviewed"], refs: ["o/r#1"] })
+    expect(p.reason).toContain("comment or review")
+  })
+
   it("caps the refs and says how many were left out", () => {
     const prompt = Array.from({ length: PROPOSAL_REFS_MAX + 2 }, (_, i) => `g/p#${i + 1}`).join(" ")
     const p = proposeForCron(cron("c", prompt))
@@ -72,9 +78,8 @@ describe("proposeForCron (#3194 PR 7)", () => {
   it("gives no listener, with the reason, when nothing fits", () => {
     expect(proposeForCron(cron("digest", "Compile the daily brief.")).reason).toMatch(/no issue, merge request or hand-off/)
     expect(proposeForCron(cron("bare", "look at #12")).reason).toMatch(/bare #number/)
-    expect(proposeForCron(cron("gh", "https://github.com/o/r/pull/1")).reason).toMatch(/GitHub/)
     expect(proposeForCron(cron("sh", "x", { command: "echo g/p#1" })).reason).toMatch(/script/)
-    for (const id of ["digest", "bare", "gh"]) expect(proposeForCron(cron(id, "")).listener).toBeNull()
+    for (const id of ["digest", "bare"]) expect(proposeForCron(cron(id, "")).listener).toBeNull()
   })
 
   it("makes an id agentx_listen accepts", () => {

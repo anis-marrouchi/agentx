@@ -155,7 +155,7 @@ export class JobEventPublisher {
     // A machine fact goes out like the other machine.* events (named,
     // `custom`), so the Hub's Events view lists it, with its own words.
     const machine = row.family === "machine"
-    const said = machine && typeof row.data?.summary === "string" ? row.data.summary : ""
+    const said = (machine || row.family === "work") && typeof row.data?.summary === "string" ? row.data.summary : ""
     this.bus.publish({
       id,
       rootId: id,
