@@ -53,7 +53,7 @@ export function parseGoalCheck(v: unknown, settings: CheckerSettings = DEFAULT_C
     return parseNumberCheck(v as Record<string, unknown>)
   }
   if (v && typeof v === "object" && !Array.isArray(v) && String((v as any).kind).trim().toLowerCase() === "checks") {
-    return "a goal cannot wait for a pull request's checks: finished checks wake an agent, they do not close a goal"
+    return "a goal cannot wait for a pull or merge request's checks: finished checks wake an agent, they do not close a goal"
   }
   const spec = parseCloseWhen(v, settings, now)
   if (typeof spec !== "string") return spec

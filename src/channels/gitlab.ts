@@ -218,6 +218,10 @@ function mrFromFork(mr: { source_project_id?: number; target_project_id?: number
 /** One failed pipeline, held for the CI fix wake of its commit. */
 interface CiFailedPipeline { id: number; jobs: Array<{ id: number; name: string; stage: string }> }
 
+/** A pipeline that ended, or stopped at a manual job. */
+export interface PipelineFinished { project: string; sha: string; mr?: number }
+const PIPELINE_ENDED = new Set(["success", "failed", "canceled", "skipped", "manual"])
+
 /** An MR a pipeline belongs to. */
 interface PipelineMR { iid: number; title?: string; url?: string }
 
@@ -371,6 +375,7 @@ export class GitLabAdapter implements ChannelAdapter {
   private dispatchedTargets: Map<string, number> = new Map()
   /** The CI fix loop's wakes, holds and cap, per MR (#2102). */
   private ciFix: CiFixLoop<CiFailedPipeline>
+  private pipelineListener?: (event: PipelineFinished) => void
   private readonly DISPATCH_TTL_MS = 5 * 60 * 1000
   private log: (...args: unknown[]) => void
   private hooks?: HookRegistry
@@ -1741,10 +1746,37 @@ export class GitLabAdapter implements ChannelAdapter {
     return out
   }
 
+  /** Every pipeline that ended, whatever its status and the project's
+   *  rules, after the red-CI wake has heard of it (#3881). */
+  onPipelineFinished(listener: (event: PipelineFinished) => void): void {
+    this.pipelineListener = listener
+  }
+
+  /** What the red-CI wake did for one commit of a merge request (#3881). */
+  redWake(project: string, iid: number, sha: string): "pending" | { agentId: string } | null {
+    return this.ciFix.redWake(ciFixKey("gitlab", project, iid), sha)
+  }
+
+  private async handlePipeline(event: GitLabPipelineEvent, res: ServerResponse): Promise<void> {
+    try {
+      await this.pipelineEvent(event, res)
+    } finally {
+      const { status, sha } = event.object_attributes
+      if (sha && PIPELINE_ENDED.has(status)) {
+        try {
+          const mr = event.merge_request?.iid
+          this.pipelineListener?.({ project: event.project.path_with_namespace, sha, ...(mr ? { mr } : {}) })
+        } catch (e: any) {
+          this.log(`Pipeline listener failed: ${e?.message ?? e}`)
+        }
+      }
+    }
+  }
+
   /**
    * Handle pipeline events (success, failed).
    */
-  private async handlePipeline(event: GitLabPipelineEvent, res: ServerResponse): Promise<void> {
+  private async pipelineEvent(event: GitLabPipelineEvent, res: ServerResponse): Promise<void> {
     const attrs = event.object_attributes
     const project = event.project.path_with_namespace
     const terminalStatuses = ["success", "failed", "canceled"]

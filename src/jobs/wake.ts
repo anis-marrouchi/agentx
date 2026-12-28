@@ -101,7 +101,7 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
 export type WakeKind =
   | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
-  /** The checks of a pull request it waits for finished (#3873). */
+  /** The checks of a pull or merge request it waits for finished (#3873). */
   | "checks-done"
   /** A full run a lean wake handed over to (#2891 cut 2, cut 2b): job-full,
    *  plan-nudge-full, pr-due-full, overdue-full, no-due-full. */
