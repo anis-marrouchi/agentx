@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { renderWallPage, WALL_CLASSIC_LINKS, WALL_FIRST_FRAME_SCRIPT } from "../src/daemon/ui/pages/wall"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 import { CRON_VALUE_SCRIPT } from "../src/daemon/ui/cron-value"
@@ -12,6 +12,10 @@ import { buildOrgView } from "../src/business/org-view"
 // loads, and check the author line, the action row, the Agents box and the
 // agent profile.
 
+// Midday: the pages count "today", and runs seeded minutes ago fall on
+// yesterday when the suite runs just after midnight.
+vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(12, 0, 0, 0) })
+afterAll(() => { vi.useRealTimers() })
 const NOW = Date.now()
 const node = { name: "node-a", peer: null, daemonUrl: null }
 const post = (id: string, owner: string, state: string, extra: Record<string, unknown> = {}) => ({
