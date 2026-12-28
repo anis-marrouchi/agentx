@@ -36,6 +36,15 @@ export function commentFact(c: ForgeComment): Fact {
   }
 }
 
+/** A pull or merge request that was merged (#3881): `pr.merged`, ref
+ *  `owner/repo#12` on GitHub, `group/project!3` on GitLab. Null for one
+ *  that is not merged. */
+export function mergedFact(event: { action: string; repo: string; number: number; merged?: boolean }, source: "github" | "gitlab"): Fact | null {
+  if (event.action !== "closed" || !event.merged) return null
+  const ref = `${event.repo}${source === "gitlab" ? "!" : "#"}${event.number}`.toLowerCase()
+  return { family: "work", type: "pr.merged", ref, data: { summary: `pr.merged ${ref}` } }
+}
+
 /** A workflow signal: `signal.<name>`, with the emitting workflow as its
  *  ref (`*` for a global one). The payload is kept 30 days and put on the
  *  bus, so fields named like a credential are left out (#3306 review);

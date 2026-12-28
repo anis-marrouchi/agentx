@@ -11,7 +11,7 @@ import { ensureColumns } from "@/storage/sqlite"
 //   job      `job.state`, one row per move of a job's state (a trigger)
 //   handoff  `handoff.sent` / `handoff.answered` (triggers on `handoffs`)
 //   work     `issue.commented` / `issue.labeled` / `mr.*` /
-//            `pr.commented` / `pr.reviewed` (the daemon)
+//            `pr.commented` / `pr.reviewed` / `pr.merged` (the daemon)
 //   signal   `signal.<name>`, a workflow signal (the daemon)
 //   machine  `machine.on_battery` / `battery_low` / `battery_ok` (the
 //            battery sensor)

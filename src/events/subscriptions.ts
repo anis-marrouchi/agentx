@@ -39,7 +39,7 @@ export function matchesFilters(sub: SubscriptionInput, e: EventEnvelope): boolea
   if (sub.agents?.length && (!e.agentId || !sub.agents.includes(e.agentId))) return false
   if (sub.nodes?.length && !sub.nodes.includes(e.node)) return false
   if (sub.match && !e.summary.toLowerCase().includes(sub.match.toLowerCase())) return false
-  if (sub.refs?.length && (!e.ref || !sub.refs.some((r) => sameRef(r, e.ref!)))) return false
+  if (sub.refs?.length && !namesEventRef(sub, e)) return false
   return true
 }
 
@@ -57,6 +57,11 @@ const isLink = (ref: string): boolean => /^https?:\/\//i.test(ref.trim())
 export function sameRef(a: string, b: string): boolean {
   if (normalizeRef(a) === normalizeRef(b)) return true
   return isLink(a) !== isLink(b) && normalizeHome(a) !== undefined && normalizeHome(a) === normalizeHome(b)
+}
+
+/** Does the subscription name this event's ref in its `refs`? */
+export function namesEventRef(sub: SubscriptionInput, e: EventEnvelope): boolean {
+  return !!e.ref && !!sub.refs?.some((r) => sameRef(r, e.ref!))
 }
 
 /** Subscriptions of one delivery mode. `pull` reads every subscription:

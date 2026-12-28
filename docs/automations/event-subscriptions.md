@@ -24,6 +24,7 @@ A woken agent is protected against loops and floods. Notices follow the same rul
 - An agent is never woken by its own events. This covers its own comments on GitHub; see [Follow comments on GitHub](#follow-comments-on-github).
 - An agent is never woken by an event that came out of its own work. Events share a `rootId` with the message, schedule or webhook that started them. When an agent has worked on a `rootId`, later events with that `rootId` don't wake it.
 - One `rootId` wakes an agent at most once.
+- `pr.merged` and `deploy.done` start a task only for an agent that waits on that exact pull request, version or run. For everyone else they are a notice. See [Wait for a merge or a deploy](#wait-for-a-merge-or-a-deploy).
 - Each `wake` subscription wakes the agent at most its own `maxPerHour` times in any hour. When every matching subscription has used up its hour, the event is skipped, and the daemon log says `wake skipped for <agent>: rate-limit`.
 - A second wake that arrives while the agent is still busy with the first waits for it to finish, then runs as its own task. Wakes are never merged into one task.
 - A wake waits up to 25 minutes for the agent to have a free slot. If the agent is still busy after that, the wake is not lost: it is held and tried again, like a wake held by a dispatch limit (next point). The daemon log says `wake of <agent> held: Agent "<agent>" busy — slot wait timed out`.
@@ -107,7 +108,7 @@ An agent sends one with the `agentx_emit` tool (`name`, and optionally `summary`
 | `--ref <ref>` | Where to find the details: an issue, a file path, a run ID. |
 | `--by <name>` | Who sent it. An agent ID is recorded as that agent. Any other name goes in front of the summary. Inside an agent's task, the default is that agent. |
 | `--expires-in <duration>` | How long the event stays worth acting on, for example `90s`, `5m` or `2h` (at most 7 days). A woken task that has not started by then is dropped. The `agentx_emit` tool takes the same value as `expiresIn`. |
-| `--urgent` | The agents that follow it must act now: a `notice` subscription starts a task instead of keeping a notice. It still counts against the subscription's `maxPerHour`; over that, the event is kept as a notice. The `agentx_emit` tool takes `urgent: true`. |
+| `--urgent` | The agents that follow it must act now: a `notice` subscription starts a task instead of keeping a notice. It still counts against the subscription's `maxPerHour`; over that, the event is kept as a notice. It does not change who `pr.merged` and `deploy.done` wake. The `agentx_emit` tool takes `urgent: true`. |
 | `--node <url>`, `--token <token>` | Send it to another machine's daemon. That needs its mesh token. |
 
 The woken task's message gives the event's name, summary, `ref` and who sent it, followed by the subscription's `prompt`. A notice gives the same line, with the `prompt` after it.
@@ -120,7 +121,7 @@ Use these names so the agent that sends and the agents that follow agree without
 |---|---|
 | `pr.ready` | a pull or merge request is ready for review (`ref`: its link) |
 | `pr.merge_ready` | a pull request is Ready and its review passed on its head commit. The daemon sends it itself; see [Merge-ready cue](../jobs/merge-policy.md#merge-ready-cue) (`ref`: its link) |
-| `pr.merged` | a pull or merge request was merged (`ref`: its link) |
+| `pr.merged` | a pull or merge request was merged (`ref`: its link, or `owner/repo#12`). The daemon also sends it itself when the GitHub or GitLab webhook reports the merge |
 | `deploy.done` | a deploy or release finished (`ref`: the version or run) |
 | `job.done` | a job others wait for is done (`ref`: its issue or request) |
 | `job.blocked` | a job is stuck and needs someone (`ref`: its issue or request) |
@@ -143,7 +144,7 @@ An agent can add its own standing listeners with the `agentx_listen` tool, witho
 - the answer to a hand-off it sent, when the answer is not delivered to its chat (a delivered answer starts the run already);
 - one of its child jobs ending: done, blocked, stalled or dropped;
 - a person's note or label on its home issue or merge request on GitLab, or a person's comment or review on its home issue or pull request on GitHub (not AgentX's own);
-- any event whose `ref` the waiter names, for example `waiting on DevOps (dlg-mxhf7p06)`.
+- any event whose `ref` the waiter names, for example `waiting on DevOps (dlg-mxhf7p06)`. The `ref` must have at least 6 characters.
 
 The job moves to `continue`, and that move starts its run in the job's own chat within seconds, under the job's limits on wakes and cost. Its check time stays the backup. Turn this off with `"events": { "jobListeners": false }`.
 
@@ -183,6 +184,27 @@ So when you share your GitHub account with your agents, your own comment does no
 
 Two agents that follow the same pull request and answer each other's comments wake each other. `maxPerHour` limits how often.
 
+### Wait for a merge or a deploy
+
+Many agents may follow `pr.merged` and `deploy.done`, but usually only one of them is waiting for a given merge or deploy. So these two events start a task only for the agent that waits on that exact `ref`. Everyone else who follows them gets a notice, also when their subscription says `wake` and also when the event is sent as urgent. As with every notice, if no task comes within an hour, the waiting notices go as one task.
+
+An agent waits on the exact `ref` in one of two ways:
+
+- Its job is `waiting` and names it, for example `waiting on the merge of owner/repo#12` or `waiting on the deploy of v1.4.0`.
+- It has a listener or subscription with the `ref` in `refs`:
+
+```json
+{ "action": "add", "kinds": ["pr.merged"], "refs": ["owner/repo#12"], "why": "start the release notes when it is merged" }
+```
+
+For a pull or merge request, the link and the short form (`owner/repo#12`, or `group/project!3` on GitLab) count as the same. Any other `ref` must match in full: `v1.4.0` is not `v1.4.0-rc1`.
+
+**Who sends them.** AgentX sends `pr.merged` itself when a GitHub or GitLab webhook tells this machine about the merge. On GitHub, the webhook needs the **Pull requests** event; on GitLab, **Merge request events**. An agent or a script may send it as well: the same merge reaches a listener once. AgentX does not know how you deploy, so your deploy script or the agent that deploys sends `deploy.done` when it has finished:
+
+1. **Terminal:** at the end of the deploy, run `agentx events emit deploy.done --ref v1.4.0 --summary "v1.4.0 is live"`.
+
+Use the same `ref` that the waiting agent named. The agent that sends the event is not woken by it.
+
 ## See wakes and replies on the Hub
 
 **Browser:** open the Hub and select **Events**. Each named event shows the agents it woke on every machine: whether the task ran, how long it waited for a free slot, whether it was held, timed out or skipped, and why. Events the woken agents sent back are listed under it. See [See events and who answered them](../dashboard/hub.md#see-events-and-who-answered-them).
@@ -211,6 +233,7 @@ Anyone on the daemon's own machine can read any agent's list, just as they can r
 4. For a named event, **Terminal:** run `agentx events emit test:ping --summary "hello"`, then `agentx events --kind custom`. You see a `test:ping` line.
 5. For a `wake` subscription, **Browser:** open the Hub and select **Events**. The event's card lists the woken agent with **ran**.
 6. For GitHub comments, **Browser:** comment on an issue from a personal account. **Terminal:** run `agentx events --kind fact`. Within a few seconds you see an `issue.commented` line with the issue's `owner/repo#12`.
+7. For a merge or a deploy, **Terminal:** run `agentx events emit deploy.done --ref test-1.0.0`. An agent with a listener on `test-1.0.0` starts a task: `agentx daemon logs` says `waking <agent>`. For an agent that follows `deploy.done` without that `ref`, it says `notice kept for <agent>`.
 
 ## If something is wrong
 
@@ -218,7 +241,9 @@ Anyone on the daemon's own machine can read any agent's list, just as they can r
 - **No events show up:** the event list is in memory only and starts empty after a restart. Events from other machines are only included when the mesh feed is on. Check `kinds`: use a `type` such as `task:completed` or a `kind` such as `agent`, as listed in the [events reference](/reference/events#kinds-and-types).
 - **`config check` names a field under `subscriptions`:** a value is wrong, for example an unknown `delivery` or an empty `kinds` list. Compare it with the settings table above.
 - **The agent isn't woken by another machine's events:** add that machine's `node.name` to the subscription's `nodes`.
-- **The agent isn't woken:** look in `agentx daemon logs` for `wake skipped for <agent>`. The reason follows: `rate-limit` (raise `maxPerHour` or wait), `maybe-own` (a comment from an account AgentX posts with, written while the agent was running, so it may be its own; see [Follow comments on GitHub](#follow-comments-on-github)), `own-root` (the event came from the agent's own work), `node-root` (an event from another machine that came out of work on this machine) or `duplicate-root` (it was already woken for that `rootId`).
+- **The agent isn't woken:** look in `agentx daemon logs` for `wake skipped for <agent>`. The reason follows: `rate-limit` (raise `maxPerHour` or wait), `maybe-own` (a comment from an account AgentX posts with, written while the agent was running, so it may be its own; see [Follow comments on GitHub](#follow-comments-on-github)), `own-root` (the event came from the agent's own work), `node-root` (an event from another machine that came out of work on this machine) or `duplicate-root` (it already had this event: the same `rootId`, or the same merge reported twice).
+- **An agent with a `wake` subscription to `pr.merged` or `deploy.done` only gets a notice:** the subscription does not name the event's `ref`. Add it to `refs`, or let the agent's job wait on it. Run `agentx events --kind custom` and `agentx events --kind fact` to see the `ref` that was sent.
+- **A merge gives no `pr.merged` event:** the webhook does not send pull request or merge request events, or it does not reach this machine. Check it as in the next point.
 - **A GitHub comment gives no event:** the webhook does not send it, or it does not reach this machine. In the repository on GitHub, open **Settings → Webhooks**, select the webhook and check its events and **Recent Deliveries**.
 - **`agentx events emit` says `"…" is a name only the daemon sends`:** the name is reserved, so that an agent waiting on it can trust it. Use another one; the list is in [The event log](/reference/events#the-event-log).
 - **`agentx events emit` says `name must be 1-64 letters…`:** use only letters, digits and `:` `.` `_` `-`, and start with a letter or a digit.

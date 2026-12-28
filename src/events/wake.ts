@@ -1,5 +1,7 @@
 import { expiryOf, type EventEnvelope } from "./envelope"
-import { formatEventLine, matchesFilters, matchesSubscription, subscriptionsFor, type SubscriptionInput } from "./subscriptions"
+import { formatEventLine, matchesFilters, matchesSubscription, namesEventRef, subscriptionsFor, type SubscriptionInput } from "./subscriptions"
+import { EXACT_REF_EVENTS } from "./standard"
+import { normalizeHome } from "@/a2a/home"
 import type { WakeJournal } from "./wake-journal"
 import type { MaybeOwn } from "./own-comment"
 
@@ -45,6 +47,12 @@ import type { MaybeOwn } from "./own-comment"
 // subscription like a wake one, within the same hourly limit; an urgent
 // event over that limit falls back to a notice instead of being lost.
 // When a wake and a notice subscription both match, the wake wins.
+//
+// `pr.merged` and `deploy.done` (EXACT_REF_EVENTS, #3881) wake only through
+// a subscription whose `refs` names the event's ref. For any other
+// subscription they are a notice, urgent or not. A merge happens once, so
+// the daemon's `pr.merged` and one an agent sent for the same pull request
+// count as one event per agent.
 
 export type WakeOutcome =
   | { agentId: string; eventId: string; woke: true }
@@ -171,6 +179,9 @@ export class EventWaker {
       // later event under the same root is recognised as its own doing.
       if (e.agentId === agentId) {
         remember(this.own, agentId, e.rootId, t)
+        // It sent the merge itself: the daemon's event for it is no news.
+        const merged = mergeKey(e)
+        if (merged) remember(this.woken, agentId, merged, t)
         // Not logged: an agent's own steps would flood the log.
         if (subs.some((s) => matchesFilters({ ...s, agents: undefined }, e))) {
           out.push({ agentId, eventId: e.id, woke: false, reason: "own-event" })
@@ -182,6 +193,10 @@ export class EventWaker {
       const hits = all
         .filter(({ s }) => ACTED.has(s.delivery) && (s.delivery === "wake" || !!this.deps.notice) &&
           matchesSubscription(s, e, agentId) && (local || (s.nodes?.includes(e.node) ?? false)))
+        .flatMap((h) => {
+          if (h.s.delivery !== "wake" || mayWake(h.s, e)) return [h]
+          return this.deps.notice ? [{ ...h, s: { ...h.s, delivery: "notice" as const } }] : []
+        })
       if (hits.length === 0) continue
       let { outcome, sub, key }: Decision = this.deps.maybeOwn?.(agentId, e, data)
         ? { outcome: { agentId, eventId: e.id, woke: false, reason: "maybe-own" } }
@@ -303,7 +318,12 @@ export class EventWaker {
     // This node published under that root: the peer event came out of
     // work done here, whichever agent did it.
     if (peer && seen(this.nodeRoots, "", e.rootId, t)) return { outcome: { ...base, woke: false, reason: "node-root" } }
-    if (seen(this.woken, agentId, e.rootId, t)) return { outcome: { ...base, woke: false, reason: "duplicate-root" } }
+    const merged = mergeKey(e)
+    const took = () => {
+      remember(this.woken, agentId, e.rootId, t)
+      if (merged) remember(this.woken, agentId, merged, t)
+    }
+    if (seen(this.woken, agentId, e.rootId, t) || (merged && seen(this.woken, agentId, merged, t))) return { outcome: { ...base, woke: false, reason: "duplicate-root" } }
     // A subscription whose deadline for this event has passed (an old
     // event from a peer's catch-up, say) does not take the wake.
     const live = hits.filter(({ s }) => { const d = wakeDeadline(e, s, peer); return d === undefined || t < d })
@@ -315,7 +335,7 @@ export class EventWaker {
     // The first matching subscription that may run it (wake, or notice on
     // an urgent event) with room in its own hourly bucket takes the wake.
     for (const { s, index } of budgetLeft ? live : []) {
-      if (s.delivery !== "wake" && !e.urgent) continue
+      if (s.delivery !== "wake" && !(e.urgent && mayWake(s, e))) continue
       const key = `${agentId}#${index}`
       const recent = (this.wakes.get(key) ?? []).filter((w) => t - w < HOUR_MS)
       const max = s.maxPerHour ?? (peer ? PEER_WAKES_PER_HOUR : DEFAULT_WAKES_PER_HOUR)
@@ -323,13 +343,13 @@ export class EventWaker {
       recent.push(t)
       this.wakes.set(key, recent)
       if (peer) peerRecent.push(t)
-      remember(this.woken, agentId, e.rootId, t)
+      took()
       return { outcome: { ...base, woke: true }, sub: s, key: index }
     }
     // No run: a notice subscription keeps it for the next run instead.
     const notice = live.find(({ s }) => s.delivery === "notice")
     if (notice) {
-      remember(this.woken, agentId, e.rootId, t)
+      took()
       return { outcome: { ...base, woke: false, noticed: true }, sub: notice.s, key: notice.index }
     }
     return { outcome: { ...base, woke: false, reason: "rate-limit" } }
@@ -341,6 +361,17 @@ export class EventWaker {
     const off = bus.subscribe((e, data) => { this.handle(e, data) })
     return () => { off(); this.stop() }
   }
+}
+
+/** May this subscription start a run for `e`? Always, except an event that
+ *  wakes only on its exact ref. */
+function mayWake(s: SubscriptionInput, e: EventEnvelope): boolean {
+  return !EXACT_REF_EVENTS.has(e.type) || namesEventRef(s, e)
+}
+
+/** What a merge is remembered by, whoever reports it. */
+function mergeKey(e: EventEnvelope): string | undefined {
+  return e.type === "pr.merged" && e.ref ? `pr.merged ${normalizeHome(e.ref) ?? e.ref}` : undefined
 }
 
 function remember(store: Map<string, Map<string, number>>, agentId: string, rootId: string, t: number): void {
