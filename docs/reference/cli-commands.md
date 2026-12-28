@@ -1244,7 +1244,7 @@ Show or change screen capture settings (agentx.json `screen`).
 | `--timeout <ms>` | — | Longest a capture waits. |
 | `--interval <ms>` | — | Time between samples while waiting. |
 | `--threshold <0-1>` | — | Difference that counts as a change. |
-| `--stable-ms <ms>` | — | How long a region must hold still to be stable. |
+| `--stable-ms <ms>` | — | How long a region must hold still to be stable. After an agent scrolls, at least 600 ms is used. |
 | `--region <name=x,y,w,h>` | — | Add or change a named region. |
 | `--remove-region <name>` | — | Remove a named region. |
 | `--buffer <state>` | — | On \| off: keep recent frames in memory. |

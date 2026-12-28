@@ -220,6 +220,11 @@ export async function scrollChecked(
 
 /** A browser needs a moment to start drawing what `open` asked for. */
 export const SETTLE_FLOOR_MS = 500
+/** How long the screen stays still after a scroll. A scroll is done when the
+ *  page was seen moving, so there is no start to wait for (#3894): measured
+ *  as safe as the floor and 400 ms, which 400 ms alone is not
+ *  (bench/screen-settle.ts). */
+export const MOVED_STILL_MS = 600
 /** Never wait longer than this for the screen to stop changing. */
 export const SETTLE_TIMEOUT_MS = 3_000
 
@@ -228,24 +233,32 @@ export const SETTLE_TIMEOUT_MS = 3_000
  * where things are now. At least SETTLE_FLOOR_MS after the change, then
  * until two samples in a row agree, at most SETTLE_TIMEOUT_MS. The whole
  * screen, not the front window: a window switch moves the front window
- * itself. Null when it cannot be watched (no Screen Recording
- * permission, an old helper): the read then goes ahead, as before.
+ * itself. `moved`: the change was already seen on screen (a scroll), so the
+ * watch starts at once, and the floor is kept only when it cannot watch.
+ * Null when it cannot be watched (no Screen Recording permission, an old
+ * helper): the read then goes ahead, as before.
  */
 export async function settleScreen(
   sinceMs: number,
   settings: ScreenSettings = DEFAULT_SCREEN,
   deps: { capture?: typeof captureShot; sleep?: (ms: number) => Promise<void> } = {},
+  moved = false,
 ): Promise<{ stable: boolean } | null> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  if (sinceMs < SETTLE_FLOOR_MS) await sleep(SETTLE_FLOOR_MS - sinceMs)
+  const floor = async () => { if (sinceMs < SETTLE_FLOOR_MS) await sleep(SETTLE_FLOOR_MS - sinceMs) }
+  if (!moved) await floor()
   try {
     const shot = await (deps.capture ?? captureShot)({ kind: "screen" }, { untilStable: true }, {
-      settings: { ...settings, timeoutMs: Math.min(settings.timeoutMs, SETTLE_TIMEOUT_MS) },
+      settings: {
+        ...settings, timeoutMs: Math.min(settings.timeoutMs, SETTLE_TIMEOUT_MS),
+        ...(moved ? { stableMs: Math.max(settings.stableMs, MOVED_STILL_MS) } : {}),
+      },
       maxPixels: 20_000,
     })
     rmSync(shot.path, { force: true })
     return { stable: shot.stable !== false }
   } catch {
+    if (moved) await floor()
     return null
   }
 }

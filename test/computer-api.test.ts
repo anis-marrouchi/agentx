@@ -4,6 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, MAX_DOWN_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
 import { MAX_LINK, coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, scrollFront, settleScreen } from "../src/computer-use/act"
+import { DEFAULT_SCREEN } from "../src/computer-use/capture-settings"
 import { NO_SERVE_VERB } from "../src/computer-use/resident"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { onWheelTurned } from "../src/computer-use/wheel"
@@ -637,6 +638,23 @@ describe("the screen moved on since the last step (#3407)", () => {
     ])
   })
 
+  it("only a scroll says its change was seen; a click and open wait the floor (#3894)", async () => {
+    const seen: (boolean | undefined)[] = []
+    const s = watched({ settle: async (_since, moved) => { seen.push(moved); return { stable: true } } })
+    await s.call({ action: "scroll", text: "down" })
+    await s.call({ action: "scroll", text: "down", target: "people" })
+    await s.call({ action: "click", target: "people" })
+    await s.call({ action: "open", target: "https://example.com/" })
+    expect(seen).toEqual([true, true, false, false])
+  })
+
+  it("a scroll that moved nothing starts no wait", async () => {
+    const s = watched({ scroll: async () => "nothing moved" })
+    await s.call({ action: "scroll", text: "down" })
+    await s.call({ action: "look" })
+    expect(s.events.filter((e) => e.startsWith("settle"))).toEqual([])
+  })
+
   it("another app in front: the old highlight goes and the read waits", async () => {
     const s = watched()
     await s.call({ action: "look" })
@@ -769,6 +787,30 @@ describe("settleScreen", () => {
     })
     expect(slept).toEqual([300])
     expect(r).toEqual({ stable: true })
+  })
+  it("a change already seen: no floor, still for longer (#3894)", async () => {
+    const slept: number[] = []
+    const stillFor: number[] = []
+    const watch = (stableMs: number) => settleScreen(0, { ...DEFAULT_SCREEN, stableMs }, {
+      sleep: async (ms) => { slept.push(ms) },
+      capture: (async (_t: unknown, _w: unknown, o: any) => {
+        stillFor.push(o.settings.stableMs)
+        return { path: "/nonexistent/x.png", region: { x: 0, y: 0, width: 1, height: 1 }, bytes: 0, stable: true }
+      }) as any,
+    }, true)
+    expect(await watch(400)).toEqual({ stable: true })
+    // A longer time set in Settings is kept.
+    await watch(900)
+    expect(slept).toEqual([])
+    expect(stillFor).toEqual([600, 900])
+  })
+  it("a change already seen, but no way to watch: the floor is kept", async () => {
+    const slept: number[] = []
+    const r = await settleScreen(0, undefined, {
+      sleep: async (ms) => { slept.push(ms) }, capture: (async () => { throw new Error("denied") }) as any,
+    }, true)
+    expect(r).toBeNull()
+    expect(slept).toEqual([500])
   })
   it("no Screen Recording permission: null, the read goes ahead", async () => {
     const r = await settleScreen(5_000, undefined, { capture: (async () => { throw new Error("denied") }) as any })
