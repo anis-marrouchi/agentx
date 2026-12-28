@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.493.0](https://github.com/anis-marrouchi/agentx/compare/v0.492.5...v0.493.0) (2026-12-28)
+
+
+### Features
+
+* **app:** a Settings page in the phone's More for its voice settings ([#3891](https://github.com/anis-marrouchi/agentx/issues/3891)) ([ab75c31](https://github.com/anis-marrouchi/agentx/commit/ab75c3154ec8665f37ea22ecdee4c14fc732c85d))
+* **app:** let the phone read and change its voice settings ([#3890](https://github.com/anis-marrouchi/agentx/issues/3890)) ([4e485aa](https://github.com/anis-marrouchi/agentx/commit/4e485aaae8977df0a94e9a3fb6c4578e859e40d9)), closes [#3269](https://github.com/anis-marrouchi/agentx/issues/3269)
+* **app:** live talk in the phone's Chat ([#3893](https://github.com/anis-marrouchi/agentx/issues/3893)) ([c401bdc](https://github.com/anis-marrouchi/agentx/commit/c401bdc63090061b3b3975e8efc61823c502b48c))
+
 ## [0.492.5](https://github.com/anis-marrouchi/agentx/compare/v0.492.4...v0.492.5) (2026-12-27)
 
 
