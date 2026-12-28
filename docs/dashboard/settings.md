@@ -342,7 +342,7 @@ These settings fine-tune how the orb listens and answers. All of them have a sen
 2. **Browser:** under **Talking with the orb**, open **More talk settings**.
 3. **Browser:** change a value. It is saved at once and applies from your next talk, with no restart. A live talk that is open ends, unless you changed only **Talk model** or **Talk model effort**.
 
-![Settings › Voice with More talk settings open: Talk model, Talk model effort, End of your turn, Fast hearing, Effort in a live talk and the short commands trial](/screenshots/voice/settings-talk-more-light.png)
+![Settings › Voice with More talk settings open: Talk model, Talk model effort, End of your turn, Fast hearing, Early answer, Effort in a live talk and the short commands trial](/screenshots/voice/settings-talk-more-light.png)
 
 | Setting | What it does | Works with | Name in `agentx.json` |
 |---|---|---|---|
@@ -350,6 +350,7 @@ These settings fine-tune how the orb listens and answers. All of them have a sen
 | **Talk model effort** | How hard the talk model thinks: **Low** to **Maximum**, normally **Medium** | The same as **Talk model** | `voice.talk.effort` |
 | **End of your turn** | How long you are quiet before the agent answers: 800 to 5000 ms, normally 2000 ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)) | Agent voice, Captions only | `voice.live.turnPauseMs` |
 | **Fast hearing** | Does a short command after this much quiet: up to 400 ms. 0 is off, the normal value ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)) | Agent voice, Captions only, Gemini Live, Qwen Live | `voice.live.quickPauseMs` |
+| **Early answer** | Prepares the answer at your first pause, and drops it if you go on. Off is the normal value ([#3894](https://github.com/anis-marrouchi/agentx/issues/3894)) | Agent voice, when the agent runs on Claude Code | `voice.live.earlyAnswer` |
 | **Effort in a live talk** | How hard the agent thinks: **Not set**, **Low**, **Medium**, **High**, **Extra high** or **Maximum** | Agent voice and Captions only for answers; every live engine for work handed to the agent | `voice.live.workEffort` |
 | **Short commands in your own words (trial)** | Apple's model on your Mac reads short commands. Off is the normal value ([#3802](https://github.com/anis-marrouchi/agentx/issues/3802)) | Gemini Live, Qwen Live | `voice.live.appleModel` |
 
@@ -365,6 +366,22 @@ These settings fine-tune how the orb listens and answers. All of them have a sen
 **Fast hearing.** A short command such as "next tab" or "scroll down" is done after the quiet you set. Typing, clicking and closing a window still wait for the normal pause, because the next word could change them. It may act before you finish, so raise the value or set 0 if that happens.
 
 On Gemini Live and Qwen Live, AgentX also sends each short piece of speech to your speech-to-text provider. A cloud provider bills that extra audio; a local one (Whisper) keeps it on your computer. If your speech to text is **This computer** with the default Whisper, which takes about 2 seconds, these short pieces use **Whisper base** instead (about 0.2 seconds; it is downloaded the first time). Whisper base is less exact: when it does not hear a clear command, AgentX waits for the engine's words as before. On Agent voice, pick **Whisper base** yourself.
+
+**Early answer.** Agent voice normally starts to think only when your turn ends, 2 seconds after your last word. With this on, it prepares an answer at your first short pause and says it if your turn ends there.
+
+- **If you go on speaking, the prepared answer is dropped.** You do not hear it or see it, and it is not saved in the talk.
+- **It can only talk.** It has no tools and cannot hand over work. A request to do something, or a question about your work, your files or today's news, goes to your agent at the end of your turn, as before.
+- **It uses more tokens** (the units a model is billed in), because a dropped answer is still paid for. Each one read about 1,200 tokens in our test.
+- **Your agent hears about it later.** An early answer is in the saved talk at once. Your agent's own chat gets it as a note with your next question.
+- **It helps most when your words are written down fast.** In our test on one Mac the answer began 1.2 seconds sooner when that took 0.25 seconds, and 0.15 seconds sooner when it took 1.5 seconds.
+
+To see what it does, look in the daemon log. It has a line for each early answer, and the totals when the talk ends:
+
+```
+[voice-live] live-1a2b early answer used: 1242 tokens read, 39 written
+[voice-live] live-1a2b early answer dropped (the person went on): 1240 tokens read, 12 written
+[voice-live] live-1a2b early answers: 1 used (1281 tokens), 1 dropped (1252 extra tokens)
+```
 
 **Effort in a live talk.** Higher effort means longer waits and more tokens (the units a model is billed in). With **Not set**, the agent answers in the talk at low effort and does the work it is handed at its own effort. A lighter talk model stays at low effort; only the work it hands over uses this setting.
 
@@ -566,6 +583,7 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 
 ## If something is wrong
 
+- **Early answer is on, but answers are not faster:** look for `early answer` lines in the daemon log. `it needs the agent` means the question was one only your agent can take. `it came too late` means your words took too long to write down: pick a faster model in **Hears with**. `does not run on Claude` means this agent cannot use it.
 - **The first Agent voice answer is slow, the next ones are not:** the agent's program was still starting. Open the talk half a minute before you need it. If every answer is slow, compare the times on the `timings` line in the daemon's error log to see which part takes long.
 - **Short commands in your own words cannot be turned on:** Apple's model is not ready on the computer that runs AgentX. **System Settings:** turn on **Apple Intelligence** and wait for its download. **Terminal:** run `fm models`; the `system` line starts with a tick when it is ready. Reload the page after a minute.
 - **A live talk ended when you changed a setting:** that is expected for **More talk settings**, except **Talk model** and **Talk model effort**. Start the talk again; it uses the new value.

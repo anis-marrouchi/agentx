@@ -37,7 +37,7 @@ export interface LineModel {
    *  aborted reply stops yielding at once. */
   reply(message: string, signal?: AbortSignal): AsyncIterable<string>
   close(): void
-  /** Tokens and cost of the last finished turn, when the backend reports them. */
+  /** Tokens and cost of the last turn, when the backend reports them. */
   lastUsage?: TurnUsage
 }
 
@@ -139,7 +139,14 @@ export class CliLineModel implements LineModel {
     return out.read(signal)
   }
 
+  /** Resolves when no turn is under way, a stopped one included. */
+  settled(): Promise<void> { return this.queue }
+
   private async readTurn(out: Channel<string>, signal?: AbortSignal): Promise<void> {
+    // A stopped turn's result reports no tokens at all: they are taken from
+    // the stream, the text counted at 4 characters a token (an estimate).
+    let begun: any
+    let chars = 0
     for (;;) {
       const next = await this.lines.next()
       if (next.done) throw new Error(this.dead ?? "claude closed its output")
@@ -151,7 +158,8 @@ export class CliLineModel implements LineModel {
         this.opts.log?.(`[talk-model] ${ev.model ?? this.model}, ${effort}`)
       }
       if (ev.type === "result") {
-        const u = ev.usage ?? {}
+        const u = signal?.aborted && begun && !ev.usage?.output_tokens
+          ? { ...begun, output_tokens: Math.max(begun.output_tokens ?? 0, Math.ceil(chars / 4)) } : ev.usage ?? {}
         this.lastUsage = {
           inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0,
           cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
@@ -161,8 +169,9 @@ export class CliLineModel implements LineModel {
         if (ev.is_error && !signal?.aborted) throw new Error(String(ev.result ?? ev.subtype ?? "model error").slice(0, 200))
         return out.end()
       }
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") begun = ev.event.message?.usage
       const d = ev.type === "stream_event" && ev.event?.type === "content_block_delta" ? ev.event.delta : null
-      if (d?.type === "text_delta") out.push(d.text as string)
+      if (d?.type === "text_delta") { chars += d.text.length; out.push(d.text as string) }
     }
   }
 

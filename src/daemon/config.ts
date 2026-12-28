@@ -3454,6 +3454,10 @@ export const daemonConfigSchema = z.object({
        *  goes to Apple's on-device model for a second try (#3802). Mac
        *  only, nothing leaves the computer. Off until it passes its test. */
       appleModel: z.boolean().default(false),
+      /** Agent voice, agents on Claude: an answer is prepared at the first
+       *  short pause and used only if the words are still the same at the
+       *  end of the turn (#3894). Dropped ones cost tokens, so off. */
+      earlyAnswer: z.boolean().default(false),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
        *  Messages, Mail and excludedApps are never sent. Off by default:

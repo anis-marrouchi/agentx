@@ -66,6 +66,7 @@ import { progressLog, progressNews, progressSaid, type WorkProgress } from "./wo
 import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, SAY, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
 import { runMeant, type RunOffer } from "./session"
 import { asksWhatRuns } from "./running"
+import { EarlyAnswer, EarlyCount, passes, type EarlyAnswers } from "./early-answer"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -100,6 +101,15 @@ export const FILLER_LINES: readonly string[] = [
   "Hold on, I'm on it.",
   "Just a moment.",
 ]
+
+/** Longest an ended turn waits for its early answer's first words, and for
+ *  each next piece, before the agent is asked instead (#3894). Guesses, to
+ *  tune from the timings lines. */
+const EARLY_FIRST_MS = 800
+const EARLY_NEXT_MS = 5_000
+/** Turns answered early that the agent is told of at its next turn, and how much of each. */
+const EARLY_TOLD_MAX = 10
+const EARLY_TOLD_CHARS = 600
 
 /** Most pieces of handed-over work's own text waiting to be said (#3476). */
 const PROGRESS_TEXTS_MAX = 3
@@ -262,6 +272,9 @@ export interface ClaudeVoiceDeps {
   instant?: (words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
   /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
   instantQueue?: InstantQueue
+  /** Prepares an answer at the first pause (#3894, voice.live.earlyAnswer);
+   *  absent: off. */
+  early?: EarlyAnswers
   /** Keys and mouse held on this screen (#3718): "stop" and the talk's end let go. */
   held?: HeldVoice
 }
@@ -278,6 +291,8 @@ interface Early {
   /** Written down on the quick pause (#3615): careful commands wait for the normal one. */
   quick?: boolean
   fired?: { words: string; result: Promise<{ what: string; error: string | null } | null>; wheelAt: () => number }
+  /** The answer prepared from the words (#3894). */
+  answer?: EarlyAnswer
 }
 
 interface Turn {
@@ -320,6 +335,9 @@ export class ClaudeVoiceSession {
   private hearing = new Set<Turn>()
   /** The speech so far, being written down at a pause before its turn ends. */
   private early: Early | null = null
+  private earlyCount = new EarlyCount()
+  /** Turns answered early: the agent's chat does not hold them, so its next turn is told (#3894). */
+  private earlyTold: string[] = []
   /** The person speaking again right after a command done on a pause (#3597). */
   private mic: MicClock
   private falseStart: FalseStart
@@ -511,6 +529,8 @@ export class ClaudeVoiceSession {
     for (const h of this.hearing) h.ac.abort()
     this.early?.ac.abort()
     this.early = null
+    this.d.early?.close()
+    void this.earlyCount.total().then((line) => { if (line) this.d.log(`[voice-live] ${this.id} ${line}`) })
     this.ep.reset()
     this.text({ type: "end", reason, fallback: false })
     try { this.orb.close(1000) } catch { /* already gone */ }
@@ -695,7 +715,7 @@ export class ClaudeVoiceSession {
           // The normal pause of the same silence (#3615): the quick pause's
           // words stand, and a careful command may be done now.
           prev.quick = false
-          if (!prev.fired) prev.words.then((w) => this.instantOnPause(prev, w), () => { /* the turn writes it down again */ })
+          if (!prev.fired) prev.words.then((w) => this.onPauseWords(prev, w), () => { /* the turn writes it down again */ })
           continue
         }
         // Written down now, used if the turn ends with no more speech.
@@ -706,14 +726,110 @@ export class ClaudeVoiceSession {
         this.early = early
         // Words first (#3590): a screen command is done on the pause, not
         // after the turn's end silence (endMs, 2 s by default).
-        words.then((w) => this.instantOnPause(early, w), () => { /* the turn writes it down again */ })
+        words.then((w) => this.onPauseWords(early, w), () => { /* the turn writes it down again */ })
       } else {
         const early = ev.early ? this.early : null
         if (!early) this.early?.ac.abort()
         this.early = null
-        void this.run(ev.audio, ev.level, early)
+        void this.run(ev.audio, ev.level, early).finally(() => { if (early?.answer) this.endEarly(early.answer, "the turn did not need it") })
       }
     }
+    // The person goes on: the answer to half their words stops now (#3894).
+    if (this.early?.answer && !this.ep.stillPaused) this.endEarly(this.early.answer, "the person went on")
+  }
+
+  private onPauseWords(early: Early, words: string): void {
+    this.instantOnPause(early, words)
+    this.prepareEarly(early, words.trim())
+  }
+
+  /** Starts an answer to a pause's words while the turn waits for its end
+   *  (#3894). It cannot act: no tools, no hand-over, not the agent's chat. */
+  private prepareEarly(early: Early, words: string): void {
+    if (!this.d.early || early.answer || early.quick || early.fired || this.ended) return
+    if (early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
+    // An answer under way, or earlier words this turn answers too.
+    if (this.turn || (this.last && !this.last.spoke && this.last.words)) return
+    if (!this.earlyFits(words)) return
+    // "Yes" to the agent's own question is the agent's to act on.
+    const last = this.talk.said.at(-1)
+    if (last && last.name !== "You" && /[?؟]\s*$/.test(last.text)) return
+    const answer = new EarlyAnswer(this.d.early, this.talk.said, words)
+    early.answer = answer
+    early.ac.signal.addEventListener("abort", () => this.endEarly(answer, "the turn stopped"), { once: true })
+  }
+
+  /** Words the agent itself must take: commands, and what only it knows. */
+  private earlyFits(words: string): boolean {
+    return !!words && !isLiveNoise(words) && !unfinished(words) && !this.guests.size
+      && !this.running.size && !this.late.waiting && !this.tellNotes.length
+      && !instantCommand(words) && !asksWhatRuns(words)
+      && !(this.d.invitable && guestCommand(words, this.d.invitable()))
+  }
+
+  /** An early answer is over, used when any of it was heard; stops its model. */
+  private endEarly(a: EarlyAnswer, why = ""): void {
+    if (a.over) return
+    a.over = true
+    a.ac.abort()
+    this.earlyCount.add(a.heard, why, a.run.usage, (line) => this.d.log(`[voice-live] ${this.id} ${line}`))
+  }
+
+  /** Says the answer prepared at the pause (#3894). False when the agent has
+   *  to answer: none was prepared, it passed, failed or came too late. */
+  private async earlyReply(t: Turn, a: EarlyAnswer | undefined, mark: (what: string) => number, times: string[]): Promise<boolean> {
+    if (!a || a.over) return false
+    if (a.words !== t.words || !this.earlyFits(t.words)) { this.endEarly(a, "the turn changed"); return false }
+    const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
+    const cutter = new SentenceCutter()
+    const lines: string[] = []
+    let chain: Promise<unknown> = Promise.resolve()
+    let firstWordsMs: number | undefined
+    let why = ""
+    // Queues sentences up to one that passes the turn to the agent.
+    const queue = (sentences: string[]): void => {
+      for (const s of sentences) {
+        if (passes(s)) why = "it needs the agent"
+        if (why) return
+        const line = speakable(s)
+        if (!line) continue
+        lines.push(line)
+        chain = chain.then(() => live() ? this.say(t, line, () => { if (!t.spoke) mark("first audio"); a.heard = true }) : undefined)
+      }
+    }
+    try {
+      while (!why && live()) {
+        const next = await a.next(firstWordsMs === undefined ? EARLY_FIRST_MS : EARLY_NEXT_MS)
+        if (!live()) break
+        if (next === "late") why = "it came too late"
+        else if (next.done) { queue(cutter.flush()); break }
+        else {
+          firstWordsMs ??= mark("first words")
+          queue(cutter.push(next.value))
+        }
+      }
+    } catch (e: any) { why = `it failed: ${String(e?.message ?? e).slice(0, 160)}` }
+    if (!why && !lines.length) why = "it was empty"
+    await chain
+    const done = live()
+    if (!done) why = "cut in"
+    this.endEarly(a, why)
+    // The whole answer when it was said in full, else the part that was heard.
+    const heard = done && !why ? lines.join(" ") : t.said
+    if (heard) {
+      const you = heard.slice(0, EARLY_TOLD_CHARS)
+      this.earlyTold.push(done && why ? `[You began to answer the words below and said: "${you}". Go on from there, without saying it again.]`
+        : `[Earlier in this talk, not in this chat, the person said: "${t.words.slice(0, EARLY_TOLD_CHARS)}" and you answered: "${you}"]`)
+      if (this.earlyTold.length > EARLY_TOLD_MAX) this.earlyTold.shift()
+    }
+    if (!done) return true
+    if (why) return false
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")} (answered early)`)
+    if (firstWordsMs !== undefined) this.speed.push({ firstWordsMs })
+    t.words = ""
+    this.turn = null
+    void this.sayLate()
+    return true
   }
 
   /** The words of a pause are one whole screen command and no speech came
@@ -960,6 +1076,7 @@ export class ClaudeVoiceSession {
     }
     // Only the owner's own short command, with no earlier words waiting.
     if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times, early?.fired)) return
+    if (await this.earlyReply(t, early?.answer, mark, times)) return
     await this.reply(t, mark, times)
   }
 
@@ -1093,6 +1210,7 @@ export class ClaudeVoiceSession {
       ...(this.otherNews.length ? [otherRunsNote(this.otherNews)] : []),
       ...this.tellNotes,
       ...room.notes,
+      ...(t.agent === this.d.agent ? this.earlyTold.splice(0) : []),
     ]
     this.otherNews = []
     this.tellNotes = []
