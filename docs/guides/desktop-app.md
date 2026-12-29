@@ -191,7 +191,7 @@ The link only opens pages. A path must start with one `/` and stay on the dashbo
 
 ### Machine problems
 
-When something is wrong with the computer that runs AgentX, the Hub shows a small toast at the bottom right of the window. These are the node's [incidents](/jobs/sensor-incidents): each toast says what is wrong, which agent is handling it and what you can do. It stays until the problem is gone, then goes away by itself. Each incident shows once, however often the sensors read.
+When something is wrong with the computer that runs AgentX, the Hub shows a small toast at the bottom right of the window. These are the node's [incidents](/jobs/sensor-incidents): each toast says what is wrong, which agent is handling it (or has yet to start) and what you can do. It stays until the problem is gone, then goes away by itself. Each incident shows once, however often the sensors read.
 
 | Toast | When it shows |
 |---|---|

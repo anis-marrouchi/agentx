@@ -8,6 +8,7 @@ import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, agyQuotaError
 import { agyModelProblem } from "./antigravity-guard"
 import { redactSecrets } from "./memory-trust"
 import type { HomeWait, RequestWait } from "./work-lane"
+import type { MachineAlert } from "./machine-alert"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
 import { mkdtempSync, readFileSync, rmSync } from "fs"
@@ -221,6 +222,12 @@ export interface AgentTask {
    *  agent, and counts against no slot. Unlike liveTalk it is a normal run,
    *  not the talk's warm process. Short memory and a full disk still hold it. */
   voiceWork?: boolean
+  /** An alert about this machine (#3901): it runs in the agent's one alert
+   *  slot, which no other run can take, and a repeat of the shortage it
+   *  reports updates it while it waits (machine-alert.ts). Memory, disk
+   *  and the session cap hold it as they hold any run of its priority.
+   *  Set by the daemon only, never read from a caller's context. */
+  machineAlert?: MachineAlert
   /** The quick talk model of a live talk (#3410): it talks and hands real
    *  work over, so a claude-code run starts with no built-in tool and only
    *  the agentx screen tool (talkOnlyClaudeArgs), and its session rotates

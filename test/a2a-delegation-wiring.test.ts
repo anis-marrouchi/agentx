@@ -220,6 +220,18 @@ describe("createDelegations wiring", () => {
     } finally { w.cleanup() }
   })
 
+  it("marks the run of a machine alert, so it takes the alert slot (#3901)", async () => {
+    const w = wire(["telegram"])
+    try {
+      w.mgr.start({ caller: human, callee: "worker", message: "disk 9 GB", alert: "disk" })
+      w.mgr.start({ caller: human, callee: "worker", message: "plain" })
+      await new Promise((r) => setTimeout(r, 10))
+      const runs = w.executed.filter((t) => t.agentId === "worker")
+      expect(runs.find((t) => t.message.includes("disk 9 GB")).machineAlert).toMatchObject({ key: "disk" })
+      expect(runs.find((t) => t.message.includes("plain")).machineAlert).toBeUndefined()
+    } finally { w.cleanup() }
+  })
+
   it("sends a mesh-peer callee through mesh.sendTask with the root in the context", async () => {
     const w = wire(["telegram"], (ctx) => `seen root ${ctx.initiator.kind}`)
     try {

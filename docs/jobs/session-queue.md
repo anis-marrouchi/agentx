@@ -75,7 +75,34 @@ curl -s -X POST http://127.0.0.1:18800/send/agent -H 'Content-Type: application/
   -d '{"agentId":"helper","senderAgentId":"watcher","priority":"critical","text":"Battery at 10%, not charging."}'
 ```
 
+A critical message still waits for a free slot of its agent. An alert about the machine itself does not: see the next section.
+
 Use it for alerts only. Any other value of `priority` is ignored, and a message from the owner keeps its owner priority.
+
+## Alerts about the machine have their own slot
+
+An agent runs only so many things at once (`maxConcurrent`). An alert about a full disk must not wait for the long run that is filling it. So each agent has one extra slot that only machine alerts use. Project runs and voice runs cannot take it.
+
+Two kinds of message use that slot:
+
+- an [incident](/jobs/sensor-incidents) that this machine's own sensors report, and
+- a message from a script on the same machine that says which shortage it reports, with `alert`.
+
+For example (terminal):
+
+```sh
+curl -s -X POST http://127.0.0.1:18800/send/agent -H 'Content-Type: application/json' \
+  -d '{"agentId":"helper","senderAgentId":"watcher","alert":"disk","text":"Disk: 3 GB free."}'
+```
+
+`alert` is a short name: letters, digits, `.`, `_` or `-`, up to 40 characters. Use `disk`, `memory` or `swap` for those three, so your script and the sensors name the same shortage. The message is then critical too.
+
+- One alert runs at a time per agent. The next one waits for it.
+- When an alert for the same shortage already waits, a new one does not add a run. The waiting one starts with the newest text from each sender.
+- The memory and disk limits above, the session limit and the start pace still apply.
+- `alert` is ignored, and the log says why, when an agent or another machine sends it. The message then goes as a plain one.
+
+The incident says **Waiting for** the agent **to start** until the run has started, and **is handling it** from then on.
 
 ## After a restart
 

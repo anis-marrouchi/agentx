@@ -80,6 +80,7 @@ import { repoOfChat } from "@/daemon/wall-projects"
 import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, leaseHomeOf, homeWaitReason, type HomeEntry, type HomeHolderInfo, type HomeLeaseRows, type HomeWait, type RequestWait } from "./work-lane"
 import { requestIdOfRun } from "./run-request"
 import { AgentNotices } from "./notices"
+import { AlertLines } from "./machine-alert"
 import { getAttachRegistry } from "@/attach"
 import { isRestricted } from "@/guard/autonomy"
 import { meshContextOf, meshForwardBlock, placedRefusalText } from "./mesh-safety"
@@ -984,6 +985,8 @@ interface AgentState {
   /** Live talk turns (#2902) and the work asked for in a talk (#3767) among
    *  activeTasks: they run in their own lane. */
   liveTalks: number
+  /** Machine alerts (#3901) among activeTasks: at most one, in its own slot. */
+  alertRuns: number
   totalTasks: number
   lastActive?: Date
   errors: number
@@ -1037,6 +1040,8 @@ export class AgentRegistry {
    *  prompt on every task. */
   readonly agentMemory: AgentMemory = new AgentMemory()
   private patternStore: PatternStore
+  /** Machine alerts that wait to start (#3901). */
+  private alertLines = new AlertLines((msg) => this.log(msg))
   private rateLimiter: RateLimiter
   private tokenTracker: TokenTracker
   private landscape?: LandscapeBuilder
@@ -1287,6 +1292,7 @@ export class AgentRegistry {
         def,
         activeTasks: 0,
         liveTalks: 0,
+        alertRuns: 0,
         totalTasks: 0,
         errors: 0,
         runningTasks: [],
@@ -1694,13 +1700,16 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork">): boolean {
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk" | "voiceWork" | "machineAlert">): boolean {
     if (state.activeTasks > 0 && this.pendingTiers.has(state.id)) return true
     // A live talk turn has its own lane (#2902): it never waits for the
     // agent's other runs, nor for work it handed over, and takes no slot
     // from them. Work asked for in the talk has one too (#3767).
     if (task && ownLane(task)) return false
-    return state.activeTasks - state.liveTalks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
+    // A machine alert has one slot of its own (#3901): project and voice
+    // runs never use it up, and a second alert waits for the first.
+    if (task?.machineAlert) return state.alertRuns > 0
+    return state.activeTasks - state.liveTalks - state.alertRuns >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
   }
 
   /** Whether a CLI command is installed, from the node's program check
@@ -2670,9 +2679,10 @@ export class AgentRegistry {
     // One run at a time per agent and named home (#2084): admitted, then
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
-    const ran = home
+    const start = () => home
       ? this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
       : this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
+    const ran = task.machineAlert ? this.alertLines.run(task, start) : start()
     if (!staged) return ran
     const response = await ran
     // Sent after the answer: the chat's next message waits for nothing.
@@ -3040,10 +3050,12 @@ export class AgentRegistry {
   }
 
   /** True when the agent has a free slot now (#3122): the hand-off queue
-   *  sends a queued hand-off only then. An unknown agent is not free. */
-  hasFreeSlot(agentId: string): boolean {
+   *  sends a queued hand-off only then. An unknown agent is not free.
+   *  `alert`: the slot its machine alerts have (#3901). */
+  hasFreeSlot(agentId: string, alert = false): boolean {
     const state = this.agents.get(agentId)
-    return !!state && !this.slotFull(state)
+    if (!state) return false
+    return alert ? !this.slotFull(state, { machineAlert: { key: "", from: "" } }) : !this.slotFull(state)
   }
 
   /** A message refused on a busy home is not lost (#2337): it waits as a
@@ -3838,7 +3850,9 @@ export class AgentRegistry {
         dropAt: slotDropAt,
         // The run this message waited behind took it mid-turn: its answer
         // covers it, so it does not start a turn of its own.
-        delivered: () => this.midTurn.isTaken(task.midTurnId) || !!task.requestWait?.delivered(),
+        // An alert that a sooner one of the same shortage took over (#3901)
+        // is covered by that one's run.
+        delivered: () => this.midTurn.isTaken(task.midTurnId) || !!task.requestWait?.delivered() || !!task.machineAlert?.place?.takenBy,
         // Slot, chat, request, then home (#3288). The queue undoes a claim when a
         // later one throws, and all of them when the ticket is released.
         // The home is last: its claim has no undo, so nothing may fail after it.
@@ -3851,9 +3865,11 @@ export class AgentRegistry {
             claim: () => {
               state.activeTasks++
               if (ownLane(task)) state.liveTalks++
+              else if (task.machineAlert) state.alertRuns++
               return () => {
                 state.activeTasks--
                 if (ownLane(task)) state.liveTalks--
+                else if (task.machineAlert) state.alertRuns--
                 this.applyPendingTier(state)
               }
             },
@@ -3888,6 +3904,8 @@ export class AgentRegistry {
         }
         if (outcome.reason === "delivered") {
           if (task.requestWait?.delivered()) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
+          // AlertLines answers its caller with the run that took it over.
+          if (task.machineAlert?.place?.takenBy) return { content: "", midTurnDelivered: true }
           this.log(`[${task.agentId}] message ${task.midTurnId} was read by the running turn; not run again chat=${qChannel}:${qChatId}`)
           const spoken = qChannel === "voice" || spokenInApp
           return { content: spoken ? DELIVERED_SPOKEN : DELIVERED_TEXT, midTurnDelivered: true }
@@ -3933,6 +3951,7 @@ export class AgentRegistry {
       return { content: "", error: heldSince, errorKind: "agent_held" }
     }
     this.enterHeld(task)
+    if (task.machineAlert) task.message = this.alertLines.begin(task)
 
     // A flushed queued message that waited long enough for its subject to
     // change is told so (#282). Added here, when it really starts, and

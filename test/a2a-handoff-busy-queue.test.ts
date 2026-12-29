@@ -88,6 +88,24 @@ describe("a hand-off to a busy agent (#3122 AC1)", () => {
     expect(p.notices).toHaveLength(0)
   })
 
+  it("keeps the alert mark when it is held and sent again (#3901)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW })
+    const marks: unknown[] = []
+    const asked: unknown[] = []
+    const p = proc(database(), {
+      calleeFree: (_callee, alert) => { asked.push(alert); return true },
+      runLocal: async (_callee, _message, _context, opts) => {
+        marks.push(opts.alert)
+        opts.onStart("run-1")
+        return marks.length === 1 ? BUSY : { content: "Cleaned it." }
+      },
+    })
+    p.mgr.start({ caller: HUMAN_TURN, callee: "worker", message: "disk 9 GB", alert: "disk" })
+    await vi.advanceTimersByTimeAsync(MIN + 10)
+    expect(marks).toEqual(["disk", "disk"])
+    expect(asked).toEqual([true])
+  })
+
   it("wakes its sender once when it has not started by its due time, and keeps waiting", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW })
     const db = database()

@@ -49,7 +49,7 @@ const INCIDENT_LOOK: Record<QueueIncident["status"], { icon: string; tone: strin
 }
 
 function IncidentRow({ i, nameOf, now }: { i: QueueIncident; nameOf: (id: string) => string; now: number }) {
-  const look = INCIDENT_LOOK[i.status]
+  const look = i.waiting ? { ...INCIDENT_LOOK[i.status], word: "Waiting to start" } : INCIDENT_LOOK[i.status]
   const opened = Date.parse(i.openedAt)
   return (
     <li data-queue-incident={i.id} data-state={i.status} className="flex items-start gap-3 px-3 py-2.5">

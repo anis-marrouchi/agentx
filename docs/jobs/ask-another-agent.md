@@ -269,7 +269,7 @@ The answer is `202` with `"status": "notice"` and how many notices wait for that
 
 ### An alert that must not wait
 
-A message that must start soon, such as a battery or disk alert, can be sent with `"priority": "critical"` on `/send/agent` (or `priority: "critical"` on `agentx_send_agent`). The machine running the other agent then starts it even while its swap or load is high. Low memory, low disk and the session limit still hold it. Details: [Alerts that must not wait](/jobs/session-queue#alerts-that-must-not-wait).
+A message that must start soon, such as a battery or disk alert, can be sent with `"priority": "critical"` on `/send/agent` (or `priority: "critical"` on `agentx_send_agent`). The machine running the other agent then starts it even while its swap or load is high. Low memory, low disk and the session limit still hold it, and so does an agent that is already running all it may. A script that reports a shortage on its own machine can send `"alert": "disk"` instead, which has a slot of its own. Details: [Alerts that must not wait](/jobs/session-queue#alerts-that-must-not-wait).
 
 ### When the helper's run ends before the work does
 

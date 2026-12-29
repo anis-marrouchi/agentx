@@ -109,6 +109,19 @@ describe("incident ledger", () => {
     expect(v.why).toContain("dropped")
   })
 
+  it("says waiting until the owner's run has started (#3901)", () => {
+    const l = make()
+    const r = emit("machine.disk_low", "free disk 3 GiB")
+    if (!r.ok) throw new Error(r.error)
+    const rec: any = { agentId: "ops-agent", eventId: r.event.id, eventNode: "local", rootId: r.event.rootId, status: "waiting", decidedAt: 0, attempts: 1 }
+    journal.push(rec)
+    expect(l.view().open[0]).toMatchObject({ status: "with-owner", waiting: true, why: "ops-agent: waiting" })
+    rec.status = "running"
+    expect(l.view().open[0].waiting).toBeUndefined()
+    rec.status = "ran"
+    expect(l.view().open[0].waiting).toBeUndefined()
+  })
+
   it("repeats add to the one open incident; _ok closes it", () => {
     const l = make()
     emit("machine.disk_low", "3 GiB")

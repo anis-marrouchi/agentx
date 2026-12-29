@@ -73,6 +73,8 @@ export interface IncidentView extends Incident {
   /** The owner's wake for the latest event ended with the daemon, not with
    *  a run: it must be sent again (#3177). */
   wakeLost?: boolean
+  /** With its owner, but no run on it has started yet (#3901). */
+  waiting?: boolean
 }
 
 interface Stored { open: Incident[]; closed: Incident[] }
@@ -88,6 +90,8 @@ export interface LedgerDeps {
 
 const ACTED = new Set(["wake", "notice"])
 const FAILED = new Set(["skipped", "dropped", "failed", "timed-out"])
+/** The owner's run on it has started. */
+const STARTED = new Set(["running", "ran"])
 /** A run in one of these when the daemon stopped did not happen. */
 const UNFINISHED = new Set(["waiting", "held", "running"])
 
@@ -161,10 +165,11 @@ export class IncidentLedger {
       const r = known[0]
       return { ...base, status: "unhandled", why: `${r.agentId}'s run ${r.status}${r.reason ? `: ${r.reason}` : r.error ? `: ${r.error}` : ""}` }
     }
-    const going = known.find((r) => !FAILED.has(r.status))
-    if (going) return { ...base, status: "with-owner", why: `${going.agentId}: ${going.status}${stored ? " (before the daemon restarted)" : ""}` }
-    if (known.length > 0) return { ...base, status: "with-owner", why: `${known[0].agentId}: ${known[0].status}` }
-    return { ...base, status: "with-owner", wakeLost: true, why: stored
+    const started = known.find((r) => STARTED.has(r.status))
+    const going = started ?? known.find((r) => !FAILED.has(r.status))
+    if (going) return { ...base, status: "with-owner", ...(started ? {} : { waiting: true }), why: `${going.agentId}: ${going.status}${stored ? " (before the daemon restarted)" : ""}` }
+    if (known.length > 0) return { ...base, status: "with-owner", waiting: true, why: `${known[0].agentId}: ${known[0].status}` }
+    return { ...base, status: "with-owner", waiting: true, wakeLost: true, why: stored
       ? `${stored.agentId}'s run was ${stored.status} when the daemon restarted: waking it again`
       : `${owners.join(", ")}: no run record (the daemon restarted since): waking it again` }
   }

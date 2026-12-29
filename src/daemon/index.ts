@@ -446,6 +446,7 @@ import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
 import { rootInitiatorOf } from "@/a2a/initiator"
+import { alertKeyOf } from "@/agents/machine-alert"
 import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
 import { homeOfBody } from "@/a2a/home"
@@ -459,7 +460,7 @@ import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-w
 import { createPublishStop } from "@/daemon/publish-stop-wiring"
 import { attachResumeBrief } from "@/daemon/resume-wiring"
 import type { PublishStop } from "@/publish-stop/service"
-import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
+import { acceptedBody, agentCallerOf, alertMarkOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { appChannel } from "@/daemon/app-channel"
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
@@ -932,8 +933,17 @@ export class AgentXDaemon {
           context: { channel: "events", chatId: agentId, ...incidentWakeAdmission(e.type, local) } as any,
           // ...and past its own busy run: a local incident wake takes one
           // slot over maxConcurrent instead of waiting up to 25 min behind
-          // the owner's current turn (AgentTask.extraSlot).
-          ...(local && isIncidentName(e.type) ? { extraSlot: true } : {}),
+          // the owner's current turn (AgentTask.extraSlot). That slot is the
+          // agent's alert slot (#3901): its project and voice runs cannot
+          // use it up.
+          ...(local && isIncidentName(e.type) ? {
+            extraSlot: true,
+            machineAlert: {
+              key: alertKeyOf(e.type)!, from: "the machine's sensors",
+              // Another alert's run covers this wake: it has started too.
+              onCovered: () => this.wakeJournal.started(agentId, e.rootId),
+            },
+          } : {}),
           ...(deadline !== undefined ? { slotWaitMs: Math.max(1_000, Math.min(DEFAULT_SLOT_WAIT_MS, deadline - Date.now())) } : {}),
         }))
         return response.errorKind === "dispatch_hold" || response.errorKind === "agent_busy"
@@ -6579,7 +6589,9 @@ export class AgentXDaemon {
     const taskType = taskTypeOf(body)
     // priority: "critical" (#1807): an alert that must not wait behind a
     // swap or load hold on the target's node. Any other value is ignored.
-    const priority = requestedPriorityOf(body.priority)
+    // alert (#3901): a machine alert, which gets the target's alert slot.
+    const alert = this.machineAlertOf(req, body, targetAgent)
+    const priority = alert ? "critical" as const : requestedPriorityOf(body.priority)
     const dedupeKey = sendAgentKey(senderName, targetAgent, text)
     // A start is left to the hand-off's join key (#2007 S2).
     const seen = repeatOf(this.sendAgentDedupe.get(dedupeKey), this.delegations.journalMode() === "database")
@@ -6621,7 +6633,7 @@ export class AgentXDaemon {
       ...(taskType ? { taskType } : {}),
       ...(priority ? { admissionPriority: priority } : {}),
     }
-    const gate = this.delegationGate(req, body, { callee: targetAgent, message: text, ...(Object.keys(calleeContext).length ? { calleeContext } : {}) }, { send: true, identity: true, unnamed: true })
+    const gate = this.delegationGate(req, body, { callee: targetAgent, message: text, ...(Object.keys(calleeContext).length ? { calleeContext } : {}), ...(alert ? { alert } : {}) }, { send: true, identity: true, unnamed: true })
     if (!("track" in gate)) {
       const a = gateAnswer(gate)
       if (a.status === 202) this.sendAgentDedupe.put(dedupeKey, a.body)
@@ -6674,10 +6686,19 @@ export class AgentXDaemon {
     return verdict === "warn"
   }
 
+  /** The machine alert a /send/agent body marks, if it may (#3901). */
+  private machineAlertOf(req: IncomingMessage, body: Record<string, unknown>, callee: string): string | undefined {
+    if (body.alert === undefined) return undefined
+    const mark = alertMarkOf(callerHintFrom(req, body), body.alert, this.registry)
+    if ("key" in mark) return mark.key
+    this.log(`[send/agent] alert mark ignored -> ${callee}: ${mark.ignored}; sent as a plain message`)
+    return undefined
+  }
+
   private delegationGate(
     req: IncomingMessage,
     body: Record<string, unknown>,
-    target: { callee: string; peer?: string; message: string; calleeContext?: Record<string, unknown>; run?: () => Promise<string> },
+    target: { callee: string; peer?: string; message: string; calleeContext?: Record<string, unknown>; alert?: string; run?: () => Promise<string> },
     opts: { callback?: boolean; send?: boolean; identity?: boolean; unnamed?: boolean } = {},
   ): DelegationGateResult {
     const hint = callerHintFrom(req, body)
@@ -6840,7 +6861,7 @@ export class AgentXDaemon {
    */
   private startNone(
     body: Record<string, unknown>,
-    target: { callee: string; peer?: string; message: string; calleeContext?: Record<string, unknown>; run?: () => Promise<string> },
+    target: { callee: string; peer?: string; message: string; calleeContext?: Record<string, unknown>; alert?: string; run?: () => Promise<string> },
     callerName: string,
     turn: ReturnType<typeof resolveCallerTurn>,
     /** The name a "?" sender gave (not an agent of this machine). */
@@ -6881,6 +6902,7 @@ export class AgentXDaemon {
       // A local callee that is busy keeps the queued send's slot wait
       // (#1258): nobody holds a request open for it.
       ...(peer ? {} : { timeoutMs: ((maxMinutes ?? 20) + 5) * 60_000 + SEND_AGENT_SLOT_WAIT_MS, slotWaitMs: SEND_AGENT_SLOT_WAIT_MS }),
+      ...(target.alert && !peer ? { alert: target.alert } : {}),
       ...(homeOfBody(body) ? { home: homeOfBody(body) } : {}),
       ...(typeof body.headline === "string" && body.headline.trim() ? { headline: body.headline.trim() } : {}),
       ...(target.run ? { run: target.run } : {}),
