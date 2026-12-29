@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { handleJobsApi } from "./api"
 import { dbFacts } from "./facts"
+import { handoffRootReader } from "./asked-first"
 import { JobStore } from "./store"
 import type { JobRecord } from "./store"
 import { queueLines } from "@/requests/due-report"
@@ -69,7 +70,7 @@ export type QueueOptions = Omit<Parameters<typeof queueLines>[1], "now">
 export function jobsHubReply(db: Database.Database | null, path: string, query: URLSearchParams, now: number, queue?: QueueOptions): { status: number; body: unknown } {
   if (!isJobsHubPath(path)) return { status: 404, body: { error: "not found" } }
   if (!db) return { status: 503, body: { error: "the database is not open" } }
-  const reply = handleJobsApi("GET", "/jobs" + path.slice(JOBS_HUB_PATH.length), { store: storeOf(db), facts: dbFacts(db), query, now })
+  const reply = handleJobsApi("GET", "/jobs" + path.slice(JOBS_HUB_PATH.length), { store: storeOf(db), facts: dbFacts(db), query, now, handoffRoot: handoffRootReader(db) })
   if (reply.status === 200 && reply.body && typeof reply.body === "object") {
     const body = reply.body as { jobs?: HubJobOut[]; job?: HubJobOut; parent?: HubJobOut | null; children?: HubJobOut[] }
     try {

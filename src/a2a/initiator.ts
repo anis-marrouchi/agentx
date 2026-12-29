@@ -116,7 +116,14 @@ export function rootInitiatorOf(ctx: InitiatorContext | undefined | null, agentI
   if (ctx?.chatId) root.chatId = String(ctx.chatId)
   if (ctx?.sender) root.sender = String(ctx.sender)
   if (agentId) root.agentId = agentId
-  if (typeof ctx?.person === "string" && ctx.person) root.person = ctx.person
+  if (typeof ctx?.person === "string" && ctx.person) {
+    root.person = ctx.person
+    // A known person behind the turn started the chain, even when the
+    // channel is machine-shaped (the requests relay, a voice hand-off).
+    // Only the stamped root changes: classifyInitiator, and so
+    // isHumanFacingTurn, stay as they are (#3331).
+    root.kind = "human"
+  }
   return root
 }
 
