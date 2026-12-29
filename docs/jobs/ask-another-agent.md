@@ -26,6 +26,10 @@ AgentX writes down every piece of work it hands out, in its database on the mach
 
 Each answer is passed on at most once more, never in a loop.
 
+## Who asked first
+
+The job list in the Hub names who asked first on every job: a person (for example Anis) or an agent. It is taken from the start of the chain, the hand-off's first asker, not from the last agent that passed the work on. A job that began as your own message shows you, even when it was relayed through the requests channel or a voice hand-off. A promise shows the same name as the job of the turn that made it. Old jobs show it too, with no migration. When nothing was recorded, the list says "not recorded" and never guesses from the last sender.
+
 Older versions of AgentX kept this list in a file, `.agentx/a2a/delegations.jsonl`. AgentX no longer writes that file. If a machine still has one, AgentX copies it into the database once at start, then renames it to `delegations.jsonl.imported`. The renamed file is never read again. Keep it: it is what you need to roll back to an older AgentX (see **If something is wrong**). If the file cannot be renamed, AgentX removes it instead.
 
 ## When the helper cannot reach what the work needs

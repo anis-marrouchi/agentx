@@ -81,6 +81,10 @@ describe("the rows", () => {
     expect(row).not.toContain("not known")
     expect(row).toContain('<span><span title="coder">coder</span></span>')
     expect(jlRowHtml(job({}), opts)).toContain('<span><span title="pm">pm</span> → <span title="coder">coder</span></span>')
+    // #3331: who asked first, or "not recorded" (never the last sender).
+    expect(jlRowHtml(job({ askedFirst: { kind: "person", name: "anis" } }), opts)).toContain("Asked first by anis (person)")
+    expect(jlRowHtml(job({ askedFirst: { kind: "agent", name: "pm" } }), opts)).toContain("Asked first by pm (agent)")
+    expect(jlRowHtml(job({ askedFirst: null }), opts)).toContain("Asked first by not recorded")
     const detail = jlDetailHtml({ job: job({}), runs: [{ runId: "run-1" } as any], parent: null, children: [] }, "", "", NOW)
     expect(detail).toContain("<code>run-1</code></td><td></td>")
     expect(detail).not.toContain("not known")
