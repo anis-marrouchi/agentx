@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.496.0](https://github.com/anis-marrouchi/agentx/compare/v0.495.0...v0.496.0) (2026-12-29)
+
+
+### Features
+
+* **jobs:** who asked first on jobs and promises ([#3331](https://github.com/anis-marrouchi/agentx/issues/3331)) ([#3905](https://github.com/anis-marrouchi/agentx/issues/3905)) ([a22811b](https://github.com/anis-marrouchi/agentx/commit/a22811b4daa64a2354f9f3d8606808a8914c8680))
+
+
+### Bug Fixes
+
+* **queue:** give machine alerts their own slot per agent ([#3902](https://github.com/anis-marrouchi/agentx/issues/3902)) ([7d08185](https://github.com/anis-marrouchi/agentx/commit/7d08185e79431c5fa6479f4c8593ef66d4584560)), closes [#3901](https://github.com/anis-marrouchi/agentx/issues/3901)
+
 ## [0.495.0](https://github.com/anis-marrouchi/agentx/compare/v0.494.0...v0.495.0) (2026-12-28)
 
 
