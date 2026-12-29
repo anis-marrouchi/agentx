@@ -1,4 +1,5 @@
 import { WORK_KINDS_HINT } from "./work-hint.js"
+import { delegationIdOfChat } from "@/a2a/delegation"
 import { CLOSED_STATES, CLOSE_KINDS, HOME_KINDS, HOME_LINK_MAX, OPEN_STATES, OWNER_ASKED, type CloseKind, type HomeKind, type RequestHome, type RequestRecord, type RequestState, type RequestStore } from "./store"
 import { DEFAULT_CHECKER_SETTINGS, describeCloseWhen, parseCloseWhen, type CheckerSettings, type CheckResult, type CloseWhen } from "./checkers"
 import { localUrlRefused } from "./checkers/fetch-guard"
@@ -340,6 +341,16 @@ function followedLoop(deps: RequestsApiDeps, agentId: string, turn: { channel: s
     return r && r.agentId === agentId && (OPEN_STATES as readonly string[]).includes(r.state) ? r : null
   }
   return open(turn.chatId) ?? open(deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId))
+}
+
+/** The job or request a promise made in this turn follows (#3331): the
+ *  request the tracker linked to the turn, else the hand-off's job. Null
+ *  when the turn has neither; the promise then shows "not recorded". */
+function parentOfTurn(deps: RequestsApiDeps, agentId: string, turn: { channel: string; chatId: string }): string | null {
+  const live = deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId)
+  if (live && deps.store.get(live)) return live
+  const dlg = delegationIdOfChat(turn.chatId)
+  return dlg && deps.store.get(`job-${dlg}`) ? `job-${dlg}` : null
 }
 
 /** The owner asked request `r` (#2079 review B1): not a promise, and owed
@@ -818,7 +829,7 @@ export function handleRequestsApi(
       const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false }, now)
       if ("refuse" in slot) return slot.refuse
       if (slot.plan.kind === "set") loop.dueAt = slot.plan.dueAt
-      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, now })
+      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), now })
       // Its words name an issue or merge request and it gave no check of
       // its own (step 5): it gets the same note checker as a
       // caught promise. Before, only caught promises had one.

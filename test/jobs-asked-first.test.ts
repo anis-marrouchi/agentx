@@ -51,6 +51,17 @@ describe("askedFirstOf", () => {
     expect(askedFirstOf(j, deps([j], {}))).toEqual({ kind: "person", name: "anis" })
   })
 
+  it("follows a promise to the job of its turn (AC2)", () => {
+    const top = job({ id: "job-dlg-9" })
+    const promise = job({ id: "prm-abc", door: "owner", ownerRequest: true, requester: "owner", parentId: top.id })
+    expect(askedFirstOf(promise, deps([top, promise], { "dlg-9": person }))).toEqual({ kind: "person", name: "anis" })
+  })
+
+  it("says not recorded for a promise with no parent, not 'owner' (AC3)", () => {
+    const promise = job({ id: "prm-abc", door: "owner", ownerRequest: true, requester: "owner" })
+    expect(askedFirstOf(promise, deps([promise], {}))).toBeNull()
+  })
+
   it("does not loop on a parent cycle", () => {
     const a = job({ id: "a", parentId: "b" })
     const b = job({ id: "b", parentId: "a" })

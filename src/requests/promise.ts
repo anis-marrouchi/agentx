@@ -176,6 +176,8 @@ export interface OpenPromiseInput {
   headline?: string
   /** False: its due time does not wake the agent (an escalation). */
   wake?: boolean
+  /** The job or request of the turn that made it: where "asked first" is read from (#3331). */
+  parentId?: string | null
   now: number
 }
 
@@ -258,7 +260,7 @@ export function openPromise(store: RequestStore, input: OpenPromiseInput): Reque
   const byOwner = input.owedBy === OWED_TO_OWNER
   store.addPromise({
     id, channel: input.channel, chatId: input.chatId, agentId: input.agentId, text: input.text, owedTo: input.owedTo,
-    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, now: input.now,
+    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, parentId: input.parentId ?? null, now: input.now,
   })
   if (input.link) store.link(id, input.link.kind, input.link.ref, input.now)
   if (byOwner) store.waitOnOwner(id, input.text, input.now)

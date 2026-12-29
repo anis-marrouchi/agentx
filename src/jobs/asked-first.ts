@@ -49,8 +49,10 @@ export function askedFirstOf(start: JobRecord, deps: AskedFirstDeps): AskedFirst
     if (!job.parentId) break
     job = deps.job(job.parentId)
   }
-  // The top of the walk is the owner's own turn: the owner asked.
-  if (job?.ownerRequest && job.door === "owner" && !job.parentId) return { kind: "person", name: job.requester ?? "owner" }
+  // The top of the walk is the owner's own turn: the owner asked. A promise
+  // with no parent is no such turn (its door reads "owner" only because
+  // the column is empty): it says not recorded.
+  if (job?.ownerRequest && job.door === "owner" && !job.parentId && !job.id.startsWith("prm-")) return { kind: "person", name: job.requester ?? "owner" }
   return null
 }
 
