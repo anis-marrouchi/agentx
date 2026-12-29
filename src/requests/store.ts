@@ -584,7 +584,9 @@ export class RequestStore {
    *  `owedTo`. The chat is the one of the turn that made it. */
   addPromise(input: {
     id: string; channel: string; chatId: string; agentId: string; text: string; owedTo: string
-    owedBy?: string | null; dueAt?: number | null; closeWhen?: CloseWhen | null; home?: RequestHome | null; now: number
+    owedBy?: string | null; dueAt?: number | null; closeWhen?: CloseWhen | null; home?: RequestHome | null
+    /** The job or request of the turn that made it (#3331). */
+    parentId?: string | null; now: number
   }): void {
     this.db.prepare(
       `INSERT INTO requests (id, state, kind, job_state, channel, chat_id, agent_id, text, created_at, updated_at, state_changed_at, owed_to, owed_by, promise, due_at, close_when, home_kind, home_link, project)
@@ -596,6 +598,8 @@ export class RequestStore {
       // A home address names the project as well as the words do.
       projectOf({ channel: input.channel, chatId: input.chatId, text: input.home ? `${input.text}\n${input.home.link}` : input.text }),
     )
+    // The column belongs to the job ledger's migration: written only when asked.
+    if (input.parentId) this.db.prepare("UPDATE requests SET parent_id = ? WHERE id = ?").run(input.parentId, input.id)
     if (input.home) this.linkHome(input.id, input.home, input.now)
   }
 

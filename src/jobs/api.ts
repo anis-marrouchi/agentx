@@ -1,5 +1,7 @@
 import { JOB_DOORS, JOB_STATES, OPEN_JOB_STATES, type JobDoor, type JobRecord, type JobRun, type JobState, type JobStore } from "./store"
 import { statusLine, type JobFacts } from "./status"
+import { askedFirstOf, type AskedFirst } from "./asked-first"
+import type { RootInitiator } from "@/a2a/initiator"
 
 // --- The daemon's /jobs endpoints (#1861) ---
 //
@@ -29,10 +31,15 @@ export interface JobsApiDeps {
   /** This node keeps no jobs (`requests.jobs.enabled` off). A job it does
    *  not have then says nothing about the work: the 404 says so. */
   ledgerOff?: boolean
+  /** The root of a hand-off by its delegation id, for `askedFirst`. Unset:
+   *  only the owner's own turn can be named. */
+  handoffRoot?: (dlgId: string) => RootInitiator | null
 }
 
 export interface JobView extends JobRecord {
   status: string
+  /** Who asked first, a person or an agent; null is "not recorded". */
+  askedFirst: AskedFirst | null
 }
 
 interface ApiReply { status: number; body: unknown }
@@ -46,11 +53,12 @@ export function ledgerFacts(runs: JobRun[]): JobFacts {
   return { lastRunEndedAt: last }
 }
 
-export function jobView(job: JobRecord, deps: Pick<JobsApiDeps, "store" | "facts">, now: number): JobView {
+export function jobView(job: JobRecord, deps: Pick<JobsApiDeps, "store" | "facts" | "handoffRoot">, now: number): JobView {
   let cached: JobRun[] | null = null
   const runs = () => (cached ??= deps.store.runs(job.id))
   const facts = deps.facts ? deps.facts(job, runs) : ledgerFacts(runs())
-  return { ...job, status: statusLine(job, facts, now) }
+  const askedFirst = askedFirstOf(job, { job: (id) => deps.store.get(id), handoffRoot: (d) => deps.handoffRoot?.(d) ?? null })
+  return { ...job, status: statusLine(job, facts, now), askedFirst }
 }
 
 function parseStates(raw: string | null): readonly JobState[] | undefined | string {

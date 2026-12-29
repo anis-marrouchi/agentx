@@ -99,3 +99,16 @@ describe("agrees with the phone app's turns (#276/#278)", () => {
     }
   })
 })
+
+describe("a person behind a relayed turn (#3331)", () => {
+  const relayed = { channel: "requests", chatId: "prm-1", sender: "operator", person: "anis" }
+
+  it("stamps the root as a person when a known person is set", () => {
+    expect(rootInitiatorOf(relayed, "pm-agent")).toMatchObject({ kind: "human", person: "anis" })
+  })
+
+  it("leaves classifyInitiator and isHumanFacingTurn as they were", () => {
+    expect(classifyInitiator(relayed)).toBe("agent")
+    expect(isHumanFacingTurn(relayed)).toBe(false)
+  })
+})

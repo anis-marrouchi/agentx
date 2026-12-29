@@ -227,6 +227,7 @@ import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { HELD_WORK_RUN_MESSAGE, NOTICES_RUN_MESSAGE } from "@/jobs/headline"
 import { dbFacts } from "@/jobs/facts"
+import { handoffRootReader } from "@/jobs/asked-first"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, tellJobNotice, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
@@ -8157,7 +8158,7 @@ export class AgentXDaemon {
       if (path === "/jobs" || path.startsWith("/jobs/")) {
         if (!this.requests) { this.json(res, 503, { error: "jobs need the database" }); return }
         const reply = handleJobsApi(req.method || "GET", path, {
-          store: this.requests.jobs, query: url.searchParams, ...(this.db ? { facts: dbFacts(this.db) } : {}),
+          store: this.requests.jobs, query: url.searchParams, ...(this.db ? { facts: dbFacts(this.db), handoffRoot: handoffRootReader(this.db) } : {}),
           ledgerOff: !jobsOn(this.config.requests),
         })
         // ?tree=1 on one job: a job handed to another node comes with

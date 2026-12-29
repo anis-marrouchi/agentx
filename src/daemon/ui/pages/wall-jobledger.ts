@@ -27,6 +27,8 @@ export interface HubJob {
   updatedAt: number
   createdAt?: number
   ownerRequest?: boolean
+  /** Who asked first, from the hand-off root (#3331). Null: not recorded. */
+  askedFirst?: { kind: "person" | "agent"; name: string } | null
   /** Who a waiting job waits on: "owner" when it waits on the reader. */
   waitingOn?: string | null
   /** A waiting job's check time. */
@@ -358,6 +360,8 @@ export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | 
     // No requester recorded: the line names only the assignee, never "not known".
     "<span>" + (j.requester ? '<span title="' + jlEsc(j.requester) + '">' + jlEsc(jlName(j.requester, names)) + "</span> → " : "") + who + "</span>",
     "<span>" + jlEsc(jlDoorLabel(j.door)) + "</span>",
+    // Never falls back to the last sender: no record reads "not recorded" (#3331).
+    "<span>Asked first by " + (j.askedFirst ? jlEsc(jlName(j.askedFirst.name, names)) + " (" + j.askedFirst.kind + ")" : "not recorded") + "</span>",
     home ? "<span>" + home + "</span>" : "",
     j.parentId ? "<span>part of another job</span>" : "",
     o.multi && j.nodeName ? "<span>" + jlEsc(j.nodeName) + "</span>" : "",
