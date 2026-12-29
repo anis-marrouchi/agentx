@@ -6335,6 +6335,14 @@ export class AgentXDaemon {
           // Front app, window title and active browser tab at the time of speaking (#3779).
           screenContext: () => macScreenContext({ excluded: this.config.voice?.excludedApps }),
         } : {}),
+        // The voice looks through the camera the owner shares with this agent
+        // (#3429). It never opens one: the phone's red "is watching" bar is
+        // the sign, and no share means no picture.
+        camera: (agent) => async () => {
+          const r = this.cameraWatch?.snapshot(agent)
+          if (!r?.ok) return { answer: `No picture: ${r?.error ?? "camera sharing is off on this computer"}` }
+          return { answer: "The picture is sent: say what you see in it.", png: readFileSync(r.frame.path) }
+        },
         // Short spoken fallback when Gemini ignores a task_news cue (#3779).
         speakFallback: (agent) => fallbackSpeaker(this.config, agent, undefined, (line) => this.log(line)),
         held: heldInput,

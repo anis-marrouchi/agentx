@@ -277,6 +277,8 @@ export function liveSessionFactory(o: {
   screenFeed?: LiveSessionDeps["screenFeed"]
   /** The front app, window title and browser tab at the time of speaking (#3779). */
   screenContext?: LiveSessionDeps["screenContext"]
+  /** The newest picture of the camera shared with an agent (#3429). */
+  camera?: (agent: string) => NonNullable<LiveSessionDeps["camera"]>
   /** Missed-cue short fallback speaker for Gemini Live (#3779), per agent. */
   speakFallback?: (agent: string) => LiveSessionDeps["speakFallback"]
   /** Called when a talk ends with the ms timestamp when it opened (#3776). */
@@ -342,6 +344,7 @@ export function liveSessionFactory(o: {
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(screenFeed ? { screenFeed } : {}),
       ...(o.screenContext ? { screenContext: o.screenContext } : {}),
+      ...(gemini && o.camera ? { camera: o.camera(agent) } : {}),
       ...(gemini && o.speakFallback ? (() => { const fn = o.speakFallback(agent); return fn ? { speakFallback: fn } : {} })() : {}),
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
