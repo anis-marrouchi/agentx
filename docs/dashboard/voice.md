@@ -278,6 +278,8 @@ The rest of the menu works from the keyboard too: use the arrow keys and **Retur
 | **Open requests…** | Opens the [open-requests list](#open-requests) with the keyboard in it. Same as **Command–Option–O** |
 | **Play answers at once** | Plays each answer as soon as it is back, instead of waiting until you pick it. Off by default. Saved in `agentx.json` as `voice.answers` |
 | **Stop speaking** | Silences every voice (see [Stop every voice at once](#stop-every-voice-at-once)) |
+| **Mute microphone** | The assistant stays on and hears nothing. See [turn the microphone or the speaker off](#turn-the-microphone-or-the-speaker-off) |
+| **Mute speaker** | Answers play without sound, and their words keep running. Shown once the daemon can do it |
 | **Hold notifications** | Holds agent notifications until you turn it off |
 | **Show floating pill** | Keeps the [pill](#the-pill-and-its-orb) on screen when idle. Off by default: the pill appears only while listening or answering. Unticked while the pill is hidden, so one click brings it back |
 | **Animated orb** | Lets the orb in the pill move with your voice and the answer. On by default. Turn it off for an orb that stands still |
@@ -285,6 +287,10 @@ The rest of the menu works from the keyboard too: use the arrow keys and **Retur
 | **Hide pill** | Hides the pill and stops the voice, like its close button. The next **Option–Space** or **Show floating pill** brings it back. With the [character](#the-character) it reads **Hide character** and hides the character too, then **Show character** to bring it back |
 | **Reset position** | Puts the pill back in the bottom-right corner of the screen, or the character back where it rests by default. While the pill is reduced, puts the orb back in the middle of the bottom edge |
 | **Settings…** | Opens the [settings window](#settings-window): voices, shortcuts and speech to text |
+| **Open Lumen** | Shows the [answer window](#answers-in-lumen). The Lumen items are at the top of the menu, and only when Lumen is installed |
+| **Show the written answer** | Opens the last answer in the pill, to read it there. Shown while **Answers in Lumen** is ticked, once there is an answer |
+| **Answers in Lumen** | Shows spoken answers in Lumen's window instead of in the pill |
+| **Open when an agent speaks** | Opens Lumen's window by itself when an answer starts. Shown while **Answers in Lumen** is ticked. Off by default: the window stays put away, and the orb shows that an agent is speaking |
 | **Dashboard…** | Opens the dashboard's [Settings](./settings.md) page |
 | **History…** | Opens the [History window](#history-of-what-you-asked): past questions and answers, by day |
 
@@ -720,6 +726,28 @@ Good to know:
 - **It goes back by itself:** however the full pill opened, with a click, a call or an answer, the orb comes back once the turn is over: the answer has been spoken, an open answer has [closed](#read-the-answer-in-the-pill), the call has ended, and the assistant is idle again. A pill opened with a click waits for a turn first, so it does not vanish while you look at it.
 - **It stays on screen:** the reduced orb shows even when idle, whatever **Show floating pill** says. **Esc** or **Hide pill** hides it until the next **Option–Space**.
 - **With the character:** the [character](#the-character) has a reduced form of its own, see [reduce the character](#reduce-the-character).
+
+#### Turn the microphone or the speaker off
+
+Point at the orb: a small microphone and a small speaker show on it. Each one turns only its own side off, so you can turn off either or both.
+
+![The orb idle, listening, thinking and talking, then with the microphone off, the speaker off, both off, and both marks shown under the pointer](/screenshots/voice/orb-mute-light.png)
+
+- **Microphone off:** the assistant stays on and hears nothing. If you turn it off in the middle of a sentence, what you said before is sent.
+- **Speaker off:** the voice goes silent, and the answer keeps running in time, so its words stay in step. Turn it on again and you hear the rest.
+
+While one is off, its mark stays on the orb in red with a line through it. Click the mark again, or untick **Mute microphone** or **Mute speaker** in the menu, to turn it on. The microphone is on each time the app starts, and quitting the app turns the speaker on again. If the speaker mark does not show, update AgentX and restart the daemon.
+
+#### Answers in Lumen
+
+Lumen is a separate Mac app that shows an answer's words and drawings in a window while you hear it. When it is running and **Answers in Lumen** is ticked, the orb is its button:
+
+- The orb shows whether the assistant is listening, thinking or speaking. The pill does not open for an answer, and you hear each answer once.
+- The window stays put away when an agent speaks. To see it, right-click the orb and choose **Open Lumen**. Closing the window shrinks it back into the orb.
+- To have the window open by itself, tick **Open when an agent speaks**.
+- A call still opens the full pill.
+
+With **Answers in Lumen** unticked, or Lumen closed, the orb and the pill work as described above.
 
 #### Always show the orb's text
 
@@ -1859,12 +1887,13 @@ The daemon offers these addresses for talks, lessons and narration. Requests fro
 | `POST /voice/stop` | Silence every voice and empty the speaking queue (what **Command–Option–.** sends) |
 | `GET /voice/guide?after=<seq>` | What the character is sent to show: `{"seq", "agentId", "rect", "mark", "text", "expression"}`. It answers as soon as there is a newer command than `<seq>`, else after 25 seconds. AgentX Voice waits here while the character is on screen |
 | `POST /voice/guide` | Send the character to a place: `{"rect": {"x", "y", "width", "height"}, "mark": "box", "hold": 8, "text": "Search starts here"}`, measured in points from the top-left of the main screen. `mark` is `box`, `circle`, `underline` or `none`. `text` is optional: what the bubble says at the stop, cut at 120 characters; without it there is no bubble. `expression` is optional: one of the nine [states](#ask-for-a-state-by-name), shown while it stands there. `{"expression": "listening", "hold": 5}` with no `rect` shows the state where it rests. `{"home": true}` sends it back. Answers `409` when no character is on screen, or during a [play on the page](#play-on-the-page) |
-| `GET /voice/queue` | The speaking queue: `{"paused", "playing", "waiting", "recent"}` |
+| `GET /voice/queue` | The speaking queue: `{"paused", "muted", "playing", "waiting", "recent"}` |
 | `POST /voice/queue` | Add a line in an agent's voice: `{"text": "…", "agentId": "<id>", "kind": "answer"}`. `kind` is `answer`, `narration` or `line`. Add `"wait": true` to get the reply only once the line has been spoken (`{"item", "played"}`) |
 | `POST /voice/queue/<id>/skip` | Drop that line, whether it is playing or waiting. The others keep their order |
 | `POST /voice/queue/<id>/front` | Play that waiting line next |
 | `POST /voice/queue/<id>/replay` | Say a waiting or recently finished line again, next |
 | `POST /voice/queue/pause`, `POST /voice/queue/resume` | Hold the queue, or let it play on. A held queue plays on by itself after a minute |
+| `POST /voice/queue/mute`, `POST /voice/queue/unmute` | Play the queue without sound, in time, or with sound again. The sound is on after the daemon restarts |
 | `GET /voice/history`, `GET /voice/history/<id>`, `POST /voice/history/<id>/replay` | Past spoken questions and answers, and saying one again (see [History for scripts](#history-for-scripts)) |
 | `GET /narration`, `POST /narration` | Read or set narration switches: `{"agentId": "<id>", "on": true}` or `{"taskId": "<id>", "on": null}` |
 
