@@ -49,10 +49,10 @@
   --c-violet: #8a45ff;
   --c-pink: #ff3f9f;
   --c-orange: #ff8a2b;
-  /* The gold rim: a metal is its light and its shadow, not one yellow. */
-  --gold-light: #fff6d2;
-  --gold: #e6b23e;
-  --gold-deep: #6b3f08;
+  /* The silver rim: a metal is its light and its shadow, not one grey. */
+  --silver-light: #ffffff;
+  --silver: #b9c0ca;
+  --silver-deep: #3d434d;
   --ball-ink: #ffffff;
   /* The two marks: dark glass, in light and dark. */
   --glass: rgb(18 22 40 / 0.86);
@@ -129,9 +129,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   padding: 0;
   border: 0;
   border-radius: 999px;
-  /* Polished gold, lit from the top left; the colours sit inside it, so only
+  /* Polished silver, lit from the top left; the colours sit inside it, so only
      a 3px rim shows. */
-  background: conic-gradient(from -45deg, var(--gold-light), var(--gold) 45deg, #a8700f 95deg, var(--gold-deep) 140deg, #b9811c 175deg, #f4cf6c 200deg, #8f5a0d 235deg, var(--gold) 300deg, var(--gold-light));
+  background: conic-gradient(from -45deg, var(--silver-light), var(--silver) 45deg, #7d8591 95deg, var(--silver-deep) 140deg, #8b939f 175deg, #e6eaef 200deg, #666e7a 235deg, var(--silver) 300deg, var(--silver-light));
   color: var(--ball-ink);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
   cursor: pointer;
@@ -144,10 +144,10 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: conic-gradient(transparent 20deg, rgb(255 252 236 / 0.95) 48deg, transparent 76deg 200deg, rgb(255 244 205 / 0.6) 222deg, transparent 244deg);
+  background: conic-gradient(transparent 20deg, rgb(255 255 255 / 0.95) 48deg, transparent 76deg 200deg, rgb(240 245 255 / 0.6) 222deg, transparent 244deg);
   animation: glow-turn 7s linear infinite;
 }
-/* A call is green only and an error red only: no gold there. */
+/* A call is green only and an error red only: no silver there. */
 [data-glow="callback"] .orb, [data-glow="error"] .orb { background: var(--lead); }
 [data-glow="callback"] .orb::before, [data-glow="error"] .orb::before { display: none; }
 
@@ -191,7 +191,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   inset: 3px;
   border-radius: 999px;
   background: var(--lead);
-  box-shadow: 0 0 0 0.5px rgb(50 26 0 / 0.55); /* where the rim meets the colours */
+  box-shadow: 0 0 0 0.5px rgb(20 24 32 / 0.55); /* where the rim meets the colours */
   overflow: hidden;
   pointer-events: none;
 }
