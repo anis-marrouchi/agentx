@@ -191,12 +191,17 @@ enum Speech {
     // MARK: Text to speech
 
     /// Silence whatever this app is saying (an answer or a step line).
-    static func stop() { Player.shared.stop() }
+    @MainActor
+    static func stop() { Player.shared.stop(); lumen?.hush(drop: false) }
+
+    /// Where answers are shown while they are said, when it is there.
+    @MainActor static var lumen: Lumen?
 
     /// Barge-in: silence every voice on this Mac and drop every queued
     /// line. This app's line, whatever holds the shared script's lock, and
     /// the daemon's talk, lesson or narration (POST /voice/stop).
     static func stopAll() async {
+        await lumen?.hush(drop: true)
         Player.shared.stop()
         Player.stopScript()
         await AgentClient.stopVoice()
@@ -209,6 +214,15 @@ enum Speech {
     @MainActor
     static func say(_ text: String, agentID: String?, kind: String, voice: VoiceChoice?) async {
         guard !text.isEmpty else { return }
+        if kind == "answer", let lumen {
+            await lumen.say(text) { await queued(text, agentID: agentID, kind: kind, voice: voice) }
+        } else {
+            await queued(text, agentID: agentID, kind: kind, voice: voice)
+        }
+    }
+
+    @MainActor
+    private static func queued(_ text: String, agentID: String?, kind: String, voice: VoiceChoice?) async {
         let agent = agentID ?? Config.effectiveAgentID
         if !agent.isEmpty, await AgentClient.queue(text, agentID: agent, kind: kind) { return }
         if Task.isCancelled { return }
@@ -292,6 +306,11 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var finished: CheckedContinuation<Void, Never>?
     private var sayProcess: Process?
+    /// The speaker is off. This app speaks by itself only while the daemon
+    /// cannot; a `say` under way is ended, having no volume of its own.
+    var muted = false {
+        didSet { player?.volume = muted ? 0 : 1; if muted { sayProcess?.terminate() } }
+    }
 
     /// Speak with a system voice; returns when done or stopped. The text
     /// goes in on stdin, so a line that starts with "-" is not an option.
@@ -302,6 +321,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     /// from before `--stop` treats any id as a Siri one, so it only gets
     /// Siri and default lines.
     func say(_ text: String, voice: String?) async {
+        if muted { return }
         let p = Process()
         let script = Self.script
         let siri = voice?.hasPrefix("com.apple.ttsbundle.gryphon-neural_") ?? false
@@ -359,6 +379,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     func play(_ mp3: Data) async throws {
         let p = try AVAudioPlayer(data: mp3)
         p.delegate = self
+        p.volume = muted ? 0 : 1
         player = p
         p.play()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in

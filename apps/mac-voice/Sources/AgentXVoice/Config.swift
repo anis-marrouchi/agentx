@@ -10,6 +10,9 @@ enum Config {
     static let daemonURL = env("AGENTX_DAEMON_URL") ?? "http://127.0.0.1:18800"
     /// The dashboard, for the menu's Settings… and History….
     static let dashboardURL = env("AGENTX_DASHBOARD_URL") ?? "http://127.0.0.1:4202"
+    /// Lumen, the answer window: its server on this Mac, and its app.
+    static let lumenURL = env("AGENTX_LUMEN_URL") ?? "http://127.0.0.1:18882"
+    static let lumenBundleID = env("AGENTX_LUMEN_ID") ?? "tn.noqta.lumen"
     /// An agent pinned by the environment. Wins over the menu's choice.
     static let agentID = env("AGENTX_VOICE_AGENT")
 

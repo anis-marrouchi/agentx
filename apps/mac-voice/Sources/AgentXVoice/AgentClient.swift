@@ -142,9 +142,17 @@ enum AgentClient {
 
     /// Who is speaking and who waits, from the daemon's speaking queue.
     struct QueueState: Decodable {
-        struct Item: Decodable { let agentId: String? }
+        struct Item: Decodable { let agentId: String?; let text: String? }
         let playing: Item?
         let waiting: [Item]
+        /// The speaker is off; nil from a daemon that has no such switch.
+        let muted: Bool?
+    }
+
+    /// Turn the speaker off or on. False when the daemon did not.
+    static func muteSpeaker(_ off: Bool) async -> Bool {
+        guard let (_, response) = try? await post("/voice/queue/\(off ? "mute" : "unmute")", [:], timeout: 3) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     /// The speaking queue now, or nil when the daemon cannot be reached.

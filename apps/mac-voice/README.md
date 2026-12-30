@@ -59,6 +59,8 @@ All optional; every one has a working default.
 | `AGENTX_DAEMON_URL` | `http://127.0.0.1:18800` | daemon to ask |
 | `AGENTX_VOICE_AGENT` | — | pins the agent that answers; unset: the one picked in the menu bar, else the daemon's default, else its first agent |
 | `AGENTX_DASHBOARD_URL` | `http://127.0.0.1:4202` | opened by the menu's Dashboard… and the History window's Open task in dashboard |
+| `AGENTX_LUMEN_URL` | `http://127.0.0.1:18882` | the Lumen answer window to pass answers to; nothing there → the pill shows them as usual |
+| `AGENTX_LUMEN_ID` | `tn.noqta.lumen` | bundle id of that app, used to open it and to read its visible name |
 | `ELEVENLABS_API_KEY` | `~/.elevenlabs/key` | STT, and TTS for `elevenlabs` agents; absent → local fallbacks |
 | `AGENTX_VOICE_ID` | Rachel | ElevenLabs voice for an `elevenlabs` agent with no `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system` | engine for lines spoken before the daemon names one |
@@ -192,6 +194,20 @@ full pill over it, and once that turn is over it goes back by itself.
 or a caption waits for the pointer: hovering the orb peeks the full pill and
 leaving puts the orb back, unless a call holds it; a call always opens.
 `voice.orbTextAlways` turns that off, so the words open by themselves.
+
+While Lumen (a separate answer window) runs with answers on, the orb is its
+button: `Lumen.swift` follows its `/button` events and `LumenLine.swift`
+passes on each line as the queue starts it. The sound stays with the daemon's
+queue, so an answer is heard once. The orb then never opens on its words
+(`PillForm.alone`), a call still does, and `PillBusy.behind` makes it show an
+agent that thinks or speaks while nobody talks to it. Lumen off or gone puts
+everything back. Its visible name is read from the installed app
+(`Lumen.name`), never written here.
+
+The two marks on the orb (`MuteMark.swift`, `Mutes.swift`) turn off the
+microphone (this app sends silence) and the speaker (the daemon plays the
+queue silently, in time: `POST /voice/queue/mute`). They show on hover, and
+stay while off. Tested in `Tests/Lumen`.
 
 ## On-device models
 

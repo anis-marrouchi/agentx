@@ -63,6 +63,16 @@ final class Panel: NSPanel {
     /// An answer that came while the words were hidden on the orb: its
     /// height, so it opens the next time the pointer is on the orb.
     var heldAnswer: CGFloat?
+    /// The answer showing was asked for ("Show the written answer"): it
+    /// opens here even while answers open in Lumen's window.
+    var asked = false
+    /// The microphone's and the speaker's switches, on the orb's rim.
+    lazy var micMark = MuteMark(on: "mic.fill", off: "mic.slash.fill", tip: Mutes.micTip) { [weak self] in self?.onMute?(.mic) }
+    lazy var speakerMark = MuteMark(on: "speaker.wave.2.fill", off: "speaker.slash.fill", tip: Mutes.speakerTip) { [weak self] in self?.onMute?(.speaker) }
+    enum MuteSwitch { case mic, speaker }
+    var onMute: ((MuteSwitch) -> Void)?
+    private var mutes = Mutes()
+    private var behind: PillBusy.Activity?
     /// Above zero while the app moves or resizes the pill, so only a drag
     /// is remembered.
     var placing = 0
@@ -373,6 +383,8 @@ final class Panel: NSPanel {
         newBadge.toolTip = "Open requests (⌘⌥O)"
         row.addSubview(newBadge)
         row.addSubview(callBar)
+        row.addSubview(micMark)
+        row.addSubview(speakerMark)
         surface.layoutContent = { [weak self] bounds in self?.layoutContent(bounds) }
         MainActor.assumeIsolated { layoutContent(surface.bounds) }
         surface.addTrackingArea(NSTrackingArea(rect: .zero,
@@ -402,6 +414,10 @@ final class Panel: NSPanel {
         row.frame = NSRect(x: 0, y: above ? 0 : answerHeight, width: bounds.width, height: h)
         // Reduced, the orb is all there is: in the middle of its circle.
         orb.frame.origin.x = reduced && showsOrb ? (bounds.width - Self.orbFrame) / 2 : 28 - Self.orbFrame / 2
+        // Low on the orb's rim, inside its circle, one on each side.
+        for (mark, side) in [(micMark, CGFloat(-1)), (speakerMark, CGFloat(1))] {
+            mark.setFrameOrigin(NSPoint(x: orb.frame.midX + side * 12 - MuteMark.side / 2, y: h / 2 - 13 - MuteMark.side / 2))
+        }
         // Reduced either way, the row is not laid out: nothing of it shows.
         if reduced || small > 0 { return }
         closeButton.frame.origin.x = bounds.width - 28
@@ -448,7 +464,7 @@ final class Panel: NSPanel {
         let fallback = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
         // Open over the chosen orb: the pill grows from where the orb is,
         // not from the pill's own place (#2092).
-        if form.chosen && !reduced {
+        if form.home && !reduced {
             let orb = PillPlacement.clamp(saved: Config.orbOrigin, size: PillPlacement.orbSize,
                                           screens: screens, fallback: fallback, rest: PillPlacement.orbOrigin)
             place(PillPlacement.clamp(saved: PillPlacement.pill(atOrb: orb), size: frame.size,
@@ -467,7 +483,7 @@ final class Panel: NSPanel {
     @MainActor
     func resetPosition() {
         guard bubble == nil else { return }
-        if reduced || form.chosen { Config.orbOrigin = nil } else { Config.pillOrigin = nil }
+        if reduced || form.home { Config.orbOrigin = nil } else { Config.pillOrigin = nil }
         restorePosition()
     }
 
@@ -479,6 +495,15 @@ final class Panel: NSPanel {
         form.choose(reduced: on)
         guard was != on else { return }
         reform()
+        render(current)
+    }
+
+    /// Answers open in Lumen's window (true): the orb alone, as its button.
+    @MainActor
+    func setAlone(_ on: Bool) {
+        guard form.alone != on else { return }
+        if on { collapse(animated: false); heldAnswer = nil }
+        if form.stand(alone: on, holding: callBar.mode != .hidden) { reform() }
         render(current)
     }
 
@@ -520,6 +545,19 @@ final class Panel: NSPanel {
         placing += 1
         setContentSize(circle ? PillPlacement.orbSize : Self.size)
         placing -= 1
+    }
+
+    func setMutes(_ now: Mutes) {
+        mutes = now
+        micMark.set(off: now.mic)
+        speakerMark.set(off: now.speaker ?? false)
+        showMarks()
+    }
+
+    /// Off shows always; on, only to the pointer, so the icon stays plain.
+    private func showMarks() {
+        micMark.isHidden = !showsOrb || !(hovering || mutes.mic)
+        speakerMark.isHidden = !showsOrb || mutes.speaker == nil || !(hovering || mutes.speaker == true)
     }
 
     /// Something to read or to use is on the pill: an answer, the call
@@ -578,7 +616,7 @@ final class Panel: NSPanel {
             if reduced { Config.orbOrigin = frame.origin; return }
             let origin = expanded ? collapsedFrame().origin : frame.origin
             // Open over the orb, a drag moves the orb with it (#2092).
-            if form.chosen { Config.orbOrigin = PillPlacement.orb(atPill: origin); return }
+            if form.home { Config.orbOrigin = PillPlacement.orb(atPill: origin); return }
             Config.pillOrigin = origin
         }
     }
@@ -621,6 +659,7 @@ final class Panel: NSPanel {
         guard showsOrb != on else { return }
         showsOrb = on
         orb.isHidden = !on
+        showMarks()
         orb.setOnScreen(on && isVisible)
         // Reduced, the form follows the look: the orb's circle, or the
         // character alone with the bubble hidden.
@@ -649,12 +688,14 @@ final class Panel: NSPanel {
         hovering = true
         MainActor.assumeIsolated { peek() }
         closeButton.isHidden = reduced
+        showMarks()
         MainActor.assumeIsolated { armCollapse() }
         onHover?(true)
     }
     override func mouseExited(with event: NSEvent) {
         closeButton.isHidden = true
         hovering = false
+        showMarks()
         MainActor.assumeIsolated {
             // Back to the orb at once, the answer with it; a call keeps the pill.
             if form.unpeek(holding: callBar.mode != .hidden) { reform(); render(current) }
@@ -721,7 +762,12 @@ final class Panel: NSPanel {
         case .idle where Hold.isOn: colors = nil
         default: colors = agentPalette()
         }
-        orb.show(state.orbPhase, tint: tint, colors: colors)
+        let shown = showing(state)
+        orb.show(shown.orbPhase, tint: tint, colors: colors)
+        // The orb alone never opens on its words: the pointer and
+        // VoiceOver get them here.
+        contentView?.toolTip = form.alone && reduced ? named(shown) : nil
+        contentView?.setAccessibilityLabel(form.alone && reduced ? named(shown) : nil)
 
         label.font = Brand.body(size: 12)
         if let words = caption {
@@ -794,6 +840,24 @@ final class Panel: NSPanel {
             render(current)
         } else {
             miniOrbs.setOnScreen(isVisible && count > 0)
+        }
+    }
+
+    /// What goes on while nobody talks to it: the orb alone shows it, as it
+    /// has no mini orbs beside it.
+    @MainActor
+    func showBehind(_ activity: PillBusy.Activity?) {
+        guard behind != activity else { return }
+        behind = activity
+        if form.alone { render(current) }
+    }
+
+    /// The state to draw: at rest and alone, the work behind it.
+    private func showing(_ state: State) -> State {
+        guard form.alone, let behind else { return state }
+        switch state {
+        case .idle, .note: return behind == .speaking ? .speaking : .thinking
+        default: return state
         }
     }
 

@@ -53,6 +53,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// "Play answers at once" ticked or unticked: the app saves it.
     var onPlayAtOnce: ((Bool) -> Void)?
 
+    /// The microphone's and the speaker's switches, as on the icon.
+    var mutes = Mutes() { didSet { if mutes != oldValue { rebuild() } } }
+    var onMute: ((Panel.MuteSwitch) -> Void)?
+    /// Lumen's rows, nil without Lumen on this Mac: whether answers open
+    /// there, whether its window then opens by itself (nil: it cannot say),
+    /// and whether one is kept to be read here.
+    struct LumenRows: Equatable { var name: String; var on = false; var opens: Bool?; var kept = false }
+    var lumen: LumenRows? { didSet { if lumen != oldValue { rebuild() } } }
+    var onOpenLumen: (() -> Void)?
+    var onAnswersInLumen: ((Bool) -> Void)?
+    var onLumenOpens: ((Bool) -> Void)?
+    var onShowKept: (() -> Void)?
+
     /// Set by the app.
     var onStop: (() -> Void)?
     /// Who holds the floor (#924): a row says so, with a way to take it back.
@@ -234,6 +247,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let target = Config.effectiveAgentID
         let pinned = Config.agentID != nil
 
+        if let lumen {
+            menu.addItem(action("Open \(lumen.name)", #selector(openLumen), key: ""))
+            if lumen.on && lumen.kept { menu.addItem(action("Show the written answer", #selector(showKept), key: "")) }
+            let row = action("Answers in \(lumen.name)", #selector(toggleLumen), key: "")
+            row.state = lumen.on ? .on : .off
+            menu.addItem(row)
+            if lumen.on, let opens = lumen.opens {
+                let row = action("Open when an agent speaks", #selector(toggleLumenOpens), key: "")
+                row.state = opens ? .on : .off
+                menu.addItem(row)
+            }
+            menu.addItem(.separator())
+        }
+
         switch roster {
         case .loading:
             menu.addItem(disabled("Loading agents…"))
@@ -285,6 +312,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(action("Take the floor back", #selector(takeFloorBack), key: ""))
         }
         menu.addItem(action("Stop speaking", #selector(stop), key: ".", modifiers: [.command, .option]))
+        let mic = action("Mute microphone", #selector(toggleMic), key: "")
+        mic.state = mutes.mic ? .on : .off
+        menu.addItem(mic)
+        // A daemon from before the switch has no speaker to turn off.
+        if let off = mutes.speaker {
+            let speaker = action("Mute speaker", #selector(toggleSpeaker), key: "")
+            speaker.state = off ? .on : .off
+            menu.addItem(speaker)
+        }
         let hold = action("Hold notifications", #selector(toggleHold), key: "")
         hold.state = Hold.isOn ? .on : .off
         menu.addItem(hold)
@@ -292,8 +328,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         pill.state = PillMenu.isChecked(showPill: Config.showPill, visible: pillVisible()) ? .on : .off
         menu.addItem(pill)
         // The pill to its orb, or the character to itself without its bubble.
-        menu.addItem(action(PillMenu.reduceTitle(reduced: pillReduced(), character: characterVisible() != nil),
-                            #selector(toggleReduce), key: ""))
+        // The orb alone is all there is while answers open in Lumen.
+        if lumen?.on != true || characterVisible() != nil {
+            menu.addItem(action(PillMenu.reduceTitle(reduced: pillReduced(), character: characterVisible() != nil),
+                                #selector(toggleReduce), key: ""))
+        }
         let orb = action("Animated orb", #selector(toggleOrb), key: "")
         orb.state = Config.animatedOrb ? .on : .off
         menu.addItem(orb)
@@ -390,6 +429,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         onAnimatedOrbChanged?(Config.animatedOrb)
     }
 
+    @objc private func openLumen() { onOpenLumen?() }
+    @objc private func toggleLumen() { onAnswersInLumen?(lumen?.on != true) }
+    @objc private func toggleLumenOpens() { onLumenOpens?(lumen?.opens != true) }
+    @objc private func showKept() { onShowKept?() }
+    @objc private func toggleMic() { onMute?(.mic) }
+    @objc private func toggleSpeaker() { onMute?(.speaker) }
     @objc private func toggleReduce() { onReduce?(!pillReduced()) }
     @objc private func togglePlayMode() { Config.playMode.toggle() }
     @objc private func startPlay() { onPlay?() }

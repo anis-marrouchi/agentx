@@ -12,11 +12,13 @@ extension Panel {
     private static let spring = CAMediaTimingFunction(controlPoints: 0.3, 1.12, 0.5, 1)
 
     /// Show an answer. The pill grows once it has been measured. A pill
-    /// the person dismissed stays dismissed.
+    /// the person dismissed stays dismissed. `asked` for, it opens over the
+    /// orb by itself.
     @MainActor
     func showAnswer(spoken: String, written: String?, buttons: [(String, String)], imageURL: String?,
-                    artifacts: [Artifact] = []) {
+                    artifacts: [Artifact] = [], asked: Bool = false) {
         guard !dismissed else { return }
+        self.asked = asked
         answer.show(spoken: spoken, written: written, buttons: buttons, imageURL: imageURL, artifacts: artifacts)
     }
 
@@ -26,7 +28,7 @@ extension Panel {
         guard !dismissed else { return }
         // On the orb with its words on hover (#3573): kept until the
         // pointer is on the orb.
-        if reduced && showsOrb && bubble == nil && !form.opensByItself(call: false) {
+        if reduced && showsOrb && bubble == nil && !asked && !form.opensByItself(call: false) {
             heldAnswer = answerHeight
             return
         }
@@ -68,6 +70,7 @@ extension Panel {
             pill = PillPlacement.inside(pill, visible)
         }
         expanded = false
+        asked = false
         animate(to: pill, animated: animated) { [weak self] in
             guard let self, !self.expanded else { return }
             self.separator.isHidden = true

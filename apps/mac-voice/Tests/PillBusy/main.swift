@@ -88,6 +88,16 @@ check(PillBusy.showsRow(one, mainAgent: "writer", mainActive: false),
 let speaking = [PillBusy.Item(agentID: "writer", activity: .speaking, queued: 0)]
 check(!PillBusy.showsRow(speaking, mainAgent: "writer", mainActive: false), "one line being spoken alone: no row")
 
+// --- The orb alone, as Lumen's button: no row, one state ---
+
+let thinking = [PillBusy.Item(agentID: "writer", activity: .thinking, queued: 0)]
+let ready = [PillBusy.Item(agentID: "writer", activity: .ready, queued: 0)]
+check(PillBusy.behind([], lumenPlaying: false) == nil, "nothing going on: the orb rests")
+check(PillBusy.behind(thinking, lumenPlaying: false) == .thinking, "a question out: it thinks")
+check(PillBusy.behind(thinking + speaking, lumenPlaying: false) == .speaking, "a voice wins over a question out")
+check(PillBusy.behind([], lumenPlaying: true) == .speaking, "Lumen plays an answer itself: it speaks")
+check(PillBusy.behind(ready, lumenPlaying: false) == nil, "an answer waiting to be heard is no work going on")
+
 // --- Layout ---
 
 check(PillBusy.rowWidth(0) == 0, "no orbs take no room")
