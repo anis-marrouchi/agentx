@@ -500,11 +500,9 @@
         listenLater = false
         if (!rec && !wanted && !live && stage.dataset.state === "idle") startTalk(true)
       }
-      if (live) {
-        liveChrome()
-        fit()
-      }
+      if (live) liveChrome()
     }
+    fit() // a mark that is off stays beside the ball
     if (speakerOff !== speaker) {
       cues?.enable(soundsOn && !speakerOff)
       if (player?.audio) player.audio.muted = speakerOff
@@ -1271,12 +1269,16 @@
   const pointAt = (on) => {
     if (pointed === on) return
     pointed = on
-    if (pinned) return
-    showPill()
-    fit()
+    if (!pinned) showPill()
+    fit() // the marks too
   }
   stage.addEventListener("mouseenter", () => pointAt(true))
   stage.addEventListener("mouseleave", () => pointAt(false))
+  // The keyboard focus shows the marks as well.
+  stage.addEventListener("focusin", fit)
+  stage.addEventListener("focusout", fit)
+  // A font that arrives after its words changes their width.
+  document.fonts?.addEventListener("loadingdone", fit)
   // "Always show the orb's text" (voice.orbTextAlways): asked once, then told on every change.
   const pin = (yes) => {
     pinned = yes === true

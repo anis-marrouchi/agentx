@@ -1,8 +1,18 @@
 /* The orb's look: orca-design on the AgentX tokens. The values below are the
    --ax-* tokens of src/daemon/ui/tokens.ts (light and Orca dark), copied
    because this page is a local file and does not load the dashboard's CSS.
-   Colour is for state only: the ball is Lumen's, the same dark ball in light
-   and dark (#3920), and the light around it says what is going on. */
+   The ball is the same in light and dark (#3920): bright colours that flow
+   into each other. Its leading colour, its motion and the light around it say
+   what is going on. */
+
+/* The words' faces, shipped beside this page so they look the same on every
+   computer: Geist (the Hub's), Geist Mono for code, IBM Plex Sans Arabic for
+   Arabic. All under the SIL Open Font License (fonts/OFL-*.txt). */
+@font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("fonts/IBMPlexSansArabic-400.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("fonts/IBMPlexSansArabic-500.woff2") format("woff2"); font-weight: 500; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("fonts/IBMPlexSansArabic-600.woff2") format("woff2"); font-weight: 600; }
 
 :root {
   --ax-blue: #1f66e5;
@@ -21,13 +31,29 @@
   --ax-radius-md: 8px;
   --ax-radius-lg: 14px;
   --ax-shadow-lg: 0 10px 30px -10px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
-  --ax-font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ax-font: "Geist", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ax-mono: "Geist Mono", "IBM Plex Sans Arabic", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --level: 0;
-  /* Lumen's ball: its core, its rim and its icon. */
-  --ball: radial-gradient(circle at 36% 30%, #2b4f96, #101c3a 55%, #070a14);
-  --ball-rim: conic-gradient(#4d94ff, #8be9ff, #ffffff, #8f7bff, #1f66e5, #4d94ff);
-  --ball-ink: #eaf3ff;
+  /* The ball's colours, all in one place: swap these to change its look. */
+  --c-cyan: #12cdf5;
+  --c-blue: #2f6bff;
+  --c-violet: #8a45ff;
+  --c-pink: #ff3f9f;
+  --c-orange: #ff8a2b;
+  /* The gold rim: a metal is its light and its shadow, not one yellow. */
+  --gold-light: #fff6d2;
+  --gold: #e6b23e;
+  --gold-deep: #6b3f08;
+  --ball-ink: #ffffff;
+  /* The two marks: dark glass, in light and dark. */
+  --glass: rgb(18 22 40 / 0.86);
+  --glass-hover: rgb(44 52 86 / 0.94);
+  --glass-edge: rgb(255 255 255 / 0.2);
+  --glass-ink: #eaf3ff;
+  --glass-off: rgb(84 14 24 / 0.94);
+  --glass-off-edge: rgb(255 122 126 / 0.6);
+  --glass-off-ink: #ffb3b5;
   color-scheme: light;
 }
 
@@ -75,8 +101,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .stage[data-side="right"] { flex-direction: row-reverse; }
 .stage[data-up] { align-self: flex-end; align-items: flex-end; }
 
-/* --- The orb: Lumen's ball, 42px --- */
-.orb-wrap { position: relative; flex: none; width: 42px; height: 42px; --glow: #4d94ff; }
+/* --- The orb: Lumen's ball, 42px ---
+   --lead is the colour under the others, --glow the light around the ball. */
+.orb-wrap { position: relative; flex: none; width: 42px; height: 42px; --lead: var(--c-blue); --glow: var(--c-blue); }
 .orb {
   position: relative;
   display: grid;
@@ -86,12 +113,27 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--ball);
+  /* Polished gold, lit from the top left; the colours sit inside it, so only
+     a 3px rim shows. */
+  background: conic-gradient(from -45deg, var(--gold-light), var(--gold) 45deg, #a8700f 95deg, var(--gold-deep) 140deg, #b9811c 175deg, #f4cf6c 200deg, #8f5a0d 235deg, var(--gold) 300deg, var(--gold-light));
   color: var(--ball-ink);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
   cursor: pointer;
 }
 .orb:focus-visible { outline: 3px solid color-mix(in srgb, var(--ax-ring) 50%, transparent); outline-offset: 2px; }
+
+/* The sheen: a glint that travels round the rim. */
+.orb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: conic-gradient(transparent 20deg, rgb(255 252 236 / 0.95) 48deg, transparent 76deg 200deg, rgb(255 244 205 / 0.6) 222deg, transparent 244deg);
+  animation: glow-turn 7s linear infinite;
+}
+/* A call is green only and an error red only: no gold there. */
+[data-glow="callback"] .orb, [data-glow="error"] .orb { background: var(--lead); }
+[data-glow="callback"] .orb::before, [data-glow="error"] .orb::before { display: none; }
 
 /* The move ring (#2549): an 8px band around the orb that only drags. It shows
    as a dashed hairline on hover and while moving; at rest it is invisible but
@@ -113,6 +155,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 
 .icon {
   grid-area: 1 / 1;
+  position: relative; /* above the colours */
   width: 18px;
   height: 18px;
   fill: none;
@@ -120,18 +163,48 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(0 0 1px rgb(10 8 48 / 0.75)) drop-shadow(0 0 3px rgb(10 8 48 / 0.55));
   display: none;
 }
 
-/* The rim: Lumen's ring of light, inside the ball. It turns while the orb works. */
-.orb-ring {
+/* The colours (#3920): five soft spots that drift and blend inside the ball.
+   Only transform and scale move, so the graphics chip does the work and a
+   resting orb costs next to nothing. --level (the voice) swells them. */
+.orb-flow {
   position: absolute;
-  inset: 2px;
+  inset: 3px;
   border-radius: 999px;
-  background: var(--ball-rim);
-  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
-  mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  background: var(--lead);
+  box-shadow: 0 0 0 0.5px rgb(50 26 0 / 0.55); /* where the rim meets the colours */
+  overflow: hidden;
   pointer-events: none;
+}
+.orb-flow span { position: absolute; inset: -3px; }
+.orb-flow i {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, var(--c) 42%, transparent);
+  animation: flow-a 11s ease-in-out infinite alternate;
+}
+.orb-flow i:nth-child(1) { left: -10px; top: -8px; --c: var(--c1, var(--c-cyan)); }
+.orb-flow i:nth-child(2) { left: 18px; top: -11px; --c: var(--c2, var(--c-violet)); animation: flow-b 13s ease-in-out -4s infinite alternate; }
+.orb-flow i:nth-child(3) { left: 17px; top: 10px; --c: var(--c3, var(--c-pink)); animation-duration: 9s; animation-delay: -6s; }
+.orb-flow i:nth-child(4) { left: 5px; top: 19px; --c: var(--c4, var(--c-orange)); animation: flow-b 10s ease-in-out -2s infinite alternate; }
+.orb-flow i:nth-child(5) { left: -17px; top: 11px; --c: var(--c5, var(--c-blue)); animation-duration: 12s; animation-delay: -8s; }
+/* Glass over the colours: a small shade behind the icon, a soft light at the
+   top and an edge. The icon has its own tight shadow, so it reads on any of
+   the colours and they stay bright. */
+.orb-flow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse 60% 34% at 42% 13%, rgb(255 255 255 / 0.55), transparent),
+    radial-gradient(circle, rgb(10 8 48 / 0.34) 14%, transparent 48%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
 }
 
 /* The glow (#3920): one light behind the ball. --glow is its colour; each
@@ -159,40 +232,46 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   pointer-events: none;
 }
 
-/* idle: quiet, a slow breath. */
+/* idle: every colour, drifting slowly; a quiet light that breathes. */
+[data-glow="idle"] .orb-wrap { --lead: var(--c-pink); --halo: conic-gradient(var(--c-violet), var(--c-pink), var(--c-orange), var(--c-blue), var(--c-cyan), var(--c-violet)); }
 [data-glow="idle"] .orb-wrap::before { opacity: 0.35; animation: glow-breathe 5s ease-in-out infinite alternate; }
 
 /* listening: cyan, as bright and as wide as the voice. */
-[data-glow="listening"] .orb-wrap { --glow: #22d3ee; }
+[data-glow="listening"] .orb-wrap { --lead: var(--c-cyan); --glow: var(--c-cyan); --c2: var(--c-blue); --c3: var(--c-violet); --c4: var(--c-cyan); }
+[data-glow="listening"] .orb-flow span, [data-glow="speaking"] .orb-flow span, [data-glow="live"] .orb-flow span {
+  scale: calc(1 + var(--level) * 0.45);
+  transition: scale 90ms var(--ease-out);
+}
 [data-glow="listening"] .orb-wrap::before {
   opacity: calc(0.55 + var(--level) * 0.45);
   transform: scale(calc(0.86 + var(--level) * 0.14));
   transition: opacity 160ms var(--ease-out), transform 90ms var(--ease-out);
 }
 
-/* thinking: violet, a light that turns around the ball. */
-[data-glow="thinking"] .orb-wrap { --glow: #8f7bff; --halo: conic-gradient(rgb(143 123 255 / 0.15), #8f7bff 55%, #b9abff 75%, rgb(143 123 255 / 0.15)); }
+/* thinking: violet, the colours and the light turn fast. */
+[data-glow="thinking"] .orb-wrap { --lead: var(--c-violet); --glow: var(--c-violet); --c5: var(--c-violet); --c4: var(--c-pink); --halo: conic-gradient(rgb(138 69 255 / 0.15), var(--c-violet) 55%, var(--c-pink) 75%, rgb(138 69 255 / 0.15)); }
 [data-glow="thinking"] .orb-wrap::before { animation: glow-turn 1.6s linear infinite; }
-[data-glow="thinking"] .orb-ring { animation: glow-turn 3s linear infinite; }
-[data-glow="thinking"] .icon { opacity: 0.6; }
+[data-glow="thinking"] .orb-flow span { animation: glow-turn 1.8s linear infinite; }
+[data-glow="thinking"] .icon { opacity: 0.85; }
 
 /* speaking: blue, rings of light leave the ball and the bars move. */
+[data-glow="speaking"] .orb-wrap { --c4: var(--c-pink); }
 [data-glow="speaking"] .orb-wrap::before { opacity: calc(0.6 + var(--level) * 0.4); transition: opacity 160ms var(--ease-out); }
 [data-glow="speaking"] .orb-wrap::after { animation: glow-wave 1.5s ease-out infinite; }
-[data-glow="speaking"] .orb-ring { animation: glow-turn 3s linear infinite; }
+[data-glow="speaking"] .orb-flow span { animation: glow-turn 5s linear infinite; }
 
 /* an incoming call: green, a strong fast pulse. */
-[data-glow="callback"] .orb-wrap { --glow: #22c55e; }
+[data-glow="callback"] .orb-wrap { --lead: #16a34a; --glow: #22c55e; --c1: #4ade80; --c2: #10b981; --c3: #a3e635; --c4: #22c55e; --c5: #2dd4bf; }
 [data-glow="callback"] .orb-wrap::before { animation: glow-ring 700ms ease-in-out infinite alternate; }
 [data-glow="callback"] .orb-wrap::after { animation: glow-wave 1.1s ease-out infinite; }
 
-/* a live talk: every colour of the rim, turning for as long as it is on. */
-[data-glow="live"] .orb-wrap { --halo: conic-gradient(#22d3ee, #4d94ff, #8f7bff, #f472b6, #8f7bff, #4d94ff, #22d3ee); }
+/* a live talk: every colour, inside and around, turning for as long as it is on. */
+[data-glow="live"] .orb-wrap { --lead: var(--c-pink); --halo: conic-gradient(var(--c-cyan), var(--c-blue), var(--c-violet), var(--c-pink), var(--c-orange), var(--c-pink), var(--c-violet), var(--c-cyan)); }
 [data-glow="live"] .orb-wrap::before { opacity: 1; animation: glow-turn 4s linear infinite; }
-[data-glow="live"] .orb-ring { animation: glow-turn 3s linear infinite; }
+[data-glow="live"] .orb-flow span { animation: glow-turn 4s linear infinite; }
 
 /* error, or AgentX does not answer: red, a slow blink. */
-[data-glow="error"] .orb-wrap { --glow: #ff4d4f; --ball-rim: #ff8a8c; }
+[data-glow="error"] .orb-wrap { --lead: #e11d2e; --glow: #ff4d4f; --c1: #ff5a5c; --c2: #e11d48; --c3: #ff7043; --c4: #ff3b3b; --c5: #b91c1c; }
 [data-glow="error"] .orb-wrap::before { animation: glow-ring 1.4s ease-in-out infinite alternate; }
 
 [data-icon="mic"] .icon-mic, [data-icon="lines"] .icon-lines, [data-icon="phone"] .icon-phone, [data-icon="alert"] .icon-alert { display: block; }
@@ -201,38 +280,48 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .icon-lines path:nth-child(3n) { animation-delay: -600ms; }
 
 @keyframes glow-breathe { from { opacity: 0.25; } to { opacity: 0.5; } }
+@keyframes flow-a { from { transform: translate(-3px, -2px) scale(0.9); } to { transform: translate(11px, 9px) scale(1.25); } }
+@keyframes flow-b { from { transform: translate(4px, 7px) scale(1.2); } to { transform: translate(-10px, -4px) scale(0.9); } }
 @keyframes glow-turn { to { transform: rotate(360deg); } }
 @keyframes glow-wave { from { transform: scale(1); opacity: 0.9; } to { transform: scale(1.6); opacity: 0; } }
 @keyframes glow-ring { from { opacity: 0.45; } to { opacity: 1; } }
 @keyframes orb-bar { from { transform: scaleY(0.45); } to { transform: scaleY(1); } }
 
-/* --- The microphone and speaker marks: nothing new at rest. Off is red and stays. --- */
+/* --- The microphone and speaker marks (#3920) ---
+   Beside the ball, on the side the words open to, clear of the ring that
+   moves it: they never cover the ball. They show under the pointer or the
+   keyboard focus; one that is off stays, red with a line through. Their room
+   is kept while words are shown, so nothing shifts under the pointer. Hidden
+   means see-through and out of the layout, not display: none: the Tab key
+   must be able to reach them from the ball. */
+.marks { display: flex; position: absolute; flex: none; flex-direction: column; gap: 4px; margin: -5px -2px; }
+.stage:hover .marks,
+.stage:has(:focus-visible) .marks,
+.marks:has([aria-pressed="true"]),
+.stage:has(.pill:not([hidden])) .marks { position: static; }
 .mark {
-  position: absolute;
-  bottom: -10px;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--ax-border);
-  background: var(--ax-surface);
-  color: var(--ax-muted);
+  border: 1px solid var(--glass-edge);
+  background: var(--glass);
+  color: var(--glass-ink);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease-out, background-color 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
-.mark-mic { left: -11px; }
-.mark-speaker { right: -11px; }
-.mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mark .slash { display: none; }
-.orb-wrap:hover .mark,
-.orb-wrap:has(:focus-visible) .mark,
-.mark[aria-pressed="true"] { opacity: 1; pointer-events: auto; }
-.mark:hover { background: var(--ax-surface-3); color: var(--ax-text); }
-.mark[aria-pressed="true"] { background: var(--ax-red-t); border-color: var(--ax-red-e); color: var(--ax-red-ink); }
+.stage:hover .mark,
+.stage:has(:focus-visible) .mark { opacity: 1; pointer-events: auto; }
+.stage.moving .mark { opacity: 0; pointer-events: none; }
+.mark:hover { background: var(--glass-hover); }
+.stage .mark[aria-pressed="true"] { opacity: 1; pointer-events: auto; background: var(--glass-off); border-color: var(--glass-off-edge); color: var(--glass-off-ink); }
 .mark[aria-pressed="true"] .slash { display: block; }
 .mark:focus-visible { outline: 3px solid color-mix(in srgb, var(--ax-ring) 50%, transparent); outline-offset: 1px; }
 
@@ -331,7 +420,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   .pill-icon:hover { background: var(--ax-surface-3); color: var(--ax-text); }
 }
 /* The recap on top, the full words below, in place of the answer. */
-.pill-asked { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.pill-asked { display: flex; flex-direction: column; gap: 4px; text-align: start; }
 .pill .pill-asked-recap { font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .pill .pill-asked-words { max-height: 240px; overflow-y: auto; color: var(--ax-muted); font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pill-text[hidden] { display: none; }
@@ -350,7 +439,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .pill-text strong { font-weight: 600; }
 .pill-text em { font-style: italic; }
 .pill-text code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--ax-mono);
   font-size: 0.92em;
   padding: 0 0.3em;
   border-radius: calc(var(--ax-radius-md) - 4px);
@@ -359,7 +448,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 /* The whole request (#2723): a phrase that has more opens on hover or focus. */
 .pill-text[data-more] { cursor: default; border-radius: calc(var(--ax-radius-md) - 2px); }
 .pill-text[data-more]:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
-.pill-text.is-full { max-height: 260px; overflow-y: auto; text-align: left; white-space: pre-wrap; }
+.pill-text.is-full { max-height: 260px; overflow-y: auto; text-align: start; white-space: pre-wrap; }
 .pill-text .md-link { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--ax-muted); }
 /* Words not yet final (listening) and work in progress (thinking) are grey. */
 [data-state="listening"] .pill-text, [data-state="thinking"] .pill-text { color: var(--ax-muted); }
@@ -391,7 +480,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
    nothing moves (the window goes to the side at once: orb-window.ts). */
 @media (prefers-reduced-motion: reduce) {
   .btn, .grip { transition: none; }
-  [data-glow] .orb-wrap::before, [data-glow] .orb-wrap::after, [data-glow] .orb-ring, .icon-lines path { animation: none; }
+  .orb::before { animation: none; }
+  [data-glow] .orb-wrap::before, [data-glow] .orb-wrap::after, [data-glow] .orb-flow span, .orb-flow i:nth-child(n), .icon-lines path { animation: none; }
+  [data-glow] .orb-flow span { scale: none; transition: none; }
   [data-glow] .orb-wrap::before { transform: none; }
   .pill { animation: pill-fade 120ms ease-out; }
   /* Phrases change in place, without a fade and without a blank gap. */

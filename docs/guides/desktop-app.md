@@ -123,7 +123,7 @@ Start, Stop and Restart act on this computer only. When the app points at a daem
 
 ### The orb
 
-A small dark ball, the orb, rests at the side of your screen, above your other windows, on every desktop, also over full-screen apps on macOS. It floats over the Hub window too. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
+A small ball of bright, flowing colours in a polished gold rim, the orb, rests at the side of your screen, above your other windows, on every desktop, also over full-screen apps on macOS. It floats over the Hub window too. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
 
 - **Move it** ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)): drag the orb and let go. It glides to the nearest side of the screen, left or right, and stays there. A quick throw sends it to the side you throw it to. While the orb is at rest, a plain drag is enough; while it works or speaks, drag the thin ring around it (a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag. Moving never starts a recording. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
 - **Its words open towards the middle of the screen**, beside the orb: to the right when it rests on the left side, to the left when it rests on the right side, and upwards in the lower half. They never go off the screen, and the orb does not move when they open. They step aside while you drag it.
@@ -169,27 +169,35 @@ Links to other websites open in your usual browser, not in the app. The app lets
 
 #### What the glow means
 
-The light around the orb shows its status, and the icon inside says the same without colour ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)). Each picture shows light mode, then dark mode.
+The colours in the orb and the light around it show its status, and the icon inside says the same without colour ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)). Each picture shows light mode, then dark mode. The rim is gold, with a glint of light travelling round it, except on a call (all green) and an error (all red).
 
-| Status | Glow | Icon | Picture |
+| Status | Colours and glow | Icon | Picture |
 |---|---|---|---|
-| **Idle**: nothing is going on | Quiet blue, breathing slowly | Microphone | ![The idle orb with a quiet blue glow](/screenshots/desktop-app/orb-status-idle.png) |
-| **Listening**: it hears you | Cyan, wider and brighter as you speak louder | Microphone | ![The listening orb with a cyan glow](/screenshots/desktop-app/orb-status-listening.png) |
-| **Thinking**: an agent works on it | Violet, turning around the orb | Microphone, dimmed | ![The thinking orb with a violet glow](/screenshots/desktop-app/orb-status-thinking.png) |
-| **Speaking**: the answer is read out | Blue, with rings leaving the orb | Moving bars | ![The speaking orb with a blue glow](/screenshots/desktop-app/orb-status-speaking.png) |
-| **Incoming call**: an agent calls you | Green, a fast pulse | Phone | ![The orb on an incoming call with a green glow](/screenshots/desktop-app/orb-status-call.png) |
-| **Live talk**: the talk is open | Many colours, turning | Microphone, or moving bars while the voice speaks | ![The orb in a live talk with a glow of many colours](/screenshots/desktop-app/orb-status-live.png) |
-| **Error or offline**: something failed, or AgentX does not answer | Red, a slow blink | Warning sign | ![The orb after an error with a red glow](/screenshots/desktop-app/orb-status-error.png) |
+| **Idle**: nothing is going on | Every colour, drifting slowly, with a soft light around | Microphone | ![The idle orb: cyan, violet, pink, orange and blue flow into each other](/screenshots/desktop-app/orb-status-idle.png) |
+| **Listening**: it hears you | Cyan and blue; the colours and the light grow as you speak louder | Microphone | ![The listening orb in cyan and blue with a cyan glow](/screenshots/desktop-app/orb-status-listening.png) |
+| **Thinking**: an agent works on it | Violet and pink, turning fast | Microphone, dimmed | ![The thinking orb in violet and pink with a violet glow](/screenshots/desktop-app/orb-status-thinking.png) |
+| **Speaking**: the answer is read out | Blue and violet, with blue rings leaving the orb; the colours follow the voice | Moving bars | ![The speaking orb in blue and violet with a blue glow](/screenshots/desktop-app/orb-status-speaking.png) |
+| **Incoming call**: an agent calls you | Green only, a fast pulse | Phone | ![The orb on an incoming call, all green](/screenshots/desktop-app/orb-status-call.png) |
+| **Live talk**: the talk is open | Every colour, inside and around, turning | Microphone, or moving bars while the voice speaks | ![The orb in a live talk with a glow of many colours](/screenshots/desktop-app/orb-status-live.png) |
+| **Error or offline**: something failed, or AgentX does not answer | Red only, a slow blink | Warning sign | ![The orb after an error, all red](/screenshots/desktop-app/orb-status-error.png) |
 
-If your computer is set to **Reduce Motion**, the glow keeps its colour and nothing moves: the orb is at the side of the screen at once.
+If your computer is set to **Reduce Motion**, the orb keeps its colours and nothing moves in it, the glint on the gold included: the orb is at the side of the screen at once.
+
+#### The orb's words
+
+The words beside the orb use the same typeface as the Hub, Geist. Arabic has its own, IBM Plex Sans Arabic, and reads from right to left. Both come with the app: there is nothing to install or set.
+
+![The orb answers in Arabic, in light mode then dark mode](/screenshots/desktop-app/orb-arabic.png)
 
 #### Turn the microphone or the speaker off
 
-1. Point at the orb. A small microphone and a small speaker show at its lower edge.
-2. Click the one you want off. It stays on the orb, in red with a line through it.
+1. Point at the orb. A small microphone and a small speaker show beside it, towards the middle of the screen.
+2. Click the one you want off. It turns red with a line through it, and stays beside the orb when you move away.
 3. Click it again to turn it back on.
 
 ![The orb under the pointer with both marks, then with the microphone off, the speaker off, and both off](/screenshots/desktop-app/orb-mutes-light.png)
+
+![The same four in dark mode](/screenshots/desktop-app/orb-mutes-dark.png)
 
 Each mark turns off its own side only:
 
@@ -294,9 +302,10 @@ To read it on a Mac:
 - The icon's menu shows **Daemon: running**. If launchd or systemd runs your daemon, it says **(kept by launchd)** or **(kept by systemd)**, and **Stop** is off.
 - After you allow the microphone, the Hub's microphone button records.
 - On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
-- The orb rests at the bottom right of the screen with a quiet blue glow. Drag it towards the left side and let go: it glides to that side. Quit the app and start it again: it is still there.
-- Hold the orb and speak: the glow turns cyan. Let go: it turns violet while the agent works, then blue while it answers.
-- Point at the orb and click the small speaker: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
+- The orb rests at the bottom right of the screen with its colours drifting slowly inside a gold rim. Drag it towards the left side and let go: it glides to that side. Quit the app and start it again: it is still there.
+- Hold the orb and speak: the orb turns cyan and blue. Let go: it turns violet and pink while the agent works, then blue and violet while it answers.
+- Ask the orb something in Arabic: the answer reads from right to left, and the full stop is at the left end.
+- Point at the orb and click the small speaker beside it: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
 - Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
 - Make the Hub window fill the screen: the orb stays on top of it, at its side. Drag the orb over it to the other side: the Hub keeps the size you gave it, also after you quit the app and start it again.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
@@ -324,6 +333,7 @@ To read it on a Mac:
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
 - **The orb does not stay in the middle of the screen**: it always rests at the left or the right side. Drag it up or down that side to where it is least in your way.
+- **The orb has no gold rim**: on a call it is all green and on an error all red; the gold comes back after. If it is never gold, the app is older than this version: update it.
 - **The orb glows red with a warning sign**: point at it and read its words. With no words, AgentX is not answering: choose **Start** in the icon's menu. The red goes away within a few seconds once AgentX answers.
 - **The orb says "The microphone is off"**: point at the orb and click the red microphone, or untick **Mute microphone** in the icon's menu.
 - **Agents are still silent after the app crashed**: start the app again; it turns the speaker on. Restarting the daemon does it too.

@@ -27,6 +27,43 @@ test("#3920: each status has its own glow, and Reduce Motion stills all of it", 
   })
   assert.equal(new Set(looks).size, looks.length, "no two look the same")
   const calm = css.slice(css.indexOf("prefers-reduced-motion"))
-  assert.match(calm, /\[data-glow\] \.orb-wrap::before, \[data-glow\] \.orb-wrap::after, \[data-glow\] \.orb-ring, \.icon-lines path \{ animation: none; \}/)
+  assert.match(calm, /\[data-glow\] \.orb-wrap::before, \[data-glow\] \.orb-wrap::after, \[data-glow\] \.orb-flow span, \.orb-flow i:nth-child\(n\), \.icon-lines path \{ animation: none; \}/)
   assert.doesNotMatch(calm, /\.orb-wrap::before \{[^}]*(display: none|opacity: 0)/, "the glow stays")
+})
+
+test("#3920: the ball's colours are set in one place", () => {
+  const root = rule(":root")
+  for (const c of ["cyan", "blue", "violet", "pink", "orange"]) {
+    assert.match(root, new RegExp(`--c-${c}: #[0-9a-f]{6};`))
+    assert.ok(css.includes(`var(--c-${c})`), `${c} is used`)
+  }
+})
+
+test("#3920: the marks sit beside the ball, and one that is off stays in view", () => {
+  const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
+  const at = ['id="grip"', 'class="marks"', 'id="mic-mark"', 'id="speaker-mark"', 'id="pill"'].map((s) => html.indexOf(s))
+  assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), "ball, then the marks, then the words")
+  assert.match(html.slice(at[0], at[1]), /<\/div>/, "outside the ball's box")
+  assert.doesNotMatch(rule(".mark"), /position: absolute/)
+  assert.match(rule(".mark"), /opacity: 0;/, "hidden until pointed at or focused")
+  assert.doesNotMatch(rule(".marks") + rule(".mark"), /display: none|visibility: hidden/, "the Tab key can reach them from the ball")
+  assert.match(css, /\.marks:has\(\[aria-pressed="true"\]\)/)
+  assert.match(css, /\n\.stage \.mark\[aria-pressed="true"\] \{ opacity: 1;/)
+})
+
+test("#3920: the rim is metal, a light, a mid and a deep gold with a moving sheen; none on a call or an error", () => {
+  for (const c of ["gold-light", "gold", "gold-deep"]) assert.match(rule(":root"), new RegExp(`--${c}: #[0-9a-f]{6};`))
+  assert.match(rule(".orb"), /conic-gradient\([^;]*--gold-light[^;]*--gold\)[^;]*--gold-deep/)
+  assert.match(rule(".orb::before"), /animation: glow-turn/)
+  assert.match(css, /\[data-glow="callback"\] \.orb::before, \[data-glow="error"\] \.orb::before \{ display: none; \}/)
+  assert.match(css.slice(css.indexOf("prefers-reduced-motion")), /\.orb::before \{ animation: none; \}/)
+})
+
+test("#3920: the words' fonts ship with the page, Arabic too, and the page may load them", () => {
+  const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
+  assert.match(html, /font-src 'self'/)
+  const files = [...css.matchAll(/url\("(fonts\/[^"]+)"\)/g)].map((m) => m[1])
+  assert.equal(files.length, 5)
+  for (const f of files) assert.equal(readFileSync(fileURLToPath(new URL(`../resources/orb/${f}`, import.meta.url))).toString("latin1", 0, 4), "wOF2", f)
+  for (const v of ["--ax-font", "--ax-mono"]) assert.match(rule(":root"), new RegExp(`${v}: "Geist[^;]*"IBM Plex Sans Arabic"`))
 })
