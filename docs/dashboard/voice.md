@@ -1872,6 +1872,18 @@ The daemon offers these addresses for talks, lessons and narration. Requests fro
 
 Every change to the speaking queue is also sent on the live event stream (`GET /events`) as a `voice` event whose message has `"kind": "voice:queue"` and the same fields as `GET /voice/queue`.
 
+In a live talk with **Agent voice**, what the voice says is sent the same way, so a screen can show the words while you hear them. These messages have `"kind": "voice:line"`, the talk's id in `talk`, and a `state`:
+
+| `state` | When | Fields |
+|---|---|---|
+| `start` | A line is about to be heard | `line` (its number in the talk), `agentId`, `name`, `text`, `startsAt` (when its sound starts, in milliseconds since 1970) |
+| `end` | All of the line's sound has been sent. This often comes before you have heard it all. A line that started always ends once: if its turn was stopped or the speech failed, `ms` is the sound sent so far | `line`, `ms` (how long the line lasts) |
+| `cut` | The voice stopped, because you spoke over it or the talk ended. Lines not heard yet are dropped | none |
+
+Short waiting lines such as "One moment" are not sent.
+
+Only this computer gets `voice` events without a key. A reader on another machine must send a mesh token (`Authorization: Bearer <MESH_TOKEN>`); without one it still gets the rest of the stream, but no `voice` events. This holds even when the computer has no mesh token set. The dashboard's own `/events` never passes `voice` events on.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx desktop status`. It prints the login service's details. `Installed, but not running` or `Not installed` means it isn't running.

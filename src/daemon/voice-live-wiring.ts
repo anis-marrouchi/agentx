@@ -271,12 +271,16 @@ export function liveSessionFactory(o: {
   tellRun?: LiveSessionDeps["tellRun"]
   /** The owner's other runs ending, one line each (#3565). */
   otherRuns?: LiveSessionDeps["otherRuns"]
+  /** Each line the Claude voice says, as it starts and ends. */
+  onLine?: ClaudeVoiceDeps["onLine"]
   /** What the agents are running now, as the answer to say (#3767). */
   runs?: LiveSessionDeps["runs"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
   /** The front app, window title and browser tab at the time of speaking (#3779). */
   screenContext?: LiveSessionDeps["screenContext"]
+  /** The newest picture of the camera shared with an agent (#3429). */
+  camera?: (agent: string) => NonNullable<LiveSessionDeps["camera"]>
   /** Missed-cue short fallback speaker for Gemini Live (#3779), per agent. */
   speakFallback?: (agent: string) => LiveSessionDeps["speakFallback"]
   /** Called when a talk ends with the ms timestamp when it opened (#3776). */
@@ -342,6 +346,7 @@ export function liveSessionFactory(o: {
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(screenFeed ? { screenFeed } : {}),
       ...(o.screenContext ? { screenContext: o.screenContext } : {}),
+      ...(gemini && o.camera ? { camera: o.camera(agent) } : {}),
       ...(gemini && o.speakFallback ? (() => { const fn = o.speakFallback(agent); return fn ? { speakFallback: fn } : {} })() : {}),
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
@@ -811,6 +816,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   otherRuns?: ClaudeVoiceDeps["otherRuns"]
   tellRun?: ClaudeVoiceDeps["tellRun"]
+  onLine?: ClaudeVoiceDeps["onLine"]
   runs?: ClaudeVoiceDeps["runs"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
@@ -847,6 +853,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     // Two-way with its running hand-over (#3572), as Gemini's tell_run.
     ...(o.tellRun ? { tellRun: o.tellRun } : {}),
     ...(o.runs ? { runs: o.runs } : {}),
+    ...(o.onLine ? { onLine: o.onLine } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {
       // One at a time, in the order said (#3612).

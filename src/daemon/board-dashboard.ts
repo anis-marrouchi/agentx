@@ -10,7 +10,7 @@ import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
 import { loadDaemonConfig, type DaemonConfig } from "./config"
 import { ownWords } from "./own-words"
-import { dashboardTokenForNode } from "./mesh-auth"
+import { dashboardTokenForNode, isVoiceFrame } from "./mesh-auth"
 import { localSessionsTarget, readLocalSessions } from "./hub-local-sessions-api"
 import { proxyTaskArtifact } from "./task-artifact-proxy"
 import { handleLogin, hasSession, hasStreamTicket, isOffBox, pageToken, redirectToLogin, streamTicket, STREAM_TICKET_TTL_S } from "./dashboard-session"
@@ -1842,6 +1842,9 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
               const frame = buf.slice(0, idx)
               buf = buf.slice(idx + 2)
               if (closed.flag) break
+              // The daemon trusts this dashboard as its own machine, but who
+              // reads the dashboard may not be: the live voice stops here (#3913).
+              if (isVoiceFrame(frame)) continue
               try { res.write(frame + "\n\n") } catch { closed.flag = true }
             }
           }

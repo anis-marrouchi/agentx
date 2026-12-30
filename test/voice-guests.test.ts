@@ -140,6 +140,25 @@ describe("TalkRoom: each agent hears what it missed", () => {
 })
 
 describe("a guest in the Claude voice talk (#3075)", () => {
+  it("a guest removed in the middle of a line: the line ends (#3913)", async () => {
+    const lines: any[] = []
+    const { s, orb, nadia } = threeWay({
+      heard: ["Nadia, can you hear me?"],
+      answers: { "marketing-agent": ["Yes, I hear you."] },
+      over: { onLine: (l) => lines.push(l) },
+    })
+    nadia.speak = async (_t, sig, onPcm) => { onPcm(Buffer.alloc(4800)); await new Promise<void>((r) => sig.addEventListener("abort", () => r())) }
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => lines.some((l) => l.state === "start"))
+    expect(s.removeGuest("marketing-agent")).toBe(true)
+    await until(() => lines.some((l) => l.state === "end"))
+    expect(lines.map((l) => l.state)).toEqual(["start", "end"])
+    expect(lines[1]).toMatchObject({ line: 1, ms: 100 })
+    s.stop("close_requested")
+  })
+
   it("words that name the guest go to the guest's agent and are said in its own voice; the rest go to the host", async () => {
     const { s, orb, spoken, asked, nadia } = threeWay({
       heard: ["Nadia, can you hear me?", "And the release?"],

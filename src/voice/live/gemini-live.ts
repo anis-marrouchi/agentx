@@ -37,6 +37,9 @@ export interface MissedCuePayload {
 }
 
 export interface GeminiLiveEvents extends QwenLiveEvents {
+  /** Looks through the camera the owner shares (#3429): the newest picture,
+   *  or why there is none. Only offered when the talk can look. */
+  camera?: () => Promise<{ answer: string; png?: Buffer }>
   /** Fired when a finished answer still waits CUE_FALLBACK_MS after a cue (#3779). */
   missedCue?: (payload: MissedCuePayload) => void
   /** Fired when older waiting answers are merged behind a newer one, so the session can keep them in the chat (#3779). */
@@ -79,6 +82,7 @@ export const GEMINI_TOOL_RULES =
   "The user always comes first: when they speak, stop telling steps and answer them, then go back to task_news. " +
   "Each update starts with the time it reached you. When the user asks what is going on, what the agent did or found, or what you received and when, " +
   "call received and answer only from it, with its times: never guess or invent a step, a result or a time it does not show. " +
+  "When the user asks you to look at something through the camera (what is in my hand, how many fingers, what do you see), call camera, then say what the picture shows; if it answers that no camera is shared, tell the user to start the camera on their phone. " +
   "To ask the running work a question or give it a new instruction while it works, call tell_run; its answer comes back as news."
 
 /** The line the voice gets when it sees the front window live (#3624). */
@@ -165,6 +169,11 @@ const TOOLS = [
       "or keys by name such as 'command shift 4'), select all, copy, cut, paste, undo, redo. One call per action; its answer comes when it is done. " +
       "For anything else on the screen, use hand_over.",
     parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'click Submit', 'type hello world', 'scroll down', 'open Safari'." } }, required: ["command"] },
+  },
+  {
+    type: "function", name: "camera",
+    description: "Look through the camera the user is sharing from their phone, right now: one picture. Its answer says when there is none.",
+    parameters: { type: "object", properties: {} },
   },
   {
     type: "function", name: "task_news",
@@ -315,8 +324,8 @@ export class GeminiLive {
 
   /** One whole JPEG frame of the front window (#3624). The docs' shape:
    *  {event_type, mime_type, data} with the JPEG in base64. */
-  sendVideo(jpeg: Buffer): void {
-    this.send({ event_type: "input.video.append", mime_type: "image/jpeg", data: jpeg.toString("base64") })
+  sendVideo(img: Buffer, mime = "image/jpeg"): void {
+    this.send({ event_type: "input.video.append", mime_type: mime, data: img.toString("base64") })
   }
 
   /** A task's result: the answer of its hand_over call, else news. True
@@ -562,6 +571,15 @@ export class GeminiLive {
       if (!command) { answer("Say the screen command."); return }
       if (!this.on.screen) { answer(NOT_A_SCREEN_ACTION); return }
       this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
+      return
+    }
+    if (name === "camera") {
+      const answer = (r: string) => this.reply(id, name, r)
+      if (!this.on.camera) { answer("No camera is shared in this talk."); return }
+      this.on.camera().then((r) => {
+        if (r.png) this.sendVideo(r.png, "image/png")
+        answer(r.answer)
+      }, (e) => answer(`No picture: ${e instanceof Error ? e.message : String(e)}`))
       return
     }
     if (name === "task_news") {

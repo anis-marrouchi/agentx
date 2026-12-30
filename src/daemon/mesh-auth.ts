@@ -259,6 +259,32 @@ export function decideMeshAuth(req: MeshAuthRequest): MeshAuthDecision {
   return { allowed: false, reason: "missing-or-invalid-token" }
 }
 
+/**
+ * Who hears the live voice on GET /events (#3913): the words of a talk and
+ * the speaking queue. The stream itself stays open to its other readers.
+ * This machine, or an accepted mesh token; no exemption for a node with no
+ * token or with the check off, since what is said is private.
+ */
+export function voiceFeedAllowed(req: {
+  remoteAddress: string
+  localAddress: string
+  authorizationHeader: string
+  acceptedTokens: ReadonlySet<string>
+  foreignBrowser?: boolean
+}): boolean {
+  if (req.foreignBrowser) return false
+  if (isSameMachine(req.remoteAddress, req.localAddress)) return true
+  const header = req.authorizationHeader || ""
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : ""
+  return !!token && req.acceptedTokens.has(token)
+}
+
+/** True for a `voice` frame of the /events stream, one frame without its
+ *  blank line. */
+export function isVoiceFrame(frame: string): boolean {
+  return /^event:\s*voice\s*$/m.test(frame)
+}
+
 export interface WorkspaceFileAuthRequest {
   remoteAddress: string
   authorizationHeader: string

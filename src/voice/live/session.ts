@@ -140,6 +140,9 @@ export interface LiveSessionDeps {
   /** Gemini only (#3624): streams the front window into the talk while it
    *  is open. Given where to send each JPEG frame and the log; started once
    *  the session is open, stopped when the talk ends. */
+  /** Gemini only (#3429): the newest picture of the camera the owner shares
+   *  with this agent, or why there is none. */
+  camera?: () => Promise<{ answer: string; png?: Buffer }>
   screenFeed?: (send: (jpeg: Buffer) => void, log: (line: string) => void) => { start(): void; stop(): void }
   /** The front app, window title and active browser tab at the time the
    *  person spoke (#3779): attached to hand-overs so "close that" knows
@@ -920,6 +923,7 @@ export class LiveSession {
       // Without a Mac to act on, Qwen is not offered the tool (#3756).
       ...(d.gemini || d.instant ? { screen: (command: string) => this.screenTool(command) } : {}),
       working: () => this.liveTasks() > 0,
+      ...(d.gemini && d.camera ? { camera: d.camera } : {}),
       ...(d.gemini && d.speakFallback ? { missedCue: (p: MissedCuePayload) => this.handleMissedCue(p) } : {}),
       ...(d.gemini && d.deliver ? {
         mergedOlder: (older: Array<{ text: string; task?: string }>) => {
