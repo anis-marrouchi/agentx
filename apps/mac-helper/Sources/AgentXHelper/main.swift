@@ -310,53 +310,18 @@ case "keys":
     // burst stops early when the window stayed the same for a second (or
     // one pass of the list, if longer): a dialog swallowing the keys (it
     // once ate 315 of them). See Burst.swift.
-    guard let list = flag("names"), !list.isEmpty else { fail("keys needs --names, like up,left,down") }
-    let steps = list.split(separator: ",").map { s -> (name: String, mods: [String]) in
-        var parts = s.split(separator: "+").map(String.init)
-        let name = parts.popLast() ?? ""
-        return (name, parts)
+    answer { a in
+        // Past the orb, if it holds focus: see Target.forKeys.
+        let (pid, window) = Target.forKeys()
+        return try Press.burst(a, pid: pid, focusOf: pid) { window.flatMap { Vision.quickGrid($0) } }
     }
-    if let bad = steps.first(where: { !Typer.known($0.name) }) { fail("unknown key \"\(bad.name)\"") }
-    if !args.contains("--force"), steps.contains(where: { ["return", "enter"].contains($0.name.lowercased()) }),
-       let f = Focus.current(), f.publishRisk {
-        fail("refusing to press return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
-    }
-    let delay = max(0.02, min(1.0, (Double(flag("delay") ?? "") ?? 60) / 1000))
-    let clock = { ProcessInfo.processInfo.systemUptime }
-    let until = Double(flag("for") ?? "").map { clock() + min($0, 30) }
-    // 30 s at the shortest delay (20 ms).
-    let cap = min(Int(flag("max") ?? "") ?? 1500, 1500)
-    // Past the orb, if it holds focus: see Target.forKeys.
-    let (pid, window) = Target.forKeys()
-    let sample = { window.flatMap { Vision.quickGrid($0) } }
-    let first = sample()
-    var last = first, sampled = clock()
-    var stall = Burst.Stall(quiet: Burst.quiet(keys: steps.count, delay: delay), start: clock())
-    var pressed = 0, stalled = false
-    var next = clock()
-    burst: repeat {
-        for s in steps {
-            if pressed >= cap { break burst }
-            if let u = until, clock() >= u { break burst }
-            Burst.wait(next - clock())
-            // Each key starts `delay` after the one before; a slow sample
-            // never makes the next keys rush to catch up.
-            next = max(next + delay, clock())
-            _ = Typer.press(s.name, modifiers: s.mods, hold: min(0.025, delay / 3), pid: pid)
-            pressed += 1
-            // A timed burst looks at the window a few times a second.
-            if until != nil, clock() - sampled >= 0.25, let now = sample() {
-                let moved = last.map { Burst.moved($0, now) } ?? true
-                last = now; sampled = clock()
-                if stall.sample(moved: moved, at: sampled) { stalled = true; break burst }
-            }
-        }
-    } while until != nil
-    Burst.wait(Double(flag("settle") ?? "") ?? 0.15)
-    var changed: Bool?
-    if let a = first, let b = sample() { changed = Burst.moved(a, b) }
-    let burstOut: [String: Any] = ["ok": true, "pressed": pressed, "stopped": stalled, "changed": changed as Any]
-    FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: burstOut)) ?? Data())
+
+case "bgkeys":
+    // The same burst for an app that is not in front (#3504).
+    answer { try Background.keys($0) }
+
+case "bgclick":
+    answer { try Background.click($0) }
 
 case "click":
     answer { try Press.click($0) }
@@ -504,5 +469,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, type, key, window, scroll, drag, ocr, icons, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, bgclick, bgkeys, type, key, window, scroll, drag, ocr, icons, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }

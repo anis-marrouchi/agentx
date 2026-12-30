@@ -121,6 +121,76 @@ enum Press {
         return ["ok": true, "pointed": true]
     }
 
+    /// Refuses when the thing at `p` is not the one meant: something covers it.
+    static func guardClick(_ hit: Vision.HitResult, expected: String?, at p: CGPoint) throws {
+        guard let expected, !expected.isEmpty else { return }
+        let role = hit.subrole.isEmpty ? hit.role : "\(hit.role) \(hit.subrole)"
+        if !ClickGuard.allows(expected: expected, role: role, label: hit.label,
+                              ancestors: hit.ancestors,
+                              windowShows: { Vision.windowShows(expected, at: p) }) {
+            throw Refusal(message: "refusing to click: \(hit.app) shows \(role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
+        }
+    }
+
+    /// A patch around a click and the window it is in, taken before it, so
+    /// the caller can be told whether anything actually happened, rather than
+    /// inferring it from a successful call. The whole window too: a "Play
+    /// Again" that restarts nothing leaves both the same (Skydive 2048 run,
+    /// 12-17).
+    struct ClickWatch {
+        private let resident: Bool
+        private let window: CGRect?
+        private let patch: CGRect
+        private var windowBefore: CGImage?
+        private var patchBefore: CGImage?
+
+        init(at p: CGPoint?, window: CGRect?, resident: Bool) {
+            self.resident = resident
+            self.window = window
+            patch = p.map { CGRect(x: $0.x.rounded() - 90, y: $0.y.rounded() - 60, width: 180, height: 120) } ?? .zero
+            if resident {
+                // Warm, one capture covers both and each is cut from it: a
+                // second capture straight after the first can stall for half a
+                // second (#3626 bench).
+                let region = [p == nil ? nil : patch, window].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+                if !region.isNull, let shot = Vision.snapshot(region, nominal: true) {
+                    if p != nil { patchBefore = Vision.crop(shot, of: region, to: patch) }
+                    if let w = window { windowBefore = Vision.crop(shot, of: region, to: w) }
+                }
+            } else {
+                if p != nil { patchBefore = Vision.snapshot(patch) }
+                windowBefore = window.flatMap { Vision.snapshot($0) }
+            }
+        }
+
+        /// A UI needs a frame or two to react; the patch is watched for that
+        /// long and the answer comes at its first change (#3626).
+        func changed(settle: Double) -> Bool? {
+            var changed: Bool?
+            if patchBefore != nil {
+                let end = clock() + settle
+                // One frame for the app to draw, then the patch until it
+                // changes. Warm, the first look goes at once: most apps answer
+                // the press on mouse down, so it is often already drawn.
+                if !resident { Burst.wait(min(0.016, settle)) }
+                while true {
+                    // A button state, a menu opening or a word selected; not a
+                    // blinking caret (see clickChanged).
+                    guard let now = Vision.clickChanged(patch, patchBefore, nominal: resident) else { break }
+                    changed = now
+                    if changed == true || clock() >= end { break }
+                    Burst.wait(min(0.008, end - clock()))
+                }
+            } else {
+                Burst.wait(settle)
+            }
+            if changed != true, let w = window, let d = Vision.clickChanged(w, windowBefore, nominal: resident, mean: 0.004) {
+                changed = d
+            }
+            return changed
+        }
+    }
+
     static func click(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
         // Clicks where the cursor already is, so a caller must point first.
         // Deliberately not folded into `point`: locating something should
@@ -131,16 +201,8 @@ enum Press {
         // overlay is covering it — this tool's own HUD did precisely that.
         // The hit test resolves through the window server and sees what a
         // click would really land on.
-        if !a.has("force"), let p = CGEvent(source: nil)?.location {
-            if let hit = Vision.hitTest(x: p.x, y: p.y),
-               let expected = a.flag("expect"), !expected.isEmpty {
-                let role = hit.subrole.isEmpty ? hit.role : "\(hit.role) \(hit.subrole)"
-                if !ClickGuard.allows(expected: expected, role: role, label: hit.label,
-                                      ancestors: hit.ancestors,
-                                      windowShows: { Vision.windowShows(expected, at: p) }) {
-                    throw Refusal(message: "refusing to click: \(hit.app) shows \(role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
-                }
-            }
+        if !a.has("force"), let p = CGEvent(source: nil)?.location, let hit = Vision.hitTest(x: p.x, y: p.y) {
+            try guardClick(hit, expected: a.flag("expect"), at: p)
         }
         let clickButton = a.flag("button") ?? "left"
         guard Typer.button(clickButton) != nil else { throw Refusal(message: "click --button is \(Typer.buttonNames.joined(separator: ", "))") }
@@ -150,59 +212,14 @@ enum Press {
             if resident { DispatchQueue.main.async { Pointer.clickFlourish(wait: false) } } else { Pointer.clickFlourish() }
         }
 
-        // Snapshot a patch around the cursor so the caller can be told whether
-        // anything actually happened, rather than inferring it from a
-        // successful call. And the whole front window: a "Play Again" that restarts nothing
-        // leaves both the same (Skydive 2048 run, 12-17).
-        let clickWindow = OCR.focusedWindowFrame()
-        var windowBefore: CGImage?
-        var beforeShot: CGImage?
-        var patch = CGRect.zero
-        let cursor = CGEvent(source: nil)?.location
-        if let p = cursor { patch = CGRect(x: p.x.rounded() - 90, y: p.y.rounded() - 60, width: 180, height: 120) }
-        if resident {
-            // Warm, one capture covers both and each is cut from it: a
-            // second capture straight after the first can stall for half a
-            // second (#3626 bench).
-            let region = [cursor == nil ? nil : patch, clickWindow].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
-            if !region.isNull, let shot = Vision.snapshot(region, nominal: true) {
-                if cursor != nil { beforeShot = Vision.crop(shot, of: region, to: patch) }
-                if let w = clickWindow { windowBefore = Vision.crop(shot, of: region, to: w) }
-            }
-        } else {
-            if cursor != nil { beforeShot = Vision.snapshot(patch) }
-            windowBefore = clickWindow.flatMap { Vision.snapshot($0) }
-        }
+        let watch = ClickWatch(at: CGEvent(source: nil)?.location, window: OCR.focusedWindowFrame(), resident: resident)
 
         Typer.click(button: clickButton,
                     clicks: Int(a.flag("clicks") ?? "1") ?? 1,
                     modifiers: (a.flag("mod") ?? "").split(separator: "+").map(String.init),
                     quick: resident)
 
-        // A UI needs a frame or two to react; the patch is watched for that
-        // long and the answer comes at its first change (#3626).
-        let settle = Double(a.flag("settle") ?? "") ?? 0.45
-        var changed: Bool?
-        if beforeShot != nil {
-            let end = clock() + settle
-            // One frame for the app to draw, then the patch until it changes.
-            // Warm, the first look goes at once: most apps answer the press
-            // on mouse down, so it is often already drawn.
-            if !resident { Burst.wait(min(0.016, settle)) }
-            while true {
-                // A button state, a menu opening or a word selected; not a
-                // blinking caret (see clickChanged).
-                guard let now = Vision.clickChanged(patch, beforeShot, nominal: resident) else { break }
-                changed = now
-                if changed == true || clock() >= end { break }
-                Burst.wait(min(0.008, end - clock()))
-            }
-        } else {
-            Burst.wait(settle)
-        }
-        if changed != true, let w = clickWindow, let d = Vision.clickChanged(w, windowBefore, nominal: resident, mean: 0.004) {
-            changed = d
-        }
+        let changed = watch.changed(settle: Double(a.flag("settle") ?? "") ?? 0.45)
         return ["ok": true, "clicked": true, "changed": changed as Any]
     }
 
@@ -231,6 +248,56 @@ enum Press {
         }
         if changed == nil { Burst.wait(settle) }
         return ["ok": true, "clicked": true, "via": "ax", "role": hit.role, "label": hit.label, "changed": changed as Any]
+    }
+
+    /// The keys of a burst, for `keys` and `bgkeys`. `pid`: the app they are
+    /// posted to, nil for whatever has focus. `focusOf`: the app whose focus
+    /// Return is checked against, nil for the front app.
+    static func burst(_ a: Argv, pid: pid_t?, focusOf: pid_t? = nil, sample: () -> [UInt8]?) throws -> [String: Any] {
+        guard let list = a.flag("names"), !list.isEmpty else { throw Refusal(message: "keys needs --names, like up,left,down") }
+        let steps = list.split(separator: ",").map { s -> (name: String, mods: [String]) in
+            var parts = s.split(separator: "+").map(String.init)
+            let name = parts.popLast() ?? ""
+            // A comma parts the list, so that key goes by name.
+            return (name == "comma" ? "," : name, parts)
+        }
+        if let bad = steps.first(where: { !Typer.known($0.name) }) { throw Refusal(message: "unknown key \"\(bad.name)\"") }
+        if !a.has("force"), steps.contains(where: { ["return", "enter"].contains($0.name.lowercased()) }),
+           let f = Focus.current(pid: focusOf), f.publishRisk {
+            throw Refusal(message: "refusing to press return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
+        }
+        let delay = max(0.02, min(1.0, (Double(a.flag("delay") ?? "") ?? 60) / 1000))
+        // 30 s at the shortest delay (20 ms).
+        let cap = min(Int(a.flag("max") ?? "") ?? 1500, 1500)
+        let first = sample()
+        // After the picture: a slow one would use up the time, and no key be pressed.
+        let until = Double(a.flag("for") ?? "").map { clock() + min($0, 30) }
+        var last = first, sampled = clock()
+        var stall = Burst.Stall(quiet: Burst.quiet(keys: steps.count, delay: delay), start: clock())
+        var pressed = 0, stalled = false
+        var next = clock()
+        burst: repeat {
+            for s in steps {
+                if pressed >= cap { break burst }
+                if let u = until, clock() >= u { break burst }
+                Burst.wait(next - clock())
+                // Each key starts `delay` after the one before; a slow sample
+                // never makes the next keys rush to catch up.
+                next = max(next + delay, clock())
+                _ = Typer.press(s.name, modifiers: s.mods, hold: min(0.025, delay / 3), pid: pid)
+                pressed += 1
+                // A timed burst looks at the window a few times a second.
+                if until != nil, clock() - sampled >= 0.25, let now = sample() {
+                    let moved = last.map { Burst.moved($0, now) } ?? true
+                    last = now; sampled = clock()
+                    if stall.sample(moved: moved, at: sampled) { stalled = true; break burst }
+                }
+            }
+        } while until != nil
+        Burst.wait(Double(a.flag("settle") ?? "") ?? 0.15)
+        var changed: Bool?
+        if let before = first, let after = sample() { changed = Burst.moved(before, after) }
+        return ["ok": true, "pressed": pressed, "stopped": stalled, "changed": changed as Any]
     }
 
     /// The accessibility tree, as `read` prints it (#3635).
@@ -363,13 +430,14 @@ enum Press {
             case "window": return try Window.run(argv)
             case "read": return try read(argv)
             case "press": return try press(argv, resident: true)
+            case "bgclick": return try Background.click(argv, resident: true)
             case "icons": return try Icons.look(argv)
             case "scroll": return try scroll(argv, resident: true)
             case "glide": return try glide(argv)
             case "front": return try front(argv)
             case "held": return try HeldInput.act(argv, asOf: asOf)
             case "ping": return ["ok": true]
-            default: throw Refusal(message: "serve answers key, click, press, point, window, read, icons, scroll, glide, front and held; run \"\(argv.list.first ?? "")\" on its own")
+            default: throw Refusal(message: "serve answers key, click, press, bgclick, point, window, read, icons, scroll, glide, front and held; run \"\(argv.list.first ?? "")\" on its own")
             }
         } catch {
             // Something went wrong while input is held (#3718): let go. Not

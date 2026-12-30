@@ -50,12 +50,16 @@ export interface ScreenView {
   texts?: string[]
 }
 
+/** The app keys are sent to while another one is in front (#3504). `refuse`:
+ *  apps that never get any, checked again on the name the window gives. */
+export interface KeysTo { app: string; title?: string; refuse: string[] }
+
 /** How an action went. `changed`: did the front window change after a
  *  click or keys (null: could not be told). `pressed`: keys sent, and
  *  `stopped` when a burst stopped early because nothing moved. `via`: which
  *  way a click went through (#3612). `field`: what typing went into;
  *  `unchecked`: an older helper did not check that (#3880). */
-export interface ActResult { error: string | null; changed?: boolean | null; pressed?: number; stopped?: boolean; via?: "accessibility" | "pointer"; field?: string; unchecked?: true }
+export interface ActResult { error: string | null; changed?: boolean | null; pressed?: number; stopped?: boolean; via?: "accessibility" | "background" | "pointer"; field?: string; unchecked?: true }
 
 export interface TeachDeps {
   readScreen(): Promise<ScreenView>
@@ -71,11 +75,11 @@ export interface TeachDeps {
    *  (#2955). */
   act(step:
     /** `draft`: the person said yes to typing into a compose field (#3819). */
-    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; draft?: boolean; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[] }
+    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; draft?: boolean; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[]; drive?: boolean }
     /** `check`: compare the window before and after, for `changed` (#3612). */
-    | { action: "key"; keys: string; check?: boolean }
+    | { action: "key"; keys: string; check?: boolean; to?: KeysTo }
     /** Several keys in one go, repeated for `forMs` when given. */
-    | { action: "keys"; keys: string[]; delayMs: number; forMs?: number }
+    | { action: "keys"; keys: string[]; delayMs: number; forMs?: number; to?: KeysTo }
     /** The real pointer, onto a rect or by so many points (#3457). */
     | { action: "hover"; rect?: Rect; dx?: number; dy?: number }
     /** Press and hold for `seconds` (#3457): one key ("shift+a"), or a

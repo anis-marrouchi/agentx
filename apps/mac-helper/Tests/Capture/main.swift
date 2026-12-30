@@ -232,6 +232,16 @@ do {
     check(Target.behind([menuBar, orb, agentx, tooltip, chrome], skip: "AgentX") == "Google Chrome",
           "the app behind AgentX is the first normal window of another app")
     check(Target.behind([orb, agentx, tooltip], skip: "AgentX") == nil, "a tooltip is no app behind")
+    // #3504: the window a background click or key goes to.
+    let inPage = CGPoint(x: 200, y: 200)
+    let menu = Target.Win(pid: 20, owner: "Google Chrome", title: nil, layer: 101, bounds: CGRect(x: 150, y: 150, width: 200, height: 300))
+    check(Target.clickable([menuBar, orb, chrome], at: inPage, app: "Google Chrome") == chrome, "a background click goes to the app's window at the point")
+    check(Target.clickable([menu, chrome], at: inPage, app: "Google Chrome") == nil, "an open menu over the point is not clicked in the background")
+    check(Target.clickable([chrome], at: CGPoint(x: 1500, y: 200), app: "Google Chrome") == nil, "no window at the point: no background click")
+    check(Target.named([agentx, tooltip, chrome], app: "chrome") == chrome, "an app is found by a whole word of its name, past its small windows")
+    check(Target.named([chrome], app: "Chro") == nil, "part of a word is not the app")
+    let xcode = Target.Win(pid: 30, owner: "Xcode", title: "main", layer: 0, bounds: CGRect(x: 0, y: 25, width: 900, height: 700))
+    check(Target.named([xcode], app: "Code") == nil, "Code is not Xcode")
 }
 
 // #3382: Esc twice or the person's hand on the mouse stops the agent.

@@ -373,18 +373,42 @@ describe("a key meant for one app or window (#3817)", () => {
 
   it("is refused, and nothing pressed, when another one is, or it cannot be read", async () => {
     const s = keys({ app: "Google Chrome", title: "Sign in" })
-    for (const b of [{ app: "Safari" }, { app: "Chrome", title: "Orbit" }, { app: "Safari", sequence: "up,down" }]) {
+    for (const b of [{ title: "Orbit" }, { app: "Chrome", title: "Orbit" }, { app: "Safari", drive: true }, { app: "Safari", sequence: "up,down", drive: true }]) {
       const r = await s.call(b)
       expect(r.status).toBe(409)
       expect((r.body as any).error).toContain("is in front, not")
     }
-    const x = keys({ app: "Xcode", title: "main.swift" })
-    expect((await x.call({ app: "Code" })).status).toBe(409)
     const unread = keys(null), secret = keys({ app: "1Password", title: "Vault" })
     expect((await unread.call({ app: "Safari" })).status).toBe(409)
     expect((await secret.call({ app: "1Password" })).status).toBe(409)
-    expect([...s.pressed, ...x.pressed, ...unread.pressed, ...secret.pressed]).toEqual([])
+    expect([...s.pressed, ...unread.pressed, ...secret.pressed]).toEqual([])
     // Named by nobody, a key goes where it always did.
     expect((await unread.call({})).status).toBe(200)
+  })
+
+  it("goes to the named app in the background while another one is in front (#3504)", async () => {
+    // Whole words: "Code" is not the Xcode in front.
+    const s = keys({ app: "Xcode", title: "main.swift" })
+    const one = await s.call({ app: "Code" })
+    expect(one.body).toMatchObject({ ok: true, pressed: "down", sentTo: "Code" })
+    expect(describeComputer(one.body, 200)).toContain("sent to Code in the background")
+    expect((await s.call({ app: "Chrome", title: "2048", sequence: "up,down" })).body).toMatchObject({ ok: true, sentTo: "Chrome" })
+    expect(s.pressed).toMatchObject([
+      { action: "key", keys: "down", to: { app: "Code" } },
+      { action: "keys", keys: ["up", "down"], to: { app: "Chrome", title: "2048" } },
+    ])
+    // The helper checks these again on the name the window gives.
+    expect((s.pressed[0] as any).to.refuse).toEqual(expect.arrayContaining(["Messages", "1Password"]))
+  })
+
+  it("never sends one to a private or excluded app in the background, and still asks before Enter (#3504)", async () => {
+    const s = keys({ app: "Xcode", title: "main.swift" })
+    for (const b of [{ app: "Messages" }, { app: "1Password" }, { app: "Chrome", keys: "enter" }, { app: "Chrome", sequence: "up,enter" }]) {
+      expect((await s.call(b)).status).toBe(409)
+    }
+    expect(s.pressed).toEqual([])
+    // One of them in front does not stop a key meant for another app.
+    const v = keys({ app: "1Password", title: "Vault" })
+    expect((await v.call({ app: "Chrome" })).status).toBe(200)
   })
 })
