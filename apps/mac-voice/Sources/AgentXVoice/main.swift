@@ -27,13 +27,6 @@ final class App: NSObject, NSApplicationDelegate {
     /// The agent whose by-name answer is on screen now, while no turn runs.
     private var asideSpeaker: String?
     private let recorder = Recorder()
-    /// The microphone's and the speaker's switches.
-    private let muting = Muting()
-    /// The window answers open in, while it runs and is switched on.
-    private let lumen = Lumen()
-    /// The last answer that opened there with more than its spoken words:
-    /// "Show the written answer" opens it here.
-    private var kept: AgentClient.Answer? { didSet { lumenRows() } }
     private var hotkey: Hotkey?
     private var pasteHotkey: Hotkey?
     private var stopHotkey: Hotkey?
@@ -211,7 +204,6 @@ final class App: NSObject, NSApplicationDelegate {
         snap.failed = requests.failedAgents
         let items = PillBusy.items(snap, order: busyOrder)
         busyOrder = items.map(\.agentID)
-        panel.showBehind(PillBusy.behind(items, lumenPlaying: lumen.state.playing))
         let mainActive = recorder.isRecording || busy || asideSpeaker != nil
         guard PillBusy.showsRow(items, mainAgent: shownAgent, mainActive: mainActive) else {
             panel.showBusy([], more: 0)
@@ -302,7 +294,6 @@ final class App: NSObject, NSApplicationDelegate {
         panel.cardMaxHeight = card.maxHeight
         let asCharacter = saved.general.look == "character"
         panel.setShowsOrb(!asCharacter)
-        panel.setAlone(lumen.state.on && !asCharacter)
         // voice.orbTextAlways (#3573): off, the orb's words show on hover.
         panel.textOnHover = saved.general.orbTextAlways != true
         character.setShown(asCharacter)
@@ -329,63 +320,6 @@ final class App: NSObject, NSApplicationDelegate {
         character.onScreen == true && Config.animatedOrb
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             && !busy && !recorder.isRecording && !play.running && !floorWatcher.state.held
-    }
-
-    /// Lumen comes and goes, and plays answers of its own.
-    private func followLumen() {
-        Speech.lumen = lumen
-        statusMenu.onOpenLumen = { [weak self] in self?.lumen.open() }
-        statusMenu.onAnswersInLumen = { [weak self] on in self?.lumen.setOn(on) }
-        statusMenu.onLumenOpens = { [weak self] opens in self?.lumen.setOpens(opens) }
-        statusMenu.onShowKept = { [weak self] in
-            guard let self, let kept = self.kept else { return }
-            self.panel.summon()
-            self.open(kept, asked: true)
-        }
-        lumen.onChange = { [weak self] now, was in
-            guard let self else { return }
-            if now.on != was.on { self.panel.setAlone(now.on && self.settings?.general.look != "character") }
-            self.refreshBusy()
-            self.lumenRows()
-        }
-        lumenRows()
-        lumen.follow()
-    }
-
-    private func lumenRows() {
-        statusMenu.lumen = lumen.installed ? .init(name: lumen.name, on: lumen.state.on, opens: lumen.state.opens, kept: kept != nil) : nil
-    }
-
-    /// The two switches, on the icon and in the menu.
-    private func followMutes() {
-        let press: (Panel.MuteSwitch) -> Void = { [weak self] which in
-            switch which {
-            case .mic: self?.muting.toggleMic()
-            case .speaker: self?.muting.toggleSpeaker()
-            }
-        }
-        panel.onMute = press
-        statusMenu.onMute = press
-        muting.onChange = { [weak self] now in
-            guard let self else { return }
-            self.recorder.muted = now.mic
-            Player.shared.muted = now.speaker == true
-            self.lumen.mute(now.speaker == true)
-            self.panel.setMutes(now)
-            self.statusMenu.mutes = now
-        }
-    }
-
-    /// The speaker comes back on with the app gone: nothing would show that
-    /// it is off, or turn it on.
-    func applicationWillTerminate(_ note: Notification) { muting.leave() }
-
-    /// Show an answer that has more than its spoken words. While answers
-    /// open in Lumen it is kept instead, unless `asked` for.
-    private func open(_ answer: AgentClient.Answer, asked: Bool = false) {
-        if lumen.state.on && !asked { kept = answer; return }
-        panel.showAnswer(spoken: answer.text, written: answer.written,
-                         buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts, asked: asked)
     }
 
     /// What the idle bubble says (#562): no hint at a guide stop, on the
@@ -687,7 +621,6 @@ final class App: NSObject, NSApplicationDelegate {
                     continue
                 }
                 failures = 0
-                await muting.check()
                 if !play.running, !recorder.isRecording,
                    VoiceSettings.replaces(saved, held: settings, heldWhenAsked: asked) { apply(saved) }
                 try? await Task.sleep(seconds: VoiceSettings.rereadDelay)
@@ -707,8 +640,6 @@ final class App: NSObject, NSApplicationDelegate {
         }
 
         statusMenu.onStop = { [weak self] in self?.stopSpeaking() }
-        followLumen()
-        followMutes()
 
         panel.callBar.onAnswer = { [weak self] in self?.answerCall() }
         panel.callBar.onDecline = { [weak self] in self?.endRinging { await CallClient.decline($0) } }
@@ -780,12 +711,6 @@ final class App: NSObject, NSApplicationDelegate {
         if followUp && replaying != nil { return }
         // So it would the floor's holder, and take it for the owner (#924).
         if followUp && floorWatcher.state.closesOpenMicrophone { return }
-        // The microphone is off. A call goes on, its window open for when it
-        // is on again; anything else has nothing to listen to.
-        if muting.state.mic && activeCall == nil {
-            if !followUp { panel.render(.error(Mutes.micOff)); resetSoon() }
-            return
-        }
         recorder.endOfTurn = settings?.general.endOfTurn ?? "vad"
         do {
             try recorder.start()
@@ -823,10 +748,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         // Nothing said yet. Close quietly rather than making the person
         // dismiss a window they did not ask for.
-        // With the microphone off the wait starts over: it closes only after
-        // a silence that could have been filled.
-        if muting.state.mic { openedAt = Date() }
-        if Mutes.closes(muted: muting.state.mic, open: Date().timeIntervalSince(openedAt), patience: patience) {
+        if Date().timeIntervalSince(openedAt) >= patience {
             stopPolling()
             _ = recorder.stop()
             // Nothing said after an early hush: let the queue play on.
@@ -918,11 +840,6 @@ final class App: NSObject, NSApplicationDelegate {
         guard !recorder.isRecording else { return }
         // A dismissed pill comes back with the talk key.
         summonPill()
-        if muting.state.mic {
-            panel.render(.error(Mutes.micOff))
-            resetSoon()
-            return
-        }
         // Option-Space is the door to everything spoken, always: our own
         // answer or step line stops now, and the daemon hushes any talk,
         // lesson or narration, remembering which it was. Even mid-turn —
@@ -1425,7 +1342,8 @@ final class App: NSObject, NSApplicationDelegate {
         }
         if AnswerView.isWorthShowing(spoken: answer.text, written: answer.written,
                                      buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts) {
-            open(answer)
+            panel.showAnswer(spoken: answer.text, written: answer.written,
+                             buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts)
         }
         shownAnswer = (answer.text, agent, answer.voice)
         noteReset?.cancel()
@@ -1448,7 +1366,8 @@ final class App: NSObject, NSApplicationDelegate {
     /// A heard answer again: its text in the pill, with Listen again.
     private func showAgain(_ id: Int) {
         guard let r = requests.request(id), let answer = answers[id] else { return }
-        open(answer, asked: true)
+        panel.showAnswer(spoken: answer.text, written: answer.written,
+                         buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts)
         shownAnswer = (answer.text, answer.agentID ?? r.agentID, answer.voice)
         note(OpenRequests.continueNote(name: statusMenu.name(of: r.agentID)))
     }
@@ -1657,7 +1576,8 @@ final class App: NSObject, NSApplicationDelegate {
                 Log.info("aside answer (\(answer.agentID ?? agent)): \(answer.text)")
                 if AnswerView.isWorthShowing(spoken: answer.text, written: answer.written,
                                              buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts) {
-                    open(answer)
+                    panel.showAnswer(spoken: answer.text, written: answer.written,
+                                     buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts)
                     shownAnswer = (answer.text, answer.agentID ?? agent, answer.voice)
                 }
                 // Nothing else on screen: the pill shows this answer, its
@@ -1727,7 +1647,8 @@ final class App: NSObject, NSApplicationDelegate {
             // "Ok." teaches you to ignore it.
             if AnswerView.isWorthShowing(spoken: answer.text, written: answer.written,
                                          buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts) {
-                open(answer)
+                panel.showAnswer(spoken: answer.text, written: answer.written,
+                                 buttons: answer.buttons, imageURL: answer.imageURL, artifacts: answer.artifacts)
                 shownAnswer = (answer.text, answer.agentID, voice)
             } else {
                 panel.collapse()

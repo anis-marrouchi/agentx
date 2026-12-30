@@ -294,25 +294,6 @@ check(run(&motion, from: &clock, for: 0.2, moving: true, holds: true).allSatisfy
 check(run(&motion, from: &clock, for: 0.1, moving: true).first! < 0.2 && run(&motion, from: &clock, for: 0.5, moving: true).last == 1,
       "used and gone, and still moving: reduced again, eased")
 
-// --- Answers open in Lumen's window: the orb alone ---
-
-var fused = PillForm()
-check(fused.stand(alone: true) && fused.reduced, "Lumen is on: the full pill becomes the orb")
-check(!fused.peek() && fused.reduced, "the pointer opens nothing over it")
-check(!fused.open(clicked: true) && fused.reduced, "a click talks and opens nothing")
-check(!fused.opensByItself(call: false) && fused.opensByItself(call: true), "an answer does not open it, a call does")
-fused.textOnHover = false
-check(!fused.opensByItself(call: false), "nor with the words pinned")
-check(fused.open() && !fused.reduced, "a call opens the pill")
-check(!fused.rendered(atRest: false, holds: true) && fused.rendered(atRest: true, holds: false) && fused.reduced, "and it is the orb again after it")
-check(fused.stand(alone: false) && !fused.reduced, "Lumen is off: the full pill is back, as chosen")
-var small = PillForm()
-small.choose(reduced: true)
-check(!small.stand(alone: true) && !small.stand(alone: false) && small.reduced, "a reduced pill stays reduced through both")
-var calling = PillForm()
-check(!calling.stand(alone: true, holding: true) && !calling.reduced, "Lumen comes during a call: the call stays open")
-check(calling.rendered(atRest: true, holds: false) && calling.reduced, "and the orb is alone once it ends")
-
 // --- The open-requests list (#1455) ---
 
 let lowPill = CGRect(x: 1200, y: 104, width: 284, height: 54)

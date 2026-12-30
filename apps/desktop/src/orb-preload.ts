@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   final: (bytes: ArrayBuffer, type: string, ms: number) => ipcRenderer.send("orb:final", bytes, type, ms),
   /** `quiet`: the page shows its own words, the app does not rest the pill. */
   cancel: (quiet?: boolean) => ipcRenderer.send("orb:cancel", quiet === true),
+  /** The answer's voice is heard from now. */
+  playing: () => ipcRenderer.send("orb:playing"),
   played: () => ipcRenderer.send("orb:played"),
   /** Open the agent list at the pointer (#2721); the app sets the pick. */
   pickAgent: () => ipcRenderer.send("orb:pick-agent"),
@@ -124,6 +126,12 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   onSounds: (cb: (on: boolean) => void) => {
     ipcRenderer.on("orb:sounds", (_e, on: boolean) => cb(on === true))
   },
+  /** The microphone and the speaker, each off or on: asked once, then sent on every change. */
+  mutes: (): Promise<{ mic: boolean; speaker: boolean }> => ipcRenderer.invoke("orb:mutes"),
+  onMutes: (cb: (mutes: { mic: boolean; speaker: boolean }) => void) => {
+    ipcRenderer.on("orb:mutes", (_e, m: { mic: boolean; speaker: boolean }) => cb(m))
+  },
+  mute: (which: "mic" | "speaker", off: boolean) => ipcRenderer.send("orb:mute", which, off),
   /** "Always show the orb's text" (#3576, voice.orbTextAlways): off, the
    *  words show only while the pointer is on the orb. Asked once, then sent on every change. */
   textAlways: (): Promise<boolean> => ipcRenderer.invoke("orb:text-always"),

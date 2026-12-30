@@ -102,6 +102,11 @@ On a Mac, the orb needs three switches in **System Settings › Privacy & Securi
 | **Talk: …** | Says how the talk key works now: off, hold to talk, or press twice, with the reason. |
 | **Global talk key** | Turns on ⌥Space (Alt+Space on Windows and Ubuntu) from any app. Off by default. |
 | **Orb sounds** | Turns the orb's sound cues on or off (see [The orb](#the-orb)). On by default. |
+| **Mute microphone** | The orb hears nothing until you turn it on again. See [Turn the microphone or the speaker off](#turn-the-microphone-or-the-speaker-off). |
+| **Mute speaker** | Voices play without sound, and the answer's words keep running. |
+| **Open Lumen** | Shows Lumen's window. The three Lumen items show only on a Mac where Lumen is installed. See [Answers in Lumen](#answers-in-lumen). |
+| **Answers in Lumen** | Shows spoken answers in Lumen's window too. It can be changed while Lumen is running. |
+| **Open when an agent speaks** | Opens Lumen's window by itself when an answer starts. Off by default. Shown while **Answers in Lumen** is ticked. |
 | **Daemon: running** / **stopped** | Whether the daemon answers. Checked every 5 seconds. |
 | **Start** | Runs `agentx daemon start --detach` in the folder of `AGENTX_CONFIG`. Off, with the reason in brackets, while a launchd job or systemd unit for the daemon is loaded (**Start (kept by launchd tn.noqta.agentx)**): the service starts it, and a second daemon would run next to it. Once the app has seen the daemon run under launchd or systemd, Start stays off while it is down (for example during an upgrade), until the app restarts. Also off when `AGENTX_CONFIG` is not set (**Start (set AGENTX_CONFIG)**). |
 | **Stop** | Stops the daemon. It finishes its running tasks first. Only for a daemon you started from a terminal: a daemon kept running by launchd or systemd would start again at once, so the menu says so and leaves Stop off. Use **Restart** for it. Stop is also off for a daemon on another machine (`AGENTX_DAEMON_URL` not on 127.0.0.1, ::1 or localhost), and it refuses when the process the daemon names is not an `agentx` process on this computer (a port forwarded from another machine). |
@@ -125,7 +130,7 @@ A small round orb floats above your other windows, on every desktop, also over f
 - **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words, **Mute** and **End** show while you point at the orb, and the orb window shrinks back to the orb when you move away, so it does not take clicks meant for the app beneath. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the pill opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
 - Hold the orb (or the talk key) to talk. Your words show under the orb as you speak. Let go to send. Once sent, the pill shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
 - The words go to the agent named in the icon's menu under **Orb talks to** (until you pick one: the node's default agent, else its first). They join one Hub conversation, so you can read it in the Hub later.
-- **See who answers, and switch** ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)): while an agent works on your words and answers, the pill names it at the top, with a small arrow. Click the name, or right-click the orb at any time, and the list of agents opens (the same list as **Orb talks to**). Click another agent: your next question goes to it, in a new conversation. In a live talk the pill shows the agent before the engine, for example **Nadia · Qwen Live**.
+- **See who answers, and switch** ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)): while an agent works on your words and answers, the pill names it at the top, with a small arrow. Click the name, or right-click the orb at any time, and the list of agents opens (the same list as **Orb talks to**). The right-click menu also has the two mutes and, where Lumen is installed, its items. Click another agent: your next question goes to it, in a new conversation. In a live talk the pill shows the agent before the engine, for example **Nadia · Qwen Live**.
 
   ![The orb's pill names the answering agent, Nadia, with an arrow to switch to another agent](/screenshots/desktop-app/orb-agent.png)
 
@@ -161,6 +166,31 @@ The orb, the talk key, the orb sounds, the last three choices and whether you cl
 
 Links to other websites open in your usual browser, not in the app. The app lets only the dashboard's own pages use the microphone. It never lets any page use the camera.
 
+#### Turn the microphone or the speaker off
+
+1. Point at the orb. A small microphone and a small speaker show at its lower edge.
+2. Click the one you want off. It stays on the orb, in red with a line through it.
+3. Click it again to turn it back on.
+
+![The orb under the pointer with both marks, then with the microphone off, the speaker off, and both off](/screenshots/desktop-app/orb-mutes-light.png)
+
+Each mark turns off its own side only:
+
+- **Microphone off**: the orb hears nothing. If you turn it off in the middle of a sentence, what you said before is sent. In a live talk or on a call, the talk stays open and the agent hears silence. **Mute** in a live talk is the same switch.
+- **Speaker off**: the orb and the agents' other voices on this computer go silent. An answer keeps running in time, so its words stay in step. Turn the speaker on and you hear the rest.
+
+The same two switches are in the icon's menu and in the orb's right-click menu. With the keyboard, press Tab to reach a mark and Space to press it. Both sides are on each time the app starts, and quitting the app turns the speaker on again.
+
+#### Answers in Lumen
+
+Lumen is a separate Mac app that shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
+
+1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first.
+2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
+3. To see the window, right-click the orb and choose **Open Lumen**.
+
+The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
+
 On macOS, the AgentX Voice app keeps its floating pill and the ⌥Space shortcut until you switch. See the [AgentX Voice guide](/guides/agentx-voice).
 
 ### Switch a Mac from AgentX Voice to the orb
@@ -174,7 +204,7 @@ It builds this app, puts it in `~/Applications/AgentX.app`, sets it to start at 
 
 After the switch, Option–Space does nothing until you turn on the talk key in the AgentX menu (macOS then asks for Input Monitoring). Until then, hold the orb to talk. Smart paste (Command–Option–V) was part of AgentX Voice and is off too.
 
-Until the orb can answer calls, an agent's call rings on your phone instead.
+An agent's call rings on the orb while the orb is shown.
 
 To go back:
 
@@ -248,6 +278,8 @@ To read it on a Mac:
 - After you allow the microphone, the Hub's microphone button records.
 - On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
 - The orb floats at the bottom right of the screen. Drag it to another spot, quit the app and start it again: it is where you left it.
+- Point at the orb and click the small speaker: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
+- Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
 - Drop the orb on the Hub window: it stays there, on top. Make the Hub window bigger: it keeps the size you gave it, also after you quit the app and start it again.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
@@ -273,6 +305,10 @@ To read it on a Mac:
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **The orb says "The microphone is off"**: point at the orb and click the red microphone, or untick **Mute microphone** in the icon's menu.
+- **Agents are still silent after the app crashed**: start the app again; it turns the speaker on. Restarting the daemon does it too.
+- **Mute speaker silences the orb but not the agents' other voices**: the daemon is older than the app, or runs on another computer. Run `agentx daemon upgrade`. The log file has a line about it.
+- **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
 - **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted gave no answer` or a failed `open` line when the helper did not answer.
 - **The welcome keeps opening at start**: one of the three switches is off. Turn it on, or click **Done** to stop it opening by itself; **Welcome…** in the icon's menu still opens it.

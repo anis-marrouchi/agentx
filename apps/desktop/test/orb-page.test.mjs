@@ -52,12 +52,12 @@ function page(opts = {}) {
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "call", "pickAgent"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes"]) bridge[k] = (cb) => (on[k] = cb)
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
-  const audio = { procs: [], sources: [], contexts: [] }
+  const audio = { procs: [], sources: [], contexts: [], gains: [] }
   if (opts.liveStart) {
     bridge.liveStart = () => (calls.push(["liveStart"]), opts.liveStart())
     for (const k of ["liveAudio", "liveStop"]) bridge[k] = (...a) => calls.push([k, ...a])
@@ -140,6 +140,11 @@ function page(opts = {}) {
         const src = { connect() {}, start(at) { this.at = at }, stop() { this.stopped = true } }
         audio.sources.push(src)
         return src
+      }
+      createGain() {
+        const g = { gain: { value: 1 }, connect() {} }
+        audio.gains.push(g)
+        return g
       }
       createAnalyser() {
         // Unset: every sample reads 0, the loudest the meter shows. 128 is quiet.
@@ -1239,7 +1244,7 @@ test("#2838: Mute sends silence, says so, and Unmute brings the microphone back"
   assert.equal(named(p, "liveStop").length, 0, "muting never ends the talk")
 })
 
-test("#2838: End on the pill ends the talk; the next talk starts unmuted", async () => {
+test("#2838: End on the pill ends the talk; the microphone stays off until it is turned on", async () => {
   const p = await openTalk()
   p.els["live-actions"].listeners.click({ target: { dataset: { action: "mute" } } })
   p.els["live-actions"].listeners.click({ target: { dataset: { action: "end" } } })
@@ -1250,8 +1255,11 @@ test("#2838: End on the pill ends the talk; the next talk starts unmuted", async
   await settle()
   p.mic.requests[1].grant()
   await settle()
+  assert.match(p.els.hint.textContent, /^Muted\./)
+  assert.equal(p.els.mute.textContent, "Unmute")
+  p.els["mic-mark"].listeners.click()
   assert.match(p.els.hint.textContent, /^Listening\./)
-  assert.equal(p.els.mute.textContent, "Mute")
+  assert.deepEqual(named(p, "mute"), [["mute", "mic", true], ["mute", "mic", false]], "one switch, held by the app")
 })
 
 test("#2838: M does nothing outside a live talk", () => {
@@ -1405,4 +1413,135 @@ test("#3576: without the app's setting (screenshots, an older app) the words sta
   const p = page()
   p.on.onState({ state: "speaking", text: "Hello" })
   assert.equal(p.els.pill.hidden, false)
+})
+
+// --- The microphone and speaker marks ---
+
+const off = (p, m) => p.on.onMutes({ mic: false, speaker: false, ...m })
+
+test("the marks turn one side off each, and tell the app", () => {
+  const p = page()
+  p.els["mic-mark"].listeners.click()
+  assert.equal(p.els["mic-mark"].attrs["aria-pressed"], "true")
+  assert.equal(p.els["mic-mark"].title, "Turn on microphone")
+  assert.equal(p.els["speaker-mark"].attrs["aria-pressed"], "false")
+  p.els["speaker-mark"].listeners.click()
+  p.els["mic-mark"].listeners.click()
+  assert.deepEqual(named(p, "mute"), [["mute", "mic", true], ["mute", "speaker", true], ["mute", "mic", false]])
+  off(p, {}) // the menu turned the speaker on again
+  assert.equal(p.els["speaker-mark"].attrs["aria-pressed"], "false")
+})
+
+test("microphone off: a press records nothing and says how to turn it on", async () => {
+  const p = page()
+  off(p, { mic: true })
+  p.on.onTalk("start")
+  await settle()
+  assert.equal(p.mic.requests.length, 0, "the microphone is not even opened")
+  assert.equal(named(p, "begin").length, 0)
+  assert.equal(p.els.title.textContent, "The microphone is off")
+})
+
+test("microphone turned off in a sentence: what was said before is sent", async () => {
+  const p = page()
+  p.on.onTalk("start")
+  p.mic.requests[0].grant()
+  await settle()
+  off(p, { mic: true })
+  await settle()
+  assert.equal(named(p, "final").length, 1)
+  assert.equal(p.mic.stopped, 1)
+  p.on.onTalk("stop")
+  await settle()
+  assert.equal(named(p, "final").length, 1, "sent once")
+})
+
+test("on a call with the microphone off: listening starts when it is turned on", async () => {
+  const p = page()
+  off(p, { mic: true })
+  p.on.onListen()
+  await settle()
+  assert.equal(p.mic.requests.length, 0)
+  off(p, {})
+  await settle()
+  assert.equal(p.mic.requests.length, 1)
+  const q = page()
+  off(q, { mic: true })
+  q.on.onListen()
+  q.on.onHush() // the call ended meanwhile
+  off(q, {})
+  await settle()
+  assert.equal(q.mic.requests.length, 0, "a call that is over does not listen")
+})
+
+test("a live talk that opens with the microphone off sends silence only", async () => {
+  const p = page({ liveStart: () => Promise.resolve({ ok: true }) })
+  off(p, { mic: true })
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[0].grant()
+  await settle()
+  assert.match(p.els.hint.textContent, /^Muted\./)
+  p.audio.procs[0].onaudioprocess({ inputBuffer: { getChannelData: () => Float32Array.from([0.5]) } })
+  assert.deepEqual([...new Int16Array(named(p, "liveAudio").at(-1)[1])], [0])
+})
+
+test("speaker off: the answer goes on in time without sound, and comes back", async () => {
+  const p = page()
+  const audio = withAudio(p)
+  off(p, { speaker: true })
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  assert.equal(audio[0].muted, true)
+  audio[0].onplaying()
+  audio[0].onplaying() // after a stall
+  assert.equal(named(p, "playing").length, 1, "its start is told once")
+  off(p, {})
+  assert.equal(audio[0].muted, false)
+  assert.equal(audio[0].paused, undefined, "never stopped")
+})
+
+test("speaker off in a live talk: its voice has no sound", async () => {
+  const p = await openTalk()
+  off(p, { speaker: true })
+  assert.equal(p.audio.gains[0].gain.value, 0)
+  off(p, {})
+  assert.equal(p.audio.gains[0].gain.value, 1)
+})
+
+test("speaker off: the orb's sounds follow it, and stay off when the menu has them off", async () => {
+  const p = page()
+  await settle()
+  off(p, { speaker: true })
+  assert.equal(p.cues.at(-1), "off")
+  off(p, {})
+  assert.equal(p.cues.at(-1), "on")
+  p.on.onSounds(false)
+  off(p, { speaker: true })
+  off(p, {})
+  assert.equal(p.cues.at(-1), "off")
+})
+
+test("speaker off while the system's voice speaks: the rest is said from the same word", () => {
+  const p = page()
+  const spoken = []
+  p.ctx.window.speechSynthesis = p.ctx.speechSynthesis = { speak: (u) => spoken.push(u), cancel: () => {} }
+  p.ctx.window.SpeechSynthesisUtterance = p.ctx.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text
+    }
+  }
+  p.on.onPlay({ text: "One two three.", system: true })
+  spoken[0].onstart()
+  spoken[0].onboundary({ charIndex: 4 })
+  off(p, { speaker: true })
+  assert.deepEqual([spoken[1].text, spoken[1].volume], ["two three.", 0])
+  spoken[0].onerror() // the cancelled one, late
+  assert.equal(named(p, "played").length, 0)
+  spoken[1].onstart()
+  spoken[1].onboundary({ charIndex: 4 })
+  off(p, {})
+  assert.deepEqual([spoken[2].text, spoken[2].volume], ["three.", 1])
+  assert.equal(named(p, "playing").length, 1)
+  spoken[2].onend()
+  assert.equal(named(p, "played").length, 1)
 })

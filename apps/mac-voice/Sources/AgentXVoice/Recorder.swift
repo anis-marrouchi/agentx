@@ -28,8 +28,6 @@ final class Recorder {
     /// that occasionally sees the previous buffer's value is choosing
     /// between two adjacent 100ms windows — which changes nothing.
     private(set) var level: Float = 0
-    /// The microphone is off: a recording goes on, and hears nothing.
-    var muted = false
 
     /// How a hands-free turn's end is heard: "vad" (Silero VAD, once its
     /// model is downloaded; the volume threshold until then) or "volume",
@@ -129,10 +127,6 @@ final class Recorder {
         }
         guard error == nil, out.frameLength > 0,
               let channel = out.int16ChannelData?[0] else { return }
-
-        // Before anything reads it: the level, the end of the turn and what
-        // is sent all get silence.
-        if muted { channel.update(repeating: 0, count: Int(out.frameLength)) }
 
         // RMS over the buffer, in the same pass that copies it.
         var sum: Float = 0

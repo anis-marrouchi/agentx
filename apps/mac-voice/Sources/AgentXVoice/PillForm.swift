@@ -23,32 +23,14 @@ struct PillForm: Equatable {
     /// Open over the reduced form because the pointer is on the orb.
     private(set) var peeking = false
 
-    /// Answers open in Lumen's window: the orb is only its button. It shows
-    /// the state and nothing else; a call still opens it.
-    private(set) var alone = false
-    /// The form it goes back to is the orb: chosen, or alone.
-    var home: Bool { chosen || alone }
-
     /// Something that happened opens the full pill by itself: a call
     /// always; an answer or a caption only with the text pinned.
-    func opensByItself(call: Bool) -> Bool { call || (!textOnHover && !alone) }
-
-    /// Lumen came or went. What is `holding` the full pill (a call) keeps
-    /// it until it is over. True when the form changed.
-    @discardableResult
-    mutating func stand(alone on: Bool, holding: Bool = false) -> Bool {
-        guard alone != on else { return false }
-        alone = on
-        peeking = false
-        let was = reduced
-        if holding && !reduced { pending = true } else { reduced = home; pending = false }
-        return reduced != was
-    }
+    func opensByItself(call: Bool) -> Bool { call || !textOnHover }
 
     /// The menu or the setting: the reduced form, or the full one, from now on.
     mutating func choose(reduced on: Bool) {
         chosen = on
-        reduced = home
+        reduced = on
         pending = false
         peeking = false
     }
@@ -57,7 +39,7 @@ struct PillForm: Equatable {
     /// the form changed.
     @discardableResult
     mutating func peek() -> Bool {
-        guard textOnHover, !alone, reduced else { return false }
+        guard textOnHover, reduced else { return false }
         reduced = false
         pending = false
         peeking = true
@@ -72,17 +54,17 @@ struct PillForm: Equatable {
         guard peeking else { return false }
         peeking = false
         if holding { pending = true; return false }
-        reduced = home
+        reduced = chosen
         pending = false
         return reduced
     }
 
     /// The full form over the reduced one. A click opens it until a turn
     /// has run; a call, an answer or a caption until it is over. True when
-    /// the form changed. Alone, a click only talks.
+    /// the form changed.
     @discardableResult
     mutating func open(clicked: Bool = false) -> Bool {
-        guard reduced, !(clicked && alone) else { return false }
+        guard reduced else { return false }
         reduced = false
         pending = !clicked
         return true
@@ -96,7 +78,7 @@ struct PillForm: Equatable {
     @discardableResult
     mutating func rendered(atRest: Bool, holds: Bool) -> Bool {
         // Pointed at, it stays open until the pointer leaves.
-        guard home, !reduced, !peeking else { return false }
+        guard chosen, !reduced, !peeking else { return false }
         if !atRest || holds {
             pending = true
             return false

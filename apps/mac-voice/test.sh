@@ -22,9 +22,6 @@ swiftc -O -o "$out/pill-tests" Sources/AgentXVoice/PillPlacement.swift Sources/A
 swiftc -O -o "$out/pill-busy-tests" Sources/AgentXVoice/PillBusy.swift Tests/PillBusy/main.swift \
   -target arm64-apple-macosx14.0
 "$out/pill-busy-tests"
-swiftc -O -o "$out/lumen-tests" Sources/AgentXVoice/LumenLine.swift Sources/AgentXVoice/Mutes.swift Tests/Lumen/main.swift \
-  -target arm64-apple-macosx14.0
-"$out/lumen-tests"
 swiftc -O -o "$out/open-requests-tests" Sources/AgentXVoice/OpenRequests.swift Sources/AgentXVoice/StateWords.swift Tests/OpenRequests/main.swift \
   -target arm64-apple-macosx14.0
 "$out/open-requests-tests"

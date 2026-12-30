@@ -27,6 +27,8 @@ export interface OrbVoiceOptions {
   /** Sends a message to the orb page. */
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
+  /** Lumen, the answer window (lumen.ts), where there is one. */
+  lumen?: { turn: (text: string, live: () => boolean) => Promise<boolean>; started: (text: string) => void; ended: () => void; hush: () => void }
   /** The wait between tries while AgentX restarts (#2731); tests swap it. */
   sleep?: (ms: number) => Promise<void>
 }
@@ -60,6 +62,8 @@ let restTimer: NodeJS.Timeout | null = null
 // The turn whose answer the page is playing; -1 when none. orb:played from
 // any other turn is a late end of an older play and is ignored.
 let playTurn = -1
+/** The answer handed to the page, until its sound starts (for Lumen). */
+let saying = ""
 
 /** How orb-calls.ts joins the talk loop while a call is on. */
 export interface CallHooks {
@@ -87,9 +91,16 @@ export function voiceBusy(): boolean {
   return recording || shownState === "thinking" || shownState === "speaking" || shownState === "listening"
 }
 
+/** The answer being said is dropped, in Lumen too. */
+function dropSaid(): void {
+  saying = ""
+  o.lumen?.hush()
+}
+
 /** A new turn: older work drops its result. Returns this turn's live check. */
 export function newTurn(): () => boolean {
   const mine = ++turn
+  dropSaid()
   clearRest()
   return () => mine === turn
 }
@@ -103,6 +114,7 @@ export function stopVoice(): void {
   turn++
   recording = false
   playTurn = -1
+  dropSaid()
   clearRest()
   shownState = "idle"
 }
@@ -403,6 +415,11 @@ async function answer(name: string, before: number, words: string, live: () => b
 }
 
 async function speak(name: string, text: string, live: () => boolean, asked: OrbAsked | null = null): Promise<void> {
+  // Heard once: Lumen may have just said this very answer itself.
+  if (o.lumen && !(await o.lumen.turn(text, live))) {
+    if (live()) o.show({ state: "idle" })
+    return
+  }
   // All of the answer, phrase by phrase (#2597), in step with the voice
   // (#2708): the page holds the first phrase until the audio starts.
   o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true, agent: true, ...(asked ? { asked } : {}) })
@@ -423,6 +440,7 @@ async function speak(name: string, text: string, live: () => boolean, asked: Orb
     const audio = await r.arrayBuffer()
     if (!live()) return
     playTurn = turn
+    saying = text
     o.send("orb:play", { audio, type, text })
     return
   }
@@ -430,6 +448,7 @@ async function speak(name: string, text: string, live: () => boolean, asked: Orb
   if (!live()) return
   // No voice on the node: the system's own voice says it (orb page).
   playTurn = turn
+  saying = text
   o.send("orb:play", { text: d.text || text, system: true })
 }
 
@@ -472,6 +491,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   ipcMain.on("orb:cancel", (e, quiet: unknown) => {
     if (!o.isOrb(e)) return
     turn++
+    dropSaid()
     recording = false
     clearRest()
     if (quiet === true) shownState = "idle"
@@ -481,8 +501,16 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   ipcMain.on("orb:begin", (e) => {
     if (!o.isOrb(e)) return
     turn++
+    dropSaid()
     recording = true
     clearRest()
+  })
+  // The answer's sound started: Lumen runs its words from here. A call's
+  // voice is not an answer, so `saying` is empty then.
+  ipcMain.on("orb:playing", (e) => {
+    if (!o.isOrb(e) || !saying || playTurn !== turn) return
+    o.lumen?.started(saying)
+    saying = ""
   })
   // The voice ended. The pill followed it (#2708), so its last phrase is up:
   // the pill rests now.
@@ -492,6 +520,8 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     // play must not rest a newer turn (#2597).
     if (playTurn !== turn) return
     playTurn = -1
+    saying = ""
+    o.lumen?.ended()
     // On a call the pill rests on the call and the orb listens again (#2523).
     if (hooks?.active()) {
       clearRest()

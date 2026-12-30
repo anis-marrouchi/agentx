@@ -103,13 +103,6 @@ enum PillBusy {
         return !mainActive || only.agentID != mainAgent
     }
 
-    /// The orb alone has no row: what it shows itself while nobody talks to
-    /// it. A voice first, then a question still out; nil when all is quiet.
-    static func behind(_ items: [Item], lumenPlaying: Bool) -> Activity? {
-        if lumenPlaying || items.contains(where: { $0.activity == .speaking }) { return .speaking }
-        return items.contains { $0.activity == .thinking || $0.activity == .queued } ? .thinking : nil
-    }
-
     // MARK: Layout
 
     /// A mini orb's diameter, the gap between two, and the most shown
