@@ -74,6 +74,46 @@ describe("the speaker mute", () => {
     expect(s.busy).toBe(false)
   })
 
+  it("a swap just as the line ends by itself still ends it once", async () => {
+    for (const swapFirst of [true, false]) {
+      const players: EventEmitter[] = []
+      const ends: string[] = []
+      const play: Play = () => {
+        const p = new EventEmitter() as ChildProcess
+        ;(p as any).kill = () => {}
+        players.push(p)
+        return p
+      }
+      const s = new SpeechOut(async () => "/nowhere/a.mp3", play, { onStopped: (_u, why) => ends.push(why) })
+      const a = say(s, "one")
+      await sleep(5)
+      if (swapFirst) s.mute(true)
+      players[0].emit("close", 0)
+      if (!swapFirst) s.mute(true)
+      expect(ends).toEqual(swapFirst ? [] : ["finished"])
+      // The joined player starts past the end and exits at once.
+      if (swapFirst) players[1].emit("close", 0)
+      expect(await a).toBe(true)
+      expect(ends).toEqual(["finished"])
+      expect(players).toHaveLength(swapFirst ? 2 : 1)
+    }
+  })
+
+  it("a line played again after a pause is joined from its second start", async () => {
+    const { s, log } = queue("/nowhere/a.mp3")
+    const a = say(s, "one")
+    await sleep(5)
+    s.pause()
+    await sleep(20)
+    const again = Date.now()
+    s.resume()
+    await sleep(5)
+    s.mute(true)
+    expect(await a).toBe(true)
+    expect(log.map((l) => l.how.since !== undefined)).toEqual([false, false, true])
+    expect(log[2].how.since).toBeGreaterThanOrEqual(again)
+  })
+
   it("over HTTP, and in what an agent is told", async () => {
     const { s } = queue(null)
     const post = (path: string) => handleQueue(s, () => null, "POST", path, {})

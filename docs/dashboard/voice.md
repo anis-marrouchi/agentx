@@ -766,6 +766,7 @@ In `agentx.json` it is `voice.orbTextAlways`: `false` (the default, words on hov
 
 **If something is wrong:**
 
+- **The speaker is still off after the app crashed:** only quitting the app turns the speaker on again; a crash does not. Open the app and click the red speaker mark, or, in **Terminal**, run `curl -s -X POST http://127.0.0.1:18800/voice/queue/unmute`. Restarting the daemon turns it on too.
 - **Pointing at the orb does nothing:** check that **Always show the orb's text** is off and that the pill is reduced (the menu shows **Show full pill**). A hidden pill (**Hide pill**, **Esc**) does not open on hover; hold **Option–Space** to bring it back.
 - **The pill stays open after the pointer leaves:** a call or a turn in progress keeps it open; it goes back to the orb once that is over.
 

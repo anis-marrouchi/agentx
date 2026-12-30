@@ -18,7 +18,8 @@ function run(a) {
   while (p.playing) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1))
 }`
 
-/** One MP3 frame at 44.1 kHz, the unit mpg123 skips by. */
+/** One MP3 frame, the unit mpg123 skips by, at the 44.1 kHz the queue asks
+ *  ElevenLabs for (speaker.ts); at another rate the join would be off. */
 const FRAME_MS = 1152 / 44.1
 
 /** The command that plays an audio file. */
