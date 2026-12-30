@@ -16,19 +16,21 @@
     <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
     <span id="grip" class="grip" data-slot="orb-grip" title="Drag to move" aria-hidden="true"></span>
     <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" title="Hold to talk">
-      <span class="orb-ring" aria-hidden="true"></span>
+      <span class="orb-flow" aria-hidden="true"><span><i></i><i></i><i></i><i></i><i></i></span></span>
       <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>
       <svg class="icon icon-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
       <svg class="icon icon-phone" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>
       <svg class="icon icon-alert" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
     </button>
     <span id="unread" class="unread" data-slot="orb-unread" hidden></span>
-    <!-- Each turns only its own side off. At rest they show under the pointer
-         or the keyboard focus; one that is off stays, red with a line through. -->
-    <button id="mic-mark" class="mark mark-mic" data-slot="orb-mic-mark" type="button" aria-label="Mute microphone" aria-pressed="false" title="Mute microphone">
+  </div>
+  <!-- Each turns only its own side off. Beside the ball, never on it (#3920). They show under the pointer
+       or the keyboard focus; one that is off stays, red with a line through. -->
+  <div class="marks" data-slot="orb-marks">
+    <button id="mic-mark" class="mark" data-slot="orb-mic-mark" type="button" aria-label="Mute microphone" aria-pressed="false" title="Mute microphone">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
-    <button id="speaker-mark" class="mark mark-speaker" data-slot="orb-speaker-mark" type="button" aria-label="Mute speaker" aria-pressed="false" title="Mute speaker">
+    <button id="speaker-mark" class="mark" data-slot="orb-speaker-mark" type="button" aria-label="Mute speaker" aria-pressed="false" title="Mute speaker">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
   </div>
