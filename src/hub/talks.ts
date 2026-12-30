@@ -20,11 +20,21 @@ export interface TalkSummary {
   endedAt: string
   reason: string
   lines: number
+  /** The owner's words were heard at least once (#3911). */
+  heard: boolean
 }
 
 export interface TalkLine { at: string; speaker: string; name: string; text: string }
 
-export interface TalkRecord extends Omit<TalkSummary, "lines"> { lines: TalkLine[] }
+export interface TalkRecord extends Omit<TalkSummary, "lines" | "heard"> { lines: TalkLine[] }
+
+/** What a talk with none of the owner's words is marked with (#3911). */
+export const NOTHING_HEARD = "Nothing heard"
+
+/** Whether a saved talk holds any of the owner's words. */
+export function ownerHeard(t: Pick<TalkRecord, "lines">): boolean {
+  return t.lines.some((l) => l.speaker === "owner")
+}
 
 /** The pane's address, on one talk when it is named. Daemon log lines
  *  and docs link `/hub#page=home&pane=talks&open=<id>`. */
