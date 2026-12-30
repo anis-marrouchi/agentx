@@ -1872,6 +1872,16 @@ The daemon offers these addresses for talks, lessons and narration. Requests fro
 
 Every change to the speaking queue is also sent on the live event stream (`GET /events`) as a `voice` event whose message has `"kind": "voice:queue"` and the same fields as `GET /voice/queue`.
 
+In a live talk with **Agent voice**, what the voice says is sent the same way, so a screen can show the words while you hear them. These messages have `"kind": "voice:line"`, the talk's id in `talk`, and a `state`:
+
+| `state` | When | Fields |
+|---|---|---|
+| `start` | A line is about to be heard | `line` (its number in the talk), `agentId`, `name`, `text`, `startsAt` (when its sound starts, in milliseconds since 1970) |
+| `end` | All of the line's sound has been sent. This often comes before you have heard it all | `line`, `ms` (how long the line lasts) |
+| `cut` | The voice stopped, because you spoke over it or the talk ended. Lines not heard yet are dropped | none |
+
+Short waiting lines such as "One moment" are not sent.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx desktop status`. It prints the login service's details. `Installed, but not running` or `Not installed` means it isn't running.

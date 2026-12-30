@@ -6266,6 +6266,8 @@ export class AgentXDaemon {
         usage: this.liveUsage,
         records: this.talkRecords,
         log: (line) => this.log(line),
+        // What the voice says, live, for a screen that shows the words.
+        onLine: (l) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:line", ...l })),
         chat: (agent) => {
           const store = this.assistantStore()
           return store ? assistantChat(store, agent) : undefined

@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
 import { isLiveNoise } from "../src/voice/noise"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps, type LiveLine } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -571,6 +571,43 @@ describe("ClaudeVoiceSession", () => {
       orb.mic(ms(900, QUIET))
       await until(() => asked.length === 2)
       expect(asked[1]).toBe("book a meeting with Hakim") // a filler line is not an answer
+    })
+  })
+
+  describe("onLine: what the voice says, for a screen", () => {
+    it("each line starts when its audio does, one after the other, and ends with its length; fillers are left out", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb } = session({
+        now: () => 1_000_000,
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on) => { on.onTool("Checking GitHub"); on.onText("Two things. "); on.onText("The review."); return "" },
+        speak: async (_t, _sig, onPcm) => { onPcm(Buffer.alloc(2401)); onPcm(Buffer.alloc(2399)) }, // 100 ms, cut mid-sample
+      })
+      await s.start()
+      talk(orb)
+      await until(() => lines.filter((l) => l.state === "end").length === 2, 2000)
+      expect(lines.map((l) => l.state)).toEqual(["start", "end", "start", "end"])
+      const [a, aEnd, b] = lines as any[]
+      expect(a).toMatchObject({ talk: s.id, line: 1, agentId: "pm-agent", text: "Two things." })
+      expect(aEnd).toEqual({ state: "end", talk: s.id, line: 1, ms: 100 })
+      expect(b).toMatchObject({ line: 2, text: "The review." })
+      expect(b.startsAt - a.startsAt).toBe(100)
+    })
+
+    it("a cut-in says cut, with no end after it for the line; a listener that throws does not stop the voice", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb, said, logs } = session({
+        onLine: (l) => { lines.push(l); throw new Error("screen gone") },
+        ask: async (_a, _m, on, signal) => { on.onText("First sentence. "); await new Promise((r) => signal.addEventListener("abort", r)); return "" },
+        speak: async (text, sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 2)); await new Promise((r) => sig.addEventListener("abort", r)) },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      orb.mic(ms(400, SPEECH))
+      await tick()
+      expect(lines.map((l) => l.state)).toEqual(["start", "cut"])
+      expect(logs.some((l) => l.includes("line not reported: screen gone"))).toBe(true)
     })
   })
 
