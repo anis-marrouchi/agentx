@@ -195,7 +195,19 @@ export function pickFiller(last: string, random: () => number = Math.random): st
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))]
 }
 
+/** What the live voice is saying, for a screen that shows the words as they
+ *  are heard. `startsAt` (ms since the epoch) is when the line's audio
+ *  starts to play; its length comes with "end", which is sent when all of the
+ *  audio is out, usually well before it has played. "cut": the voice stopped
+ *  and what was queued is dropped. Fillers are not reported. */
+export type LiveLine =
+  | { state: "start"; talk: string; line: number; agentId: string; name: string; text: string; startsAt: number }
+  | { state: "end"; talk: string; line: number; ms: number }
+  | { state: "cut"; talk: string }
+
 export interface ClaudeVoiceDeps {
+  /** Gets each line as the voice says it. */
+  onLine?: (l: LiveLine) => void
   agent: string
   /** Where the talk came from, for the usage count (#2823). */
   via?: "orb" | "phone"
@@ -409,6 +421,10 @@ export class ClaudeVoiceSession {
   private letGo: (() => void) | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
+  /** Lines said so far, fillers apart: each one's number in `onLine`. */
+  private lines = 0
+  /** The line started and not yet ended or cut: it is finished exactly once. */
+  private openLine = 0
   /** The line being said now: the next waits for it, so two never overlap. */
   private voiceFree: Promise<void> = Promise.resolve()
   /** Action lines said now (#3437): a cut-in stops them too. */
@@ -557,6 +573,7 @@ export class ClaudeVoiceSession {
     void this.earlyCount.total().then((line) => { if (line) this.d.log(`[voice-live] ${this.id} ${line}`) })
     this.ep.reset()
     this.text({ type: "end", reason, fallback: false })
+    this.cutLines()
     try { this.orb.close(1000) } catch { /* already gone */ }
     const seconds = Math.round(this.micBytes / (16_000 * 2))
     try {
@@ -1023,6 +1040,7 @@ export class ClaudeVoiceSession {
     const p = this.ep.takePlayPeak()
     this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in${p ? ` (${peakText(p)})` : ""}`)
     this.text({ type: "flush" })
+    this.cutLines()
     this.playUntil = 0
     // The owner has the floor: a word one agent handed another drops.
     this.ownerAt = this.now()
@@ -1110,6 +1128,7 @@ export class ClaudeVoiceSession {
       if (cmd?.kind === "stop") {
         this.d.log(`[voice-live] ${this.id} stop said over turn ${this.turn.n}'s answer: it stops now`)
         this.text({ type: "flush" })
+        this.cutLines()
         this.playUntil = 0
         this.abort(this.turn)
       } else if (cmd && cmd.kind !== "queue" && await this.actOverAnswer(t, heard.trim(), cmd, fired)) return
@@ -1751,6 +1770,8 @@ export class ClaudeVoiceSession {
     // pill shows them as they are said (#2950). Filler lines are not shown:
     // the pill keeps the step (#2838).
     let shown = filler
+    let lineNo = 0
+    let bytes = 0
     try {
       await this.speakerOf(t.agent)(line, t.ac.signal, (pcm) => {
         if (t.ac.signal.aborted || this.ended) return
@@ -1761,9 +1782,14 @@ export class ClaudeVoiceSession {
         if (!b.length) return
         first?.()
         if (!filler) t.spoke = true
-        this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
+        const startsAt = Math.max(this.playUntil, this.now())
+        this.playUntil = startsAt + b.length / OUT_BYTES_PER_MS
+        bytes += b.length
         if (!shown) {
           shown = true
+          lineNo = ++this.lines
+          this.openLine = lineNo
+          this.line({ state: "start", talk: this.id, line: lineNo, agentId: t.agent, name: this.nameOf(t.agent), text: line, startsAt })
           // Who says it, when it is a guest (#3075), so the orb can show them.
           this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
           t.said = t.said ? `${t.said} ${line}` : line
@@ -1774,9 +1800,26 @@ export class ClaudeVoiceSession {
         try { this.orb.send(b) } catch { /* the orb is gone */ }
       })
     } catch (e: any) {
-      if (t.ac.signal.aborted) return
-      this.d.log(`[voice-live] ${this.id} turn ${t.n} text to speech failed: ${String(e?.message ?? e).slice(0, 160)}`)
+      if (!t.ac.signal.aborted) this.d.log(`[voice-live] ${this.id} turn ${t.n} text to speech failed: ${String(e?.message ?? e).slice(0, 160)}`)
+    } finally {
+      // A started line always ends, once: after an abort or a speech failure
+      // it ends with the audio sent so far. A "cut" has closed it already.
+      if (lineNo && this.openLine === lineNo) {
+        this.openLine = 0
+        this.line({ state: "end", talk: this.id, line: lineNo, ms: Math.round(bytes / OUT_BYTES_PER_MS) })
+      }
     }
+  }
+
+  /** The voice stopped: what was queued is dropped, an open line is closed. */
+  private cutLines(): void {
+    this.openLine = 0
+    this.line({ state: "cut", talk: this.id })
+  }
+
+  /** A listener's failure never stops the voice. */
+  private line(l: LiveLine): void {
+    try { this.d.onLine?.(l) } catch (e: any) { this.d.log(`[voice-live] ${this.id} line not reported: ${e?.message ?? e}`) }
   }
 
   private text(ev: Record<string, unknown>): void {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { decideMeshAuth, collectAcceptedMeshTokens, isMeshGatedPath, isControlPost } from "../src/daemon/mesh-auth"
+import { decideMeshAuth, collectAcceptedMeshTokens, isMeshGatedPath, isControlPost, voiceFeedAllowed, isVoiceFrame } from "../src/daemon/mesh-auth"
 
 const TOKENS = new Set(["shared-mesh-token", "peer-b-token"])
 
@@ -202,5 +202,36 @@ describe("GET /situations/sources needs the mesh token (#1945)", () => {
   it("lets an off-box caller with the token through", () => {
     expect(decideMeshAuth({ remoteAddress: "100.64.0.11", authorizationHeader: "Bearer shared-mesh-token", acceptedTokens: TOKENS }))
       .toEqual({ allowed: true, reason: "token" })
+  })
+})
+
+describe("the live voice on GET /events needs a key off this machine (#3913)", () => {
+  const ask = (o: Partial<Parameters<typeof voiceFeedAllowed>[0]> = {}) => voiceFeedAllowed({
+    remoteAddress: "100.64.0.11", localAddress: "100.64.0.1", authorizationHeader: "", acceptedTokens: TOKENS, ...o,
+  })
+
+  it("refuses another machine without the token, or with a wrong one", () => {
+    expect(ask()).toBe(false)
+    expect(ask({ authorizationHeader: "Bearer wrong" })).toBe(false)
+  })
+
+  it("refuses another machine when no token is set here", () => {
+    expect(ask({ acceptedTokens: new Set() })).toBe(false)
+    expect(ask({ acceptedTokens: new Set(), authorizationHeader: "Bearer " })).toBe(false)
+  })
+
+  it("lets another machine with the token hear it", () => {
+    expect(ask({ authorizationHeader: "Bearer shared-mesh-token" })).toBe(true)
+  })
+
+  it("lets this machine hear it, but not a page of another site", () => {
+    expect(ask({ remoteAddress: "127.0.0.1" })).toBe(true)
+    expect(ask({ remoteAddress: "100.64.0.1" })).toBe(true)
+    expect(ask({ remoteAddress: "127.0.0.1", foreignBrowser: true })).toBe(false)
+  })
+
+  it("knows a voice frame, so the dashboard can drop it", () => {
+    expect(isVoiceFrame('event: voice\ndata: {"message":"x"}')).toBe(true)
+    expect(isVoiceFrame('event: task\ndata: {"message":"event: voice"}')).toBe(false)
   })
 })

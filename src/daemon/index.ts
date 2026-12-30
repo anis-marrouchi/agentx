@@ -297,7 +297,7 @@ import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
 import { issueOfChat, LOCAL_NODE } from "@/channels/run-on"
 import { sshIssueWorktreeState, sshReachable, sshServerOf } from "@/agents/ssh-run"
-import { decideMeshAuth, isLoopback, isSameMachine, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
+import { decideMeshAuth, isLoopback, isSameMachine, voiceFeedAllowed, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
 import { classifyBrowserRequest, isStateChangingOrPreflight } from "@/daemon/browser-origin"
 import { handleMemoryApi } from "@/daemon/memory-api"
 import { AGENT_PICTURE_PATH } from "@/pictures/pictures"
@@ -744,6 +744,8 @@ export class AgentXDaemon {
   private peerFeed?: MeshFeedFollower
   private log: (...args: unknown[]) => void
   private sseClients: Set<ServerResponse> = new Set()
+  /** The /events readers that may hear the live voice (voiceFeedAllowed). */
+  private voiceFeedClients: WeakSet<ServerResponse> = new WeakSet()
   private configPath?: string
   private configWatcher?: FSWatcher
 
@@ -6266,6 +6268,8 @@ export class AgentXDaemon {
         usage: this.liveUsage,
         records: this.talkRecords,
         log: (line) => this.log(line),
+        // What the voice says, live, for a screen that shows the words.
+        onLine: (l) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:line", ...l })),
         chat: (agent) => {
           const store = this.assistantStore()
           return store ? assistantChat(store, agent) : undefined
@@ -6956,6 +6960,7 @@ export class AgentXDaemon {
     if (this.sseClients.size === 0) return
     const payload = `event: ${event}\ndata: ${JSON.stringify({ time: new Date().toISOString(), message: data })}\n\n`
     for (const client of this.sseClients) {
+      if (event === "voice" && !this.voiceFeedClients.has(client)) continue
       try { client.write(payload) } catch { this.sseClients.delete(client) }
     }
   }
@@ -6997,6 +7002,13 @@ export class AgentXDaemon {
     })}\n\n`)
 
     this.sseClients.add(res)
+    if (voiceFeedAllowed({
+      remoteAddress: req.socket?.remoteAddress || "",
+      localAddress: req.socket?.localAddress || "",
+      authorizationHeader: String(req.headers["authorization"] || ""),
+      acceptedTokens: collectAcceptedMeshTokens(this.config),
+      foreignBrowser: classifyBrowserRequest(req.headers) === "foreign",
+    })) this.voiceFeedClients.add(res)
 
     // Bridge EventBus → this SSE client. Events that don't match the
     // filter are dropped before serialisation.
