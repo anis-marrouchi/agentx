@@ -67,3 +67,18 @@ test("#3920: the words' fonts ship with the page, Arabic too, and the page may l
   for (const f of files) assert.equal(readFileSync(fileURLToPath(new URL(`../resources/orb/${f}`, import.meta.url))).toString("latin1", 0, 4), "wOF2", f)
   for (const v of ["--ax-font", "--ax-mono"]) assert.match(rule(":root"), new RegExp(`${v}: "Geist[^;]*"IBM Plex Sans Arabic"`))
 })
+
+test("#3920: the marks, the words and the tooltip ease both ways, and faded parts take no clicks", () => {
+  const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
+  assert.doesNotMatch(html, / title="/, "the system's tooltip cannot ease")
+  for (const gone of [rule(".mark"), rule(".pill\\[hidden\\]")]) {
+    assert.match(gone, /opacity: 0;/)
+    assert.match(gone, /pointer-events: none;/)
+    assert.match(gone, /transition: [^;]*opacity var\(--out\)[^;]*transform var\(--out\)/)
+  }
+  for (const part of [rule(".pill\\[hidden\\]"), rule(".tip\\[hidden\\]")]) assert.match(part, /display [^;]*allow-discrete/, "it stays drawn until it has faded")
+  assert.match(rule(".marks"), /position: absolute;[^}]*transition: position var\(--out\) step-end allow-discrete/, "and keeps its place")
+  assert.match(css, /@starting-style \{\s*\.pill \{ opacity: 0;/)
+  const calm = css.slice(css.indexOf("prefers-reduced-motion"))
+  assert.match(calm, /--shift: 0px; --shrink: 1;/, "Reduce Motion: a fade, no move")
+})

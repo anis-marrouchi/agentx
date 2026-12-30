@@ -14,8 +14,8 @@
 <main id="stage" class="stage" data-slot="orb-stage" data-state="idle" data-glow="idle" data-icon="mic" data-side="right" data-up>
   <div class="orb-wrap">
     <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
-    <span id="grip" class="grip" data-slot="orb-grip" title="Drag to move" aria-hidden="true"></span>
-    <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" title="Hold to talk">
+    <span id="grip" class="grip" data-slot="orb-grip" data-tip="Drag to move" aria-hidden="true"></span>
+    <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" data-tip="Hold to talk">
       <span class="orb-flow" aria-hidden="true"><span><i></i><i></i><i></i><i></i><i></i></span></span>
       <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>
       <svg class="icon icon-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
@@ -27,23 +27,23 @@
   <!-- Each turns only its own side off. Beside the ball, never on it (#3920). They show under the pointer
        or the keyboard focus; one that is off stays, red with a line through. -->
   <div class="marks" data-slot="orb-marks">
-    <button id="mic-mark" class="mark" data-slot="orb-mic-mark" type="button" aria-label="Mute microphone" aria-pressed="false" title="Mute microphone">
+    <button id="mic-mark" class="mark" data-slot="orb-mic-mark" type="button" aria-label="Mute microphone" aria-pressed="false" data-tip="Mute microphone">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
-    <button id="speaker-mark" class="mark" data-slot="orb-speaker-mark" type="button" aria-label="Mute speaker" aria-pressed="false" title="Mute speaker">
+    <button id="speaker-mark" class="mark" data-slot="orb-speaker-mark" type="button" aria-label="Mute speaker" aria-pressed="false" data-tip="Mute speaker">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
   </div>
   <section id="pill" class="pill" data-slot="orb-pill" role="status" aria-live="polite" hidden>
     <!-- #2721: the answering agent; one click opens the agent list (the
          app's menu, as the tray's "Orb talks to"), one more picks. -->
-    <button id="who" class="pill-agent" data-slot="orb-agent" type="button" aria-haspopup="menu" title="Talk to another agent" hidden>
+    <button id="who" class="pill-agent" data-slot="orb-agent" type="button" aria-haspopup="menu" data-tip="Talk to another agent" hidden>
       <span id="who-name"></span>
       <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <!-- #2724: "What I asked" on an answer: one press shows the question's
          one-line recap and the full words in the pill, another puts the answer back. -->
-    <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" title="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
+    <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" data-tip="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
     </button>
     <p id="title" class="pill-title" dir="auto"></p>
@@ -69,6 +69,8 @@
       <button type="button" class="btn btn-ghost" data-action="end">End</button>
     </div>
   </section>
+  <!-- The words on what is pointed at; the names for a screen reader are on the buttons. -->
+  <div id="tip" class="tip" data-slot="orb-tip" aria-hidden="true" hidden></div>
   <!-- Room for the #2464 assistant panel (design note v3): empty in PR 2. -->
   <div id="panel" data-slot="orb-panel" hidden></div>
 </main>
