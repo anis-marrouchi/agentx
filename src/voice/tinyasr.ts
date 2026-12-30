@@ -120,11 +120,13 @@ async function fetchFile(f: PinnedFile, dir: string, get: typeof fetch, got: (by
   const part = join(dir, `${f.name}.part`)
   const stop = new AbortController()
   let stall = setTimeout(() => stop.abort(), STALL_MS)
+  let out: ReturnType<typeof createWriteStream> | undefined
   try {
     const r = await get(SOURCE + f.path, { signal: stop.signal })
     if (!r.ok || !r.body) throw new Error(`the download answered ${r.status}`)
-    const out = createWriteStream(part)
-    const failed = once(out, "error").then(([e]) => { throw e })
+    out = createWriteStream(part)
+    const file = out
+    const failed = once(file, "error").then(([e]) => { throw e })
     failed.catch(() => {})
     const hash = createHash("sha256")
     let size = 0
@@ -142,6 +144,12 @@ async function fetchFile(f: PinnedFile, dir: string, get: typeof fetch, got: (by
     if (size !== f.bytes || hash.digest("hex") !== f.sha256) throw new Error(`${f.name} did not arrive correctly`)
     await rename(part, join(dir, f.name))
   } catch (e) {
+    // A stream still opening creates the file after destroy(); wait until it is closed, then remove it.
+    if (out && !out.closed) {
+      const closed = once(out, "close").catch(() => {})
+      out.destroy()
+      await closed
+    }
     await rm(part, { force: true }).catch(() => {})
     throw stop.signal.aborted ? new Error("the download stopped answering") : e
   } finally {
