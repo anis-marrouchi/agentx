@@ -8,7 +8,7 @@ import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import { dialogIn } from "@/computer-use/candidates"
-import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
+import type { ActResult, KeysTo, ScreenView, TeachDeps } from "./live-teach"
 
 export async function readScreenView(): Promise<ScreenView> {
   // A drawing app with a shape selected shows ~75 controls (colour, fill,
@@ -32,6 +32,15 @@ type Run = (argv: string[]) => Promise<string | null | HelperReply>
 const replyOf = (r: string | null | HelperReply): HelperReply => r !== null && typeof r === "object" ? r : { error: r, out: {} }
 const changedOf = (out: Record<string, unknown>) => typeof out.changed === "boolean" ? out.changed : null
 
+/** No answer from the helper: it may have pressed, so nothing presses again (#3756). */
+const mayHaveActed = (error: string) => /^the helper (did not answer|stopped)\b/.test(error)
+
+const OLD_HELPER = "the desktop helper app is too old to send keys to an app that is not in front, so no key is pressed: run `agentx desktop install`, or bring that app to the front first"
+const keysTo = (to: KeysTo) => ["--app", to.app, ...(to.title ? ["--title", to.title] : []), "--refuse", to.refuse.join(",")]
+
+/** A comma parts the keys of a burst, so the key itself goes by name. */
+const burstName = (key: string) => key.replace(/,$/, "comma")
+
 /** Press or type for real. The helper's own guards still apply: it will
  *  not click what something else covers, nor type into a send field
  *  unless the step is a `draft`.
@@ -39,6 +48,11 @@ const changedOf = (out: Record<string, unknown>) => typeof out.changed === "bool
  *  caller whose drawn pointer already shows the target (#3410). */
 export const actWith = (call: Run = helper, quick = false, log: (line: string) => void = (l) => process.stderr.write(l + "\n")): TeachDeps["act"] => async (step): Promise<ActResult> => {
   const run = async (argv: string[]) => replyOf(await call(argv)).error
+  const burst = async (argv: string[]): Promise<ActResult> => {
+    const r = replyOf(await call(argv))
+    if (r.error) return { error: /unknown verb/.test(r.error) ? OLD_HELPER : r.error }
+    return { error: null, changed: changedOf(r.out), pressed: Number(r.out.pressed ?? 0), stopped: r.out.stopped === true }
+  }
   if (step.action === "open") return { error: (await openOnScreen(step.target)).error }
   if (step.action === "scroll") {
     // The wheel scrolls what is under the cursor: go there first.
@@ -56,6 +70,7 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
     const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)
     const name = parts.pop()
     if (!name) return { error: `no key in "${step.keys}"` }
+    if (step.to) return burst(["bgkeys", ...keysTo(step.to), "--names", burstName([...parts, name].join("+"))])
     const argv = ["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]
     if (!step.check) return { error: await run(argv) }
     const r = replyOf(await call([...argv, "--check"]))
@@ -63,10 +78,8 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   }
   if (step.action === "keys") {
     // One helper for the whole burst (Skydive 2048 run, 12-17).
-    const r = replyOf(await call(["keys", "--names", step.keys.join(","), "--delay", String(step.delayMs),
-      ...(step.forMs ? ["--for", String(step.forMs / 1000)] : [])]))
-    if (r.error) return { error: r.error }
-    return { error: null, changed: changedOf(r.out), pressed: Number(r.out.pressed ?? 0), stopped: r.out.stopped === true }
+    return burst([...(step.to ? ["bgkeys", ...keysTo(step.to)] : ["keys"]), "--names", step.keys.map(burstName).join(","), "--delay", String(step.delayMs),
+      ...(step.forMs ? ["--for", String(step.forMs / 1000)] : [])])
   }
   if (step.action === "hover") {
     const r = step.rect
@@ -94,16 +107,23 @@ export const actWith = (call: Run = helper, quick = false, log: (line: string) =
   // named only "0" (an unlabelled web text box) are checked by role.
   const named = role !== "AXImage" && /\p{L}{2}/u.test(label)
   const expect = named || !role ? label.slice(0, 40) : role
-  // A plain click on a control from the tree: pressed through Accessibility
-  // first, so the real pointer stays with the person (#3504). The lesson
-  // (not quick) shows the real mouse on purpose.
-  if (quick && action === "click" && named && role?.startsWith("AX") && !button &&!(clicks && clicks > 1) && !modifiers?.length) {
-    const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2))]
-    const pressed = replyOf(await call(["press", ...at, "--settle", "0.1", "--expect", expect]))
-    if (!pressed.error) return { error: null, changed: changedOf(pressed.out), via: "accessibility" }
-    // No answer: it may have pressed, so it is not clicked again (#3756).
-    if (/^the helper (did not answer|stopped)\b/.test(pressed.error)) return { error: pressed.error }
-    log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking with the pointer`)
+  // A plain click leaves the person's pointer alone (#3504): pressed through
+  // Accessibility, else sent to the app in the background. The real pointer
+  // is for `drive`, the other clicks, and what neither of those reaches. The
+  // lesson (not quick) shows the real mouse on purpose.
+  if (quick && action === "click" && !step.drive && !button && !(clicks && clicks > 1) && !modifiers?.length) {
+    const at = ["--x", String(Math.round(rect.x + rect.width / 2)), "--y", String(Math.round(rect.y + rect.height / 2)), "--settle", "0.1", ...(expect ? ["--expect", expect] : [])]
+    if (named && role?.startsWith("AX")) {
+      const pressed = replyOf(await call(["press", ...at]))
+      if (!pressed.error) return { error: null, changed: changedOf(pressed.out), via: "accessibility" }
+      if (mayHaveActed(pressed.error)) return { error: pressed.error }
+      log(`[computer] Accessibility press not used for "${expect}": ${pressed.error}; clicking in the background`)
+    }
+    const sent = replyOf(await call(["bgclick", ...at]))
+    if (!sent.error) return { error: null, changed: changedOf(sent.out), via: "background" }
+    // Something else covers it: the pointer would be refused there too.
+    if (mayHaveActed(sent.error) || /^refusing to click\b/.test(sent.error)) return { error: sent.error }
+    log(`[computer] background click not used for "${expect}": ${sent.error}; clicking with the pointer`)
   }
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]
   const shown = quick ? ["--instant", "--hold", "0"] : ["--label", label.slice(0, 40), "--hold", "0.3"]

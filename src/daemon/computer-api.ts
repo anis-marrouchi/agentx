@@ -97,7 +97,7 @@ import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type Ap
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import { heldKeys, normalizeKeys, nudge, parseModifiers, steering } from "@/computer-use/keys"
 import { heldInput, MAX_DOWN_MS } from "@/daemon/held-input"
-import type { ActResult, TeachDeps } from "@/voice/live-teach"
+import type { ActResult, KeysTo, TeachDeps } from "@/voice/live-teach"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
@@ -498,15 +498,17 @@ async function computer(
   if (wholeText.length > MAX_TEXT && (action === "type" || action === "select")) {
     return refuse(`text is ${wholeText.length} characters long and at most ${MAX_TEXT} fit in one call, so nothing was typed: type it in parts.`, 400)
   }
+  // The real pointer, when asked for (#3504).
+  const drive = body.drive === true ? { drive: true } : {}
   // A press that changed nothing is not done (#3612 AC3), unless the
   // caller said nothing should change (expectNoChange). Null: it changed,
   // or it could not be watched, which `effect` says.
   // `effect` marks that the press happened, so no caller presses again.
-  const noEffect = async (changedFlag: boolean | null | undefined, what: string): Promise<Reply | null> => {
+  const noEffect = async (changedFlag: boolean | null | undefined, what: string, via?: ActResult["via"]): Promise<Reply | null> => {
     if (changedFlag !== false || body.expectNoChange === true) return null
     const dialog = await openDialog(deps, excluded)
     const r = refuse(`${what}, but nothing in the window changed, so it is not done. ${dialog ? inTheWay(dialog)
-      : "Something may be in the way, like a dialog, or it missed: look before going on."} When nothing is meant to change, pass expectNoChange: true.`)
+      : "Something may be in the way, like a dialog, or it missed: look before going on."}${via === "background" ? " It was sent in the background, which some apps ignore: if nothing is in the way, call again with drive: true for the real pointer." : ""} When nothing is meant to change, pass expectNoChange: true.`)
     return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change", ...(source ? { source } : {}) } }
   }
   // An edit the field does not show is not done (#3612 case 5). What the
@@ -926,11 +928,14 @@ async function computer(
     return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
+  // The app the keys go to when it is not the one in front (#3504).
+  let to: KeysTo | undefined
   if (action === "key") {
-    const wrong = await keyElsewhere(deps, body, excluded)
-    if (wrong) return refuse(wrong)
+    const where = await keysWhere(deps, body, excluded)
+    if ("wrong" in where) return refuse(where.wrong)
+    to = where.to
   }
-  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { agentId, target, text, confirmed, excluded, refuse, done, now, drop, changed })
+  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { to, agentId, target, text, confirmed, excluded, refuse, done, now, drop, changed })
 
   if (action === "key") {
     const keys = normalizeKeys(String(body.keys ?? text ?? ""))
@@ -938,12 +943,12 @@ async function computer(
     const no = keyRefusal(besideHeld(keys), confirmed, target || text)
     if (no) return refuse(no)
     drop()
-    const r = await deps.press({ action: "key", keys, check: true })
+    const r = await deps.press({ action: "key", keys, check: true, ...(to ? { to } : {}) })
     if (r.error) return refuse(r.error, 502)
     changed()
     // Reported, not refused: cmd+c or cmd+s rightly change nothing seen.
     const still = r.changed === false ? { note: `Pressed ${keys}, but nothing in the window changed. If it should have, look before going on.` } : {}
-    return done({ pressed: keys, effect: effectOf(r.changed), ...still }, { keyMs: now() - t0 })
+    return done({ pressed: keys, ...(to ? { sentTo: to.app } : {}), effect: effectOf(r.changed), ...still }, { keyMs: now() - t0 })
   }
 
   // Press and hold (#3457): a key, or a mouse button on a rect or on the
@@ -1022,12 +1027,12 @@ async function computer(
     deps.pointer(agentId).moveTo(given, { highlight: true })
     narrate()
     const t2 = now()
-    const r = await deps.press({ action: "click", rect: given, label: "", ...how })
+    const r = await deps.press({ action: "click", rect: given, label: "", ...how, ...drive })
     drop()
     changed()
     if (r.error) return actFailed(r.error)
     clickedAt(how, given)
-    const none = await noEffect(r.changed, `Clicked at ${center(given)}`)
+    const none = await noEffect(r.changed, `Clicked at ${center(given)}`, r.via)
     if (none) return none
     return done({ clicked: { at: center(given), rect: given, ...(hit?.label && takesText(hit) ? { field: hit.label.slice(0, 80) } : {}) }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { hitMs, actMs: now() - t2 })
   }
@@ -1414,7 +1419,7 @@ async function computer(
   // under the point is "Files changed", not the OCR line "E Files changed".
   // A guess is checked by what the app says is there, its name or its role.
   const label = under ? under.label : found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  let r = await deps.press({ action, rect, label, role: under?.role ?? found.role, ...how, ...(action === "type" ? { text, draft: confirmed } : {}) })
+  let r = await deps.press({ action, rect, label, role: under?.role ?? found.role, ...how, ...drive, ...(action === "type" ? { text, draft: confirmed } : {}) })
   let pressedAt = rect
   // The helper refused before pressing anything (#3612 case 8): try the
   // words on the window once, unless they are where it was just refused.
@@ -1434,7 +1439,7 @@ async function computer(
     deps.log(`[computer] ${agentId} click refused by the control; trying the words on the window`)
     deps.pointer(agentId).moveTo(at.rect, { highlight: true })
     const first = r.error
-    r = await deps.press({ action, rect: at.rect, label: wordsOf(at.item.label, target), role: "OCRText", ...how })
+    r = await deps.press({ action, rect: at.rect, label: wordsOf(at.item.label, target), role: "OCRText", ...how, ...drive })
     if (r.error) {
       drop(); changed()
       return actFailed(r.error, `${first}. Then the words on the window were tried: ${r.error}. Look for what covers it, or reach it with the keyboard: its shortcut, or tab to it.`)
@@ -1456,7 +1461,7 @@ async function computer(
   }
   clickedAt(how, pressedAt)
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
-  const none = await noEffect(r.changed, `Clicked "${name}"`)
+  const none = await noEffect(r.changed, `Clicked "${name}"`, r.via)
   if (none) return none
   return done({ clicked: { label: name, rect: pressedAt, ...guess, ...(under && /\p{L}{2}/u.test(under.label) && !PAGE_ROLES.has(under.role) ? { control: under.label.slice(0, 80) } : {}) }, ...how, effect: effectOf(r.changed), ...(r.via ? { via: r.via } : {}) }, { ...timings, actMs: now() - t3 })
 }
@@ -1550,28 +1555,35 @@ export const MAX_BURST_KEYS = 50
 export const MAX_BURST_SECONDS = 30
 export const BURST_DELAY_MS = 60
 
-/** Why a key meant for `app` or `title` is not pressed (#3817): another app
- *  or window is in front, or it cannot be told. Null: press it. */
-async function keyElsewhere(deps: ComputerDeps, body: Record<string, unknown>, excluded: string[]): Promise<string | null> {
+/** Where a key meant for `app` or `title` goes (#3817). That app in front:
+ *  pressed there. Another one in front: `to`, sent to `app` in the
+ *  background (#3504), unless `drive` asks for the real keyboard. `wrong`:
+ *  not pressed, as the window is not the one meant or cannot be told. */
+async function keysWhere(deps: ComputerDeps, body: Record<string, unknown>, excluded: string[]): Promise<{ wrong: string } | { to?: KeysTo }> {
   const word = (v: unknown) => typeof v === "string" ? v.trim() : ""
   const app = word(body.app), title = word(body.title)
-  if (!app && !title) return null
+  if (!app && !title) return {}
   const front = await deps.frontWindow?.()
-  if (!front) return "The window in front could not be read, so no key is pressed; look first and try again."
-  if (isExcludedApp(front.app, excluded)) return `${front.app} is in front and is an excluded app (voice.excludedApps): no key is pressed.`
+  if (!front) return { wrong: "The window in front could not be read, so no key is pressed; look first and try again." }
   // Whole words, so "Chrome" is Google Chrome but "Code" is not Xcode.
   const isApp = !app || ` ${front.app} `.toLowerCase().includes(` ${app} `.toLowerCase())
+  if (!isApp && body.drive !== true) {
+    const refuse = [...new Set([...PRIVATE_SHOT_APPS, ...excluded])]
+    if (isExcludedApp(app, refuse)) return { wrong: `${app} is a private or excluded app (voice.excludedApps): no key is sent to it in the background.` }
+    return { to: { app, ...(title ? { title } : {}), refuse } }
+  }
+  if (isExcludedApp(front.app, excluded)) return { wrong: `${front.app} is in front and is an excluded app (voice.excludedApps): no key is pressed.` }
   const isWindow = !title || (front.title ?? "").toLowerCase().includes(title.toLowerCase())
-  if (isApp && isWindow) return null
+  if (isApp && isWindow) return {}
   const meant = [app, title && `"${title}"`].filter(Boolean).join(" ")
-  return `${front.app}${title && front.title ? ` "${front.title}"` : ""} is in front, not ${meant}; no key is pressed. Bring ${meant} to the front first (action app) and call again.`
+  return { wrong: `${front.app}${title && front.title ? ` "${front.title}"` : ""} is in front, not ${meant}; no key is pressed. Bring ${meant} to the front first (action app) and call again.` }
 }
 
 /** key with `sequence`: several keys sent by one helper, repeated for
  *  `forSeconds` when given. Each key passes the same checks as one key.
  *  A burst that changed nothing on the window says so, not "pressed". */
 async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
-  agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
+  to?: KeysTo; agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
   refuse: (e: string, s?: number) => Reply; done: (o: Record<string, unknown>, t: Record<string, number>) => Reply
   now: () => number; drop: () => void; changed: () => void
 }): Promise<Reply> {
@@ -1595,17 +1607,18 @@ async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
   c.drop()
   const t0 = now()
   const r = await heldInput.during(c.agentId, deps, { keys: [...new Set(keys.flatMap((k) => k.split("+")))], button: null },
-    () => deps.press({ action: "keys", keys, delayMs: delay, ...(seconds ? { forMs: seconds * 1000 } : {}) }))
+    () => deps.press({ action: "keys", keys, delayMs: delay, ...(seconds ? { forMs: seconds * 1000 } : {}), ...(c.to ? { to: c.to } : {}) }))
   if (r.error) return refuse(r.error, 502)
   c.changed()
   const pressed = r.pressed ?? keys.length
   if (r.changed === false || r.stopped) {
     const what = r.changed === false ? "keys had no effect: nothing in the window changed" : "keys stopped having an effect: the window stopped changing, so the burst stopped"
-    const dialog = await openDialog(deps, c.excluded)
+    // Only the window in front is read for a dialog, not one behind it.
+    const dialog = c.to ? null : await openDialog(deps, c.excluded)
     return refuse(`${what} after ${pressed} keys. ` +
       (dialog ? inTheWay(dialog) : "Something may be in the way, like a dialog: look before sending more."))
   }
-  return c.done({ pressed, keys, changed: r.changed ?? null, effect: effectOf(r.changed) }, { keyMs: now() - t0 })
+  return c.done({ pressed, keys, ...(c.to ? { sentTo: c.to.app } : {}), changed: r.changed ?? null, effect: effectOf(r.changed) }, { keyMs: now() - t0 })
 }
 
 /** What a press did to the window, in one word (#3612): `unknown` when
@@ -2093,7 +2106,8 @@ export function describeComputer(data: any, status: number): string {
   // declared control (#3625).
   const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"]
     : data.source === "icon" ? [`a guess from the icon's picture, ${Math.round(100 * ((data.clicked ?? data.pointed ?? data.hovered ?? data.held)?.guessed ?? 0))}% sure: say which icon it was`] : []
-  if (data.action === "click" && data.via) via.push(data.via === "accessibility" ? "pressed through Accessibility" : "clicked with the pointer")
+  if (data.action === "click" && data.via) via.push(data.via === "accessibility" ? "pressed through Accessibility" : data.via === "background" ? "clicked in the background" : "clicked with the pointer")
+  if (data.action === "key" && data.sentTo) via.push(`sent to ${data.sentTo} in the background`)
   const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
   const ms = parts.length ? ` (${parts.join(", ")})` : ""
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`

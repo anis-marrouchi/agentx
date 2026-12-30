@@ -33,7 +33,7 @@ export const typedField = (r: HelperReply): { field?: string; unchecked?: true }
 
 /** Verbs that keep a key or button down for seconds in a process of their
  *  own: a stop ends that process (#3718). */
-const LONG = new Set(["hold", "keys", "drag"])
+const LONG = new Set(["hold", "keys", "bgkeys", "drag"])
 const longRuns = new Map<ChildProcess, Promise<unknown>>()
 
 /** The daemon's timed run a helper call belongs to: once stopped, its hold
