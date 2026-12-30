@@ -1,22 +1,20 @@
 // The floating orb window (#2265 PR 2): frameless, transparent, above other
 // windows and on every workspace (full-screen apps too on macOS), out of the
-// taskbar, dragged by the orb itself. Its place is kept in orb-state.json.
+// taskbar, dragged by the orb itself. Let go, it glides to the nearest side of
+// the screen and rests there (#3920); that place is kept in orb-state.json.
 // It floats over the Hub too, and never moves or resizes the Hub (#3769).
 //
 // The page is a local file (resources/orb) and holds no token. It records
 // and plays; orb-voice.ts talks to the dashboard (#2265 PR 3).
 
-import { BrowserWindow, ipcMain, screen, type IpcMainEvent } from "electron"
+import { BrowserWindow, ipcMain, screen, systemPreferences, type IpcMainEvent } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { withSpans } from "./orb-md.js"
-import { orbPlace, parsePlace, regrow, type Point } from "./orb-place.js"
+import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, settle, speedOf, windowAt, type Area, type Dock, type Point } from "./orb-place.js"
 import type { OrbView } from "./orb-preload.js"
 
 export type { OrbView }
-
-// The idle orb with its margins; the page sends its real size once loaded.
-const START_SIZE = { width: 88, height: 88 }
 
 export interface OrbOptions {
   resources: string
@@ -30,7 +28,12 @@ export interface OrbOptions {
 
 let win: BrowserWindow | null = null
 let opts: OrbOptions
-let dragFrom: Point | null = null
+let cell: Point = { x: 0, y: 0 } // the ball's square on screen; the window follows it
+let size = { width: CELL, height: CELL } // what the page shows
+let dock: Dock = { side: "right", up: true }
+// A press on the orb: where it began, its last moves, and whether it caught a glide.
+let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean } | null = null
+let glide: ReturnType<typeof setInterval> | null = null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
 
@@ -43,13 +46,66 @@ function savedPlace(): Point | null {
   }
 }
 
-function savePlace(w: BrowserWindow): void {
-  const [x, y] = w.getPosition()
+function savePlace(at: Point): void {
   try {
-    writeFileSync(placeFile(), JSON.stringify({ x, y }))
+    writeFileSync(placeFile(), JSON.stringify(at))
   } catch (err) {
     opts.log("could not save the orb place", err)
   }
+}
+
+const areaOf = (at: Point): Area => screen.getDisplayMatching({ ...at, width: CELL, height: CELL }).workArea
+
+/** Puts the window where the ball's cell is; at rest it stays on the screen. */
+function draw(w: BrowserWindow): void {
+  w.setBounds(windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
+}
+
+/** The page keeps the ball in the corner of the window nearest the screen edge. */
+function turn(next: Dock): void {
+  if (next.side === dock.side && next.up === dock.up) return
+  dock = next
+  sendToOrb("orb:dock", dock)
+}
+
+function stopGlide(): boolean {
+  if (!glide) return false
+  clearInterval(glide)
+  glide = null
+  return true
+}
+
+function glideTo(w: BrowserWindow, to: Point): void {
+  stopGlide()
+  turn(dockOf(to, areaOf(to)))
+  if (systemPreferences.getAnimationSettings().prefersReducedMotion) {
+    cell = to
+    draw(w)
+    return
+  }
+  const from = cell
+  const began = Date.now()
+  glide = setInterval(() => {
+    if (w.isDestroyed()) return void stopGlide()
+    const ms = Date.now() - began
+    cell = glideAt(from, to, ms)
+    if (ms >= GLIDE_MS) stopGlide()
+    draw(w)
+  }, 16)
+}
+
+/** Where the saved place is on the screens there are now. */
+function restPlace(): Point {
+  return orbPlace(savedPlace(), screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea)
+}
+
+/** A screen came, went or changed: back to the saved place, or the default one. */
+function replace(): void {
+  if (!win || win.isDestroyed() || drag) return
+  stopGlide()
+  cell = restPlace()
+  turn(dockOf(cell, areaOf(cell)))
+  draw(win)
 }
 
 /** Messages from any page but the orb's are ignored. */
@@ -63,33 +119,41 @@ export function setupOrb(o: OrbOptions): void {
     const w = fromOrb(e)
     // C4: NaN and Infinity are numbers too.
     if (!w || typeof width !== "number" || typeof height !== "number" || !Number.isFinite(width) || !Number.isFinite(height)) return
-    const now = w.getBounds()
-    // C2: kept on the work area of the screen it is on.
-    const area = screen.getDisplayMatching(now).workArea
-    w.setBounds(regrow(now, Math.min(width, 480), Math.min(height, 480), area))
+    size = { width: Math.min(width, 480), height: Math.min(height, 480) }
+    draw(w)
   })
   ipcMain.on("orb:drag", (e, step: unknown, dx: unknown, dy: unknown) => {
     const w = fromOrb(e)
     if (!w) return
     if (step === "start") {
-      const [x, y] = w.getPosition()
-      dragFrom = { x, y }
-    } else if (step === "move" && dragFrom && typeof dx === "number" && typeof dy === "number") {
-      w.setPosition(Math.round(dragFrom.x + dx), Math.round(dragFrom.y + dy))
-    } else if (step === "end") {
-      dragFrom = null
-      savePlace(w)
+      drag = { from: cell, trail: [], caught: stopGlide() }
+    } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
+      cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
+      drag.trail.push({ ...cell, t: Date.now() })
+      if (drag.trail.length > 32) drag.trail.shift()
+      turn(dockOf(cell, areaOf(cell)))
+      draw(w)
+    } else if (step === "end" && drag) {
+      const { trail, caught } = drag
+      drag = null
+      // A press that moved nothing (a tap, a hold to talk) leaves the orb where it is.
+      if (!trail.length && !caught) return
+      const to = settle(cell, speedOf(trail, Date.now()), areaOf(cell))
+      savePlace(to)
+      glideTo(w, to)
     }
   })
+  screen.on("display-added", replace)
+  screen.on("display-removed", replace)
+  screen.on("display-metrics-changed", replace)
 }
 
 function createOrb(): BrowserWindow {
-  const display = screen.getPrimaryDisplay()
-  const areas = screen.getAllDisplays().map((d) => d.workArea)
-  const at = orbPlace(savedPlace(), START_SIZE, areas, display.workArea)
+  cell = restPlace()
+  size = { width: CELL, height: CELL } // the page sends its real size once loaded
+  dock = dockOf(cell, areaOf(cell))
   const w = new BrowserWindow({
-    ...START_SIZE,
-    ...at,
+    ...windowAt(cell, size, dock),
     title: "AgentX orb",
     frame: false,
     transparent: true,
@@ -118,10 +182,13 @@ function createOrb(): BrowserWindow {
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
   w.webContents.on("will-navigate", (event) => event.preventDefault())
   w.webContents.on("did-fail-load", (_e, code, desc) => opts.log(`orb page did not load (${code} ${desc})`))
+  w.webContents.on("did-finish-load", () => sendToOrb("orb:dock", dock))
   w.once("ready-to-show", () => w.showInactive())
   w.on("show", opts.onChange)
   w.on("closed", () => {
     win = null
+    stopGlide()
+    drag = null
     opts.onClosed?.()
     opts.onChange()
   })
@@ -140,7 +207,6 @@ export function showOrb(): void {
 
 export function hideOrb(): void {
   if (!win || win.isDestroyed()) return
-  savePlace(win)
   win.close()
 }
 

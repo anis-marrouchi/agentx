@@ -368,6 +368,7 @@ async function pollDaemon(): Promise<void> {
   if (next.running && (next.service === "launchd" || next.service === "systemd")) managedSeen = next.service
   const managed = next.running ? daemonManaged : managedService() ?? managedSeen
   const changed = JSON.stringify(next) !== JSON.stringify(daemonStatus) || managed !== daemonManaged
+  if (next.running !== daemonStatus?.running) sendToOrb("orb:offline", !next.running)
   daemonStatus = next
   daemonManaged = managed
   if (changed) refreshTray()
@@ -607,6 +608,7 @@ if (!app.requestSingleInstanceLock()) {
       })
       ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
       ipcMain.handle("orb:text-always", (e) => isOrbContents(e.sender) && orbTextAlways)
+      ipcMain.handle("orb:offline", (e) => isOrbContents(e.sender) && daemonStatus?.running === false)
       ipcMain.handle("orb:mutes", (e) => (isOrbContents(e.sender) ? mutes : { mic: false, speaker: false }))
       ipcMain.on("orb:mute", (e, which: unknown, off: unknown) => {
         if (!isOrbContents(e.sender) || typeof off !== "boolean") return

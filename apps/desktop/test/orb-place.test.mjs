@@ -3,10 +3,12 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import place from "../dist/orb-place.js"
 
-const { parsePlace, orbPlace, regrow } = place
+const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, settle, speedOf, windowAt } = place
 const main = { x: 0, y: 25, width: 1440, height: 875 }
-const side = { x: 1440, y: 0, width: 1920, height: 1080 }
-const size = { width: 88, height: 88 }
+const second = { x: 1440, y: 0, width: 1920, height: 1080 }
+const still = { x: 0, y: 0 }
+const RIGHT = 1440 - CELL
+const BOTTOM = 25 + 875 - CELL
 
 test("a saved place is read back; anything else is no place", () => {
   assert.deepEqual(parsePlace({ x: 10.4, y: 20 }), { x: 10, y: 20 })
@@ -14,34 +16,72 @@ test("a saved place is read back; anything else is no place", () => {
   assert.equal(parsePlace(null), null)
 })
 
-test("first launch: bottom right of the main screen", () => {
-  assert.deepEqual(orbPlace(null, size, [main], main), { x: 1440 - 88 - 24, y: 25 + 875 - 88 - 24 })
+test("first launch: the bottom right corner of the main screen", () => {
+  assert.deepEqual(orbPlace(null, [main], main), { x: RIGHT, y: BOTTOM })
 })
 
-test("the saved place is kept while it is on a screen, dropped when that screen is gone", () => {
-  const onSide = { x: 2000, y: 500 }
-  assert.deepEqual(orbPlace(onSide, size, [main, side], main), onSide)
-  assert.deepEqual(orbPlace(onSide, size, [main], main), orbPlace(null, size, [main], main))
+test("#3920: a place saved by an older orb, in the middle, comes back at its nearest side", () => {
+  assert.deepEqual(orbPlace({ x: 300, y: 400 }, [main], main), { x: 0, y: 400 })
+  assert.deepEqual(orbPlace({ x: 900, y: 400 }, [main], main), { x: RIGHT, y: 400 })
 })
 
-test("growing for the pill keeps the orb where it is (top middle)", () => {
-  const b = regrow({ x: 100, y: 200, width: 88, height: 88 }, 288, 140)
-  assert.deepEqual(b, { x: 0, y: 200, width: 288, height: 140 })
-  assert.equal(b.x + b.width / 2, 100 + 88 / 2)
+test("the saved place stays on its own screen; when that screen is gone, the default place", () => {
+  const onSecond = { x: 1440, y: 500 } // the left side of the second screen
+  assert.deepEqual(orbPlace(onSecond, [main, second], main), onSecond)
+  assert.deepEqual(orbPlace(onSecond, [main], main), { x: RIGHT, y: BOTTOM })
 })
 
-test("C2: a window that grows past the work area is moved back onto it", () => {
-  // The default bottom-right place: the pill grows down, off the screen.
-  const at = orbPlace(null, size, [main], main)
-  const b = place.regrow({ ...at, ...size }, 300, 200, main)
-  assert.ok(b.x + b.width <= main.x + main.width, "right edge on the area")
-  assert.ok(b.y + b.height <= main.y + main.height, "bottom edge on the area")
-  assert.ok(b.x >= main.x && b.y >= main.y)
-  assert.equal(b.width, 300)
-  assert.equal(b.height, 200)
+test("#3920: let go, it goes to the nearest side at the same height", () => {
+  assert.deepEqual(settle({ x: 600, y: 300 }, still, main), { x: 0, y: 300 })
+  assert.deepEqual(settle({ x: 760, y: 300 }, still, main), { x: RIGHT, y: 300 })
+  assert.equal(settle({ x: 760, y: 2000 }, still, main).y, BOTTOM, "never under the Dock")
+  assert.equal(settle({ x: 760, y: -50 }, still, main).y, 25, "never under the menu bar")
 })
 
-test("C2: a window already on the area is not moved", () => {
-  const b = { x: 400, y: 300, width: 288, height: 140 }
-  assert.deepEqual(place.clampTo(b, main), b)
+test("#3920: a throw goes where it points", () => {
+  assert.equal(settle({ x: 600, y: 300 }, { x: 2000, y: 0 }, main).x, RIGHT)
+  assert.equal(settle({ x: 760, y: 300 }, { x: -2000, y: 500 }, main).x, 0)
+  assert.equal(settle({ x: 760, y: 300 }, { x: 0, y: 500 }, main).y, 380)
+})
+
+test("#3920: the speed is that of the last moment; held still before letting go is no throw", () => {
+  const trail = [{ x: 0, y: 0, t: 0 }, { x: 100, y: 0, t: 1000 }, { x: 150, y: 10, t: 1050 }]
+  assert.deepEqual(speedOf(trail, 1060), { x: 1000, y: 200 })
+  assert.deepEqual(speedOf(trail, 1500), still)
+  assert.deepEqual(speedOf([], 0), still)
+})
+
+test("#3920: the glide starts where it was let go and lands exactly on its place", () => {
+  const from = { x: 700, y: 400 }
+  const to = { x: RIGHT, y: 420 }
+  assert.deepEqual(glideAt(from, to, 0), from)
+  const mid = glideAt(from, to, 100).x
+  assert.ok(mid > from.x && mid < to.x)
+  assert.deepEqual(glideAt(from, to, GLIDE_MS), to)
+  const before = glideAt(from, to, GLIDE_MS - 1)
+  assert.ok(Math.abs(before.x - to.x) <= 1, "no jump at the end")
+})
+
+test("#3920: the words open towards the inside, and the ball does not move", () => {
+  const size = { width: 380, height: 200 }
+  for (const [cell, dock] of [
+    [{ x: 0, y: 25 }, { side: "left", up: false }],
+    [{ x: RIGHT, y: 25 }, { side: "right", up: false }],
+    [{ x: 0, y: BOTTOM }, { side: "left", up: true }],
+    [{ x: RIGHT, y: BOTTOM }, { side: "right", up: true }],
+  ]) {
+    assert.deepEqual(dockOf(cell, main), dock)
+    const b = windowAt(cell, size, dock, main)
+    assert.ok(b.x >= main.x && b.x + b.width <= main.x + main.width && b.y >= main.y && b.y + b.height <= main.y + main.height, "on the screen")
+    // The page draws the ball in the docked corner: that corner is the cell.
+    assert.equal(dock.side === "left" ? b.x : b.x + b.width - CELL, cell.x)
+    assert.equal(dock.up ? b.y + b.height - CELL : b.y, cell.y)
+  }
+})
+
+test("C2: a window taller than the room it has is kept on the screen", () => {
+  const low = { x: 0, y: 0, width: 1000, height: 300 }
+  const cell = { x: 0, y: 100 }
+  const b = windowAt(cell, { width: 300, height: 280 }, dockOf(cell, low), low)
+  assert.deepEqual(b, { x: 0, y: 20, width: 300, height: 280 })
 })

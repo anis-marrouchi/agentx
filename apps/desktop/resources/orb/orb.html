@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- The floating orb (#2265 PR 2, live in PR 3). One orb and one pill under
-     it; the five states from design note v2: idle, listening, thinking,
+<!-- The floating orb (#2265 PR 2, live in PR 3). One orb and one pill beside
+     it, on the side of the screen (#3920); the five states from design note v2: idle, listening, thinking,
      speaking, call-back (call-back is fed in a follow-up).
      Icons: lucide (ISC licence, https://lucide.dev), drawn inline. -->
 <html lang="en">
@@ -11,15 +11,16 @@
 <link rel="stylesheet" href="orb.css">
 </head>
 <body>
-<main id="stage" class="stage" data-slot="orb-stage" data-state="idle">
+<main id="stage" class="stage" data-slot="orb-stage" data-state="idle" data-glow="idle" data-icon="mic" data-side="right" data-up>
   <div class="orb-wrap">
     <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
     <span id="grip" class="grip" data-slot="orb-grip" title="Drag to move" aria-hidden="true"></span>
     <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" title="Hold to talk">
-      <svg class="orb-ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30"/></svg>
+      <span class="orb-ring" aria-hidden="true"></span>
       <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>
       <svg class="icon icon-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
       <svg class="icon icon-phone" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>
+      <svg class="icon icon-alert" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
     </button>
     <span id="unread" class="unread" data-slot="orb-unread" hidden></span>
     <!-- Each turns only its own side off. At rest they show under the pointer

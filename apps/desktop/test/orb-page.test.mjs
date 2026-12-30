@@ -55,7 +55,7 @@ function page(opts = {}) {
   for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onDock", "onOffline"]) bridge[k] = (cb) => (on[k] = cb)
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
   const audio = { procs: [], sources: [], contexts: [], gains: [] }
   if (opts.liveStart) {
@@ -1194,6 +1194,12 @@ test("#2950: a cut-in drops the words not yet said", async () => {
   assert.equal(p.text(), "")
 })
 
+test("#3920: a live talk has its own glow, and the orb says a press ends it", async () => {
+  const p = await openTalk()
+  assert.deepEqual(look(p), ["live", "mic"])
+  assert.equal(p.els.orb.title, "End the live talk")
+})
+
 test("#2838: the pill stays up during a live talk even with no text", async () => {
   const p = await openTalk()
   p.on.onState({ state: "listening", title: "", text: "" })
@@ -1544,4 +1550,58 @@ test("speaker off while the system's voice speaks: the rest is said from the sam
   assert.equal(named(p, "playing").length, 1)
   spoken[2].onend()
   assert.equal(named(p, "played").length, 1)
+})
+
+// #3920: the light around the ball, and the side of the screen it rests on.
+const look = (p) => [p.els.stage.dataset.glow, p.els.stage.dataset.icon]
+
+test("#3920: each status has its glow and its icon", () => {
+  const p = page()
+  assert.deepEqual(look(p), ["idle", "mic"])
+  for (const [view, want] of [
+    [{ state: "listening" }, ["listening", "mic"]],
+    [{ state: "thinking" }, ["thinking", "mic"]],
+    [{ state: "speaking", text: "Hi" }, ["speaking", "lines"]],
+    [{ state: "callback", title: "Ava" }, ["callback", "phone"]],
+    [{ state: "idle", tone: "error", text: "It failed." }, ["error", "alert"]],
+    [{ state: "idle" }, ["idle", "mic"]],
+  ]) {
+    p.on.onState(view)
+    assert.deepEqual(look(p), want)
+  }
+})
+
+test("#3920: AgentX not answering shows on the resting orb, and goes when it answers", () => {
+  const p = page()
+  p.on.onOffline(true)
+  assert.deepEqual(look(p), ["error", "alert"])
+  assert.match(p.els.orb.attrs["aria-label"], /AgentX is not answering/)
+  p.on.onState({ state: "thinking" })
+  assert.deepEqual(look(p), ["thinking", "mic"], "a turn under way shows its own state")
+  p.on.onState({ state: "idle" })
+  p.on.onOffline(false)
+  assert.deepEqual(look(p), ["idle", "mic"])
+  assert.equal(p.els.orb.attrs["aria-label"], "Hold to talk")
+})
+
+test("#3920: the page lays itself out for the side it is told", () => {
+  const p = page()
+  p.on.onDock({ side: "left", up: false })
+  assert.equal(p.els.stage.dataset.side, "left")
+  assert.equal("up" in p.els.stage.dataset, false)
+  p.on.onDock({ side: "right", up: true })
+  assert.equal(p.els.stage.dataset.side, "right")
+  assert.equal("up" in p.els.stage.dataset, true)
+})
+
+test("#3920: the words are put away while the orb is dragged, and come back", () => {
+  const p = page()
+  p.on.onState({ state: "idle", text: "A note" })
+  assert.equal(p.els.pill.hidden, false)
+  const orb = p.els.orb.listeners
+  orb.pointerdown(at(10, 10))
+  orb.pointermove(at(60, 60))
+  assert.equal(p.els.pill.hidden, true)
+  orb.pointerup(at(60, 60))
+  assert.equal(p.els.pill.hidden, false)
 })
