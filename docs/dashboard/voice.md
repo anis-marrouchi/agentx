@@ -1882,6 +1882,8 @@ In a live talk with **Agent voice**, what the voice says is sent the same way, s
 
 Short waiting lines such as "One moment" are not sent.
 
+Only this computer gets `voice` events without a key. A reader on another machine must send a mesh token (`Authorization: Bearer <MESH_TOKEN>`); without one it still gets the rest of the stream, but no `voice` events. This holds even when the computer has no mesh token set. The dashboard's own `/events` never passes `voice` events on.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx desktop status`. It prints the login service's details. `Installed, but not running` or `Not installed` means it isn't running.
