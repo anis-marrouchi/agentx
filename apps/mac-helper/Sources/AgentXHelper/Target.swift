@@ -49,6 +49,30 @@ enum Target {
         }
     }
 
+    /// The window a background click at `p` goes to: `app`'s top one there.
+    /// nil when that is a menu or a panel (not layer 0). Pure.
+    static func clickable(_ windows: [Win], at p: CGPoint, app: String) -> Win? {
+        guard let top = windows.first(where: { $0.owner == app && $0.bounds.contains(p) }), top.layer == 0 else { return nil }
+        return top
+    }
+
+    /// The front-most normal window of the app called `app`, matched on whole
+    /// words as the daemon does: "Chrome" is Google Chrome, "Code" is not
+    /// Xcode. Pure.
+    static func named(_ windows: [Win], app: String) -> Win? {
+        let want = " \(app.trimmingCharacters(in: .whitespaces).lowercased()) "
+        return windows.first { w in
+            w.layer == 0 && w.bounds.width >= 100 && w.bounds.height >= 100 && " \(w.owner.lowercased()) ".contains(want)
+        }
+    }
+
+    /// The window of `top`'s app that its keys go to: the one it has
+    /// focused, or `top` when it does not say.
+    static func focused(of top: Win) -> Win {
+        guard let f = focusedWindow(AXUIElementCreateApplication(top.pid)).flatMap({ frame($0) }) else { return top }
+        return onScreen().first { $0.pid == top.pid && near($0.bounds, f) } ?? top
+    }
+
     struct Resolved {
         let app: NSRunningApplication
         let axApp: AXUIElement

@@ -64,7 +64,8 @@ enum Focus {
         return String(repeating: "•", count: min(text.count, 12))
     }
 
-    static func current() -> Focused? {
+    /// `pid`: that app's focus instead of the front app's (#3504).
+    static func current(pid: pid_t? = nil) -> Focused? {
         // Ask the frontmost application directly, the way AXTree does.
         //
         // Going through the system-wide element's focused-application
@@ -73,7 +74,7 @@ enum Focus {
         // everything — safe, and useless. Force-casting a CFTypeRef that
         // came back nil also silently yields nil rather than an error,
         // which is how this hid.
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        guard let app = pid.map({ NSRunningApplication(processIdentifier: $0) }) ?? NSWorkspace.shared.frontmostApplication else { return nil }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
 
         var elementRef: CFTypeRef?
