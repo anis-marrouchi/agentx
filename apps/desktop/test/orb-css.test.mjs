@@ -50,3 +50,20 @@ test("#3920: the marks sit beside the ball, and one that is off stays in view", 
   assert.match(css, /\.marks:has\(\[aria-pressed="true"\]\)/)
   assert.match(css, /\n\.stage \.mark\[aria-pressed="true"\] \{ opacity: 1;/)
 })
+
+test("#3920: the rim is metal, a light, a mid and a deep gold with a moving sheen; none on a call or an error", () => {
+  for (const c of ["gold-light", "gold", "gold-deep"]) assert.match(rule(":root"), new RegExp(`--${c}: #[0-9a-f]{6};`))
+  assert.match(rule(".orb"), /conic-gradient\([^;]*--gold-light[^;]*--gold\)[^;]*--gold-deep/)
+  assert.match(rule(".orb::before"), /animation: glow-turn/)
+  assert.match(css, /\[data-glow="callback"\] \.orb::before, \[data-glow="error"\] \.orb::before \{ display: none; \}/)
+  assert.match(css.slice(css.indexOf("prefers-reduced-motion")), /\.orb::before \{ animation: none; \}/)
+})
+
+test("#3920: the words' fonts ship with the page, Arabic too, and the page may load them", () => {
+  const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
+  assert.match(html, /font-src 'self'/)
+  const files = [...css.matchAll(/url\("(fonts\/[^"]+)"\)/g)].map((m) => m[1])
+  assert.equal(files.length, 5)
+  for (const f of files) assert.equal(readFileSync(fileURLToPath(new URL(`../resources/orb/${f}`, import.meta.url))).toString("latin1", 0, 4), "wOF2", f)
+  for (const v of ["--ax-font", "--ax-mono"]) assert.match(rule(":root"), new RegExp(`${v}: "Geist[^;]*"IBM Plex Sans Arabic"`))
+})

@@ -6,7 +6,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; media-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; media-src blob:">
 <title>AgentX orb</title>
 <link rel="stylesheet" href="orb.css">
 </head>
@@ -46,11 +46,11 @@
     <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" title="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
     </button>
-    <p id="title" class="pill-title"></p>
-    <p id="text" class="pill-text"></p>
+    <p id="title" class="pill-title" dir="auto"></p>
+    <p id="text" class="pill-text" dir="auto"></p>
     <div id="asked-panel" class="pill-asked" data-slot="orb-asked" hidden>
-      <p id="asked-recap" class="pill-asked-recap"></p>
-      <p id="asked-words" class="pill-asked-words"></p>
+      <p id="asked-recap" class="pill-asked-recap" dir="auto"></p>
+      <p id="asked-words" class="pill-asked-words" dir="auto"></p>
     </div>
     <div id="actions" class="pill-actions" hidden>
       <button type="button" class="btn btn-primary" data-action="answer">Answer</button>

@@ -1277,6 +1277,8 @@
   // The keyboard focus shows the marks as well.
   stage.addEventListener("focusin", fit)
   stage.addEventListener("focusout", fit)
+  // A font that arrives after its words changes their width.
+  document.fonts?.addEventListener("loadingdone", fit)
   // "Always show the orb's text" (voice.orbTextAlways): asked once, then told on every change.
   const pin = (yes) => {
     pinned = yes === true
