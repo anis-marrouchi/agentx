@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.500.0](https://github.com/anis-marrouchi/agentx/compare/v0.499.0...v0.500.0) (2026-12-30)
+
+
+### Features
+
+* **computer-use:** click and send keys in the background, and drive mode ([#3504](https://github.com/anis-marrouchi/agentx/issues/3504)) ([#3919](https://github.com/anis-marrouchi/agentx/issues/3919)) ([e354ff9](https://github.com/anis-marrouchi/agentx/commit/e354ff9495a65b9c01c73261e480c0d77192b661))
+* **desktop:** the desktop orb is Lumen's button, with mic and speaker mutes ([#3918](https://github.com/anis-marrouchi/agentx/issues/3918)) ([a6e5928](https://github.com/anis-marrouchi/agentx/commit/a6e5928cd425a497ae4eefbaf3e96e2305ce2285))
+* **desktop:** the orb is Lumen's ball, glows by status and rests at the side ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)) ([#3922](https://github.com/anis-marrouchi/agentx/issues/3922)) ([4645104](https://github.com/anis-marrouchi/agentx/commit/4645104e4c702181d027a162194a7f5eb5ca8aae))
+
 ## [0.499.0](https://github.com/anis-marrouchi/agentx/compare/v0.498.0...v0.499.0) (2026-12-30)
 
 
