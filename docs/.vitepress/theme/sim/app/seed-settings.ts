@@ -140,7 +140,7 @@ function demoTalk(ctx: SeedCtx) {
 
 function talksReply(path: string, ctx: SeedCtx) {
   const talk = demoTalk(ctx)
-  if (path === "/api/admin/wall/talks") return { talks: [{ ...talk, lines: talk.lines.length }] }
+  if (path === "/api/admin/wall/talks") return { talks: [{ ...talk, lines: talk.lines.length, heard: true }] }
   return path === `/api/admin/wall/talks/${talk.id}` ? { talk } : undefined
 }
 

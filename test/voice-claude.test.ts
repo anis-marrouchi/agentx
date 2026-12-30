@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
 import { isLiveNoise } from "../src/voice/noise"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps, type LiveLine } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, UNHEARD_LINE, type ClaudeVoiceDeps, type LiveLine } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -1306,12 +1306,12 @@ describe("ClaudeVoiceSession", () => {
     expect(logs).toContain(`[voice-live] ${s.id} talk saved: /hub#page=home&pane=talks&open=${s.id}`)
   })
 
-  it("a talk where nothing was said is not saved, and a failed save never stops the end (#2979)", async () => {
+  it("a talk with no words is listed as not heard, and a failed save never stops the end (#2979, #3911)", async () => {
     const records = talks()
     const quiet = session({ records })
     await quiet.s.start()
     quiet.orb.say(JSON.stringify({ type: "stop" }))
-    expect(records.list()).toEqual([])
+    expect(records.list()).toMatchObject([{ id: quiet.s.id, lines: 0, heard: false }])
     const broken = { save: () => { throw new Error("disk full") } } as unknown as TalkRecordStore
     const t = session({ records: broken })
     await t.s.start()
@@ -1329,6 +1329,63 @@ describe("ClaudeVoiceSession", () => {
     orb.say(JSON.stringify({ type: "stop" }))
     expect(store.list()[0].via).toBe("phone")
     expect(store.total(0, "phone")).toBe(store.list()[0].seconds)
+  })
+})
+
+// #3911: a talk stayed open ten minutes with nobody heard, and nothing said so.
+describe("ClaudeVoiceSession when nobody is heard", () => {
+  const notices = (said: string[]): number => said.filter((x) => x === UNHEARD_LINE).length
+  const wait = (n: number): Promise<void> => new Promise((r) => setTimeout(r, n))
+
+  it("a silent microphone: says so once, and the log shows no sound", async () => {
+    const records = talks()
+    const { s, orb, said, logs } = session({ records, unheardMs: 40 })
+    await s.start()
+    orb.mic(ms(1000, 0))
+    await until(() => notices(said) === 1)
+    await wait(200)
+    expect(notices(said)).toBe(1)
+    expect(orb.events).toContainEqual({ type: "said", text: UNHEARD_LINE })
+    orb.say(JSON.stringify({ type: "stop" }))
+    expect(logs.some((l) => /noise, mic peak 0\.0000$/.test(l))).toBe(true)
+    expect(records.list()).toMatchObject([{ lines: 1, heard: false }])
+  })
+
+  it("quiet speech under the gate: says so, and the log shows its level", async () => {
+    const { s, orb, said, logs } = session({ unheardMs: 40 })
+    await s.start()
+    orb.mic(ms(1000, 0.008))
+    await until(() => notices(said) === 1)
+    orb.say(JSON.stringify({ type: "stop" }))
+    const peak = Number(logs.map((l) => /noise, mic peak ([\d.]+)/.exec(l)?.[1]).find(Boolean))
+    expect(peak).toBeGreaterThan(0)
+    expect(peak).toBeLessThan(0.012)
+  })
+
+  it("one empty turn, then nothing: says so, and the log shows both levels", async () => {
+    const { s, orb, said, logs } = session({ unheardMs: 40, transcribe: async () => "" })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => l.includes("dropped: empty")))
+    orb.mic(ms(1000, 0))
+    await until(() => notices(said) === 1)
+    orb.say(JSON.stringify({ type: "stop" }))
+    const room = logs.map((l) => /mic peak ([\d.]+), ([\d.]+) after the last turn$/.exec(l)).find(Boolean)!
+    expect(Number(room[1])).toBeGreaterThan(0.012)
+    expect(Number(room[2])).toBe(0)
+  })
+
+  it("words were heard, or the talk ended: never says it", async () => {
+    const heard = session({ unheardMs: 150 })
+    await heard.s.start()
+    talk(heard.orb)
+    await until(() => heard.said.length === 2)
+    const ended = session({ unheardMs: 40 })
+    await ended.s.start()
+    ended.orb.say(JSON.stringify({ type: "stop" }))
+    await wait(400)
+    expect(notices(heard.said) + notices(ended.said)).toBe(0)
+    heard.orb.say(JSON.stringify({ type: "stop" }))
   })
 })
 

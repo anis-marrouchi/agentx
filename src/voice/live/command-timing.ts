@@ -56,14 +56,33 @@ const PLAYING_FACTOR = 3
  *  transcript. */
 export class MicClock {
   private voiced: number[] = []
+  /** Loudest 20 ms frame of the talk, and since the last `turnEnded()`, while
+   *  the voice did not play: tells silence from quiet speech (#3911). */
+  private peak = 0
+  private peakAfter: number | null = null
   constructor(private readonly now: () => number = Date.now) {}
+
+  /** A turn's speech ended: what comes after it is measured on its own. */
+  turnEnded(): void { this.peakAfter = 0 }
+
+  /** The levels for the talk's log line. */
+  get peakText(): string {
+    const after = this.peakAfter === null ? "" : `, ${this.peakAfter.toFixed(4)} after the last turn`
+    return `mic peak ${this.peak.toFixed(4)}${after}`
+  }
 
   /** A microphone message (16 kHz PCM16LE); `playing`: the voice plays, so
    *  its echo must not count as the person. True when it held speech. */
   push(pcm: Buffer, playing = false): boolean {
     const gate = playing ? GATE * PLAYING_FACTOR : GATE
     let loud = false
-    for (let i = 0; i + FRAME_BYTES <= pcm.length && !loud; i += FRAME_BYTES) loud = rms(pcm.subarray(i, i + FRAME_BYTES)) >= gate
+    for (let i = 0; i + FRAME_BYTES <= pcm.length; i += FRAME_BYTES) {
+      const level = rms(pcm.subarray(i, i + FRAME_BYTES))
+      if (level >= gate) loud = true
+      if (playing) continue
+      this.peak = Math.max(this.peak, level)
+      if (this.peakAfter !== null) this.peakAfter = Math.max(this.peakAfter, level)
+    }
     if (!loud) return false
     const t = this.now()
     this.voiced.push(t)

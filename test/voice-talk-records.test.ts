@@ -59,10 +59,19 @@ describe("TalkRecordStore", () => {
     expect(s.get("live-none0000")).toBeNull()
   })
 
-  it("skips a talk where nothing was said, and a bad id; never reads outside its folder", () => {
+  it("lists a talk where the owner was not heard, marked so (#3911)", () => {
+    const s = new TalkRecordStore(tmp())
+    expect(s.save(record("live-cccc3333", { lines: [] }))).toBe(true)
+    expect(s.list()).toMatchObject([{ id: "live-cccc3333", lines: 0, heard: false }])
+    s.save(record("live-cccc3333", { lines: [{ at: new Date(T0).toISOString(), speaker: "pm-agent", name: "Hakim", text: "I can't hear you." }] }))
+    expect(s.list()).toMatchObject([{ lines: 1, heard: false }])
+    s.save(record("live-cccc3333"))
+    expect(s.list()).toMatchObject([{ heard: true }])
+  })
+
+  it("skips a bad id; never reads outside its folder", () => {
     const dir = tmp()
     const s = new TalkRecordStore(dir)
-    expect(s.save(record("live-cccc3333", { lines: [] }))).toBe(false)
     expect(s.save(record("../etc/passwd"))).toBe(false)
     expect(readdirSync(dir)).toEqual([])
     expect(isTalkId("live-../../x")).toBe(false)
