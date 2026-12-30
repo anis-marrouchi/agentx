@@ -198,6 +198,8 @@ This is an optional local transcription setup. It needs FFmpeg and `whisper.cpp`
 
 AgentX Voice can also transcribe with Parakeet, which needs no account, no key, no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Whisper answers while Parakeet downloads or loads; to go without Whisper, download Parakeet first, as in [Orbit on your Mac](guides/orbit.md#step-4-get-the-speech-model-with-no-account). Parakeet runs only in AgentX Voice: the phone app uses Option A or B. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
 
+TinyASR is a smaller engine you can pick for Arabic, French or English only. It needs FFmpeg and a download of about 40 MB per language. See [Speech to text per language](./dashboard/voice.md#speech-to-text-per-language).
+
 ## macOS permissions
 
 1. Open **System Settings → Privacy & Security**.

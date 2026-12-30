@@ -6,6 +6,8 @@
 //                          null or "" puts a field back to its default.
 //                          400 {error, errors: [{path, message}]} when a
 //                          value is refused; nothing is written then.
+//   POST /voice/stt-models {language}: download what that language's saved
+//                          speech-to-text engine needs (#3908)
 //   POST /voice/preview    {agentId, voice?, text?}: say a sample in that
 //                          agent's voice with the unsaved changes applied
 //
@@ -22,7 +24,9 @@ import { applyConfigMutation, findConfigPath } from "@/daemon/config-mutator"
 import { presenceLook } from "@/voice/presence"
 import { ORB_PALETTES, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS, agentPalette, type VoiceAnimations, type VoiceLook, type VoiceReadySound } from "@/voice/orb-palettes"
 import { resolveAgentVoice, voiceRef, label } from "@/voice/agent-voice"
-import { STT_SETTINGS, type SttSetting } from "@/voice/transcribe"
+import { STT_SETTINGS, type SttEngine, type SttHost, type SttSetting } from "@/voice/transcribe"
+import { engineHere, LANGUAGE_ENGINES, type SttByLanguage } from "@/voice/stt-by-language"
+import { downloadTinyasr, STT_LANGUAGES, tinyasrFiles, type SttLanguage, type TinyasrFiles } from "@/voice/tinyasr"
 import type { SystemVoice } from "@/voice/system-voices"
 import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
@@ -63,6 +67,9 @@ export interface VoiceSettingsPatch {
   general?: {
     provider?: Provider
     stt?: SttSetting
+    /** A language's own engine (#3908): voice.sttByLanguage. null or ""
+     *  puts a language back on the main setting. */
+    sttByLanguage?: Partial<Record<SttLanguage, SttEngine | "" | null>>
     localStt?: LocalStt
     endOfTurn?: EndOfTurn
     hotkeys?: { talk?: string; stop?: string; paste?: string }
@@ -228,10 +235,33 @@ export interface VoiceSettingsView {
   /** Every orb palette, for the window's picker. */
   palettes: Array<{ id: string; label: string; colors: string[] }>
   menuHotkey: string
+  /** Speech to text per language (#3908). */
+  languageStt?: LanguageSttView
 }
 
-/** `onDeviceModel`: this computer has Apple's model ready (hasLanguageModel). */
-export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[], onDeviceModel = false): VoiceSettingsView {
+export interface LanguageSttView {
+  /** What each language is set to; one left out uses the main setting. */
+  rows: SttByLanguage
+  /** The engines this computer has; none without FFmpeg, which the
+   *  language detector needs. TinyASR may still need its download. */
+  engines: SttEngine[]
+  /** Bytes each still needs, and the download that runs or last ran. */
+  files: TinyasrFiles
+}
+
+/** Starts the download a language's saved engine needs (#3908). The language
+ *  detector is needed by every engine, TinyASR's model by TinyASR alone. */
+export function downloadLanguageStt(language: unknown, rows: SttByLanguage, download = downloadTinyasr): { ok: true } | { ok: false; error: string } {
+  const l = STT_LANGUAGES.find((x) => x === language)
+  if (!l) return { ok: false, error: `language must be one of ${STT_LANGUAGES.join(", ")}` }
+  if (!rows[l]) return { ok: false, error: "This language uses the main setting, which needs no download." }
+  void download(rows[l] === "tinyasr" ? l : undefined)
+  return { ok: true }
+}
+
+/** `onDeviceModel`: this computer has Apple's model ready (hasLanguageModel).
+ *  `sttHost`: its speech-to-text engines; without it `languageStt` is left out. */
+export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[], onDeviceModel = false, sttHost?: SttHost): VoiceSettingsView {
   const v = config.voice
   const providers = providersView(config)
   // Caption mode (#3668) is a way of working, not a live provider: it is
@@ -241,6 +271,9 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
   const geminiKey = providers.some((p) => p.id === "gemini" && p.keySet === true)
   const engine = caption ? "claude" : liveEngine === "gemini" ? (geminiKey ? "claude" : "classic") : liveEngine as "classic" | "qwen" | "claude"
   return {
+    ...(sttHost ? {
+      languageStt: { rows: v.sttByLanguage ?? {}, engines: sttHost.ffmpeg ? LANGUAGE_ENGINES.filter((e) => engineHere(e, sttHost)) : [], files: tinyasrFiles() },
+    } : {}),
     general: {
       provider: v.provider,
       fallback: v.fallback,
@@ -335,9 +368,16 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "earlyAnswer", "actWhileSpeaking", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "phoneMode", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "earlyAnswer", "actWhileSpeaking", "stt", "sttByLanguage", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "liveScreen", "quickPause", "appleModel", "workEffort", "talkModel", "talkEffort", "phoneMode", "firstLine", "spokenMaxChars", "fallback", "listener", "pointer", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
+  if (g.sttByLanguage !== undefined) {
+    if (!g.sttByLanguage || typeof g.sttByLanguage !== "object" || Array.isArray(g.sttByLanguage)) err("general.sttByLanguage", "Speech to text per language must be an object")
+    else for (const [k, value] of Object.entries(g.sttByLanguage)) {
+      if (!(STT_LANGUAGES as readonly string[]).includes(k)) err(`general.sttByLanguage.${k}`, `"${k}" is not a language here (${STT_LANGUAGES.join(", ")})`)
+      else if (!clear(value) && !(LANGUAGE_ENGINES as readonly unknown[]).includes(value)) err(`general.sttByLanguage.${k}`, `The engine for "${k}" must be one of ${LANGUAGE_ENGINES.join(", ")}`)
+    }
+  }
   if (g.localStt !== undefined && !["whisper-cpp", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be whisper-cpp or parakeet")
   if (g.endOfTurn !== undefined && !["vad", "volume"].includes(g.endOfTurn)) err("general.endOfTurn", "The end of a turn must be vad or volume")
   if (g.look !== undefined && !VOICE_LOOKS.includes(g.look)) err("general.look", `The assistant is shown as ${VOICE_LOOKS.join(" or ")}`)
@@ -492,6 +532,15 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     raw.voice ??= {}
     if (g.provider !== undefined) raw.voice.provider = g.provider
     if (g.stt !== undefined) raw.voice.stt = g.stt
+    if (g.sttByLanguage !== undefined) {
+      const rows = { ...raw.voice.sttByLanguage }
+      for (const [k, value] of Object.entries(g.sttByLanguage)) {
+        if (clear(value)) delete rows[k]
+        else rows[k] = value
+      }
+      if (Object.keys(rows).length) raw.voice.sttByLanguage = rows
+      else delete raw.voice.sttByLanguage
+    }
     if (g.localStt !== undefined) raw.voice.localStt = g.localStt
     if (g.endOfTurn !== undefined) raw.voice.endOfTurn = g.endOfTurn
     if (g.look !== undefined) raw.voice.look = g.look

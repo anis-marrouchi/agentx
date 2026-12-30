@@ -243,6 +243,30 @@ export class MessageRouter {
     this.ownerGate = gate
   }
 
+  /** Writes a voice note down before the agent's turn (#3908), or answers
+   *  null to leave it to the agent. Unset: always the agent. */
+  private noteTranscriber: ((file: string, mime: string) => Promise<string | null>) | null = null
+
+  setNoteTranscriber(fn: (file: string, mime: string) => Promise<string | null>): void {
+    this.noteTranscriber = fn
+  }
+
+  /** Undefined, not a promise, for a message with no audio: waiting even one
+   *  tick would change the order of turns that arrive together. */
+  private noteTranscript(msg: IncomingMessage): Promise<string | undefined> | undefined {
+    if (!this.noteTranscriber || !msg.media?.path || !msg.media.type?.startsWith("audio/")) return undefined
+    return this.transcribeOr(this.noteTranscriber, msg.media.path, msg.media.type)
+  }
+
+  private async transcribeOr(write: (file: string, mime: string) => Promise<string | null>, file: string, mime: string): Promise<string | undefined> {
+    try {
+      return (await write(file, mime)) ?? undefined
+    } catch (e: any) {
+      this.log(`Voice note not written down, the agent will: ${e?.message ?? e}`)
+      return undefined
+    }
+  }
+
   /** Hands an agent's message to the owner's open live voice talk (#3181).
    *  True: a talk took it, and calls `sendOn` if the talk ends before it is
    *  said. Unset: nothing is handed to a talk. */
@@ -1355,6 +1379,8 @@ export class MessageRouter {
     // so a streamed reply (first block sent, the rest as edits) looks gone.
     // Each WhatsApp reply goes out as one final message instead.
     const canStream = typeof adapter.editMessage === "function" && msg.channel !== "whatsapp"
+    const writing = this.noteTranscript(msg)
+    const mediaTranscript = writing && await writing
     const taskContext = {
       channel: msg.channel,
       sender: msg.sender.name,
@@ -1366,6 +1392,7 @@ export class MessageRouter {
       ...(this.situationGate ? { situationKey: situationKeyOf(msg) } : {}),
       mediaPath: msg.media?.path,
       mediaType: msg.media?.type,
+      ...(mediaTranscript ? { mediaTranscript } : {}),
       replyToText: msg.replyToText,
       channelMeta: msg.channelMeta,
       runbookPath: msg.runbookPath,

@@ -5538,6 +5538,7 @@ export class AgentRegistry {
       channelMeta: task.context?.channelMeta,
       mediaPath: task.context?.mediaPath,
       mediaType: task.context?.mediaType,
+      mediaTranscript: task.context?.mediaTranscript,
       replyToText: task.context?.replyToText,
       // bootstrapContext intentionally omitted — delivered via system prompt.
       patternContext: isCodexCli ? undefined : patternContext || undefined,

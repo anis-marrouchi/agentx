@@ -130,7 +130,7 @@ Watched WhatsApp chats, read by an agent that sorts each message and drafts repl
 | `whatsappTriage.batchSeconds` | number (0–600) | `20` | Messages from one chat within this many seconds go to the agent as one task. |
 | `whatsappTriage.timezone` | string | this computer's | Time zone for quiet hours, for example `Europe/Paris`. |
 | `whatsappTriage.allowAutoAck` | boolean | `false` | Second switch for rules with `autoAck`. Both must be on. |
-| `whatsappTriage.describeMedia` | boolean | `true` | Download pictures for the agent to look at, and transcribe voice notes when speech to text is set up (`voice.stt`). |
+| `whatsappTriage.describeMedia` | boolean | `true` | Download pictures for the agent to look at, and transcribe voice notes when speech to text is set up (`voice.stt`, or an engine for the note's language in `voice.sttByLanguage`). |
 | `whatsappTriage.wacli.bin` | string | `"wacli"` | The wacli program, or its full path. |
 | `whatsappTriage.wacli.account` | string | — | `wacli --account` name, when several accounts are paired. |
 | `whatsappTriage.wacli.store` | string | — | `wacli --store` folder. |

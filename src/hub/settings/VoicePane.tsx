@@ -12,6 +12,7 @@ import { useState } from "react"
 import { apiFetch, apiGet } from "../api"
 import { Button, Switch } from "../ui"
 import { Choice, NumberField, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
+import { LanguageStt, type LanguageSttView } from "./LanguageStt"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
 import { TalkEffortRow, TalkModelRow } from "./TalkModel"
@@ -54,6 +55,8 @@ interface VoiceView {
     jobs: Record<VoiceJob, JobChoice>
   }
   providers: ProviderView[]
+  /** Speech to text per language (#3908); an older daemon sends none. */
+  languageStt?: LanguageSttView
 }
 
 const PROVIDERS = [
@@ -87,7 +90,9 @@ const range = (min: number, max: number) => (n: number) => Number.isInteger(n) &
 const CAPTION = { value: "caption", label: "Captions only" }
 
 export default function VoicePane() {
-  const q = useQuery({ queryKey: KEY, queryFn: () => apiGet<VoiceView>("/api/admin/voice/settings") })
+  const q = useQuery({ queryKey: KEY, queryFn: () => apiGet<VoiceView>("/api/admin/voice/settings"),
+    refetchInterval: (q) => (q.state.data?.languageStt?.files.download?.running ? 1000 : false),
+  })
   const w = useWrite(KEY)
   const g = q.data?.general
   const providers = q.data?.providers ?? []
@@ -207,6 +212,7 @@ export default function VoicePane() {
                 )}
               </Disclosure>
             )}
+            {q.data.languageStt && <LanguageStt view={q.data.languageStt} disabled={off} run={w.run} />}
             {g.firstLine !== undefined && (
               <Disclosure id="talk-answers" label="Spoken answers">
                 <p className="py-2.5 text-xs text-muted-foreground">These apply from the next answer or lesson. Only First sentence early needs a restart, for agents that are already running.</p>

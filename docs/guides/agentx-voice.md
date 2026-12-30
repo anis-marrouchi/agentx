@@ -430,6 +430,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.pronunciations` | `[]` | How a word is said aloud without changing how it is written, and (`heard`) what speech to text hears instead. See [Say a word the way it is said](#say-a-word-the-way-it-is-said) |
 | `voice.pointer` | `true` | `false` never draws an agent's pointer and name tag on screen; a lesson is then spoken only |
 | `voice.stt` | `"auto"` | Speech to text: `"auto"`, `"elevenlabs"`, `"openai"`, `"gemini"`, `"google"` or `"local"`. The cloud choices need `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_CLOUD_API_KEY`; with no key, or if the service fails, the next engine answers. `auto` never sends audio to OpenAI, Gemini or Google. Arabic, French and English work in all three |
+| `voice.sttByLanguage` | `{}` | An engine for Arabic (`ar`), French (`fr`) or English (`en`) only, for example `{ "ar": "tinyasr" }`. For voice notes and the phone app. See [Speech to text per language](../dashboard/voice.md#speech-to-text-per-language) |
 | `voice.localStt` | `"whisper-cpp"` | The engine on this Mac: `"whisper-cpp"` or `"parakeet"` (a saved `"mlx-whisper"` is read as `"whisper-cpp"`) |
 | `voice.endOfTurn` | `"vad"` | How a hands-free turn ends: `"vad"` (voice detection) or `"volume"` |
 | `voice.spokenMaxChars` | `500` | Longest answer read aloud, in characters, `300` to `1500`. A longer answer stops at the end of a sentence and says the rest is on screen. The written answer is always shown whole |
@@ -500,6 +501,7 @@ These are menu choices, not in `agentx.json`. macOS saves them for your user, ex
 | `AGENTX_VOICE_ID` | ElevenLabs' default voice | ElevenLabs voice for agents without `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system` | The engine for lines spoken before the daemon names one, such as an error |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models` | Where voice detection and Parakeet are downloaded |
+| `AGENTX_TINYASR_DIR` | a folder in `~/.cache/tinyasr` | Where the TinyASR and language detector files are downloaded |
 | `AGENTX_STT_MODEL` | `scribe_v1` | The ElevenLabs speech-to-text model |
 | `AGENTX_GEMINI_STT_MODEL` | `gemini-3.5-flash-lite` | The Gemini speech-to-text model, used when `voice.stt` is `gemini` |
 | `AGENTX_TTS_MODEL` | `eleven_turbo_v2_5` | The ElevenLabs voice model |

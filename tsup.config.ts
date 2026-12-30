@@ -42,6 +42,8 @@ export default defineConfig({
   // code paths; a fileURL-based readFileSync survives because the
   // path is computed at runtime.
   onSuccess: async () => {
+    // Run as a process of its own by src/voice/tinyasr.ts (#3908).
+    cpSync(resolve("src/voice/tinyasr-child.mjs"), resolve("dist/tinyasr-child.mjs"))
     const src = resolve("src/workflows/templates")
     const dst = resolve("dist/workflows/templates")
     mkdirSync(dst, { recursive: true })

@@ -11,6 +11,8 @@ import {
   AUDIO_LIMITS, audioExt, checkDurationHeader, measureSeconds, runStt, sttEngines, sttSetupHint,
   tooLongMessage, type SttEngine, type SttHost, type SttSetting,
 } from "@/voice/transcribe"
+import { languageRowsUsable, sttOrder, type DetectLanguage, type SttByLanguage } from "@/voice/stt-by-language"
+import type { SttLanguage } from "@/voice/tinyasr"
 import { resolveAgentVoice, voiceRef } from "@/voice/agent-voice"
 import type { MeshVoices } from "@/voice/mesh-voice"
 import type { DaemonConfig } from "./config"
@@ -38,13 +40,16 @@ export function isVoiceIoPath(path: string): boolean {
 
 export interface VoiceIoDeps {
   stt: () => SttSetting
+  /** voice.sttByLanguage: a language's own engine, tried first (#3908). */
+  sttByLanguage?: () => SttByLanguage
   host: () => SttHost
   /** The agent's voice; `peer` names the mesh peer for an agent over there. */
   voiceOf: (agentId: string, peer?: string) => VoiceRef | null
   elevenLabsKey: () => string | null
   log: (line: string) => void
   /** Tests swap the engines and the synthesiser. */
-  engines?: Partial<Record<SttEngine, (file: string, mime: string, host: SttHost, dir: string) => Promise<string>>>
+  engines?: Partial<Record<SttEngine, (file: string, mime: string, host: SttHost, dir: string, language?: SttLanguage) => Promise<string>>>
+  detect?: DetectLanguage
   measure?: (file: string, ffmpeg: string | null) => Promise<number | null>
   /** voice.allowUnmeasured: take recordings this host can't measure. */
   allowUnmeasured?: () => boolean
@@ -76,15 +81,16 @@ async function transcribe(req: IncomingMessage, res: ServerResponse, deps: Voice
 
   const setting = deps.stt()
   const host = deps.host()
-  const engines = sttEngines(setting, host)
+  const rows = deps.sttByLanguage?.() ?? {}
+  const ready = sttEngines(setting, host).length > 0 || languageRowsUsable(rows, host)
   // Without ffmpeg the length can't be measured, and the byte cap bounds
   // bytes, not minutes: refuse unless the owner opted out (#233).
   if (!host.ffmpeg && !deps.allowUnmeasured?.()) {
     const where = deps.nodeName ? `on ${deps.nodeName}` : "on this computer"
-    const more = engines.length ? "" : " " + sttSetupHint(setting, host)
+    const more = ready ? "" : " " + sttSetupHint(setting, host)
     return json(res, 503, { error: "Voice input isn't set up on this computer.", hint: `Install ffmpeg ${where} for voice input from the phone.${more}`, setup: false })
   }
-  if (!engines.length) {
+  if (!ready) {
     return json(res, 503, { error: "Voice input isn't set up on this computer.", hint: sttSetupHint(setting, host), setup: false })
   }
   // The recording is deleted before the phone gets its answer.
@@ -93,7 +99,7 @@ async function transcribe(req: IncomingMessage, res: ServerResponse, deps: Voice
   try {
     const dir = await mkdtemp(join(tmpdir(), "agentx-phone-voice-"))
     try {
-      reply = await transcribeIn(dir, `speech.${ext}`, audio, mime, host, engines, deps)
+      reply = await transcribeIn(dir, `speech.${ext}`, audio, mime, host, setting, rows, deps)
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {})
     }
@@ -103,7 +109,7 @@ async function transcribe(req: IncomingMessage, res: ServerResponse, deps: Voice
   json(res, reply[0], reply[1])
 }
 
-async function transcribeIn(dir: string, name: string, audio: Buffer, mime: string, host: SttHost, engines: SttEngine[], deps: VoiceIoDeps): Promise<[number, unknown]> {
+async function transcribeIn(dir: string, name: string, audio: Buffer, mime: string, host: SttHost, setting: SttSetting, rows: SttByLanguage, deps: VoiceIoDeps): Promise<[number, unknown]> {
   const file = join(dir, name)
   await writeFile(file, audio, { mode: 0o600 })
   // The real length where this host can measure it, whatever the header
@@ -115,10 +121,13 @@ async function transcribeIn(dir: string, name: string, audio: Buffer, mime: stri
     if (secs == null) return [422, { error: "This computer couldn't read the recording. Try again." }]
     if (secs * 1000 > AUDIO_LIMITS.ms + 2000) return [413, { error: tooLongMessage() }]
   }
+  const order = await sttOrder(file, setting, rows, host, deps.log, deps.detect)
+  // Only a language row works here, and this recording is in no such language.
+  if (!order.length) return [503, { error: "Voice input isn't set up on this computer for this language.", hint: sttSetupHint(setting, host), setup: false }]
   const failures: string[] = []
-  for (const engine of engines) {
+  for (const { engine, language } of order) {
     try {
-      const text = await runEngine(engine, file, mime, host, dir, deps)
+      const text = await runEngine(engine, file, mime, host, dir, deps, language)
       deps.log(`[voice] phone recording transcribed with ${engine} (${Math.round(audio.length / 1024)} KB)`)
       if (!text) return [422, { error: "No words were heard. Hold the orb and speak, then let go.", engine }]
       return [200, { text, engine }]
@@ -131,10 +140,10 @@ async function transcribeIn(dir: string, name: string, audio: Buffer, mime: stri
   return [502, { error: "Speech to text failed on this computer.", detail: failures.join("; ") }]
 }
 
-function runEngine(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string, deps: VoiceIoDeps): Promise<string> {
+function runEngine(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string, deps: VoiceIoDeps, language?: SttLanguage): Promise<string> {
   const custom = deps.engines?.[engine]
-  if (custom) return custom(file, mime, host, dir)
-  return runStt(engine, file, mime, host, dir)
+  if (custom) return custom(file, mime, host, dir, language)
+  return runStt(engine, file, mime, host, dir, language)
 }
 
 async function speak(req: IncomingMessage, res: ServerResponse, deps: VoiceIoDeps): Promise<void> {

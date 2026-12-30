@@ -192,7 +192,7 @@ export function isControlPost(path: string): boolean {
     // AgentX Voice's settings window: rewrites agentx.json, and speaks.
     path === "/voice/settings" || path === "/voice/preview" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).
-    path === "/voice/live/test" ||
+    path === "/voice/live/test" || path === "/voice/stt-models" ||
     /^\/api\/tasks\/[^/]+\/(cancel|followup)$/.test(path) ||
     // Pausing, widening, narrowing or ending a guest mesh's grant.
     /^\/mesh\/guests\/[^/]+\/(pause|resume|end|update)$/.test(path) ||

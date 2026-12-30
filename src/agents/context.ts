@@ -140,6 +140,8 @@ export interface ContextInput {
   // Artifacts
   mediaPath?: string
   mediaType?: string
+  /** The words of an audio file, when speech to text already wrote them (#3908). */
+  mediaTranscript?: string
   replyToText?: string
 
   // Memory (persistent cross-session facts)
@@ -226,6 +228,10 @@ export interface ContextInput {
   // Message
   message: string
 }
+
+/** A voice note speech to text already wrote down (#3908). */
+export const transcriptLine = (words: string): string =>
+  `This voice note is already transcribed. Respond to its words, and open the file only if they look wrong: "${words}"`
 
 /**
  * Build optimized context string from structured input.
@@ -444,6 +450,7 @@ function buildLayers(input: ContextInput, config: ContextConfig): ContextLayer[]
     artifactLines.push(`[Attached file: ${input.mediaPath}]`)
     artifactLines.push(`[File type: ${input.mediaType || "unknown"}]`)
     if (input.mediaType?.startsWith("image/")) artifactLines.push("Please view this image and respond to it.")
+    else if (input.mediaTranscript) artifactLines.push(transcriptLine(input.mediaTranscript))
     else if (input.mediaType?.startsWith("audio/")) artifactLines.push("Please transcribe this audio and respond.")
   }
   if (input.issueMR) {

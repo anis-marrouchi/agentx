@@ -18,6 +18,7 @@ import { LIVE_ENGINES, PHONE_VOICE_MODES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY
 import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
+import { LANGUAGE_ENGINES } from "@/voice/stt-by-language"
 import { TALK_EFFORTS } from "@/voice/talk-model"
 import { NOISE_MARKERS } from "@/voice/noise"
 import { FLOOR_DEFAULTS } from "@/voice/floor"
@@ -3351,6 +3352,14 @@ export const daemonConfigSchema = z.object({
      *  fails, falls back to the rest of the order; only "local" and "auto"
      *  never send audio to OpenAI or Google). */
     stt: z.enum(["auto", "elevenlabs", "openai", "gemini", "google", "local"]).default("auto"),
+    /** A language's own speech-to-text engine (#3908), for recordings (the
+     *  phone app, voice notes, the Mac orb's last step). A language left out
+     *  uses `stt`; so does a recording whose language is not clear. */
+    sttByLanguage: z.object({
+      ar: z.enum(LANGUAGE_ENGINES).optional(),
+      fr: z.enum(LANGUAGE_ENGINES).optional(),
+      en: z.enum(LANGUAGE_ENGINES).optional(),
+    }).strict().optional(),
     /** Phone voice input where the daemon has no ffmpeg to measure a
      *  recording's length: refused by default, since the 2 MB cap alone
      *  lets through ~40 minutes of low-bitrate audio. true accepts it. */

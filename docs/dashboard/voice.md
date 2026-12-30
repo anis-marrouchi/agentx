@@ -892,6 +892,7 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_WHISPER_SERVER` | Where `whisper-server` is, when it is not in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or the service's `PATH` |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
+| `AGENTX_TINYASR_DIR` | `~/.cache/tinyasr/` and a folder per version: where the TinyASR and language detector files are downloaded |
 
 Without an ElevenLabs key, transcription needs a working local whisper.cpp installation (`brew install whisper-cpp` and its model file). Speech uses the free macOS voices unless you choose ElevenLabs (see [Agent voices](#agent-voices)). ElevenLabs usage and the agent's model usage are separate costs. The app checks the key environment variable first, then `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt`.
 
@@ -963,6 +964,60 @@ A benchmark script runs Whisper and Parakeet on the same recordings and reports 
 
 To test your own recordings, put `NAME.wav` (16 kHz, mono) next to `NAME.txt` (what was said) and `NAME.lang` (`en`, `fr` or `ar`) in a folder and add `--clips <folder>`.
 
+## Speech to text per language
+
+You can give Arabic, French and English each their own speech-to-text engine (the program that writes down what was said). For example: Arabic with TinyASR on your computer, and everything else as before. Every language starts on **Same as the main setting**, so nothing changes until you pick something.
+
+A small program on the computer, the *language detector*, listens to the first 30 seconds of a recording and says which language it is. If it is sure, that language's engine writes the recording down. If it is not sure, or the engine fails, the main setting (`voice.stt`) is used.
+
+**TinyASR** is a small speech-to-text engine that runs on the computer itself: your recordings are not sent anywhere for it. It suits a computer with little memory. It has limits:
+
+- It writes **one language per recording**. A note that mixes Arabic and French can lose words. Keep the main setting for a language you often mix.
+- It makes more mistakes in English than Whisper does.
+
+### Pick an engine for a language
+
+1. **Terminal (computer):** install FFmpeg, a free program that reads audio files, if you don't have it. On a Mac: `brew install ffmpeg`. On Debian or Ubuntu: `sudo apt install ffmpeg`.
+2. **Browser:** open the Hub and choose **Settings › Voice**.
+3. **Browser:** open **Speech to text per language**. It is closed at first.
+
+   ![Speech to text per language, opened: Arabic and Tunisian, French and English, each set to Same as the main setting](/screenshots/voice/settings-stt-languages-light.png)
+
+4. **Browser:** next to the language, pick an engine. The list has TinyASR and the engines already set up on this computer.
+5. **Browser:** if files are missing, a window says how much will be downloaded. Choose **Download**, or cancel to change nothing.
+
+   ![The question before a download: its size, where the files come from, and the Cancel and Download buttons](/screenshots/voice/settings-stt-download.png)
+
+The row shows the progress. The main setting is used until the download is done. To go back, pick **Same as the main setting**.
+
+| First language you pick for TinyASR | Download |
+|---|---|
+| Arabic (also for Tunisian) | 38 MB |
+| French | 39 MB |
+| English | 40 MB |
+
+Each size includes the detector (7 MB), which is downloaded once. An engine other than TinyASR needs only the detector. The files are kept in `~/.cache/tinyasr`. To free the space, set the rows back to **Same as the main setting**, then delete that folder.
+
+### Where it is used
+
+| What you say | Uses the language's engine? |
+|---|---|
+| A recording from the [phone app](./mobile-chat.md) | Yes |
+| A Telegram or WhatsApp voice note to an agent on this computer | Yes. When no engine is picked for its language, or the engine fails, the agent transcribes the note itself, as before |
+| A voice note read by [WhatsApp triage](../reference/config-channels.md) | Yes |
+| The orb on a Mac | Only when this computer's AgentX writes the words down with Whisper. When ElevenLabs, another online service or Parakeet hears you, the app does that itself |
+| A live talk | No. It writes as you speak, and the detector needs a finished recording. It keeps its own **Hears with** setting |
+| A phone or video call with an agent | No. Calls have their own speech setting |
+| A voice note passed on to an agent on another computer | No. That agent transcribes it |
+
+In `agentx.json`, the setting is `voice.sttByLanguage`. Leave a language out to keep the main setting:
+
+```json
+"voice": { "stt": "auto", "sttByLanguage": { "ar": "tinyasr" } }
+```
+
+The languages are `ar`, `fr` and `en`. The engines are `tinyasr`, `whisper-cpp`, `elevenlabs`, `openai`, `gemini` and `google`. An online engine picked here gets the recordings in that language **even when the main setting is `local`**.
+
 ## Agent voices
 
 Out of the box every agent speaks with a free macOS voice, and each agent gets a different one: the best installed voices first (Premium, then Enhanced, then standard), of the agent's `gender` when it has one, else alternating female and male. Nothing is sent to a speech service and no key is needed.
@@ -1031,6 +1086,7 @@ agentx voice set helper <voice-id> --provider elevenlabs   # this agent speaks t
 | agent `voice.hotkey` | A shortcut that asks this agent from AgentX Voice, e.g. `"ctrl+opt+1"` (see [Settings window](#settings-window)) |
 | `voice.stt` | Speech to text for AgentX Voice and for [voice chat on your phone](./mobile-chat.md#what-the-computer-needs-for-voice): `auto` (default), `elevenlabs` or `local` |
 | `voice.localStt` | The engine on this Mac: `whisper-cpp` (default) or `parakeet` (see [Speech to text on this Mac](#speech-to-text-on-this-mac)) |
+| `voice.sttByLanguage` | An engine for Arabic, French or English only; none by default (see [Speech to text per language](#speech-to-text-per-language)) |
 | `voice.endOfTurn` | How a hands-free turn ends: `vad` (default, voice detection) or `volume` (see [When a hands-free turn ends](#when-a-hands-free-turn-ends)) |
 | `voice.hotkeys` | AgentX Voice shortcuts: `talk` (default `opt+space`), `stop` (`cmd+opt+period`), `paste` (`cmd+opt+v`) |
 
@@ -1873,6 +1929,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 7. **Terminal:** stop the daemon, then press **Command–Option–O** on the Mac. The list says **Can't reach AgentX on this Mac**. Start the daemon and choose **Try now**: the rows come back.
 8. **Mac:** in **Settings › General**, pick another **Soft sound**. It plays once; the next answer that waits plays it.
 9. **Mac:** ask an agent for work it turns into an AgentX request with a plan, and listen to the answer. Press **Command–Option–O**: the row still says **Working**, and a third line reads **Step 1 of** and the plan's length, the same words as the request's row on the Hub's **Tasks** page. When the request moves on, the line changes within a few seconds.
+10. **Browser and phone:** if you picked TinyASR for a language, open **Settings › Voice › Speech to text per language**: the row shows no download message. Then hold the orb in the phone app and say a sentence in that language. The AgentX log has a line with `phone recording transcribed with tinyasr`.
 
 ## If something is wrong
 
@@ -1949,3 +2006,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **Open task in dashboard shows nothing:** the dashboard isn't running on `AGENTX_DASHBOARD_URL`. **Terminal:** run `agentx board serve`, or set `AGENTX_DASHBOARD_URL` to where it runs.
 - **`401` from `/voice/history` on another computer:** send the mesh token as `Authorization: Bearer <token>`.
 - **Narration stays silent:** check `voice.narrate` for the agent, or run `agentx narrate <agent-id> on`. Scheduled jobs need `"all"`, and questions from the widget are never narrated this way.
+- **Speech to text per language says "Install FFmpeg on this computer first":** the AgentX service can't find `ffmpeg`. Install it, or set `AGENTX_FFMPEG` to its full path, then run `agentx daemon restart`.
+- **A language's row says "Download failed":** the reason follows it. Check the internet connection and the free disk space, then choose **Try again**. The main setting is used meanwhile.
+- **A note in a language with its own engine was written down by the main setting:** the detector was not sure of the language. Very short notes and notes that mix languages do this most.
+- **Words are missing from a note that mixes Arabic and French:** TinyASR writes one language per recording. Set the row back to **Same as the main setting**.
