@@ -1877,7 +1877,7 @@ In a live talk with **Agent voice**, what the voice says is sent the same way, s
 | `state` | When | Fields |
 |---|---|---|
 | `start` | A line is about to be heard | `line` (its number in the talk), `agentId`, `name`, `text`, `startsAt` (when its sound starts, in milliseconds since 1970) |
-| `end` | All of the line's sound has been sent. This often comes before you have heard it all | `line`, `ms` (how long the line lasts) |
+| `end` | All of the line's sound has been sent. This often comes before you have heard it all. A line that started always ends once: if its turn was stopped or the speech failed, `ms` is the sound sent so far | `line`, `ms` (how long the line lasts) |
 | `cut` | The voice stopped, because you spoke over it or the talk ended. Lines not heard yet are dropped | none |
 
 Short waiting lines such as "One moment" are not sent.

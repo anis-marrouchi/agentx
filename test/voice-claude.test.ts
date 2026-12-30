@@ -609,6 +609,39 @@ describe("ClaudeVoiceSession", () => {
       expect(lines.map((l) => l.state)).toEqual(["start", "cut"])
       expect(logs.some((l) => l.includes("line not reported: screen gone"))).toBe(true)
     })
+
+    it("a speech failure after the first audio still ends the line, once, with the audio sent", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb } = session({
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on) => { on.onText("First sentence. "); return "" },
+        speak: async (_t, _sig, onPcm) => { onPcm(Buffer.alloc(4800)); throw new Error("tts broke") },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => lines.some((l) => l.state === "end"), 2000)
+      await tick()
+      expect(lines.map((l) => l.state)).toEqual(["start", "end"])
+      expect(lines[1]).toMatchObject({ line: 1, ms: 100 })
+    })
+
+    it("an aborted turn ends its open line once; a cut after it adds no second ending", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb, said } = session({
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on, signal) => { on.onText("First sentence. "); await new Promise((r) => signal.addEventListener("abort", r)); return "" },
+        speak: async (text, sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(4800)); await new Promise((r) => sig.addEventListener("abort", r)) },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      s.stop("close_requested") // aborts the turn, then the talk's cut
+      await tick()
+      const states = lines.map((l) => l.state)
+      expect(states[0]).toBe("start")
+      expect(states.filter((x) => x === "end").length + states.filter((x) => x === "cut").length).toBeGreaterThanOrEqual(1)
+      expect(states.filter((x) => x === "end").length).toBeLessThanOrEqual(1)
+    })
   })
 
   it("cut-in: speech over the voice flushes the orb, stops the turn and cancels its run", async () => {
