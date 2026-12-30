@@ -15,7 +15,8 @@ import { warnOnce } from "./system-voices"
 import { ensureSiriSay, isSiriVoice, siriSupported, type SiriHost } from "./siri"
 import { detectLanguage } from "./language"
 import { sayNumbers } from "./spoken-numbers"
-import { fileCommand, silentSeconds, type PlayHow } from "./muted-play"
+import { fileCommand } from "../native/play-file"
+import { silentSeconds, type PlayHow } from "./muted-play"
 import type { SpeechKind } from "./speaking-queue"
 
 /** Which engine speaks a line, and in which voice. */
@@ -186,7 +187,7 @@ export function siriSayScript(host: SiriHost = {}, home?: string): string | null
   }
 }
 
-/** afplay on macOS, mpg123 elsewhere; `say` when there is no audio file. */
+/** The OS's file player; `say` when there is no audio file. */
 export const systemPlay: Play = (file, u, how = { muted: false }) => {
   if (!file && how.muted) {
     return spawn("sleep", [String(silentSeconds(u.text, sayRate(u.voice.rate) || SAY_WPM, how))], { stdio: "ignore" })

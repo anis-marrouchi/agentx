@@ -33,7 +33,6 @@ const BASELINE = [
   "src/guard/confirm.ts",
   "src/utils/open-browser.ts",
   "src/voice/siri.ts",
-  "src/voice/speaker.ts",
   "src/voice/system-voices.ts",
 ]
 
