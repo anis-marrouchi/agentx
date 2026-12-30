@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.498.0](https://github.com/anis-marrouchi/agentx/compare/v0.497.0...v0.498.0) (2026-12-30)
+
+
+### Features
+
+* **voice:** live voice lines on the event stream ([#3913](https://github.com/anis-marrouchi/agentx/issues/3913)) ([#3914](https://github.com/anis-marrouchi/agentx/issues/3914)) ([3726709](https://github.com/anis-marrouchi/agentx/commit/3726709ff7bac9e08c172dd8366639e9f05ade28))
+
 ## [0.497.0](https://github.com/anis-marrouchi/agentx/compare/v0.496.0...v0.497.0) (2026-12-30)
 
 
