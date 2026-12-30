@@ -76,6 +76,10 @@ The phone shows the text box by itself when it can't record (for example over `h
 
 An agent with an ElevenLabs voice answers in that voice. Otherwise the phone reads the answer with its own voice. Tapping **Talk** stops an answer that is being read.
 
+### Ask by voice while you share
+
+In a live voice talk with a Gemini voice, say "look at this" or "how many fingers am I holding up" while the phone is sharing. The voice takes the newest picture and tells you what it sees. It never opens the camera itself: with no share it says so, and the red **… is watching** bar is the sign that it can look.
+
 ### Let the agent keep watching for a minute
 
 Some tasks need more than one picture, for example "tell me if I miss a screw while I put this together". For those, turn on continuous watching for a short while:

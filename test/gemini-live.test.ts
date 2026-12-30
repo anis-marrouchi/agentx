@@ -78,7 +78,7 @@ describe("Gemini Live client", () => {
     expect(create.generation_config.speech_config).toEqual([{ voice: "Fola" }])
     expect((made as any).binaryType).toBe("arraybuffer")
     expect(create.system_instruction).toContain("You are Coder.")
-    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "screen", "task_news", "received", "tell_run"])
+    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "screen", "camera", "task_news", "received", "tell_run"])
     g.close()
     expect(made.of("interaction.disconnect")).toHaveLength(1)
   })
@@ -366,6 +366,29 @@ describe("a Gemini live talk", () => {
     // After the talk ended nothing more is sent.
     feeds[0]!.send(Buffer.from([1]))
     expect(made.of("input.video.append")).toHaveLength(1)
+  })
+
+  // #3429: the voice looks through the camera the owner shares.
+  it("#3429: the camera tool sends the newest picture as a video input and answers; with none shared it says why", async () => {
+    let made!: FakeGemini
+    const asked: string[] = []
+    const camera = (agent: string) => async () => {
+      asked.push(agent)
+      return asked.length === 1 ? { answer: "The picture is sent.", png: Buffer.from([0x89, 0x50]) } : { answer: "No picture: no live camera share" }
+    }
+    const make = liveSessionFactory({ config: () => onGemini, camera, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)) })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "function_call", call_id: "c1", name: "camera", arguments: {} })
+    await wait(10)
+    expect(made.of("input.video.append")).toEqual([{ event_type: "input.video.append", mime_type: "image/png", data: b64([0x89, 0x50]) }])
+    expect(made.of("function_result").find((e) => e.call_id === "c1")?.result).toBe("The picture is sent.")
+    made.emit({ event_type: "function_call", call_id: "c2", name: "camera", arguments: {} })
+    await wait(10)
+    expect(made.of("input.video.append")).toHaveLength(1)
+    expect(made.of("function_result").find((e) => e.call_id === "c2")?.result).toMatch(/^No picture/)
+    expect(asked).toHaveLength(2)
+    s.stop("close_requested")
   })
 
   it("#3693: with no setting the screen is not sent, and screen commands still run", async () => {
