@@ -251,10 +251,16 @@ export class MessageRouter {
     this.noteTranscriber = fn
   }
 
-  private async noteTranscript(msg: IncomingMessage): Promise<string | undefined> {
+  /** Undefined, not a promise, for a message with no audio: waiting even one
+   *  tick would change the order of turns that arrive together. */
+  private noteTranscript(msg: IncomingMessage): Promise<string | undefined> | undefined {
     if (!this.noteTranscriber || !msg.media?.path || !msg.media.type?.startsWith("audio/")) return undefined
+    return this.transcribeOr(this.noteTranscriber, msg.media.path, msg.media.type)
+  }
+
+  private async transcribeOr(write: (file: string, mime: string) => Promise<string | null>, file: string, mime: string): Promise<string | undefined> {
     try {
-      return (await this.noteTranscriber(msg.media.path, msg.media.type)) ?? undefined
+      return (await write(file, mime)) ?? undefined
     } catch (e: any) {
       this.log(`Voice note not written down, the agent will: ${e?.message ?? e}`)
       return undefined
@@ -1373,7 +1379,8 @@ export class MessageRouter {
     // so a streamed reply (first block sent, the rest as edits) looks gone.
     // Each WhatsApp reply goes out as one final message instead.
     const canStream = typeof adapter.editMessage === "function" && msg.channel !== "whatsapp"
-    const mediaTranscript = await this.noteTranscript(msg)
+    const writing = this.noteTranscript(msg)
+    const mediaTranscript = writing && await writing
     const taskContext = {
       channel: msg.channel,
       sender: msg.sender.name,

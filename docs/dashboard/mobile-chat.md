@@ -238,11 +238,12 @@ To set up voice input:
 
 4. **Terminal (computer):** restart AgentX so it picks up the key: `agentx daemon restart`.
 
-`voice.stt` in `agentx.json` chooses between them: `auto` (default) and `elevenlabs` try ElevenLabs first and Whisper if that fails; `local` never sends your voice off the computer. So with a key set, your voice goes to ElevenLabs unless you choose `local` (see [Your data](../your-data.md)). Spoken answers in an agent's own voice need the ElevenLabs key too.
+`voice.stt` in `agentx.json` chooses between them: `auto` (default) and `elevenlabs` try ElevenLabs first and Whisper if that fails; `local` never sends your voice off the computer. So with a key set, your voice goes to ElevenLabs unless you choose `local` (see [Your data](../your-data.md)). Arabic, French and English can each have their own engine instead: see [Speech to text per language](./voice.md#speech-to-text-per-language). Spoken answers in an agent's own voice need the ElevenLabs key too.
 
 | Setting | What it does |
 |---|---|
 | `voice.stt` | `auto` (default), `elevenlabs` or `local`, as above |
+| `voice.sttByLanguage` | An engine for one language only, tried before the ones above. Nothing by default |
 | `voice.spokenMaxChars` | Longest answer read aloud, in characters: `500` by default, `300` to `1500`. A longer answer stops at the end of a sentence and says the rest is on screen |
 | `voice.allowUnmeasured` | `false` (default) refuses phone recordings when the computer has no `ffmpeg`. `true` takes them anyway, with only the 2 MB limit (see below) |
 | `ELEVENLABS_API_KEY` | ElevenLabs key; read before `~/.elevenlabs/key` and `~/.agentx/elevenlabs-key.txt` |

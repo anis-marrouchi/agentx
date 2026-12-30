@@ -66,6 +66,8 @@ On a Mac with the desktop assistant, you can do the same from its window instead
 
 ![The desktop assistant's Speech tab, with Speech to text set to a choice that keeps your voice on the Mac](/screenshots/voice/settings-speech.png)
 
+**Speech to text per language** can still send one language to an online service: an online engine picked there is used for that language even when the main setting keeps your voice at home. TinyASR and the language detector run on your computer; only their files are downloaded, from GitHub, when you accept it. See [Speech to text per language](dashboard/voice.md#speech-to-text-per-language).
+
 Speech to text on your computer needs Whisper installed. See [What the computer needs for voice](dashboard/mobile-chat.md#what-the-computer-needs-for-voice) for the steps. The Mac desktop assistant can use Parakeet instead, which is built in: see [Speech to text on this Mac](dashboard/voice.md#speech-to-text-on-this-mac).
 
 ## What AgentX writes in your folders
