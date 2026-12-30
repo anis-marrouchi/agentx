@@ -256,3 +256,40 @@ describe("POST /voice/speak", () => {
     expect((await fetch(`${base}/voice/speak`)).status).toBe(405)
   })
 })
+
+describe("speech to text per language (#3908)", () => {
+  const heard: Array<[string, string | undefined]> = []
+  beforeEach(() => {
+    heard.length = 0
+    const as = (name: string, text: string) => async (_f: string, _m: string, _h: unknown, _d: string, language?: string) => {
+      heard.push([name, language])
+      if (fail.has(name)) throw new Error(`${name} is down`)
+      return text
+    }
+    deps.engines = { elevenlabs: as("elevenlabs", "scribe"), "whisper-cpp": as("whisper-cpp", "whisper"), tinyasr: as("tinyasr", "tiny") }
+    deps.host = () => ({ ...host, tinyasr: { detector: true, languages: ["ar"] } })
+    deps.sttByLanguage = () => ({ ar: "tinyasr" })
+    deps.detect = async () => "ar"
+  })
+
+  it("the picked engine answers for its language, the main setting for another", async () => {
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "tiny" })
+    deps.detect = async () => "en"
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "scribe" })
+    expect(heard).toEqual([["tinyasr", "ar"], ["elevenlabs", undefined]])
+  })
+
+  it("the main setting answers when the picked engine fails", async () => {
+    fail.add("tinyasr")
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "scribe" })
+    expect(heard.map(([e]) => e)).toEqual(["tinyasr", "elevenlabs"])
+  })
+
+  it("works with a language's engine alone, and says so for another language", async () => {
+    deps.host = () => ({ key: "", cpp: false, ffmpeg: "/bin/ffmpeg", tinyasr: { detector: true, languages: ["ar"] } })
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "tiny" })
+    deps.detect = async () => "fr"
+    const r = await transcribe(AUDIO)
+    expect(r.status).toBe(503)
+  })
+})

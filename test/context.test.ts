@@ -75,6 +75,15 @@ describe("buildAgentContext", () => {
     expect(ctx).toContain("view this image")
   })
 
+  it("gives a voice note's words when speech to text already wrote them (#3908), else asks for them", () => {
+    const note = { ...baseInput, mediaPath: "/tmp/note.ogg", mediaType: "audio/ogg" }
+    expect(buildAgentContext(note)).toContain("Please transcribe this audio")
+    const written = buildAgentContext({ ...note, mediaTranscript: "salem" })
+    expect(written).toContain('"salem"')
+    expect(written).toContain("/tmp/note.ogg")
+    expect(written).not.toContain("Please transcribe")
+  })
+
   it("includes wiki context", () => {
     const ctx = buildAgentContext({ ...baseInput, wikiContext: "[Wiki Knowledge]\n## Staging Deploy\nStaging on port 3000" })
     expect(ctx).toContain("Staging Deploy")

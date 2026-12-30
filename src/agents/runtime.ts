@@ -1,5 +1,6 @@
 import { withAgentGitlabEnv } from "@/channels/gitlab-token"
 import { withLightHelper } from "./agent-mcp"
+import { transcriptLine } from "./context"
 import { TURN_SECRET_ENV, taskSecret } from "./turn-secret"
 import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from "./opencode-process"
 import { execa } from "execa"
@@ -351,6 +352,8 @@ export interface AgentTask {
     /** Attached media file (image, audio, video, document) */
     mediaPath?: string
     mediaType?: string
+    /** The words of an audio file, when speech to text already wrote them (#3908). */
+    mediaTranscript?: string
     /** Text of the message being replied to */
     replyToText?: string
     conversationHistory?: Array<{ role: string; content: string }>
@@ -554,6 +557,8 @@ function buildPrompt(agent: AgentDef, task: AgentTask, historyContext?: string):
     parts.push(`[File type: ${task.context.mediaType || "unknown"}]`)
     if (task.context.mediaType?.startsWith("image/")) {
       parts.push("Please read/view this image file and describe or respond to it.")
+    } else if (task.context.mediaTranscript) {
+      parts.push(transcriptLine(task.context.mediaTranscript))
     } else if (task.context.mediaType?.startsWith("audio/")) {
       parts.push("Please transcribe this audio file and respond to its content.")
     } else if (task.context.mediaType?.startsWith("video/")) {

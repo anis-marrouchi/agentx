@@ -4,6 +4,7 @@ import { homedir } from "os"
 import { basename, delimiter, join } from "path"
 import { whisperCppFiles, whisperCppWorker } from "./whisper-cpp-worker"
 import { holdsSpeech } from "./silence"
+import { tinyasrHost, tinyasrWorker, type SttLanguage, type TinyasrHost } from "./tinyasr"
 
 // --- Speech to text for the phone app (and anything else holding a file) ---
 //
@@ -18,7 +19,9 @@ import { holdsSpeech } from "./silence"
 
 export type CloudStt = "openai" | "gemini" | "google"
 export type SttSetting = "auto" | "elevenlabs" | "local" | CloudStt
-export type SttEngine = "elevenlabs" | CloudStt | "whisper-cpp"
+/** TinyASR writes one language at a time, so it is never the main setting,
+ *  only a language's own engine (stt-by-language.ts). */
+export type SttEngine = "elevenlabs" | CloudStt | "whisper-cpp" | "tinyasr"
 
 /** The settings a person can pick, in the order the Mac app lists them. */
 export const STT_SETTINGS: readonly SttSetting[] = ["auto", "elevenlabs", "openai", "gemini", "google", "local"]
@@ -70,6 +73,8 @@ export interface SttHost {
   /** Keys for the cloud engines a person can pick (OPENAI_API_KEY,
    *  GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY). */
   cloud?: Partial<Record<CloudStt, string>>
+  /** The TinyASR files downloaded here. */
+  tinyasr?: TinyasrHost
 }
 
 /** The engines to try, in order. Empty: voice input is not set up here.
@@ -113,6 +118,7 @@ export function detectSttHost(key: string | null, cloud: SttHost["cloud"] = {}):
     cloud,
     cpp: whisperCppFiles() !== null,
     ffmpeg: findFfmpeg(),
+    tinyasr: tinyasrHost(),
   }
 }
 
@@ -228,9 +234,17 @@ export async function googleTranscribe(file: string, mime: string, key: string, 
 }
 
 /** Runs one engine on a recording. The one place that knows how. A recording
- *  with no speech is answered with nothing before any engine hears it (#3855). */
-export async function runStt(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string): Promise<string> {
+ *  with no speech is answered with nothing before any engine hears it (#3855).
+ *  `language` is what TinyASR writes; the others find it themselves. */
+export async function runStt(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string, language?: SttLanguage): Promise<string> {
   if (!(await holdsSpeech(file))) return ""
+  if (engine === "tinyasr") {
+    if (!language) throw new Error("TinyASR needs to know the language")
+    // Nothing heard is a failure here: the main setting gets to try.
+    const text = await tinyasrWorker().transcribe(file, host.ffmpeg!, language)
+    if (!text) throw new Error("TinyASR heard no words")
+    return text
+  }
   if (engine === "elevenlabs") return elevenLabsScribe(file, mime, host.key!)
   if (engine === "openai") return openaiTranscribe(file, mime, host.cloud!.openai!)
   if (engine === "gemini") return geminiTranscribe(file, mime, host.cloud!.gemini!)

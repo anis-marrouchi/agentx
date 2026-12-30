@@ -6,10 +6,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Icon, cn } from "../ui"
 
-/** Yes or no before a destructive step: Cancel quiet, the step named on
- *  the button. `run` throws to keep the dialog open with its error. */
-export function ConfirmDialog({ open, onOpenChange, title, text, yes, run }: {
-  open: boolean; onOpenChange: (v: boolean) => void; title: string; text: ReactNode; yes: string; run: () => Promise<unknown>
+/** Yes or no before a step that needs one: Cancel quiet, the step named on
+ *  the button, red unless `variant` says otherwise. `run` throws to keep the dialog open with its error. */
+export function ConfirmDialog({ open, onOpenChange, title, text, yes, variant = "destructive", run }: ConfirmSpec & {
+  open: boolean; onOpenChange: (v: boolean) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -25,19 +25,19 @@ export function ConfirmDialog({ open, onOpenChange, title, text, yes, run }: {
         {error && <p role="alert" className="text-xs text-destructive">Not done: {error}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={() => close(false)}>Cancel</Button>
-          <Button variant="destructive" disabled={busy} onClick={go}>{yes}</Button>
+          <Button variant={variant} disabled={busy} onClick={go}>{yes}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-export interface ConfirmSpec { title: string; text: ReactNode; yes: string; run: () => Promise<unknown> }
+export interface ConfirmSpec { title: string; text: ReactNode; yes: string; variant?: "destructive" | "default"; run: () => Promise<unknown> }
 
 /** A pane's one confirm step: `ask` opens it, `dialog` goes anywhere in the pane. */
 export function useConfirm(): { ask: (s: ConfirmSpec) => void; dialog: ReactNode } {
   const [spec, setSpec] = useState<ConfirmSpec | null>(null)
-  const dialog = spec && <ConfirmDialog open onOpenChange={(v) => { if (!v) setSpec(null) }} title={spec.title} text={spec.text} yes={spec.yes} run={spec.run} />
+  const dialog = spec && <ConfirmDialog open onOpenChange={(v) => { if (!v) setSpec(null) }} title={spec.title} text={spec.text} yes={spec.yes} variant={spec.variant} run={spec.run} />
   return { ask: setSpec, dialog }
 }
 

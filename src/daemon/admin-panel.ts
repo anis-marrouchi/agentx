@@ -202,6 +202,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "GET /api/admin/voice/options":   () => proxyDaemonJson(`/voice/providers/options?provider=${encodeURIComponent(queryParam(req, "provider"))}&job=${encodeURIComponent(queryParam(req, "job"))}`),
       "GET /api/admin/voice/talk-models": () => proxyDaemonJson("/voice/talk-models"),
       "POST /api/admin/voice/test":     () => proxyDaemonPostJson("/voice/live/test", {}),
+      "POST /api/admin/voice/stt-models": () => proxyDaemonPostJson("/voice/stt-models", body),
       "GET /api/admin/voice/usage":     () => proxyDaemonJson("/voice/live/usage"),
     }
     const key = `${req.method} ${path}`

@@ -365,6 +365,7 @@ import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
 import type { TriageService } from "@/whatsapp-triage/service"
 import { cloudSttKeys, detectSttHost, findFfmpeg } from "@/voice/transcribe"
+import { transcribeNote } from "@/voice/stt-by-language"
 import { handleVoiceIo, isVoiceIoPath, resolveVoice } from "@/daemon/voice-io-api"
 import { resolveAgentVoice, VoiceIntroTracker, introInstruction, VOICE_MODE_INSTRUCTION, remoteVoiceAppend, voiceForText, voiceRef } from "@/voice/agent-voice"
 import { handleQueue, isQueuePath } from "@/daemon/voice-queue-api"
@@ -409,7 +410,7 @@ import { isNoiseTranscript, NOISE_REPLY } from "@/voice/noise"
 import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
-import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
+import { previewLine, saveVoiceSettings, downloadLanguageStt, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { hasLanguageModel } from "@/native/macos/language-model"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
 import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, fallbackSpeaker, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
@@ -973,6 +974,11 @@ export class AgentXDaemon {
     // MCP tool layer can post outbound messages through the canonical send
     // path without re-implementing dedupe / marker / identity / ledger.
     setMessageRouter(this.router)
+    // A voice note in a language with its own engine is written down before
+    // the agent reads it (#3908); any other note is the agent's, as before.
+    this.router.setNoteTranscriber((file, mime) => transcribeNote(
+      file, mime, this.config.voice.sttByLanguage ?? {}, () => detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice)), (m) => this.log(m),
+    ))
     // Which node a run goes to (#2104): an active workflow run's home, then
     // the issue's runOn, then the agent mapping (MessageRouter.resolvePreferNode).
     // Read late: the dispatcher and the request store start after the router.
@@ -7109,6 +7115,7 @@ export class AgentXDaemon {
       root: process.cwd(),
       config: () => this.config.whatsappTriage,
       stt: () => this.config.voice.stt,
+      sttByLanguage: () => this.config.voice.sttByLanguage ?? {},
       execute: (task) => this.registry.execute(task as any),
       // A push that fails must not take the Mac banner with it.
       notify: async ({ title, message, from }) => {
@@ -7688,6 +7695,7 @@ export class AgentXDaemon {
       if (isVoiceIoPath(path)) {
         await handleVoiceIo(req, res, path, {
           stt: () => this.config.voice.stt,
+          sttByLanguage: () => this.config.voice.sttByLanguage ?? {},
           host: () => detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice)),
           allowUnmeasured: () => this.config.voice.allowUnmeasured,
           spokenMaxChars: () => this.config.voice.spokenMaxChars,
@@ -11877,7 +11885,7 @@ export class AgentXDaemon {
         // a save is checked, written in place, then reloaded here so the
         // next spoken line already uses it.
         case "GET /voice/settings": {
-          this.json(res, 200, voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel()))
+          this.json(res, 200, voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel(), detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice))))
           break
         }
 
@@ -11893,7 +11901,7 @@ export class AgentXDaemon {
             ok: true,
             applied: reloaded.applied,
             restartRequired: reloaded.restartRequired,
-            settings: voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel()),
+            settings: voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel(), detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice))),
           })
           break
         }
@@ -11913,6 +11921,14 @@ export class AgentXDaemon {
           const window = q.get("from") ? parsePeriod(q.get("from"), q.get("to")) : { start: now - 7 * 86_400_000, end: now }
           if ("error" in window) { this.json(res, 400, { error: window.error }); break }
           this.json(res, 200, { from: new Date(window.start).toISOString(), to: new Date(window.end).toISOString(), ...this.liveUsage.speed(window.start, window.end) })
+          break
+        }
+
+        // Downloads what a language's saved engine still needs (#3908). It
+        // answers at once; GET /voice/settings says how far it is.
+        case "POST /voice/stt-models": {
+          const started = downloadLanguageStt((await readBody(req) as { language?: unknown })?.language, this.config.voice.sttByLanguage ?? {})
+          this.json(res, started.ok ? 202 : 400, started)
           break
         }
 
