@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.497.0](https://github.com/anis-marrouchi/agentx/compare/v0.496.0...v0.497.0) (2026-12-30)
+
+
+### Features
+
+* **voice:** pick the speech-to-text engine per language, with TinyASR ([#3909](https://github.com/anis-marrouchi/agentx/issues/3909)) ([1a2c1e9](https://github.com/anis-marrouchi/agentx/commit/1a2c1e9eae54578fe79b02071beb5ff560da8c5e))
+
 ## [0.496.0](https://github.com/anis-marrouchi/agentx/compare/v0.495.0...v0.496.0) (2026-12-29)
 
 
