@@ -1,9 +1,10 @@
 // Run with `npm test` (compiles src/ to dist/ first).
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import place from "../dist/orb-place.js"
 
-const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, settle, speedOf, windowAt } = place
+const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, roomyAt, settle, speedOf, windowAt, REACH } = place
 const main = { x: 0, y: 25, width: 1440, height: 875 }
 const second = { x: 1440, y: 0, width: 1920, height: 1080 }
 const still = { x: 0, y: 0 }
@@ -84,4 +85,11 @@ test("C2: a window taller than the room it has is kept on the screen", () => {
   const cell = { x: 0, y: 100 }
   const b = windowAt(cell, { width: 300, height: 280 }, dockOf(cell, low), low)
   assert.deepEqual(b, { x: 0, y: 20, width: 300, height: 280 })
+})
+
+test("#3920: the macOS window has its middle on the ball, and the page keeps the same room around it", () => {
+  const b = roomyAt({ x: RIGHT, y: 400 })
+  assert.deepEqual([b.x + b.width / 2, b.y + b.height / 2], [RIGHT + CELL / 2, 400 + CELL / 2])
+  const css = readFileSync(new URL("../resources/orb/orb.css", import.meta.url), "utf8")
+  assert.match(css, new RegExp(`body:has\\(\\[data-roomy\\]\\) \\{ box-sizing: border-box; padding: ${REACH.y}px ${REACH.x}px; \\}`))
 })

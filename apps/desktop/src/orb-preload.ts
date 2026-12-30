@@ -53,6 +53,8 @@ export interface OrbPlay {
 
 contextBridge.exposeInMainWorld("agentxOrb", {
   resize: (width: number, height: number) => ipcRenderer.send("orb:resize", width, height),
+  /** Over what the page draws: take the clicks; elsewhere they go to the app beneath (macOS). */
+  hold: (on: boolean) => ipcRenderer.send("orb:hold", on === true),
   dragStart: () => ipcRenderer.send("orb:drag", "start"),
   dragMove: (dx: number, dy: number) => ipcRenderer.send("orb:drag", "move", dx, dy),
   dragEnd: () => ipcRenderer.send("orb:drag", "end"),

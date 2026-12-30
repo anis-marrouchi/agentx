@@ -190,7 +190,7 @@ test("#2597: with Reduce Motion, phrases change in place, without a fade or a bl
   const block = m[1]
   assert.match(block, /\.pill-text\s*\{\s*transition:\s*none;\s*\}/, "no fade between phrases")
   assert.match(block, /\.pill-text\.fading\s*\{\s*opacity:\s*1;\s*\}/, "the fading phrase stays visible: no blank gap")
-  assert.match(block, /\.pill\s*\{\s*animation:\s*pill-fade 120ms/, "the pill only fades in, no slide")
+  assert.match(block, /--in: 120ms; --out: 100ms; --shift: 0px; --shrink: 1;/, "the pill only fades, no slide")
 })
 
 test("the pill says when this Mac writes it down, slower, and never looks stuck (#2605 follow-up)", () => {

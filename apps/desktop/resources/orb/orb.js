@@ -74,6 +74,10 @@
 // window it is, and the words open towards the inside. They are put away
 // while the orb is dragged.
 //
+// Coming and going (#3920): the marks, the words and the tooltip ease in and
+// out in orb.css, and turn round halfway when the pointer comes back. Faded
+// parts take no clicks, and the window shrinks only after they are gone.
+//
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
 // a failure.
@@ -95,6 +99,10 @@
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
   const orb = $("orb")
+  const tip = $("tip")
+  // macOS: the window has room for everything, and never changes size (orb-window.ts).
+  const roomy = new URLSearchParams(location.search).get("room") === "1"
+  if (roomy) stage.dataset.roomy = ""
   let shown = { state: "idle" }
   // Words on hover (#3576): pinned shows them always; pointed is the pointer on the orb.
   let pinned = !bridge?.textAlways
@@ -103,7 +111,34 @@
   let mustShow = false // a call or its ring: shown without the pointer
   /** The pill shows its words (or a live talk's controls) when pinned, pointed at or a call must show. */
   function showPill() {
-    $("pill").hidden = dragging || !(hasWords || live) || !(pinned || pointed || mustShow)
+    const any = hasWords || live
+    const hide = dragging || !any || !(pinned || pointed || mustShow)
+    if (!hide) stopLeaving()
+    else if (!any && !$("pill").hidden) leave()
+    $("pill").hidden = hide
+  }
+  // The pill eases out by itself (orb.css). When its words go too, a copy of it
+  // as it was fades in its place. So call showPill() before changing the words.
+  let leaving = null
+  function leave() {
+    stopLeaving()
+    const copy = $("pill").cloneNode(true)
+    for (const n of [copy, ...copy.querySelectorAll("[id]")]) n.removeAttribute("id")
+    const box = document.createElement("div")
+    box.className = "leaving"
+    box.dataset.state = stage.dataset.state // it keeps the look of its state
+    box.inert = true
+    box.append(copy)
+    box.addEventListener("animationend", () => {
+      stopLeaving()
+      fit()
+    })
+    $("pill").after(box)
+    leaving = box
+  }
+  function stopLeaving() {
+    leaving?.remove()
+    leaving = null
   }
 
   // --- The glow (#3920) ---
@@ -119,7 +154,7 @@
     stage.dataset.icon = now === "callback" ? "phone" : now === "error" ? "alert" : speaking ? "lines" : "mic"
     const label = live ? "End the live talk" : { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[state] || "Hold to talk"
     orb.setAttribute("aria-label", now === "error" && offline ? `AgentX is not answering. ${label}` : label)
-    orb.title = label
+    setTip(orb, label)
   }
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
@@ -137,6 +172,10 @@
     // question kept, #2731) is a wait with no end in sight: no waiting sound.
     cues?.wait(state === "thinking" && s.tone !== "notice")
     if (s.tone === "error" && (before.tone !== "error" || before.title !== s.title)) cues?.play("error")
+    const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
+    hasWords = !!(s.title || s.text || phrases.length)
+    mustShow = state === "callback" || s.call === true
+    showPill()
     stage.dataset.state = state
     // A calm notice or a real error (#2598); empty for the agent's own words.
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
@@ -145,13 +184,9 @@
     $("who").hidden = !who
     $("who-name").textContent = who ? s.title : ""
     $("title").textContent = who ? "" : s.title || ""
-    const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
     setAsked(s.asked)
-    hasWords = !!(s.title || s.text || phrases.length)
-    mustShow = state === "callback" || s.call === true
-    showPill()
     liveChrome()
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
@@ -174,7 +209,7 @@
       return e
     }
     if (sp.code) wrap("code")
-    if (typeof sp.link === "string" && /^https?:\/\//i.test(sp.link)) wrap("span", "md-link").title = sp.link
+    if (typeof sp.link === "string" && /^https?:\/\//i.test(sp.link)) wrap("span", "md-link").dataset.tip = sp.link
     if (sp.i) wrap("em")
     if (sp.b) wrap("strong")
     return n
@@ -396,12 +431,67 @@
   }
 
   // The window takes the size of what is shown, no more (transparent space
-  // would still catch clicks meant for the apps beneath).
+  // would still catch clicks meant for the apps beneath). On macOS it stays as
+  // it is: hold() lets those clicks through.
   function fit() {
-    if (!bridge) return
+    if (!bridge || roomy) return
     const r = stage.getBoundingClientRect()
-    bridge.resize(Math.ceil(r.width), Math.ceil(r.height))
+    let { width, height } = r
+    // The tooltip stands out of the stage, also while it fades; 8px for its shrunk start.
+    const t = tip.getBoundingClientRect()
+    if (t.width) {
+      width = Math.max(width, (stage.dataset.side === "right" ? r.right - t.left : t.right - r.left) + 8)
+      height = Math.max(height, ("up" in stage.dataset ? r.bottom - t.top : t.bottom - r.top) + 8)
+    }
+    bridge.resize(Math.ceil(width), Math.ceil(height))
   }
+
+  // --- The tooltip (#3920) ---
+  // Of whatever has data-tip: after a short rest on it, at once when another
+  // one was just showing or the Tab key came to it. A press puts it away.
+  const TIP_MS = 450
+  const TIP_NEXT_MS = 300 // from one mark to the next, over the gap between them
+  let tipGone = 0 // when the last one went
+  let tipOf = null // what is pointed at
+  let tipTimer = 0
+  function setTip(el, words) {
+    el.dataset.tip = words
+    if (el === tipOf && !tip.hidden) placeTip()
+  }
+  function placeTip() {
+    tip.textContent = tipOf.dataset.tip
+    tip.hidden = false
+    // From the ball's corner of the stage: that one stays put when the window grows.
+    const s = stage.getBoundingClientRect()
+    const a = (tipOf.closest(".marks") || (tipOf === orb ? $("grip") : tipOf)).getBoundingClientRect()
+    const right = stage.dataset.side === "right"
+    const up = "up" in stage.dataset
+    const mid = (a.left + a.right) / 2
+    const x = Math.max(4, (right ? s.right - mid : mid - s.left) - tip.offsetWidth / 2)
+    const y = (up ? s.bottom - a.top : a.bottom - s.top) + 4
+    Object.assign(tip.style, { left: "", right: "", top: "", bottom: "", [right ? "right" : "left"]: `${x}px`, [up ? "bottom" : "top"]: `${y}px` })
+    fit()
+  }
+  function pointTip(el, now) {
+    if (el === tipOf) return
+    clearTimeout(tipTimer)
+    tipOf = el
+    if (!el) hideTip()
+    else if (now || !tip.hidden || Date.now() - tipGone < TIP_NEXT_MS) placeTip()
+    else tipTimer = setTimeout(placeTip, TIP_MS)
+  }
+  function hideTip() {
+    if (!tip.hidden) tipGone = Date.now()
+    tip.hidden = true
+  }
+  /** Away, until something else is pointed at. */
+  function dropTip() {
+    clearTimeout(tipTimer)
+    hideTip()
+  }
+  stage.addEventListener("mouseover", (e) => e.buttons || pointTip(e.target.closest("[data-tip]")))
+  stage.addEventListener("pointerdown", dropTip)
+  stage.addEventListener("keydown", dropTip)
 
   // --- Recording ---
   let rec = null // { mr, stream, chunks, t0, lastPass, busy, ctx, raf, timer, stopped }
@@ -458,13 +548,13 @@
     return "Listening. Talk any time; press the orb to end."
   }
   function liveChrome() {
+    showPill()
     const hint = liveHint()
     $("hint").textContent = hint
     $("hint").hidden = !hint
     $("live-actions").hidden = !live
     $("mute").textContent = micOff ? "Unmute" : "Mute"
     $("mute").setAttribute("aria-pressed", String(micOff))
-    showPill()
     glow()
   }
   /** Redraws the hint when it changed (the voice started or stopped playing). */
@@ -485,7 +575,7 @@
     speakerOff = m.speaker === true
     for (const [id, off, name] of [["mic-mark", micOff, "microphone"], ["speaker-mark", speakerOff, "speaker"]]) {
       $(id).setAttribute("aria-pressed", String(off))
-      $(id).title = `${off ? "Turn on" : "Mute"} ${name}`
+      setTip($(id), `${off ? "Turn on" : "Mute"} ${name}`)
     }
     if (micOff !== mic) {
       if (micOff) {
@@ -1258,6 +1348,8 @@
     stage.dataset.side = d.side
     if (d.up) stage.dataset.up = ""
     else delete stage.dataset.up
+    // The words open into the larger half of the screen: at least this much room.
+    if (roomy) document.documentElement.style.setProperty("--room", `${Math.min(452, screen.availHeight / 2)}px`)
   })
   const away = (off) => {
     offline = off === true
@@ -1272,11 +1364,32 @@
     if (!pinned) showPill()
     fit() // the marks too
   }
+  // macOS: the window takes the clicks only over something drawn (#3920). The
+  // stage itself is empty space; pointing at it keeps the marks and the words.
+  let holding = false
+  const hold = (on) => {
+    if (!roomy || holding === on) return
+    holding = on
+    bridge?.hold?.(on)
+  }
   stage.addEventListener("mouseenter", () => pointAt(true))
-  stage.addEventListener("mouseleave", () => pointAt(false))
-  // The keyboard focus shows the marks as well.
-  stage.addEventListener("focusin", fit)
-  stage.addEventListener("focusout", fit)
+  stage.addEventListener("mousemove", (e) => e.buttons || hold(e.target !== stage))
+  stage.addEventListener("mouseleave", () => {
+    hold(false)
+    pointTip(null)
+    pointAt(false)
+  })
+  // The keyboard focus shows the marks as well, and the tooltip.
+  stage.addEventListener("focusin", (e) => {
+    fit()
+    if (e.target.matches(":focus-visible")) pointTip(e.target.closest("[data-tip]"), true)
+  })
+  stage.addEventListener("focusout", () => {
+    pointTip(null)
+    fit()
+  })
+  // What eases out keeps its room until it is gone (orb.css): only then may the window shrink.
+  stage.addEventListener("transitionend", (e) => (e.propertyName === "display" || e.propertyName === "position") && fit())
   // A font that arrives after its words changes their width.
   document.fonts?.addEventListener("loadingdone", fit)
   // "Always show the orb's text" (voice.orbTextAlways): asked once, then told on every change.

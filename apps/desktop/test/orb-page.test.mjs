@@ -40,7 +40,19 @@ function el() {
       this.nodes = n
       this.textContent = n.map((x) => x.textContent).join("")
     },
-    getBoundingClientRect: () => ({ width: 100, height: 100 }),
+    getBoundingClientRect: () => ({ width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 }),
+    // The copy that fades when the words go (#3920), and the tooltip.
+    style: {},
+    offsetWidth: 80,
+    querySelectorAll: () => [],
+    after(n) {
+      this.next = n
+      n.remove = () => (this.next = null)
+    },
+    closest() {
+      return "tip" in this.dataset ? this : null
+    },
+    matches: () => false,
   }
   e.classList.owner = e
   return e
@@ -48,11 +60,14 @@ function el() {
 
 /** Loads the page; the microphone answers only when the test says so. */
 function page(opts = {}) {
-  const els = {}
+  const els = { tip: Object.assign(el(), { hidden: true }), pill: Object.assign(el(), { hidden: true }) }
+  // Out of the stage by 30px; drawn (it has a size) until it has faded.
+  els.tip.getBoundingClientRect = () => (els.tip.drawn ? { width: 80, left: 10, right: 90, top: -30, bottom: -8 } : { width: 0 })
+  els.pill.cloneNode = () => Object.assign(el(), { words: els.text.textContent })
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
   for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onDock", "onOffline"]) bridge[k] = (cb) => (on[k] = cb)
@@ -102,8 +117,9 @@ function page(opts = {}) {
       getElementById: (id) => (els[id] ||= el()),
       createTextNode: (text) => ({ nodeType: 3, textContent: text }),
       createElement: (tag) => ({
-        tagName: tag.toUpperCase(), className: "", title: "", kids: [],
+        tagName: tag.toUpperCase(), className: "", dataset: {}, kids: [], listeners: {},
         append(n) { this.kids.push(n) },
+        addEventListener(k, fn) { this.listeners[k] = fn },
         get textContent() { return this.kids.map((k) => k.textContent).join("") },
       }),
       documentElement: { style: { setProperty() {} } },
@@ -117,7 +133,8 @@ function page(opts = {}) {
           }),
       },
     },
-    location: { search: "" },
+    location: { search: opts.search ?? "" },
+    screen: { availHeight: 870 },
     MediaRecorder,
     AudioContext: class {
       constructor(o) {
@@ -770,7 +787,7 @@ test("#2722: an answer with spans shows as rich text, built from nodes", () => {
   p.on.onState({ state: "idle", title: "Coder", text: "Done: **Export** in `csv.ts`, see [the PR](https://example.com/pull/42).", spans })
   assert.equal(p.text(), "Done: Export in csv.ts, see the PR.", "the marks are gone")
   assert.deepEqual(p.els.text.nodes.map((n) => shape(n).join()), ["#text", "STRONG>#text", "#text", "CODE>#text", "#text", "SPAN.md-link>#text", "#text"])
-  assert.equal(p.els.text.nodes[5].title, "https://example.com/pull/42")
+  assert.equal(p.els.text.nodes[5].dataset.tip, "https://example.com/pull/42")
 })
 
 test("#2722: bold and italics together nest; a link that is not http stays text", () => {
@@ -1197,7 +1214,7 @@ test("#2950: a cut-in drops the words not yet said", async () => {
 test("#3920: a live talk has its own glow, and the orb says a press ends it", async () => {
   const p = await openTalk()
   assert.deepEqual(look(p), ["live", "mic"])
-  assert.equal(p.els.orb.title, "End the live talk")
+  assert.equal(p.els.orb.dataset.tip, "End the live talk")
 })
 
 test("#2838: the pill stays up during a live talk even with no text", async () => {
@@ -1429,7 +1446,7 @@ test("the marks turn one side off each, and tell the app", () => {
   const p = page()
   p.els["mic-mark"].listeners.click()
   assert.equal(p.els["mic-mark"].attrs["aria-pressed"], "true")
-  assert.equal(p.els["mic-mark"].title, "Turn on microphone")
+  assert.equal(p.els["mic-mark"].dataset.tip, "Turn on microphone")
   assert.equal(p.els["speaker-mark"].attrs["aria-pressed"], "false")
   p.els["speaker-mark"].listeners.click()
   p.els["mic-mark"].listeners.click()
@@ -1604,4 +1621,109 @@ test("#3920: the words are put away while the orb is dragged, and come back", ()
   assert.equal(p.els.pill.hidden, true)
   orb.pointerup(at(60, 60))
   assert.equal(p.els.pill.hidden, false)
+})
+
+test("#3920: on macOS pointing at the orb never sizes the window; clicks are taken only on what is drawn", async () => {
+  const p = page({ textAlways: false, search: "?room=1" })
+  await settle()
+  const { listeners } = p.els.stage
+  const held = () => p.calls.filter((c) => c[0] === "hold").map((c) => c[1])
+  p.on.onState({ state: "idle", text: "The meeting moved to three.", tone: "notice" })
+  listeners.mouseenter()
+  assert.equal(p.els.pill.hidden, false)
+  listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  listeners.mousemove({ target: p.els["mic-mark"], buttons: 0 })
+  assert.deepEqual(held(), [true], "asked once from the ball to a mark")
+  listeners.mousemove({ target: p.els.stage, buttons: 0 })
+  assert.deepEqual(held(), [true, false], "the empty part lets clicks through")
+  assert.equal(p.els.pill.hidden, false, "and the words stay")
+  listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  listeners.mousemove({ target: p.els.stage, buttons: 1 })
+  assert.deepEqual(held(), [true, false, true], "a press keeps the pointer")
+  listeners.mouseleave()
+  assert.deepEqual(held(), [true, false, true, false])
+  assert.equal(p.els.pill.hidden, true)
+  assert.deepEqual(p.calls.filter((c) => c[0] === "resize"), [])
+})
+
+test("#3920: words that are put away fade as a copy; words that come back replace it at once", () => {
+  const p = page()
+  p.on.onState({ state: "speaking", text: "Done, the file is saved." })
+  p.on.onState({ state: "idle" })
+  const copy = p.els.pill.next
+  assert.equal(p.els.pill.hidden, true)
+  assert.equal(copy.kids[0].words, "Done, the file is saved.", "the copy keeps the words")
+  assert.equal(copy.dataset.state, "speaking", "and the look of their state")
+  assert.equal(copy.inert, true)
+  p.on.onState({ state: "speaking", text: "One more thing." })
+  assert.equal(p.els.pill.next, null)
+  p.on.onState({ state: "idle" })
+  const sized = named(p, "resize").length
+  p.els.pill.next.listeners.animationend()
+  assert.equal(p.els.pill.next, null, "gone when it has faded")
+  assert.equal(named(p, "resize").length, sized + 1, "the window shrinks then")
+})
+
+test("#3920: the pointer leaving makes no copy: the pill itself eases out and can turn round", async () => {
+  const p = page({ textAlways: false })
+  await settle()
+  p.on.onState({ state: "idle", text: "A note" })
+  p.els.stage.listeners.mouseenter()
+  p.els.stage.listeners.mouseleave()
+  assert.equal(p.els.pill.hidden, true)
+  assert.equal(p.els.pill.next, undefined)
+  assert.equal(p.text(), "A note")
+})
+
+test("#3920: the window is measured again when a part has left the layout, not on every transition", () => {
+  const p = page()
+  const sized = () => named(p, "resize").length
+  const before = sized()
+  p.els.stage.listeners.transitionend({ propertyName: "opacity" })
+  assert.equal(sized(), before)
+  p.els.stage.listeners.transitionend({ propertyName: "display" })
+  p.els.stage.listeners.transitionend({ propertyName: "position" })
+  assert.equal(sized(), before + 2)
+})
+
+test("#3920: our tooltip shows after a rest, at once on the next one or by the Tab key, and a press puts it away", () => {
+  const p = page()
+  const { tip, orb, stage } = p.els
+  const { mouseover, mouseleave, pointerdown, focusin } = stage.listeners
+  const mark = p.els["mic-mark"]
+  mouseover({ target: orb, buttons: 0 })
+  assert.equal(tip.hidden, true)
+  p.tick()
+  assert.equal(tip.hidden, false)
+  assert.equal(tip.textContent, "Hold to talk")
+  mouseover({ target: stage, buttons: 0 })
+  assert.equal(tip.hidden, true, "the gap between two of them")
+  mouseover({ target: mark, buttons: 0 })
+  assert.equal(tip.textContent, "Mute microphone", "the next one needs no rest")
+  pointerdown()
+  assert.equal(tip.hidden, true)
+  mouseleave()
+  p.later(1000)
+  mouseover({ target: orb, buttons: 0 })
+  mouseleave()
+  p.tick()
+  assert.equal(tip.hidden, true, "a pointer that only passed shows none")
+  focusin({ target: Object.assign(mark, { matches: () => true }) })
+  assert.equal(tip.hidden, false, "the Tab key: at once")
+})
+
+test("#3920: the window keeps the room of a tooltip that is still fading", () => {
+  const p = page()
+  p.on.onDock({ side: "right", up: true })
+  const last = () => named(p, "resize").at(-1)
+  p.els.tip.drawn = true
+  p.els.stage.listeners.mouseover({ target: p.els.orb, buttons: 0 })
+  p.tick()
+  assert.deepEqual(last(), ["resize", 100, 138])
+  p.els.stage.listeners.mouseleave()
+  assert.equal(p.els.tip.hidden, true)
+  assert.deepEqual(last(), ["resize", 100, 138], "still fading")
+  p.els.tip.drawn = false
+  p.els.stage.listeners.transitionend({ propertyName: "display" })
+  assert.deepEqual(last(), ["resize", 100, 100])
 })

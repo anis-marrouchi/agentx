@@ -26,7 +26,11 @@ class FakeWindow extends EventEmitter {
     orb = this
   }
   getBounds() { return { ...this.b } }
-  setBounds(b) { this.b = { ...this.b, ...b } }
+  setBounds(b) {
+    this.b = { ...this.b, ...b }
+    this.set = [...(this.set ?? []), b]
+  }
+  setIgnoreMouseEvents(on, o) { this.through = on && o?.forward === true }
   getPosition() { return [this.b.x, this.b.y] }
   setPosition(x, y) { Object.assign(this.b, { x, y }) }
   close() { this.emit("closed") }
@@ -37,7 +41,7 @@ class FakeWindow extends EventEmitter {
   setAlwaysOnTop() {}
   setVisibleOnAllWorkspaces() {}
   showInactive() {}
-  loadFile() { return Promise.resolve() }
+  loadFile(_f, o) { return (this.query = o?.query, Promise.resolve()) }
 }
 
 const electronPath = require.resolve("electron")
@@ -66,8 +70,11 @@ orbWindow.setupOrb({ resources: "", userData, log: () => {}, onChange: () => {} 
 process.on("exit", () => rmSync(userData, { recursive: true, force: true }))
 
 /** A fresh orb whose saved place is `at`, with the clock in the test's hands. */
-function show(t, at) {
+function show(t, at, platform = "linux") {
   orbWindow.hideOrb()
+  const was = Object.getOwnPropertyDescriptor(process, "platform")
+  Object.defineProperty(process, "platform", { ...was, value: platform })
+  t.after(() => Object.defineProperty(process, "platform", was))
   calm = false
   if (at) writeFileSync(file, JSON.stringify(at))
   else rmSync(file, { force: true })
@@ -153,6 +160,43 @@ test("#3920: the words open towards the inside, and the page is told which side"
   assert.deepEqual(sent.filter((m) => m[0] === "orb:dock").at(-1), ["orb:dock", { side: "left", up: false }])
   handlers["orb:resize"](e, 380, 200)
   assert.deepEqual(orb.getBounds(), { x: 0, y: 200, width: 380, height: 200 })
+})
+
+// On macOS a window that changes size shows the ball in the wrong place for a frame.
+test("#3920: on macOS the window never changes size, and the ball is always in its middle", (t) => {
+  for (const at of [{ x: 0, y: 100 }, { x: RIGHT, y: 100 }, { x: 0, y: 800 }, { x: RIGHT, y: 800 }]) {
+    show(t, at, "darwin")
+    const e = { sender: orb.webContents }
+    const first = orb.getBounds()
+    assert.deepEqual([first.x + first.width / 2, first.y + first.height / 2], [at.x + 35, at.y + 35])
+    assert.equal(orb.query.room, "1", "the page is told to lay itself out in it")
+    handlers["orb:resize"](e, 104, 70) // pointed at: the marks
+    handlers["orb:resize"](e, 398, 200) // and the words
+    handlers["orb:resize"](e, 70, 70)
+    assert.equal(orb.set, undefined, "pointing at it does not touch the window")
+    drop(at.x ? -1000 : 1000, 20) // across the middle of the screen
+    for (let i = 0; i < 10; i++) mock.timers.tick(100)
+    assert.ok(orb.set.length > 2)
+    for (const b of orb.set) assert.deepEqual([b.width, b.height], [first.width, first.height])
+    assert.equal(orb.getBounds().x + first.width / 2, (at.x ? 0 : RIGHT) + 35)
+    mock.timers.reset()
+  }
+})
+
+test("#3920: on macOS clicks go through the window except where the page takes them", (t) => {
+  show(t, { x: RIGHT, y: 400 }, "darwin")
+  const hold = (on, sender = orb.webContents) => handlers["orb:hold"]({ sender }, on)
+  assert.equal(orb.through, true, "from the start, and the page still hears the pointer")
+  hold(true)
+  assert.equal(orb.through, false)
+  hold(false)
+  assert.equal(orb.through, true)
+  hold(true, {})
+  assert.equal(orb.through, true, "only the orb page may ask")
+  mock.timers.reset()
+  show(t, null, "linux")
+  hold(false)
+  assert.equal(orb.through, undefined, "elsewhere the window is as large as what is shown")
 })
 
 test("#3920: a screen that changes size takes the orb with it to its side", (t) => {
