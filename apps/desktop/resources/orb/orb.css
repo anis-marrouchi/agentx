@@ -260,12 +260,14 @@ body:has([data-side="right"]) { justify-content: flex-end; }
    Beside the ball, on the side the words open to, clear of the ring that
    moves it: they never cover the ball. They show under the pointer or the
    keyboard focus; one that is off stays, red with a line through. Their room
-   is kept while words are shown, so nothing shifts under the pointer. */
-.marks { display: none; flex: none; flex-direction: column; gap: 4px; margin: -5px -2px; }
+   is kept while words are shown, so nothing shifts under the pointer. Hidden
+   means see-through and out of the layout, not display: none: the Tab key
+   must be able to reach them from the ball. */
+.marks { display: flex; position: absolute; flex: none; flex-direction: column; gap: 4px; margin: -5px -2px; }
 .stage:hover .marks,
 .stage:has(:focus-visible) .marks,
 .marks:has([aria-pressed="true"]),
-.stage:has(.pill:not([hidden])) .marks { display: flex; }
+.stage:has(.pill:not([hidden])) .marks { position: static; }
 .mark {
   display: grid;
   place-items: center;
@@ -278,16 +280,17 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   background: var(--glass);
   color: var(--glass-ink);
   cursor: pointer;
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
   transition: background-color 150ms ease, color 150ms ease;
 }
 .mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mark .slash { display: none; }
 .stage:hover .mark,
-.stage:has(:focus-visible) .mark { visibility: visible; }
-.stage.moving .mark { visibility: hidden; }
+.stage:has(:focus-visible) .mark { opacity: 1; pointer-events: auto; }
+.stage.moving .mark { opacity: 0; pointer-events: none; }
 .mark:hover { background: var(--glass-hover); }
-.stage .mark[aria-pressed="true"] { visibility: visible; background: var(--glass-off); border-color: var(--glass-off-edge); color: var(--glass-off-ink); }
+.stage .mark[aria-pressed="true"] { opacity: 1; pointer-events: auto; background: var(--glass-off); border-color: var(--glass-off-edge); color: var(--glass-off-ink); }
 .mark[aria-pressed="true"] .slash { display: block; }
 .mark:focus-visible { outline: 3px solid color-mix(in srgb, var(--ax-ring) 50%, transparent); outline-offset: 1px; }
 
