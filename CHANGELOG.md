@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.499.0](https://github.com/anis-marrouchi/agentx/compare/v0.498.0...v0.499.0) (2026-12-30)
+
+
+### Features
+
+* **voice:** the Gemini voice looks through the camera the owner shares ([#3429](https://github.com/anis-marrouchi/agentx/issues/3429)) ([#3907](https://github.com/anis-marrouchi/agentx/issues/3907)) ([8c6e3b7](https://github.com/anis-marrouchi/agentx/commit/8c6e3b7f864eb18c7c42113940f4add493fd72bc))
+
+
+### Bug Fixes
+
+* **voice:** say when nobody is heard in a live talk, and log the mic level ([#3912](https://github.com/anis-marrouchi/agentx/issues/3912)) ([3a5c592](https://github.com/anis-marrouchi/agentx/commit/3a5c5928abdf0cd588a8552d15486146ac100799))
+* **voice:** TinyASR leaves no .part file when a download is refused ([#3917](https://github.com/anis-marrouchi/agentx/issues/3917)) ([eea80bd](https://github.com/anis-marrouchi/agentx/commit/eea80bde307f4a4761892f78b0a04461f7d629ec))
+
 ## [0.498.0](https://github.com/anis-marrouchi/agentx/compare/v0.497.0...v0.498.0) (2026-12-30)
 
 
