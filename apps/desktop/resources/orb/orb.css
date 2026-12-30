@@ -84,11 +84,14 @@ body {
   user-select: none;
 }
 
-/* The window is sized to this box (orb-window.ts), so the space around the
-   orb and the pill stays clickable for the apps beneath. The ball sits in the
-   corner of the window at the screen's side (data-side, data-up), 14px from
-   its edges (CELL in orb-place.ts); the pill opens towards the inside. */
+/* The ball sits in the corner of this box at the screen's side (data-side,
+   data-up), 14px from its edges (CELL in orb-place.ts); the pill opens towards
+   the inside. The window is sized to the box (orb-window.ts), so the space
+   around it stays clickable for the apps beneath. On macOS (data-roomy) the
+   window keeps one size with the ball in its middle, and orb.js lets the clicks
+   on the empty space through. */
 body { display: flex; height: 100vh; }
+body:has([data-roomy]) { box-sizing: border-box; padding: 410px 328px; } /* REACH in orb-place.ts */
 body:has([data-side="right"]) { justify-content: flex-end; }
 .stage {
   display: flex;
@@ -354,6 +357,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   min-width: 200px;
   max-width: 280px;
   flex: none;
+  /* macOS, a low screen: it scrolls in the room there is (--room, orb.js). */
+  max-height: var(--room, none);
+  overflow-y: auto;
   min-height: 42px; /* one line sits level with the ball */
   align-content: center;
   box-sizing: border-box;

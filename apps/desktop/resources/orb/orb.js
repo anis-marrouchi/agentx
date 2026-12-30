@@ -95,6 +95,9 @@
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
   const orb = $("orb")
+  // macOS: the window has room for everything, and never changes size (orb-window.ts).
+  const roomy = new URLSearchParams(location.search).get("room") === "1"
+  if (roomy) stage.dataset.roomy = ""
   let shown = { state: "idle" }
   // Words on hover (#3576): pinned shows them always; pointed is the pointer on the orb.
   let pinned = !bridge?.textAlways
@@ -396,9 +399,10 @@
   }
 
   // The window takes the size of what is shown, no more (transparent space
-  // would still catch clicks meant for the apps beneath).
+  // would still catch clicks meant for the apps beneath). On macOS it stays as
+  // it is: hold() lets those clicks through.
   function fit() {
-    if (!bridge) return
+    if (!bridge || roomy) return
     const r = stage.getBoundingClientRect()
     bridge.resize(Math.ceil(r.width), Math.ceil(r.height))
   }
@@ -1258,6 +1262,8 @@
     stage.dataset.side = d.side
     if (d.up) stage.dataset.up = ""
     else delete stage.dataset.up
+    // The words open into the larger half of the screen: at least this much room.
+    if (roomy) document.documentElement.style.setProperty("--room", `${Math.min(452, screen.availHeight / 2)}px`)
   })
   const away = (off) => {
     offline = off === true
@@ -1272,8 +1278,20 @@
     if (!pinned) showPill()
     fit() // the marks too
   }
+  // macOS: the window takes the clicks only over something drawn (#3920). The
+  // stage itself is empty space; pointing at it keeps the marks and the words.
+  let holding = false
+  const hold = (on) => {
+    if (!roomy || holding === on) return
+    holding = on
+    bridge?.hold?.(on)
+  }
   stage.addEventListener("mouseenter", () => pointAt(true))
-  stage.addEventListener("mouseleave", () => pointAt(false))
+  stage.addEventListener("mousemove", (e) => e.buttons || hold(e.target !== stage))
+  stage.addEventListener("mouseleave", () => {
+    hold(false)
+    pointAt(false)
+  })
   // The keyboard focus shows the marks as well.
   stage.addEventListener("focusin", fit)
   stage.addEventListener("focusout", fit)

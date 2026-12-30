@@ -11,7 +11,7 @@ import { BrowserWindow, ipcMain, screen, systemPreferences, type IpcMainEvent } 
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { withSpans } from "./orb-md.js"
-import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, settle, speedOf, windowAt, type Area, type Dock, type Point } from "./orb-place.js"
+import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, roomyAt, settle, speedOf, windowAt, type Area, type Dock, type Point } from "./orb-place.js"
 import type { OrbView } from "./orb-preload.js"
 
 export type { OrbView }
@@ -30,6 +30,11 @@ let win: BrowserWindow | null = null
 let opts: OrbOptions
 let cell: Point = { x: 0, y: 0 } // the ball's square on screen; the window follows it
 let size = { width: CELL, height: CELL } // what the page shows
+// macOS: the window keeps the room for the marks and the pill, and lets clicks
+// through except on what the page draws (#3920). Elsewhere the window takes the
+// size of what is shown: Linux does not tell a click-through window where the
+// pointer is, and Windows stops doing so while an administrator's window is in front.
+let roomy = false
 let dock: Dock = { side: "right", up: true }
 // A press on the orb: where it began, its last moves, and whether it caught a glide.
 let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean } | null = null
@@ -58,7 +63,13 @@ const areaOf = (at: Point): Area => screen.getDisplayMatching({ ...at, width: CE
 
 /** Puts the window where the ball's cell is; at rest it stays on the screen. */
 function draw(w: BrowserWindow): void {
-  w.setBounds(windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
+  w.setBounds(roomy ? roomyAt(cell) : windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
+}
+
+/** Takes the clicks, or lets them through to the app beneath; the page hears the pointer either way. */
+function holdPointer(w: BrowserWindow, on: boolean): void {
+  if (on) w.setIgnoreMouseEvents(false)
+  else w.setIgnoreMouseEvents(true, { forward: true })
 }
 
 /** The page keeps the ball in the corner of the window nearest the screen edge. */
@@ -118,9 +129,13 @@ export function setupOrb(o: OrbOptions): void {
   ipcMain.on("orb:resize", (e, width: unknown, height: unknown) => {
     const w = fromOrb(e)
     // C4: NaN and Infinity are numbers too.
-    if (!w || typeof width !== "number" || typeof height !== "number" || !Number.isFinite(width) || !Number.isFinite(height)) return
+    if (!w || roomy || typeof width !== "number" || typeof height !== "number" || !Number.isFinite(width) || !Number.isFinite(height)) return
     size = { width: Math.min(width, 480), height: Math.min(height, 480) }
     draw(w)
+  })
+  ipcMain.on("orb:hold", (e, on: unknown) => {
+    const w = fromOrb(e)
+    if (w && roomy) holdPointer(w, on === true)
   })
   ipcMain.on("orb:drag", (e, step: unknown, dx: unknown, dy: unknown) => {
     const w = fromOrb(e)
@@ -152,8 +167,9 @@ function createOrb(): BrowserWindow {
   cell = restPlace()
   size = { width: CELL, height: CELL } // the page sends its real size once loaded
   dock = dockOf(cell, areaOf(cell))
+  roomy = process.platform === "darwin"
   const w = new BrowserWindow({
-    ...windowAt(cell, size, dock),
+    ...(roomy ? roomyAt(cell) : windowAt(cell, size, dock)),
     title: "AgentX orb",
     frame: false,
     transparent: true,
@@ -163,6 +179,7 @@ function createOrb(): BrowserWindow {
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
+    enableLargerThanScreen: roomy, // macOS would push the empty room back inside the screen, and the ball with it
     skipTaskbar: true,
     alwaysOnTop: true,
     show: false,
@@ -178,6 +195,7 @@ function createOrb(): BrowserWindow {
   // skipTransformProcessType: without it, Electron turns the whole app into a
   // macOS UIElement here, so AgentX drops out of the Dock and Cmd-Tab.
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  if (roomy) holdPointer(w, false)
   // The orb page never opens other pages.
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
   w.webContents.on("will-navigate", (event) => event.preventDefault())
@@ -192,7 +210,7 @@ function createOrb(): BrowserWindow {
     opts.onClosed?.()
     opts.onChange()
   })
-  void w.loadFile(join(opts.resources, "orb", "orb.html"))
+  void w.loadFile(join(opts.resources, "orb", "orb.html"), { query: roomy ? { room: "1" } : {} })
   return w
 }
 

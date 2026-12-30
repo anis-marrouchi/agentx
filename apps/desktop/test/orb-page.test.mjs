@@ -52,7 +52,7 @@ function page(opts = {}) {
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
   for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onDock", "onOffline"]) bridge[k] = (cb) => (on[k] = cb)
@@ -117,7 +117,8 @@ function page(opts = {}) {
           }),
       },
     },
-    location: { search: "" },
+    location: { search: opts.search ?? "" },
+    screen: { availHeight: 870 },
     MediaRecorder,
     AudioContext: class {
       constructor(o) {
@@ -1604,4 +1605,27 @@ test("#3920: the words are put away while the orb is dragged, and come back", ()
   assert.equal(p.els.pill.hidden, true)
   orb.pointerup(at(60, 60))
   assert.equal(p.els.pill.hidden, false)
+})
+
+test("#3920: on macOS pointing at the orb never sizes the window; clicks are taken only on what is drawn", async () => {
+  const p = page({ textAlways: false, search: "?room=1" })
+  await settle()
+  const { listeners } = p.els.stage
+  const held = () => p.calls.filter((c) => c[0] === "hold").map((c) => c[1])
+  p.on.onState({ state: "idle", text: "The meeting moved to three.", tone: "notice" })
+  listeners.mouseenter()
+  assert.equal(p.els.pill.hidden, false)
+  listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  listeners.mousemove({ target: p.els["mic-mark"], buttons: 0 })
+  assert.deepEqual(held(), [true], "asked once from the ball to a mark")
+  listeners.mousemove({ target: p.els.stage, buttons: 0 })
+  assert.deepEqual(held(), [true, false], "the empty part lets clicks through")
+  assert.equal(p.els.pill.hidden, false, "and the words stay")
+  listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  listeners.mousemove({ target: p.els.stage, buttons: 1 })
+  assert.deepEqual(held(), [true, false, true], "a press keeps the pointer")
+  listeners.mouseleave()
+  assert.deepEqual(held(), [true, false, true, false])
+  assert.equal(p.els.pill.hidden, true)
+  assert.deepEqual(p.calls.filter((c) => c[0] === "resize"), [])
 })
