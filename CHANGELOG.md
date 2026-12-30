@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.501.0](https://github.com/anis-marrouchi/agentx/compare/v0.500.0...v0.501.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** bright flowing colours in the orb, mute marks beside it ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)) ([#3923](https://github.com/anis-marrouchi/agentx/issues/3923)) ([58d64f7](https://github.com/anis-marrouchi/agentx/commit/58d64f7acd79708452bdb51893f9f9158efa4910))
+
 ## [0.500.0](https://github.com/anis-marrouchi/agentx/compare/v0.499.0...v0.500.0) (2026-12-30)
 
 
