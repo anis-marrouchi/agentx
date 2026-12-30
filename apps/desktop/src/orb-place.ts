@@ -1,21 +1,40 @@
-// Where the orb window sits, as plain rules (no Electron), so they can be
-// tested with plain Node (test/orb-place.test.mjs). The place is kept in
-// orb-state.json next to the Hub window's window-state.json.
+// Where the orb sits, as plain rules (no Electron), so they can be tested
+// with plain Node (test/orb-place.test.mjs).
+//
+// The orb is a small ball in a square cell (the ball and the room for its
+// glow). It rests on the left or the right side of a screen (#3920). The cell
+// is what is placed, moved and kept in orb-state.json; the window is worked
+// out from it: it grows from the cell towards the inside of the screen, so
+// the ball never moves when the words open.
 
 export interface Point {
   x: number
   y: number
 }
 
-export interface Area {
-  x: number
-  y: number
+export interface Size {
   width: number
   height: number
 }
 
-/** Space kept between the orb and the screen edge on the first launch. */
-const MARGIN = 24
+export interface Area extends Point, Size {}
+
+/** Which corner of the window holds the ball: the page lays itself out by it. */
+export interface Dock {
+  side: "left" | "right"
+  /** In the lower half of the screen: the words grow upwards. */
+  up: boolean
+}
+
+/** The ball's cell: 42px of ball, 14px around it (.stage in orb.css). At rest
+ *  it touches the screen edge, so the ball is 14px from it. */
+export const CELL = 70
+
+/** How long a glide takes, at most. */
+export const GLIDE_MS = 800
+
+/** The part of a drag that gives its speed: what came before is forgotten. */
+const TRAIL_MS = 90
 
 /** A saved place, or null when the file held something else. */
 export function parsePlace(raw: unknown): Point | null {
@@ -24,40 +43,74 @@ export function parsePlace(raw: unknown): Point | null {
 }
 
 /**
- * The top-left corner for a window of `size`: the saved place when the
- * window still lands on one of the screens' work areas, else the bottom
- * right of the main screen (also after a screen was unplugged).
+ * Where the ball rests: at the side of the screen it was saved on, else the
+ * bottom right of the main screen (first launch, or that screen is gone).
  */
-export function orbPlace(saved: Point | null, size: { width: number; height: number }, areas: readonly Area[], main: Area): Point {
-  if (saved && areas.some((a) => fits(saved, size, a))) return saved
-  return { x: main.x + main.width - size.width - MARGIN, y: main.y + main.height - size.height - MARGIN }
+export function orbPlace(saved: Point | null, areas: readonly Area[], main: Area): Point {
+  const on = saved && areas.find((a) => holds(saved, a))
+  if (saved && on) return settle(saved, { x: 0, y: 0 }, on)
+  return { x: main.x + main.width - CELL, y: main.y + main.height - CELL }
 }
 
-// The orb itself (the top middle of the window) must be on the area.
-function fits(p: Point, size: { width: number; height: number }, a: Area): boolean {
-  const cx = p.x + size.width / 2
-  const cy = p.y + 40
+function holds(cell: Point, a: Area): boolean {
+  const cx = cell.x + CELL / 2
+  const cy = cell.y + CELL / 2
   return cx >= a.x && cx <= a.x + a.width && cy >= a.y && cy <= a.y + a.height
 }
 
 /**
- * The window's new bounds when its content changes size: the orb keeps its
- * place on screen, so the window grows around the top middle.
+ * Let go at `cell` with speed `v` (px per second): the place it glides to, on
+ * the side nearest to where the throw points, at the height it points to.
  */
-export function regrow(now: Area, width: number, height: number, area?: Area): Area {
-  const w = Math.max(1, Math.round(width))
-  const h = Math.max(1, Math.round(height))
-  const b = { x: Math.round(now.x + (now.width - w) / 2), y: now.y, width: w, height: h }
-  return area ? clampTo(b, area) : b
+export function settle(cell: Point, v: Point, area: Area): Point {
+  const aim = { x: cell.x + v.x * 0.16, y: cell.y + v.y * 0.16 }
+  const left = aim.x + CELL / 2 < area.x + area.width / 2
+  return {
+    x: left ? area.x : area.x + area.width - CELL,
+    y: Math.round(Math.max(area.y, Math.min(aim.y, area.y + area.height - CELL))),
+  }
 }
 
-/**
- * C2 (#2493 review): a window that grew past the screen's work area is moved
- * back onto it (the bottom-right default would push the pill off screen).
- * A window larger than the area keeps its top left on the area.
- */
-export function clampTo(b: Area, area: Area): Area {
-  const x = Math.max(area.x, Math.min(b.x, area.x + area.width - b.width))
-  const y = Math.max(area.y, Math.min(b.y, area.y + area.height - b.height))
-  return { ...b, x: Math.round(x), y: Math.round(y) }
+/** The speed of a drag when let go, px per second, from its last moments. */
+export function speedOf(trail: readonly (Point & { t: number })[], now: number): Point {
+  const recent = trail.filter((p) => now - p.t <= TRAIL_MS)
+  if (recent.length < 2) return { x: 0, y: 0 }
+  const a = recent[0]
+  const b = recent[recent.length - 1]
+  const dt = Math.max(16, b.t - a.t) / 1000
+  return { x: (b.x - a.x) / dt, y: (b.y - a.y) / dt }
+}
+
+/** The place `ms` into a glide: a soft spring that lands on `to`. */
+export function glideAt(from: Point, to: Point, ms: number): Point {
+  if (ms >= GLIDE_MS) return to
+  const t = Math.max(0, ms) / 1000
+  const k = Math.exp(-10 * t) * (Math.cos(7 * t) + (10 / 7) * Math.sin(7 * t))
+  return { x: Math.round(to.x + (from.x - to.x) * k), y: Math.round(to.y + (from.y - to.y) * k) }
+}
+
+export function dockOf(cell: Point, area: Area): Dock {
+  return {
+    side: cell.x + CELL / 2 < area.x + area.width / 2 ? "left" : "right",
+    up: cell.y + CELL / 2 > area.y + area.height / 2,
+  }
+}
+
+/** The window for a content of `size`: the cell in its docked corner. With
+ *  `area` (at rest), a window larger than the room it has is kept on it. */
+export function windowAt(cell: Point, size: Size, dock: Dock, area?: Area): Area {
+  const width = Math.max(CELL, Math.round(size.width))
+  const height = Math.max(CELL, Math.round(size.height))
+  const b = {
+    x: dock.side === "left" ? cell.x : cell.x + CELL - width,
+    y: dock.up ? cell.y + CELL - height : cell.y,
+    width,
+    height,
+  }
+  if (!area) return b
+  return {
+    ...b,
+    x: Math.max(area.x, Math.min(b.x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(b.y, area.y + area.height - height)),
+  }
 }

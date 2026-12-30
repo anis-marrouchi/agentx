@@ -66,6 +66,14 @@
 // the words open, as before; the app sends it on every change. Without the
 // app (screenshots, an older app) the words stay pinned.
 //
+// The glow (#3920): the ball is Lumen's, and the light around it says what is
+// going on (glow() below and orb.css): idle, listening, thinking, speaking,
+// callback (an agent calls), live (a live talk) or error (it failed, or
+// AgentX does not answer). The icon in the ball says the same without colour.
+// The ball rests at a side of the screen: onDock says in which corner of the
+// window it is, and the words open towards the inside. They are put away
+// while the orb is dragged.
+//
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
 // a failure.
@@ -95,7 +103,23 @@
   let mustShow = false // a call or its ring: shown without the pointer
   /** The pill shows its words (or a live talk's controls) when pinned, pointed at or a call must show. */
   function showPill() {
-    $("pill").hidden = !(hasWords || live) || !(pinned || pointed || mustShow)
+    $("pill").hidden = dragging || !(hasWords || live) || !(pinned || pointed || mustShow)
+  }
+
+  // --- The glow (#3920) ---
+  let offline = false // AgentX does not answer (the app asks it every 5 s)
+  let dragging = false // the ball is under way: no words beside it
+  /** The light around the ball and the icon in it. */
+  function glow() {
+    const { state, tone } = stage.dataset
+    const failed = tone === "error" || (offline && state === "idle")
+    const now = state === "callback" ? "callback" : live ? "live" : failed ? "error" : state
+    stage.dataset.glow = now
+    const speaking = live ? live.playing.size > 0 : state === "speaking"
+    stage.dataset.icon = now === "callback" ? "phone" : now === "error" ? "alert" : speaking ? "lines" : "mic"
+    const label = live ? "End the live talk" : { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[state] || "Hold to talk"
+    orb.setAttribute("aria-label", now === "error" && offline ? `AgentX is not answering. ${label}` : label)
+    orb.title = label
   }
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
@@ -135,9 +159,6 @@
     const unread = Math.max(0, Math.floor(Number(s.unread) || 0))
     $("unread").hidden = unread === 0
     $("unread").textContent = unread > 99 ? "99+" : String(unread)
-    const label = { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[state] || "Hold to talk"
-    orb.setAttribute("aria-label", label)
-    orb.title = label
     if (s.level !== undefined) level(s.level)
     fit()
   }
@@ -444,10 +465,11 @@
     $("mute").textContent = micOff ? "Unmute" : "Mute"
     $("mute").setAttribute("aria-pressed", String(micOff))
     showPill()
+    glow()
   }
   /** Redraws the hint when it changed (the voice started or stopped playing). */
   function liveHintChanged() {
-    if ($("hint").textContent === liveHint()) return
+    if ($("hint").textContent === liveHint()) return glow()
     liveChrome()
     fit()
   }
@@ -1041,10 +1063,19 @@
   // A press there only moves the window, in any state, and never talks.
   const grip = $("grip")
   let moving = null
+  /** The words step aside while the ball is dragged. */
+  function dragged(on) {
+    if (dragging === on) return
+    dragging = on
+    if (on) stage.classList.add("moving")
+    else stage.classList.remove("moving")
+    showPill()
+    fit()
+  }
   function moveStart(el, e) {
     el.setPointerCapture(e.pointerId)
     moving = { x: e.screenX, y: e.screenY }
-    stage.classList.add("moving")
+    dragged(true)
     bridge?.dragStart()
   }
   function moveTo(e) {
@@ -1053,8 +1084,8 @@
   function moveEnd() {
     if (!moving) return
     moving = null
-    stage.classList.remove("moving")
     bridge?.dragEnd()
+    dragged(false)
   }
   grip.addEventListener("pointerdown", (e) => e.button === 0 && moveStart(grip, e))
   grip.addEventListener("pointermove", moveTo)
@@ -1117,6 +1148,7 @@
     if (!press.dragging && !press.holding && Math.hypot(dx, dy) > 4) {
       press.dragging = true
       clearTimeout(press.holdTimer)
+      dragged(true)
     }
     if (press.dragging) bridge?.dragMove(dx, dy)
   })
@@ -1138,6 +1170,7 @@
     }
     bridge?.dragEnd()
     press = null
+    dragged(false)
   }
   orb.addEventListener("pointerup", release)
   orb.addEventListener("pointercancel", release)
@@ -1223,6 +1256,17 @@
   applyMutes({ mic: q.get("mic") === "off", speaker: q.get("speaker") === "off" })
   bridge?.onMutes?.(applyMutes)
   bridge?.mutes?.().then(applyMutes, () => {})
+  bridge?.onDock?.((d) => {
+    stage.dataset.side = d.side
+    if (d.up) stage.dataset.up = ""
+    else delete stage.dataset.up
+  })
+  const away = (off) => {
+    offline = off === true
+    glow()
+  }
+  bridge?.onOffline?.(away)
+  bridge?.offline?.().then(away, () => {})
   // Words on hover (#3576): the pointer on the orb opens them, leaving puts them away.
   const pointAt = (on) => {
     if (pointed === on) return

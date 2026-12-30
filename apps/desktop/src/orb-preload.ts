@@ -56,6 +56,15 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   dragStart: () => ipcRenderer.send("orb:drag", "start"),
   dragMove: (dx: number, dy: number) => ipcRenderer.send("orb:drag", "move", dx, dy),
   dragEnd: () => ipcRenderer.send("orb:drag", "end"),
+  /** The corner of the window the ball is in: at the screen's side, words inward (#3920). */
+  onDock: (cb: (dock: { side: "left" | "right"; up: boolean }) => void) => {
+    ipcRenderer.on("orb:dock", (_e, dock: { side: "left" | "right"; up: boolean }) => cb(dock))
+  },
+  /** AgentX does not answer: asked once, then sent on every change. */
+  offline: (): Promise<boolean> => ipcRenderer.invoke("orb:offline"),
+  onOffline: (cb: (off: boolean) => void) => {
+    ipcRenderer.on("orb:offline", (_e, off: boolean) => cb(off === true))
+  },
   begin: () => ipcRenderer.send("orb:begin"),
   partial: (bytes: ArrayBuffer, type: string, ms: number, id: number) => ipcRenderer.send("orb:partial", bytes, type, ms, id),
   final: (bytes: ArrayBuffer, type: string, ms: number) => ipcRenderer.send("orb:final", bytes, type, ms),
