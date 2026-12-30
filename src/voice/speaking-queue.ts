@@ -34,6 +34,8 @@ export interface QueueItem {
 
 export interface QueueView {
   paused: boolean
+  /** The speaker is muted: lines go on in time, without sound. */
+  muted: boolean
   /** The floor is held: only its holder's lines play (floor.ts). */
   reserved: boolean
   playing: QueueItem | null
@@ -68,6 +70,9 @@ export class SpeechOut {
   private playing: ChildProcess | null = null
   private recent: QueueItem[] = []
   private held = false
+  private quiet = false
+  /** Swap the player of the line under way for one that is, or is not, silent. */
+  private swap: (() => void) | null = null
   private holdTimer: ReturnType<typeof setTimeout> | null = null
   /** The floor's id while it is held: only lines that carry it play. */
   private floor: string | null = null
@@ -138,7 +143,7 @@ export class SpeechOut {
   }
 
   view(): QueueView {
-    return { paused: this.held, reserved: this.floor !== null, playing: this.current?.item ?? null, waiting: this.waiting.map((e) => e.item), recent: [...this.recent] }
+    return { paused: this.held, muted: this.quiet, reserved: this.floor !== null, playing: this.current?.item ?? null, waiting: this.waiting.map((e) => e.item), recent: [...this.recent] }
   }
 
   /** Drop one line, playing or waiting; the rest keep their order. */
@@ -239,6 +244,16 @@ export class SpeechOut {
     this.next()
   }
 
+  /** Mute or unmute the speaker. The queue goes on in time either way,
+   *  the line under way included. Kept until it is changed or the daemon
+   *  restarts, which starts with the sound on. */
+  mute(on: boolean): void {
+    if (this.quiet === on) return
+    this.quiet = on
+    this.swap?.()
+    this.changed()
+  }
+
   /** Silence now: kill what is playing, drop everything, stop holding. */
   stop(): void {
     const all = [this.detach("stopped"), ...this.waiting.splice(0)].filter((e): e is Entry => !!e)
@@ -287,21 +302,19 @@ export class SpeechOut {
   private othersOutlasted = false
 
   private playOne(e: Entry, file: string | null, run: number): void {
-    const p = this.play(file, e.said)
-    this.playing = p
-    e.playingSince = Date.now()
-    if (!e.started) {
-      e.started = true
-      this.events.onStart?.(e.u, Date.now())
-      e.u.onStart?.()
-    }
     let ended = false
     let overran = false
-    // A player that never exits (a hung `say`) must not hold every later
-    // line: past its bound it is killed and the line fails.
-    const watchdog = setTimeout(() => { if (!ended) { overran = true; p.kill() } }, this.limitMs(e.said.text))
-    const end = (completed: boolean) => {
-      if (ended) return
+    const start = (since?: number): ChildProcess => {
+      const p = this.play(file, e.said, { muted: this.quiet, ...(since === undefined ? {} : { since }) })
+      this.playing = p
+      // A player that cannot start (not installed) may never emit close.
+      p.on("error", () => end(p, false))
+      p.on("close", (code) => end(p, code === 0))
+      return p
+    }
+    const end = (p: ChildProcess, completed: boolean) => {
+      // `p !== now`: swapped for another player, which carries the line on.
+      if (ended || p !== now) return
       ended = true
       clearTimeout(watchdog)
       if (this.playing === p) this.playing = null
@@ -311,9 +324,25 @@ export class SpeechOut {
       this.stopped(e, completed ? "finished" : overran ? "watchdog" : "failed")
       this.finish(e, completed)
     }
-    // A player that cannot start (not installed) may never emit close.
-    p.on("error", () => end(false))
-    p.on("close", (code) => end(code === 0))
+    // A player that never exits (a hung `say`) must not hold every later
+    // line: past its bound it is killed and the line fails.
+    const watchdog = setTimeout(() => { overran = true; now.kill() }, this.limitMs(e.said.text))
+    let now = start()
+    this.swap = () => {
+      if (ended || run !== this.run) return
+      // The host's own voice cannot start in the middle of its words: a
+      // line muted under way stays silent to its end.
+      if (!file && !this.quiet) return
+      const old = now
+      now = start(e.playingSince)
+      old.kill()
+    }
+    e.playingSince = Date.now()
+    if (!e.started) {
+      e.started = true
+      this.events.onStart?.(e.u, Date.now())
+      e.u.onStart?.()
+    }
   }
 
   private finish(e: Entry, played: boolean): void {

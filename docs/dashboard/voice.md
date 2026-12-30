@@ -1859,12 +1859,13 @@ The daemon offers these addresses for talks, lessons and narration. Requests fro
 | `POST /voice/stop` | Silence every voice and empty the speaking queue (what **Command–Option–.** sends) |
 | `GET /voice/guide?after=<seq>` | What the character is sent to show: `{"seq", "agentId", "rect", "mark", "text", "expression"}`. It answers as soon as there is a newer command than `<seq>`, else after 25 seconds. AgentX Voice waits here while the character is on screen |
 | `POST /voice/guide` | Send the character to a place: `{"rect": {"x", "y", "width", "height"}, "mark": "box", "hold": 8, "text": "Search starts here"}`, measured in points from the top-left of the main screen. `mark` is `box`, `circle`, `underline` or `none`. `text` is optional: what the bubble says at the stop, cut at 120 characters; without it there is no bubble. `expression` is optional: one of the nine [states](#ask-for-a-state-by-name), shown while it stands there. `{"expression": "listening", "hold": 5}` with no `rect` shows the state where it rests. `{"home": true}` sends it back. Answers `409` when no character is on screen, or during a [play on the page](#play-on-the-page) |
-| `GET /voice/queue` | The speaking queue: `{"paused", "playing", "waiting", "recent"}` |
+| `GET /voice/queue` | The speaking queue: `{"paused", "muted", "playing", "waiting", "recent"}` |
 | `POST /voice/queue` | Add a line in an agent's voice: `{"text": "…", "agentId": "<id>", "kind": "answer"}`. `kind` is `answer`, `narration` or `line`. Add `"wait": true` to get the reply only once the line has been spoken (`{"item", "played"}`) |
 | `POST /voice/queue/<id>/skip` | Drop that line, whether it is playing or waiting. The others keep their order |
 | `POST /voice/queue/<id>/front` | Play that waiting line next |
 | `POST /voice/queue/<id>/replay` | Say a waiting or recently finished line again, next |
 | `POST /voice/queue/pause`, `POST /voice/queue/resume` | Hold the queue, or let it play on. A held queue plays on by itself after a minute |
+| `POST /voice/queue/mute`, `POST /voice/queue/unmute` | Play the queue without sound, in time, or with sound again. The sound is on after the daemon restarts |
 | `GET /voice/history`, `GET /voice/history/<id>`, `POST /voice/history/<id>/replay` | Past spoken questions and answers, and saying one again (see [History for scripts](#history-for-scripts)) |
 | `GET /narration`, `POST /narration` | Read or set narration switches: `{"agentId": "<id>", "on": true}` or `{"taskId": "<id>", "on": null}` |
 

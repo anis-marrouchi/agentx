@@ -14,14 +14,16 @@ const actions = {
   onDaemon: (a) => calls.push(a),
   onSetting: (c) => calls.push(c),
   onWelcome: () => calls.push("welcome"),
+  onMute: (c) => calls.push(["mute", c]),
+  onLumen: (c) => calls.push(["lumen", c]),
 }
-const state = (over) => ({ windowVisible: true, daemon: { running: true, pid: 9, service: "none" }, busy: null, settings, loginItemSupported: true, startRefusal: null, remote: false, orbVisible: true, talkLine: "Talk: hold the orb (global key off)", orbAgents: [], ...over })
+const state = (over) => ({ windowVisible: true, daemon: { running: true, pid: 9, service: "none" }, busy: null, settings, loginItemSupported: true, startRefusal: null, remote: false, orbVisible: true, talkLine: "Talk: hold the orb (global key off)", orbAgents: [], mutes: { mic: false, speaker: false }, ...over })
 const items = (s) => menu.menuTemplate(s, actions).filter((i) => i.type !== "separator")
 const byLabel = (s, prefix) => items(s).find((i) => i.label.startsWith(prefix))
 
 test("all the controls are in the menu", () => {
   const labels = items(state()).map((i) => i.label)
-  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Restart AgentX", "Quit AgentX"])
+  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Mute microphone", "Mute speaker", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Restart AgentX", "Quit AgentX"])
   assert.equal(byLabel(state({ windowVisible: false }), "Show").label, "Show AgentX")
 })
 
@@ -147,4 +149,34 @@ test("#3108: the restart logs a line, then relaunches and exits; the app menu ha
   const appMenu = src.slice(src.indexOf("function appMenu()"))
   assert.match(appMenu, /label: "Restart AgentX", click: restartApp/)
   assert.ok((appMenu.match(/\brestart,/g) || []).length === 2, "macOS app menu and the File menu")
+})
+
+test("the two mutes are separate, and say what is off", () => {
+  const s = state({ mutes: { mic: true, speaker: false } })
+  assert.deepEqual([byLabel(s, "Mute microphone").checked, byLabel(s, "Mute speaker").checked], [true, false])
+  calls.length = 0
+  byLabel(s, "Mute microphone").click({ checked: false })
+  byLabel(s, "Mute speaker").click({ checked: true })
+  assert.deepEqual(calls, [["mute", { mic: false }], ["mute", { speaker: true }]])
+})
+
+test("Lumen's rows show only when it is installed, and the opening choice only while answers go there", () => {
+  const labels = (lumen) => items(state({ lumen })).map((i) => i.label).filter((l) => /Lumen|Open when/.test(l))
+  assert.deepEqual(labels(undefined), [])
+  assert.deepEqual(labels({ running: true, on: false, opens: false }), ["Open Lumen", "Answers in Lumen"])
+  assert.deepEqual(labels({ running: true, on: true, opens: false }), ["Open Lumen", "Answers in Lumen", "Open when an agent speaks"])
+  const on = state({ lumen: { running: true, on: true, opens: false } })
+  assert.equal(byLabel(on, "Open when").checked, false, "off by default")
+  assert.equal(byLabel(state({ lumen: { running: false, on: false, opens: false } }), "Answers in").enabled, false, "its settings are its own: only while it runs")
+  calls.length = 0
+  byLabel(on, "Open Lumen").click()
+  byLabel(on, "Answers in").click({ checked: false })
+  byLabel(on, "Open when").click({ checked: true })
+  assert.deepEqual(calls, [["lumen", "open"], ["lumen", { on: false }], ["lumen", { opens: true }]])
+})
+
+test("the orb's right-click menu has the switches, also while no agent is known", () => {
+  const labels = (s) => menu.orbMenu(s, actions).filter((i) => i.type !== "separator").map((i) => i.label)
+  assert.deepEqual(labels(state()), ["No agent yet", "Mute microphone", "Mute speaker"])
+  assert.deepEqual(labels(state({ orbAgents: [{ id: "coder", name: "Coder" }] })), ["Coder (coder)", "Mute microphone", "Mute speaker"])
 })

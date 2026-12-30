@@ -32,6 +32,15 @@ export interface TrayState {
   appBuild?: string
   /** The welcome's three switches are offered (#3512): macOS only. */
   welcome?: boolean
+  mutes: OrbMutes
+  /** Lumen, the answer window; absent: not installed, its rows are not shown. */
+  lumen?: { on: boolean; opens: boolean; running: boolean }
+}
+
+/** What the orb has switched off. Both are on again each time the app starts. */
+export interface OrbMutes {
+  mic: boolean
+  speaker: boolean
 }
 
 export interface TrayActions {
@@ -44,6 +53,8 @@ export interface TrayActions {
   onSetting: (change: Partial<AppSettings>) => void
   /** Opens the welcome: the three switches, "See it work", what is sent (#3512). */
   onWelcome?: () => void
+  onMute: (change: Partial<OrbMutes>) => void
+  onLumen: (change: "open" | { on: boolean } | { opens: boolean }) => void
 }
 
 function daemonLine(s: TrayState): string {
@@ -81,6 +92,33 @@ function orbAgentMenu(s: TrayState, a: TrayActions): MenuItemConstructorOptions 
   return { label: `Orb talks to: ${current.name}`, submenu: orbAgentItems(s, a) }
 }
 
+/** The two mutes, and Lumen's rows while it is installed: the same in the
+ *  tray and in the orb's right-click menu. */
+function orbSwitches(s: Pick<TrayState, "mutes" | "lumen">, a: Pick<TrayActions, "onMute" | "onLumen">): MenuItemConstructorOptions[] {
+  const l = s.lumen
+  return [
+    { label: "Mute microphone", type: "checkbox", checked: s.mutes.mic, click: (item) => a.onMute({ mic: item.checked }) },
+    { label: "Mute speaker", type: "checkbox", checked: s.mutes.speaker, click: (item) => a.onMute({ speaker: item.checked }) },
+    ...(l
+      ? [
+          { type: "separator" as const },
+          { label: "Open Lumen", click: () => a.onLumen("open") },
+          // Lumen keeps its own settings: they can be changed only while it runs.
+          { label: "Answers in Lumen", type: "checkbox" as const, checked: l.on, enabled: l.running, click: (item: { checked: boolean }) => a.onLumen({ on: item.checked }) },
+          ...(l.on
+            ? [{ label: "Open when an agent speaks", type: "checkbox" as const, checked: l.opens, click: (item: { checked: boolean }) => a.onLumen({ opens: item.checked }) }]
+            : []),
+        ]
+      : []),
+  ]
+}
+
+/** The orb's right-click menu: who it talks to, then its switches. */
+export function orbMenu(s: OrbAgentState & Pick<TrayState, "mutes" | "lumen">, a: Pick<TrayActions, "onSetting" | "onMute" | "onLumen">): MenuItemConstructorOptions[] {
+  const agents = orbAgentItems(s, a)
+  return [...(agents.length ? agents : [{ label: "No agent yet", enabled: false }]), { type: "separator" }, ...orbSwitches(s, a)]
+}
+
 /** The menu, as plain data (no Electron calls), so its shape is easy to check. */
 export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorOptions[] {
   const d = s.daemon
@@ -110,6 +148,7 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
       checked: s.settings.orbSounds,
       click: (item) => a.onSetting({ orbSounds: item.checked }),
     },
+    ...orbSwitches(s, a),
     { type: "separator" },
     { label: daemonLine(s), enabled: false },
     // Never a second daemon next to one launchd/systemd runs, nor one started in a guessed folder.

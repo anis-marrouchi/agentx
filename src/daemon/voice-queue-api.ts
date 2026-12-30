@@ -3,7 +3,7 @@
 // can see who is speaking and who waits, and AgentX Voice queues its
 // answers here instead of playing them over everyone else.
 //
-//   GET  /voice/queue          {paused, reserved, playing, waiting, recent,
+//   GET  /voice/queue          {paused, muted, reserved, playing, waiting, recent,
 //                              floor}  floor: who holds the floor, if anyone
 //                              (voice-floor-api.ts)
 //   POST /voice/queue          {text, agentId, kind?, wait?, floor?}  queue a
@@ -20,6 +20,8 @@
 //                              after a minute. /voice/hush pauses it too.
 //   POST /voice/queue/resume   play on: a client whose listener said
 //                              nothing, so no /voice/door follows the hush
+//   POST /voice/queue/mute     mute the speaker: every line goes on in time,
+//   POST /voice/queue/unmute   the one under way included, without sound
 //
 // Changes also go out on /events as `voice` frames (kind "voice:queue").
 // Same gate as /ask: each of these makes the host speak.
@@ -62,6 +64,8 @@ export async function handleQueue(
 
   if (method === "POST" && path === "/voice/queue/pause") { speech.pause(); return { status: 200, body: speech.view() } }
   if (method === "POST" && path === "/voice/queue/resume") { speech.resume(); return { status: 200, body: speech.view() } }
+  if (method === "POST" && path === "/voice/queue/mute") { speech.mute(true); return { status: 200, body: speech.view() } }
+  if (method === "POST" && path === "/voice/queue/unmute") { speech.mute(false); return { status: 200, body: speech.view() } }
   // Item ids are plain ASCII ("s…-12"): no decoding needed.
   const [, , , id, action, extra] = path.split("/")
   if (method !== "POST" || !id || extra !== undefined) return { status: 404, body: { error: "Not found" } }
@@ -85,7 +89,8 @@ export function describeQueue(v: QueueView & { floor?: FloorView }): string {
   const who = (i: QueueItem) => `${i.agentId ?? "someone"} (${i.kind}): "${i.text.length > 80 ? `${i.text.slice(0, 79)}…` : i.text}" [${i.id}]`
   const head = v.playing ? `Speaking: ${who(v.playing)}`
     : v.paused ? "Paused: the listener is speaking; the queue plays on after." : "Nothing is speaking."
-  return [...(v.floor?.held ? [describeFloor(v.floor)] : []), head, ...v.waiting.map((i, n) => `${n + 1}. waiting: ${who(i)}`)].join("\n")
+  const muted = v.muted ? ["The speaker is muted: lines go on, but nobody hears them."] : []
+  return [...muted, ...(v.floor?.held ? [describeFloor(v.floor)] : []), head, ...v.waiting.map((i, n) => `${n + 1}. waiting: ${who(i)}`)].join("\n")
 }
 
 const unknown = (id: string): Reply => ({ status: 404, body: { error: `No such line in the queue: ${id}` } })

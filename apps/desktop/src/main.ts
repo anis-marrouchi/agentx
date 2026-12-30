@@ -6,13 +6,16 @@
 // the microphone, for the dashboard's pages only.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session, shell, systemPreferences, type Rectangle } from "electron"
+import { execFile } from "child_process"
 import { existsSync, readFileSync, writeFileSync } from "fs"
+import { homedir } from "os"
 import { join, resolve } from "path"
 import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } from "./hub.js"
 import { DEEP_LINK_SCHEME, DeepLinkQueue, deepLinkFromArgv, deepLinkTarget, linkForLog } from "./deep-link.js"
 import { offlinePage } from "./offline.js"
 import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, restartTarget, runCli, startRefusal, stopDaemon, type DaemonStatus } from "./daemon.js"
-import { orbAgentItems, type TrayActions, type TrayState } from "./menu.js"
+import { Lumen, LUMEN_ID } from "./lumen.js"
+import { orbMenu, type OrbMutes, type TrayActions, type TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
@@ -206,6 +209,62 @@ const trayActions: TrayActions = {
   onDaemon: (action) => void daemonAction(action),
   onSetting: changeSetting,
   onWelcome: openWelcome,
+  onMute: (change) => setMutes(change),
+  onLumen: (change) => {
+    if (change === "open") void lumen?.open()
+    else if ("on" in change) lumen?.setOn(change.on)
+    else lumen?.setOpens(change.opens)
+  },
+}
+
+// --- The microphone and the speaker, each off or on; not saved: both are on
+// again when the app starts, so nobody finds the orb deaf or silent. ---
+
+let mutes: OrbMutes = { mic: false, speaker: false }
+
+function setMutes(change: Partial<OrbMutes>): void {
+  const was = mutes
+  mutes = { ...mutes, ...change }
+  sendToOrb("orb:mutes", mutes)
+  if (mutes.speaker !== was.speaker) {
+    lumen?.mute(mutes.speaker)
+    void muteQueue(mutes.speaker)
+  }
+  refreshTray()
+}
+
+/** The daemon's speaking queue follows the speaker: its lines go on, unheard.
+ *  Not on another machine's daemon, whose speaker is not this one. */
+let queueMuteFailed = false
+async function muteQueue(off: boolean): Promise<void> {
+  if (DAEMON_REMOTE) return
+  try {
+    const r = await fetch(`${DAEMON.url}/voice/queue/${off ? "mute" : "unmute"}`, { method: "POST", signal: AbortSignal.timeout(1_500) })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    queueMuteFailed = false
+  } catch (err) {
+    // Logged once per outage: it is told again at every poll while the speaker is off.
+    if (!queueMuteFailed) log(`speaker: the daemon did not ${off ? "mute" : "unmute"} its queue`, err)
+    queueMuteFailed = true
+  }
+}
+
+// --- Lumen, the answer window: a Mac app of its own, only shown when installed ---
+
+const lumen =
+  process.platform === "darwin"
+    ? new Lumen({
+        launch: () => execFile("/usr/bin/open", ["-b", LUMEN_ID], (err) => err && log("lumen: did not open", err)),
+        onChange: () => refreshTray(),
+        log,
+      })
+    : null
+
+function lumenRow(): TrayState["lumen"] {
+  if (!lumen) return undefined
+  const { running, on, opens } = lumen.state
+  const installed = running || ["/Applications", join(homedir(), "Applications")].some((d) => existsSync(join(d, "Lumen.app")))
+  return installed ? { running, on, opens } : undefined
 }
 
 function trayState(): TrayState {
@@ -223,6 +282,8 @@ function trayState(): TrayState {
     orbDefault: agentDefault,
     appBuild: APP_BUILD,
     welcome: WELCOME,
+    mutes,
+    lumen: lumenRow(),
   }
 }
 
@@ -486,7 +547,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     quitting = true
   })
-  app.on("will-quit", stopGlobalKey)
+  app.on("will-quit", (event) => {
+    stopGlobalKey()
+    if (!mutes.speaker) return
+    // The daemon outlives this app: its voices are heard again first.
+    event.preventDefault()
+    void muteQueue(false).finally(() => app.exit(0))
+  })
   app.on("window-all-closed", () => {
     // Stay in the top bar; Quit is in the tray menu and the app menu.
   })
@@ -511,7 +578,11 @@ if (!app.requestSingleInstanceLock()) {
         show: showOrbState,
         send: sendToOrb,
         log,
+        lumen: lumen ?? undefined,
       })
+      lumen?.follow()
+      // A crash or Restart AgentX leaves the daemon as it was: start with the sound on.
+      void muteQueue(false)
       // Qwen Live in the orb (#2796): only with a daemon on this machine.
       setupOrbLive({ daemonUrl: DAEMON.url, remote: DAEMON_REMOTE, isOrb: (e) => isOrbContents(e.sender), send: sendToOrb, log })
       // A locked screen counts as away: each poll says so, as the Swift widget did (#2726).
@@ -536,18 +607,23 @@ if (!app.requestSingleInstanceLock()) {
       })
       ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
       ipcMain.handle("orb:text-always", (e) => isOrbContents(e.sender) && orbTextAlways)
+      ipcMain.handle("orb:mutes", (e) => (isOrbContents(e.sender) ? mutes : { mic: false, speaker: false }))
+      ipcMain.on("orb:mute", (e, which: unknown, off: unknown) => {
+        if (!isOrbContents(e.sender) || typeof off !== "boolean") return
+        if (which === "mic" || which === "speaker") setMutes({ [which]: off })
+      })
       // #2721: the agent's name on the pill (or a right-click on the orb)
       // opens the same list as the tray's "Orb talks to"; the pick is the
-      // orbAgent setting, so the next talk goes to it.
+      // orbAgent setting, so the next talk goes to it. The orb's switches
+      // (mutes, Lumen) are under it, also while there is no agent yet.
       ipcMain.on("orb:pick-agent", (e) => {
         if (!isOrbContents(e.sender)) return
-        const items = orbAgentItems(trayState(), trayActions)
-        if (!items.length) {
+        const state = trayState()
+        if (!state.orbAgents.length) {
           log("orb: the agent list is empty (the dashboard has not answered yet); asking again")
           void refreshAgents()
-          return
         }
-        Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
+        Menu.buildFromTemplate(orbMenu(state, trayActions)).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
       })
       void refreshAgents()
       setInterval(() => void refreshAgents(), 60_000)
@@ -567,6 +643,8 @@ if (!app.requestSingleInstanceLock()) {
         void pollDaemon()
         // A change in Settings › Voice reaches a shown orb within 5 s, no restart.
         if (orbVisible()) void readOrbText()
+        // A daemon that restarted has its sound on again.
+        if (mutes.speaker) void muteQueue(true)
       }, 5000)
       // Off: the app starts in the tray only; the window loads on first Show.
       if (settings.showOnLaunch) showWindow()

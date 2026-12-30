@@ -358,13 +358,13 @@
     audio.onpause = () => stopTimed(v)
   }
   /** Ties the system voice to the phrases: the word it says, else reading speed. */
-  function followSpeech(v, u, text) {
+  function followSpeech(v, u, text, from) {
     const len = text.length || 1
-    u.onstart = () => startTimed(v)
+    u.onstart = () => from || startTimed(v)
     u.onboundary = (e) => {
       v.words = true
       stopTimed(v)
-      follow(v, phraseAt(v.ends, (Number(e && e.charIndex) || 0) / len))
+      follow(v, phraseAt(v.ends, (from + (Number(e && e.charIndex) || 0)) / len))
     }
     u.onpause = () => stopTimed(v)
     u.onresume = () => !v.words && startTimed(v)
@@ -417,7 +417,12 @@
   let live = null // { mic, out, next, playing }
   let liveOpening = false // the app is opening the talk
   let liveHeld = false // still held while it opened: a failure goes on turn by turn
-  let liveMuted = false // the person muted the microphone: the talk hears silence
+  // Off until the person turns them on again (the app holds both, for the
+  // marks on the orb, the menus and the live talk's Mute button).
+  let micOff = false // nothing is recorded; a live talk hears silence
+  let speakerOff = false // every voice and sound goes on in time, unheard
+  let soundsOn = true // the tray's "Orb sounds"
+  let listenLater = false // on a call: the agent spoke while the microphone was off
   let early = null // the microphone of a press whose talk still opens (listen())
   let openId = 0 // bumped by every opening and every cancel: an older answer is void
   const EARLY_FRAMES = 940 // about 60 s of microphone kept while a talk opens
@@ -427,7 +432,7 @@
   // owns it: only here is it known whether the voice is playing.
   function liveHint() {
     if (!live) return ""
-    if (liveMuted) return "Muted. AgentX hears nothing; unmute to talk."
+    if (micOff) return "Muted. AgentX hears nothing; unmute to talk."
     if (live.playing.size) return "Speaking. Talk to cut in; press the orb to end."
     return "Listening. Talk any time; press the orb to end."
   }
@@ -436,8 +441,8 @@
     $("hint").textContent = hint
     $("hint").hidden = !hint
     $("live-actions").hidden = !live
-    $("mute").textContent = liveMuted ? "Unmute" : "Mute"
-    $("mute").setAttribute("aria-pressed", String(liveMuted))
+    $("mute").textContent = micOff ? "Unmute" : "Mute"
+    $("mute").setAttribute("aria-pressed", String(micOff))
     showPill()
   }
   /** Redraws the hint when it changed (the voice started or stopped playing). */
@@ -446,12 +451,45 @@
     liveChrome()
     fit()
   }
-  function toggleMute() {
-    if (!live) return
-    liveMuted = !liveMuted
-    if (liveMuted) level(0)
-    liveChrome()
-    fit()
+  /** Turns one side off or on: here at once, and in the app for the rest. */
+  function mute(which, off) {
+    applyMutes({ mic: micOff, speaker: speakerOff, [which]: off })
+    bridge?.mute?.(which, off)
+  }
+  function applyMutes(m) {
+    const mic = micOff
+    const speaker = speakerOff
+    micOff = m.mic === true
+    speakerOff = m.speaker === true
+    for (const [id, off, name] of [["mic-mark", micOff, "microphone"], ["speaker-mark", speakerOff, "speaker"]]) {
+      $(id).setAttribute("aria-pressed", String(off))
+      $(id).title = `${off ? "Turn on" : "Mute"} ${name}`
+    }
+    if (micOff !== mic) {
+      if (micOff) {
+        level(0)
+        if (early) dropRecording(early)
+        // What was said before is sent; hands-free, it waits for the microphone.
+        if (rec && rec.handsFree && !rec.heard) {
+          listenLater = true
+          dropTake(true)
+        } else if (rec || wanted) stopTalk()
+      } else if (listenLater) {
+        listenLater = false
+        if (!rec && !wanted && !live && stage.dataset.state === "idle") startTalk(true)
+      }
+      if (live) {
+        liveChrome()
+        fit()
+      }
+    }
+    if (speakerOff !== speaker) {
+      cues?.enable(soundsOn && !speakerOff)
+      if (player?.audio) player.audio.muted = speakerOff
+      // A voice of the system's keeps the volume it started with: say the rest again.
+      player?.again?.()
+      if (live?.vol) live.vol.gain.value = speakerOff ? 0 : 1
+    }
   }
 
   /** A recording of the stream, from now. */
@@ -477,14 +515,14 @@
         return
       }
       m.stream = stream
-      if (held) m.take = record(stream)
+      if (held && !micOff) m.take = record(stream)
       m.ctx = new AudioContext({ sampleRate: LIVE_IN_RATE })
       m.proc = m.ctx.createScriptProcessor(LIVE_FRAME, 1, 1)
       m.proc.onaudioprocess = (e) => {
         const f = e.inputBuffer.getChannelData(0)
         const pcm = new Int16Array(f.length)
         // Muted: the talk goes on and hears silence (no echo, no room noise, no cut-in).
-        if (!(m.send && liveMuted)) {
+        if (!micOff) {
           let sum = 0
           for (let i = 0; i < f.length; i++) {
             const v = Math.max(-1, Math.min(1, f[i]))
@@ -615,9 +653,8 @@
   /** The talk is open: it hears `m` from its first sound on. */
   async function openLive(m) {
     // said: the line whose audio comes next; shows: its timers, until played.
-    const mine = { mic: m, out: null, next: 0, playing: new Set(), said: "", shows: new Set() }
+    const mine = { mic: m, out: null, vol: null, next: 0, playing: new Set(), said: "", shows: new Set() }
     live = mine
-    liveMuted = false
     liveChrome()
     fit()
     try {
@@ -631,6 +668,9 @@
     if (live !== mine) return
     dropRecording(m)
     mine.out = new AudioContext({ sampleRate: LIVE_OUT_RATE })
+    mine.vol = mine.out.createGain()
+    mine.vol.gain.value = speakerOff ? 0 : 1
+    mine.vol.connect(mine.out.destination)
     for (const pcm of m.frames) bridge.liveAudio(pcm)
     m.frames = []
     m.send = (pcm) => bridge.liveAudio(pcm)
@@ -645,7 +685,6 @@
     flushLive(l)
     l.out?.close().catch(() => {})
     level(0)
-    liveMuted = false
     liveChrome()
     fit()
     if (tell) bridge?.liveStop()
@@ -679,7 +718,7 @@
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000
     const src = l.out.createBufferSource()
     src.buffer = b
-    src.connect(l.out.destination)
+    src.connect(l.vol)
     // In order, with no gap: each piece starts where the last one ends.
     const at = Math.max(l.next, l.out.currentTime + 0.05)
     src.start(at)
@@ -721,6 +760,15 @@
     const m = early
     early = null
     if (rec || wanted || live) return closeMic(m)
+    if (micOff) {
+      closeMic(m)
+      if (handsFree) listenLater = true
+      else {
+        render({ state: "idle", title: "The microphone is off", text: "Click the red microphone on the orb to turn it on." })
+        setTimeout(() => shown.state === "idle" && shown.title === "The microphone is off" && render({ state: "idle" }), 6000)
+      }
+      return
+    }
     const letGo = !!m && !liveHeld
     wanted = true
     if (opening) {
@@ -910,10 +958,22 @@
     if (p.audio) {
       const url = URL.createObjectURL(new Blob([p.audio], { type: p.type || "audio/mpeg" }))
       const audio = new Audio(url)
+      audio.muted = speakerOff
       player = { audio, url, meter: null }
       audio.onended = done
       audio.onerror = done
       if (v) followAudio(v, audio)
+      // The voice is heard from its first "playing" on; the app tells Lumen.
+      let told = false
+      const heard = () => {
+        if (!told && mine === playGen) bridge?.playing?.()
+        told = true
+      }
+      const followed = audio.onplaying
+      audio.onplaying = () => {
+        followed?.()
+        heard()
+      }
       try {
         const ctx = new AudioContext()
         const an = ctx.createAnalyser()
@@ -938,12 +998,40 @@
       return
     }
     if (p.text && window.speechSynthesis && window.SpeechSynthesisUtterance) {
-      const u = new SpeechSynthesisUtterance(p.text)
-      u.onend = done
-      u.onerror = done
-      if (v) followSpeech(v, u, p.text)
-      player = {}
-      speechSynthesis.speak(u)
+      let at = 0 // the letter the voice has reached
+      let now = null
+      let told = false
+      const speak = () => {
+        const from = at
+        const u = new SpeechSynthesisUtterance(p.text.slice(from))
+        now = u
+        u.volume = speakerOff ? 0 : 1
+        // Said again from here (the speaker went off or on): the older one's end is not this play's.
+        const over = () => now === u && done()
+        u.onend = over
+        u.onerror = over
+        if (v) followSpeech(v, u, p.text, from)
+        const { onstart, onboundary } = u
+        u.onstart = () => {
+          onstart?.()
+          if (!told && now === u && mine === playGen) bridge?.playing?.()
+          told = true
+        }
+        u.onboundary = (e) => {
+          if (now !== u) return
+          at = from + (Number(e && e.charIndex) || 0)
+          onboundary?.(e)
+        }
+        speechSynthesis.speak(u)
+      }
+      player = {
+        again: () => {
+          now = null
+          speechSynthesis.cancel()
+          speak()
+        },
+      }
+      speak()
       return
     }
     done()
@@ -1064,7 +1152,7 @@
     if ((e.key === " " || e.key === "Enter" || e.key === "Escape") && !e.repeat && cancelOpening()) return e.preventDefault()
     if ((e.key === "m" || e.key === "M") && live && !e.repeat) {
       e.preventDefault()
-      toggleMute()
+      mute("mic", !micOff)
       return
     }
     if ((e.key === " " || e.key === "Enter") && !e.repeat) {
@@ -1101,9 +1189,12 @@
   // A live talk's buttons (#2838 follow-up): Mute / Unmute, End.
   $("live-actions").addEventListener("click", (e) => {
     const action = e.target && e.target.dataset ? e.target.dataset.action : ""
-    if (action === "mute") toggleMute()
+    if (action === "mute") mute("mic", !micOff)
     else if (action === "end" && live) closeLive(true)
   })
+  // The two marks on the orb: the microphone and the speaker, each off or on.
+  $("mic-mark").addEventListener("click", () => mute("mic", !micOff))
+  $("speaker-mark").addEventListener("click", () => mute("speaker", !speakerOff))
   // The ring tone, where the app plays no system sound itself.
   bridge?.onRing?.((on) => (on ? ringTone?.start() : ringTone?.stop()))
   // The agent finished speaking on the call: listen for the answer, no key held.
@@ -1112,6 +1203,7 @@
   })
   // The call ended: stop listening and playing, send nothing.
   bridge?.onHush?.(() => {
+    listenLater = false
     ringTone?.stop()
     dropTake(false)
     stopPlaying(false)
@@ -1122,8 +1214,15 @@
   if (q.get("open") === "1") openAsked()
   bridge?.onState(render)
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
-  bridge?.onSounds?.((yes) => cues?.enable(yes))
-  bridge?.sounds?.().then((yes) => cues?.enable(yes), () => {})
+  const sounds = (yes) => {
+    soundsOn = yes
+    cues?.enable(soundsOn && !speakerOff)
+  }
+  bridge?.onSounds?.(sounds)
+  bridge?.sounds?.().then(sounds, () => {})
+  applyMutes({ mic: q.get("mic") === "off", speaker: q.get("speaker") === "off" })
+  bridge?.onMutes?.(applyMutes)
+  bridge?.mutes?.().then(applyMutes, () => {})
   // Words on hover (#3576): the pointer on the orb opens them, leaving puts them away.
   const pointAt = (on) => {
     if (pointed === on) return

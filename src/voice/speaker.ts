@@ -15,6 +15,8 @@ import { warnOnce } from "./system-voices"
 import { ensureSiriSay, isSiriVoice, siriSupported, type SiriHost } from "./siri"
 import { detectLanguage } from "./language"
 import { sayNumbers } from "./spoken-numbers"
+import { fileCommand } from "../native/play-file"
+import { silentSeconds, type PlayHow } from "./muted-play"
 import type { SpeechKind } from "./speaking-queue"
 
 /** Which engine speaks a line, and in which voice. */
@@ -34,9 +36,11 @@ export interface VoiceRef {
   priority?: "high" | "normal" | "low"
 }
 
+const SAY_WPM = 175
+
 /** Words a minute for `say` at this rate; its own default is about 175. */
 export const sayRate = (rate?: number): number | null =>
-  rate && rate !== 1 ? Math.round(175 * rate) : null
+  rate && rate !== 1 ? Math.round(SAY_WPM * rate) : null
 
 /** ElevenLabs' speed setting, which only accepts 0.7 to 1.2. */
 export const elevenLabsSpeed = (rate?: number): number | null =>
@@ -57,7 +61,7 @@ export interface Utterance {
 /** Audio for a line: an mp3 file, or null to speak it with the system voice. */
 export type Synth = (u: Utterance, signal: AbortSignal) => Promise<string | null>
 /** Start playing; the returned process exits when playback ends. */
-export type Play = (file: string | null, u: Utterance) => ChildProcess
+export type Play = (file: string | null, u: Utterance, how?: PlayHow) => ChildProcess
 
 /** Why a line that had started playing stopped: it played to the end,
  *  its player failed, it ran past its bound, the listener spoke (pause),
@@ -183,8 +187,11 @@ export function siriSayScript(host: SiriHost = {}, home?: string): string | null
   }
 }
 
-/** afplay on macOS, mpg123 elsewhere; `say` when there is no audio file. */
-export const systemPlay: Play = (file, u) => {
+/** The OS's file player; `say` when there is no audio file. */
+export const systemPlay: Play = (file, u, how = { muted: false }) => {
+  if (!file && how.muted) {
+    return spawn("sleep", [String(silentSeconds(u.text, sayRate(u.voice.rate) || SAY_WPM, how))], { stdio: "ignore" })
+  }
   if (!file) {
     const [cmd, args] = sayCommand(u.voice, u.text, siriSayScript())
     // The shared script takes the rate from its environment.
@@ -196,7 +203,6 @@ export const systemPlay: Play = (file, u) => {
     return p
   }
   // The file is the queue's to delete: a paused line plays it again.
-  return process.platform === "darwin"
-    ? spawn("afplay", [file], { stdio: "ignore" })
-    : spawn("mpg123", ["-q", file], { stdio: "ignore" })
+  const [cmd, args] = fileCommand(file, how)
+  return spawn(cmd, args, { stdio: "ignore" })
 }
