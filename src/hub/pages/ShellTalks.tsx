@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { apiGet, HubApiError } from "../api"
 import { Ago } from "../settings/parts"
-import { talkEnd, talkHeadline, talkLength, talksHref, TALKS_QUERY_KEY, TALKS_URL, type TalkRecord, type TalkSummary } from "../talks"
+import { NOTHING_HEARD, ownerHeard, talkEnd, talkHeadline, talkLength, talksHref, TALKS_QUERY_KEY, TALKS_URL, type TalkRecord, type TalkSummary } from "../talks"
 import { AfSkeletonRows, EmptyState, Icon } from "../ui"
 
 export const TALKS_HELP = "Each live talk is saved when it ends: who spoke, what was said and when."
@@ -37,6 +37,7 @@ function TalkRow({ t }: { t: TalkSummary }) {
         <Ago iso={t.startedAt} />
         <span>{talkLength(t.startedAt, t.endedAt)}</span>
         {t.via === "phone" ? <span>On the phone</span> : null}
+        {t.heard ? null : <span>{NOTHING_HEARD}</span>}
       </p>
     </a>
   )
@@ -80,6 +81,9 @@ function TalkView({ id, phoneBar }: { id: string; phoneBar?: ReactNode }) {
               <p data-talk="where" className="text-xs leading-relaxed text-muted-foreground">
                 <Ago iso={t.startedAt} prefix="Started " /> · {talkLength(t.startedAt, t.endedAt)}{t.via === "phone" ? " · on the phone" : ""} · {talkEnd(t.reason)}.
               </p>
+              {ownerHeard(t) ? null : (
+                <p data-talk="nothing-heard" className="text-sm">{NOTHING_HEARD}. No words from you reached the agent. Check that your microphone is on, then start a new talk.</p>
+              )}
               <ol className="flex flex-col gap-3">
                 {t.lines.map((l, i) => (
                   <li key={l.at + ":" + i} data-talk="line" data-speaker={l.speaker} className="flex flex-col gap-0.5">

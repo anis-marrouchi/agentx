@@ -2765,12 +2765,13 @@ export class LiveSession {
       ? `[voice-live] ${this.id} task ${u.task} never delivered to ${this.d.gemini ? "Gemini" : "Qwen"}: ready ${now - u.readyAt}ms before the end`
       : `[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end (${u.why ?? (this.lastAudioAt >= u.sentAt ? "the voice spoke after it, in other words" : "the voice said nothing after it")})`)
     this.saveTalk(reason)
-    this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
+    this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio, ${this.mic.peakText}`)
   }
 
   /** Saves who said what; a failure is logged, the talk has ended anyway. */
   private saveTalk(reason: string): void {
-    if (!this.d.records) return
+    // A talk that never opened is not a talk nobody was heard in (#3911).
+    if (!this.d.records || !this.opened) return
     try {
       if (this.d.records.save(this.talk.record({ id: this.id, agent: this.d.agent, via: this.d.via ?? "orb", reason }))) {
         this.d.log(`[voice-live] ${this.id} talk saved: /hub#page=home&pane=talks&open=${this.id}`)

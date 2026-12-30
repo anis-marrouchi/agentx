@@ -5,8 +5,8 @@
 // (TalkLog) and saved when it ends, however it ends (the owner stops it,
 // the agent ends an idle talk, the connection drops), as one JSON file in
 // ~/.agentx/voice-talks/<talk id>.json: who was in it, who said what in
-// order, and when it started and ended. A talk where nothing was said is
-// not saved. The Hub's Talks pane lists and opens them, owner only
+// order, and when it started and ended. A talk where nothing was heard is
+// saved too, and listed as that (#3911). The Hub's Talks pane lists and opens them, owner only
 // (src/daemon/hub-talks-routes.ts). Kept 90 days and at most 500 talks;
 // older files go when a new one is saved. Words only, never audio.
 
@@ -56,6 +56,8 @@ export interface TalkSummary {
   endedAt: string
   reason: string
   lines: number
+  /** The owner's words were heard at least once (#3911). */
+  heard: boolean
 }
 
 const ID_RE = /^live-[a-z0-9-]{4,64}$/i
@@ -106,9 +108,9 @@ export class TalkLog {
 export class TalkRecordStore {
   constructor(private dir = TALKS_DIR, private now = () => Date.now()) {}
 
-  /** Saves a talk; a talk where nothing was said is skipped. False when not saved. */
+  /** Saves a talk, with or without words. False when its id is not a talk's. */
   save(r: TalkRecord): boolean {
-    if (!isTalkId(r.id) || !r.lines.length) return false
+    if (!isTalkId(r.id)) return false
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const file = join(this.dir, `${r.id}.json`)
     // Written whole, then moved in place: a crash never leaves half a talk.
@@ -132,7 +134,7 @@ export class TalkRecordStore {
     for (const id of this.ids()) {
       const r = this.get(id)
       if (!r) continue
-      out.push({ id: r.id, agent: r.agent, members: r.members, via: r.via, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, lines: r.lines.length })
+      out.push({ id: r.id, agent: r.agent, members: r.members, via: r.via, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, lines: r.lines.length, heard: r.lines.some((l) => l.speaker === TALK_OWNER) })
     }
     return out.sort((a, b) => b.endedAt.localeCompare(a.endedAt)).slice(0, limit)
   }

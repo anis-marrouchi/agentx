@@ -121,6 +121,11 @@ export { CANCELS, HANDOFF, HandoffTap, REPLACES, TELL, TOLD } from "./late-resul
 /** A turn's message passed to running work, not read yet (#3572). */
 interface RunTell { n: number; offer: RunOffer; at: number; un?: () => void }
 
+/** A talk open this long with no words heard says so, once (#3911). A guess,
+ *  to tune from the "no words heard" log lines. */
+export const UNHEARD_MS = 20_000
+export const UNHEARD_LINE = "I can't hear you. Check that your microphone is on, or speak a little louder."
+
 /** What a talk model is told (#2902): talk short, hand real work over. */
 export const TALK_MODEL_RULE = [
   "You are the quick voice of this agent in a live talk. Answer short questions yourself, at once, in a sentence or two.",
@@ -269,6 +274,8 @@ export interface ClaudeVoiceDeps {
   workCapMs?: number
   /** Owner silence, with work running, after which the agent ends the talk. */
   idleEndMs?: number
+  /** A talk with no words heard says so after this long; absent: UNHEARD_MS (#3911). */
+  unheardMs?: number
   /** "Scroll down", "next tab" (#3410): pressed on this screen with no
    *  model. Null when this agent may not: the turn goes on as usual. */
   instant?: (words: string[]) => Promise<{ what: string; error: string | null; ask?: string } | null>
@@ -409,6 +416,12 @@ export class ClaudeVoiceSession {
   private letGo: (() => void) | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
+  /** Runs until the first words are heard, or "I can't hear you" is said (#3911). */
+  private unheardTimer: ReturnType<typeof setInterval> | null = null
+  /** When the talk opened, or the voice last spoke: the wait for words starts here. */
+  private unheardFrom = 0
+  /** The "I can't hear you" line, while it waits or plays. */
+  private unheardTurn: Turn | null = null
   /** The line being said now: the next waits for it, so two never overlap. */
   private voiceFree: Promise<void> = Promise.resolve()
   /** Action lines said now (#3437): a cut-in stops them too. */
@@ -446,6 +459,7 @@ export class ClaudeVoiceSession {
     this.d.ahead?.start()
     if (!this.ended) this.letGo = this.d.warm?.(this.d.agent, this.d.talkModel ? { model: this.d.talkModel } : undefined) ?? null
     this.watchIdle()
+    this.watchUnheard()
     if (this.d.opener) void this.speakFirst(this.d.opener)
     return true
   }
@@ -493,6 +507,35 @@ export class ClaudeVoiceSession {
     if (asking) this.kept = t
     this.text({ type: "note", text: AGENT_END_NOTE })
     this.stop("agent_ended")
+  }
+
+  /** Checks now and then whether no words came since the talk opened (#3911). */
+  private watchUnheard(): void {
+    if (this.ended) return
+    const limit = this.d.unheardMs ?? UNHEARD_MS
+    this.unheardFrom = this.now()
+    this.unheardTimer = setInterval(() => this.unheardCheck(limit), Math.min(1_000, Math.max(10, limit / 4)))
+    this.unheardTimer.unref?.()
+  }
+
+  /** Nobody was heard for `limit` while the voice was free: says so, once.
+   *  Someone speaking now gets longer, but a steady noise does not hold it
+   *  for good. */
+  private unheardCheck(limit: number): void {
+    if (this.turn || this.playing || this.running.size) { this.unheardFrom = this.now(); return }
+    const waited = this.now() - this.unheardFrom
+    if (this.hearing.size || waited < (this.ep.speaking ? limit * 3 : limit)) return
+    this.stopUnheard()
+    this.d.log(`[voice-live] ${this.id} no words heard for ${waited} ms: says so (${this.mic.peakText})`)
+    this.unheardTurn = this.sayAside(UNHEARD_LINE)
+  }
+
+  /** Words came, or the talk ended: the line is not needed, even if it waits. */
+  private stopUnheard(): void {
+    if (this.unheardTimer) clearInterval(this.unheardTimer)
+    this.unheardTimer = null
+    this.unheardTurn?.ac.abort()
+    this.unheardTurn = null
   }
 
   /** A turn's `TELL:` message for the agent's running hand-over (#3572).
@@ -545,6 +588,7 @@ export class ClaudeVoiceSession {
     void this.d.held?.release("the talk ended")
     this.d.onEnd?.()
     if (this.idleTimer) clearInterval(this.idleTimer)
+    this.stopUnheard()
     this.letGo?.()
     this.unOtherRuns?.()
     for (const m of this.tells) { m.un?.(); if (!m.offer.taken()) m.offer.withdraw() }
@@ -574,7 +618,7 @@ export class ClaudeVoiceSession {
     // Levels and counts only, never audio or words: to tune the near gate.
     const st = this.ep.stats
     this.d.log(`[voice-live] ${this.id} room: floor ${st.floor.toFixed(4)}, owner ${st.owner ? st.owner.toFixed(4) : "not learned"}, `
-      + `far voices kept out ${st.farStarts}, dropped turns ${this.dropped.empty} empty + ${this.dropped.noise} noise`)
+      + `far voices kept out ${st.farStarts}, dropped turns ${this.dropped.empty} empty + ${this.dropped.noise} noise, ${this.mic.peakText}`)
   }
 
   /** Saves who said what; a failure is logged, the talk has ended anyway. */
@@ -690,13 +734,19 @@ export class ClaudeVoiceSession {
   sayNow(line: string): boolean {
     const words = speakable(line)
     if (this.ended || !words) return false
+    const at = this.now()
+    const t = this.sayAside(words, () => {
+      if (!t.spoke) this.d.log(`[voice-live] ${this.id} action line said ${this.now() - at} ms after the action: ${words.slice(0, 120)}`)
+    })
+    return true
+  }
+
+  /** Says a line outside the turns; a cut-in stops it. */
+  private sayAside(words: string, first?: () => void): Turn {
     const t: Turn = { n: this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
     this.nowLines.add(t)
-    const at = this.now()
-    void this.say(t, words, () => {
-      if (!t.spoke) this.d.log(`[voice-live] ${this.id} action line said ${this.now() - at} ms after the action: ${words.slice(0, 120)}`)
-    }).finally(() => this.nowLines.delete(t))
-    return true
+    void this.say(t, words, first).finally(() => this.nowLines.delete(t))
+    return t
   }
 
   /** A turn under way is waited out however long it runs: two turns never
@@ -752,6 +802,7 @@ export class ClaudeVoiceSession {
         // after the turn's end silence (endMs, 2 s by default).
         words.then((w) => this.onPauseWords(early, w), () => { /* the turn writes it down again */ })
       } else {
+        this.mic.turnEnded()
         const early = ev.early ? this.early : null
         if (!early) this.early?.ac.abort()
         this.early = null
@@ -1089,6 +1140,7 @@ export class ClaudeVoiceSession {
     const told = ahead && (failed || !instantCommand(heard)) ? this.tellAhead(ahead) : null
     // Words from the owner: the near gate learns how loud they speak.
     if (!failed) {
+      this.stopUnheard()
       if (early?.fired?.words !== heard.trim()) this.letGoOn(heard, t.speechEnd ?? endAt)
       this.ep.learnOwner(level)
       this.talk.add(TALK_OWNER, "You", heard, endAt)
