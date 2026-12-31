@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.502.0](https://github.com/anis-marrouchi/agentx/compare/v0.501.1...v0.502.0) (2026-12-31)
+
+
+### Features
+
+* **desktop:** the orb is still at rest, and its glow follows what really happens ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)) ([#3927](https://github.com/anis-marrouchi/agentx/issues/3927)) ([b08c278](https://github.com/anis-marrouchi/agentx/commit/b08c27879ac916bef9334dbdaa492cde1210326d))
+
 ## [0.501.1](https://github.com/anis-marrouchi/agentx/compare/v0.501.0...v0.501.1) (2026-12-30)
 
 
