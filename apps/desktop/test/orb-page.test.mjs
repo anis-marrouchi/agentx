@@ -4,6 +4,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import vm from "node:vm"
+import flow from "../dist/orb-live-flow.js"
+
+const { liveView } = flow
 
 const source = await readFile(new URL("../resources/orb/orb.js", import.meta.url), "utf8")
 
@@ -60,6 +63,7 @@ function el() {
 
 /** Loads the page; the microphone answers only when the test says so. */
 function page(opts = {}) {
+  let loud = "0" // --level, the loudness the ball follows
   const els = { tip: Object.assign(el(), { hidden: true }), pill: Object.assign(el(), { hidden: true }) }
   // Out of the stage by 30px; drawn (it has a size) until it has faded.
   els.tip.getBoundingClientRect = () => (els.tip.drawn ? { width: 80, left: 10, right: 90, top: -30, bottom: -8 } : { width: 0 })
@@ -122,7 +126,7 @@ function page(opts = {}) {
         addEventListener(k, fn) { this.listeners[k] = fn },
         get textContent() { return this.kids.map((k) => k.textContent).join("") },
       }),
-      documentElement: { style: { setProperty() {} } },
+      documentElement: { style: { setProperty: (name, v) => name === "--level" && (loud = v) } },
     },
     navigator: {
       mediaDevices: {
@@ -204,6 +208,7 @@ function page(opts = {}) {
     waiting: () => waiting,
     rings,
     sample,
+    level: () => loud,
     state: () => els.stage.dataset.state,
     text: () => els.text.textContent,
     calls,
@@ -1211,10 +1216,94 @@ test("#2950: a cut-in drops the words not yet said", async () => {
   assert.equal(p.text(), "")
 })
 
-test("#3920: a live talk has its own glow, and the orb says a press ends it", async () => {
+test("#3920: in a live talk the glow is what really happens: listening, speaking while the voice plays", async () => {
   const p = await openTalk()
-  assert.deepEqual(look(p), ["live", "mic"])
+  assert.deepEqual(look(p), ["listening", "mic"], "live, not playing")
   assert.equal(p.els.orb.dataset.tip, "End the live talk")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(look(p), ["speaking", "lines"], "live, playing")
+  assert.equal(p.els.orb.dataset.tip, "End the live talk")
+  p.audio.sources[0].onended()
+  assert.deepEqual(look(p), ["listening", "mic"])
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.on.onLiveFlush() // a cut-in
+  assert.deepEqual(look(p), ["listening", "mic"])
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.on.onLiveEnd()
+  p.on.onState({ state: "idle" })
+  assert.deepEqual(look(p), ["idle", "mic"], "the talk is over")
+})
+
+test("#3920: a live talk shows thinking only while an agent run is under way", async () => {
+  const p = await openTalk()
+  p.on.onState(liveView("Agent voice", 1, "Reading a file"))
+  assert.deepEqual(look(p), ["thinking", "mic"])
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(look(p), ["speaking", "lines"], "the voice comes first")
+  p.audio.sources[0].onended()
+  assert.deepEqual(look(p), ["thinking", "mic"])
+  p.on.onState(liveView("Agent voice", 0))
+  assert.deepEqual(look(p), ["listening", "mic"])
+})
+
+test("#3920: a live talk with the microphone off rests, but still shows the voice and the work", async () => {
+  const p = await openTalk()
+  off(p, { mic: true })
+  assert.deepEqual(look(p), ["idle", "mic"])
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(look(p), ["speaking", "lines"])
+  p.audio.sources[0].onended()
+  p.on.onState(liveView("Agent voice", 1))
+  assert.deepEqual(look(p), ["thinking", "mic"])
+  p.on.onState(liveView("Agent voice", 0))
+  assert.deepEqual(look(p), ["idle", "mic"])
+  off(p, {})
+  assert.deepEqual(look(p), ["listening", "mic"])
+})
+
+test("#3920: while the voice plays in a live talk the ball follows the voice, not the microphone", async () => {
+  const p = await openTalk()
+  const level = () => Number(p.level())
+  const hear = (v) => p.audio.procs[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(64).fill(v) } })
+  hear(0.1)
+  assert.ok(level() > 0.3)
+  p.sample.value = 128 // the voice is between two words
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.equal(level(), 0)
+  hear(0.1)
+  assert.equal(level(), 0, "the microphone does not move it")
+  p.sample.value = 160
+  p.frame()
+  assert.equal(level(), 1)
+  p.audio.sources[0].onended()
+  assert.equal(level(), 0, "quiet again")
+})
+
+test("#3920: going idle eases every moving part from where it is; a call shows at once; Reduce Motion eases nothing", () => {
+  const p = page()
+  const runs = []
+  let reduce = false
+  const el = { animate: (frames, o) => (runs.push({ frames, o }), { cancel() {} }) }
+  p.els.orb.animate = el.animate
+  p.ctx.window.matchMedia = () => ({ matches: reduce })
+  p.ctx.document.querySelector = () => el
+  p.ctx.getComputedStyle = () => ({ transform: "matrix(0, 1, -1, 0, 0, 0)", scale: "1.2", opacity: "0.9" })
+  p.on.onState({ state: "speaking", text: "Hi" })
+  runs.length = 0
+  p.on.onState({ state: "idle" })
+  assert.deepEqual(look(p), ["idle", "mic"])
+  assert.equal(runs.length, 9, "the sheen, the light, its ring, the colours and each of the five")
+  for (const { frames, o } of runs) {
+    assert.equal(frames[0].transform, "matrix(0, 1, -1, 0, 0, 0)")
+    assert.ok(o.duration > 0 && !("iterations" in o), "it ends")
+  }
+  runs.length = 0
+  p.on.onState({ state: "callback", title: "Ava" })
+  assert.equal(runs.length, 0)
+  reduce = true
+  p.on.onState({ state: "idle" })
+  assert.deepEqual(look(p), ["idle", "mic"])
+  assert.equal(runs.length, 0)
 })
 
 test("#2838: the pill stays up during a live talk even with no text", async () => {

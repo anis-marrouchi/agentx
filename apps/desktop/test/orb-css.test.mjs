@@ -20,7 +20,7 @@ test("#2625: the pill sizes to its text, not to the ball-sized start window", ()
 })
 
 test("#3920: each status has its own glow, and Reduce Motion stills all of it", () => {
-  const looks = ["idle", "listening", "thinking", "speaking", "callback", "live", "error"].map((g) => {
+  const looks = ["idle", "listening", "thinking", "speaking", "callback", "error"].map((g) => {
     const rules = [...css.matchAll(new RegExp(`\\[data-glow="${g}"\\] \\.orb-wrap[^{]*\\{[^}]*\\}`, "g"))].map((m) => m[0].replace(`"${g}"`, ""))
     assert.ok(rules.length, `${g} has a glow`)
     return rules.join("")
@@ -29,6 +29,25 @@ test("#3920: each status has its own glow, and Reduce Motion stills all of it", 
   const calm = css.slice(css.indexOf("prefers-reduced-motion"))
   assert.match(calm, /\[data-glow\] \.orb-wrap::before, \[data-glow\] \.orb-wrap::after, \[data-glow\] \.orb-flow span, \.orb-flow i:nth-child\(n\), \.icon-lines path \{ animation: none; \}/)
   assert.doesNotMatch(calm, /\.orb-wrap::before \{[^}]*(display: none|opacity: 0)/, "the glow stays")
+})
+
+test("#3920: idle has no light around the ball and no animation, in it or on its rim", () => {
+  const of = (part) => css.match(new RegExp(`\\n[^\\n]*\\[data-glow="idle"\\] ${part.replace(/[.()]/g, "\\$&")}[^{]*\\{([^}]*)\\}`))?.[1] || ""
+  assert.match(of(".orb-wrap::before"), /opacity: 0;/)
+  assert.match(of(".orb::before"), /animation: none;/)
+  assert.match(of(".orb-flow i:nth-child(n)"), /animation: none;/)
+  for (const m of css.matchAll(/\[data-glow="idle"\][^{]*\{([^}]*)\}/g)) assert.doesNotMatch(m[1], /animation: (?!none)/)
+  // What moves without a status named is only the two stilled above, and the bars of speaking.
+  const always = [...css.matchAll(/\n([^\n{@]*)\{([^}]*)\}/g)].filter((m) => /animation: [^;]*infinite/.test(m[2]) && !m[1].includes("[data-glow="))
+  for (const m of always) assert.match(m[1], /^(\.orb::before|\.orb-flow i(:nth-child\(\d\))?|\.icon-lines path) $/)
+})
+
+test("#3920: listening, thinking and speaking differ in colour and in motion", () => {
+  const lead = (g) => css.match(new RegExp(`\\[data-glow="${g}"\\] \\.orb-wrap \\{[^}]*--lead: ([^;]+);[^}]*\\}`))[1]
+  assert.deepEqual(["listening", "thinking", "speaking"].map(lead), ["var(--c-cyan)", "var(--c-violet)", "var(--c-orange)"])
+  assert.match(css, /\[data-glow="listening"\] \.orb-wrap::before \{[^}]*var\(--level\)/, "it grows with the voice")
+  assert.match(css, /\[data-glow="thinking"\] \.orb-wrap::before \{ animation: glow-turn/, "it turns")
+  assert.match(css, /\[data-glow="speaking"\] \.orb-wrap::after \{ animation: glow-wave/, "rings leave it")
 })
 
 test("#3920: the ball's colours are set in one place", () => {

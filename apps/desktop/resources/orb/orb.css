@@ -49,6 +49,7 @@
   --c-violet: #8a45ff;
   --c-pink: #ff3f9f;
   --c-orange: #ff8a2b;
+  --c-amber: #ffc23d;
   /* The silver rim: a metal is its light and its shadow, not one grey. */
   --silver-light: #ffffff;
   --silver: #b9c0ca;
@@ -117,9 +118,37 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .stage[data-side="right"] { flex-direction: row-reverse; --x: right; --tucked: translateX(var(--shift)) scale(var(--shrink)); }
 .stage[data-up] { align-self: flex-end; align-items: flex-end; --y: bottom; }
 
+/* The colours of a status, known as colours so that they can ease. */
+@property --lead { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --glow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --glow-far { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --c1 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --c2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --c3 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --c4 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --c5 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
 /* --- The orb: Lumen's ball, 42px ---
-   --lead is the colour under the others, --glow the light around the ball. */
-.orb-wrap { position: relative; flex: none; width: 42px; height: 42px; --lead: var(--c-blue); --glow: var(--c-blue); }
+   --lead is the colour under the others (--c1 to --c5), --glow the light
+   around the ball and --glow-far its other end (the same, but for thinking). */
+.orb-wrap {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  --lead: var(--c-blue);
+  --glow: var(--c-blue);
+  --glow-far: var(--glow);
+  --c1: var(--c-cyan);
+  --c2: var(--c-violet);
+  --c3: var(--c-pink);
+  --c4: var(--c-orange);
+  --c5: var(--c-blue);
+  --ease-colour: 500ms ease;
+  transition: --lead var(--ease-colour), --glow var(--ease-colour), --glow-far var(--ease-colour), --c1 var(--ease-colour), --c2 var(--ease-colour), --c3 var(--ease-colour), --c4 var(--ease-colour), --c5 var(--ease-colour);
+}
+/* A call and an error show at once. */
+[data-glow="callback"] .orb-wrap, [data-glow="error"] .orb-wrap { transition: none; }
 .orb {
   position: relative;
   display: grid;
@@ -138,7 +167,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 }
 .orb:focus-visible { outline: 3px solid color-mix(in srgb, var(--ax-ring) 50%, transparent); outline-offset: 2px; }
 
-/* The sheen: a glint that travels round the rim. */
+/* The sheen: a glint that travels round the rim, at rest while idle. */
 .orb::before {
   content: "";
   position: absolute;
@@ -184,8 +213,8 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 }
 
 /* The colours (#3920): five soft spots that drift and blend inside the ball.
-   Only transform and scale move, so the graphics chip does the work and a
-   resting orb costs next to nothing. --level (the voice) swells them. */
+   They rest while the orb is idle. Only transform and scale move, so the
+   graphics chip does the work. --level (the voice) swells them. */
 .orb-flow {
   position: absolute;
   inset: 3px;
@@ -204,11 +233,11 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   background: radial-gradient(closest-side, var(--c) 42%, transparent);
   animation: flow-a 11s ease-in-out infinite alternate;
 }
-.orb-flow i:nth-child(1) { left: -10px; top: -8px; --c: var(--c1, var(--c-cyan)); }
-.orb-flow i:nth-child(2) { left: 18px; top: -11px; --c: var(--c2, var(--c-violet)); animation: flow-b 13s ease-in-out -4s infinite alternate; }
-.orb-flow i:nth-child(3) { left: 17px; top: 10px; --c: var(--c3, var(--c-pink)); animation-duration: 9s; animation-delay: -6s; }
-.orb-flow i:nth-child(4) { left: 5px; top: 19px; --c: var(--c4, var(--c-orange)); animation: flow-b 10s ease-in-out -2s infinite alternate; }
-.orb-flow i:nth-child(5) { left: -17px; top: 11px; --c: var(--c5, var(--c-blue)); animation-duration: 12s; animation-delay: -8s; }
+.orb-flow i:nth-child(1) { left: -10px; top: -8px; --c: var(--c1); }
+.orb-flow i:nth-child(2) { left: 18px; top: -11px; --c: var(--c2); animation: flow-b 13s ease-in-out -4s infinite alternate; }
+.orb-flow i:nth-child(3) { left: 17px; top: 10px; --c: var(--c3); animation-duration: 9s; animation-delay: -6s; }
+.orb-flow i:nth-child(4) { left: 5px; top: 19px; --c: var(--c4); animation: flow-b 10s ease-in-out -2s infinite alternate; }
+.orb-flow i:nth-child(5) { left: -17px; top: 11px; --c: var(--c5); animation-duration: 12s; animation-delay: -8s; }
 /* Glass over the colours: a small shade behind the icon, a soft light at the
    top and an edge. The icon has its own tight shadow, so it reads on any of
    the colours and they stay bright. */
@@ -231,7 +260,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   position: absolute;
   inset: -14px;
   border-radius: 999px;
-  background: var(--halo, var(--glow));
+  background: conic-gradient(var(--glow-far), var(--glow) 55% 75%, var(--glow-far));
   -webkit-mask: radial-gradient(closest-side, #000 62%, rgb(0 0 0 / 0.5) 78%, transparent);
   mask: radial-gradient(closest-side, #000 62%, rgb(0 0 0 / 0.5) 78%, transparent);
   opacity: 0.9;
@@ -248,13 +277,16 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   pointer-events: none;
 }
 
-/* idle: every colour, drifting slowly; a quiet light that breathes. */
-[data-glow="idle"] .orb-wrap { --lead: var(--c-pink); --halo: conic-gradient(var(--c-violet), var(--c-pink), var(--c-orange), var(--c-blue), var(--c-cyan), var(--c-violet)); }
-[data-glow="idle"] .orb-wrap::before { opacity: 0.35; animation: glow-breathe 5s ease-in-out infinite alternate; }
+/* idle, also a talk whose microphone is off: every colour, at rest. No light
+   around the ball and nothing moves, in it or on its rim: it must not draw the
+   eye of someone who works (#3920). orb.js eases it to this. */
+[data-glow="idle"] .orb-wrap { --lead: var(--c-pink); --glow: transparent; }
+[data-glow="idle"] .orb-wrap::before { opacity: 0; }
+[data-glow="idle"] .orb::before, [data-glow="idle"] .orb-flow i:nth-child(n) { animation: none; }
 
-/* listening: cyan, as bright and as wide as the voice. */
-[data-glow="listening"] .orb-wrap { --lead: var(--c-cyan); --glow: var(--c-cyan); --c2: var(--c-blue); --c3: var(--c-violet); --c4: var(--c-cyan); }
-[data-glow="listening"] .orb-flow span, [data-glow="speaking"] .orb-flow span, [data-glow="live"] .orb-flow span {
+/* listening: cyan; a light that does not turn, as bright and wide as the voice. */
+[data-glow="listening"] .orb-wrap { --lead: var(--c-cyan); --glow: var(--c-cyan); --c2: var(--c-blue); --c3: var(--c-cyan); --c4: var(--c-cyan); }
+[data-glow="listening"] .orb-flow span, [data-glow="speaking"] .orb-flow span {
   scale: calc(1 + var(--level) * 0.45);
   transition: scale 90ms var(--ease-out);
 }
@@ -264,27 +296,21 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   transition: opacity 160ms var(--ease-out), transform 90ms var(--ease-out);
 }
 
-/* thinking: violet, the colours and the light turn fast. */
-[data-glow="thinking"] .orb-wrap { --lead: var(--c-violet); --glow: var(--c-violet); --c5: var(--c-violet); --c4: var(--c-pink); --halo: conic-gradient(rgb(138 69 255 / 0.15), var(--c-violet) 55%, var(--c-pink) 75%, rgb(138 69 255 / 0.15)); }
+/* thinking: violet, the colours and an arc of light turn fast. */
+[data-glow="thinking"] .orb-wrap { --lead: var(--c-violet); --glow: var(--c-violet); --glow-far: color-mix(in srgb, var(--c-violet) 10%, transparent); --c1: var(--c-blue); --c3: var(--c-violet); --c4: var(--c-pink); --c5: var(--c-violet); }
 [data-glow="thinking"] .orb-wrap::before { animation: glow-turn 1.6s linear infinite; }
 [data-glow="thinking"] .orb-flow span { animation: glow-turn 1.8s linear infinite; }
 [data-glow="thinking"] .icon { opacity: 0.85; }
 
-/* speaking: blue, rings of light leave the ball and the bars move. */
-[data-glow="speaking"] .orb-wrap { --c4: var(--c-pink); }
+/* speaking: orange and pink, rings of light leave the ball and the bars move. */
+[data-glow="speaking"] .orb-wrap { --lead: var(--c-orange); --glow: var(--c-orange); --c1: var(--c-amber); --c2: var(--c-pink); --c3: var(--c-orange); --c4: var(--c-amber); --c5: var(--c-pink); }
 [data-glow="speaking"] .orb-wrap::before { opacity: calc(0.6 + var(--level) * 0.4); transition: opacity 160ms var(--ease-out); }
 [data-glow="speaking"] .orb-wrap::after { animation: glow-wave 1.5s ease-out infinite; }
-[data-glow="speaking"] .orb-flow span { animation: glow-turn 5s linear infinite; }
 
 /* an incoming call: green, a strong fast pulse. */
 [data-glow="callback"] .orb-wrap { --lead: #16a34a; --glow: #22c55e; --c1: #4ade80; --c2: #10b981; --c3: #a3e635; --c4: #22c55e; --c5: #2dd4bf; }
 [data-glow="callback"] .orb-wrap::before { animation: glow-ring 700ms ease-in-out infinite alternate; }
 [data-glow="callback"] .orb-wrap::after { animation: glow-wave 1.1s ease-out infinite; }
-
-/* a live talk: every colour, inside and around, turning for as long as it is on. */
-[data-glow="live"] .orb-wrap { --lead: var(--c-pink); --halo: conic-gradient(var(--c-cyan), var(--c-blue), var(--c-violet), var(--c-pink), var(--c-orange), var(--c-pink), var(--c-violet), var(--c-cyan)); }
-[data-glow="live"] .orb-wrap::before { opacity: 1; animation: glow-turn 4s linear infinite; }
-[data-glow="live"] .orb-flow span { animation: glow-turn 4s linear infinite; }
 
 /* error, or AgentX does not answer: red, a slow blink. */
 [data-glow="error"] .orb-wrap { --lead: #e11d2e; --glow: #ff4d4f; --c1: #ff5a5c; --c2: #e11d48; --c3: #ff7043; --c4: #ff3b3b; --c5: #b91c1c; }
@@ -295,7 +321,6 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .icon-lines path:nth-child(2n) { animation-delay: -300ms; }
 .icon-lines path:nth-child(3n) { animation-delay: -600ms; }
 
-@keyframes glow-breathe { from { opacity: 0.25; } to { opacity: 0.5; } }
 @keyframes flow-a { from { transform: translate(-3px, -2px) scale(0.9); } to { transform: translate(11px, 9px) scale(1.25); } }
 @keyframes flow-b { from { transform: translate(4px, 7px) scale(1.2); } to { transform: translate(-10px, -4px) scale(0.9); } }
 @keyframes glow-turn { to { transform: rotate(360deg); } }
@@ -554,7 +579,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
    nothing moves (the window goes to the side at once: orb-window.ts). */
 @media (prefers-reduced-motion: reduce) {
   :root { --in: 120ms; --out: 100ms; --shift: 0px; --shrink: 1; } /* a short fade, no move */
-  .btn, .grip { transition: none; }
+  .btn, .grip, .orb-wrap { transition: none; }
   .orb::before { animation: none; }
   [data-glow] .orb-wrap::before, [data-glow] .orb-wrap::after, [data-glow] .orb-flow span, .orb-flow i:nth-child(n), .icon-lines path { animation: none; }
   [data-glow] .orb-flow span { scale: none; transition: none; }
