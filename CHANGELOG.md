@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.501.1](https://github.com/anis-marrouchi/agentx/compare/v0.501.0...v0.501.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** the orb stays still when pointed at, its marks ease in and out, and its ring is silver ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)) ([#3925](https://github.com/anis-marrouchi/agentx/issues/3925)) ([c2aab91](https://github.com/anis-marrouchi/agentx/commit/c2aab911777c58bc6aefa2b9659390eb384e3618))
+
 ## [0.501.0](https://github.com/anis-marrouchi/agentx/compare/v0.500.0...v0.501.0) (2026-12-30)
 
 
