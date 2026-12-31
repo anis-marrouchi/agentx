@@ -304,7 +304,7 @@ To read it on a Mac:
 - On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
 - The orb rests at the bottom right of the screen with its colours still inside a silver rim and no light around it. Drag it towards the left side and let go: it glides to that side. Quit the app and start it again: it is still there.
 - Hold the orb and speak: the orb turns cyan and blue. Let go: it turns violet while the agent works, then orange and pink while it answers. After the answer the light fades and the orb is still again.
-- Start a live talk: the orb is cyan while it listens and orange while the voice speaks.
+- In a live talk, the orb is cyan while it listens and orange while the voice speaks.
 - Ask the orb something in Arabic: the answer reads from right to left, and the full stop is at the left end.
 - Point at the orb and click the small speaker beside it: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
 - Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
