@@ -54,9 +54,11 @@ Good to know:
 
 When the agent is on the computer the phone is paired with, and live talk is switched on there (**Settings**, then **Voice**), the call is a live talk instead of turns. You hear "You are talking live to …", then you just talk: there is no beep, and you can cut in while the agent is speaking, as on a phone call. The call goes on with the screen off and the phone in your pocket.
 
+To mute yourself, tap **Mute** on the call screen or in the call's notification. The screen and the notification say "Muted", the agent hears nothing, and you still hear it. Tap **Unmute** to talk again. Every new talk starts unmuted, and turn-by-turn calls have no mute.
+
 If live talk can't start, the phone says why and goes on turn by turn in the same call, with the beep. For example, some Bluetooth headsets and watches don't let live talk use their microphone, and you hear "Live talk can't use this microphone, so we'll go turn by turn." An agent on another computer of your mesh always talks turn by turn.
 
-A live talk ends when you hang up, when a new live talk from this phone takes over, or after 2 minutes in which nobody speaks. Its words are kept in the agent's chat in the Hub on your computer, not in the phone app's Chat, in this version.
+A live talk ends when you hang up, when a new live talk from this phone takes over, or after 2 minutes in which nobody speaks and no agent is working. Muted counts as not speaking. Its words are kept in the agent's chat in the Hub on your computer, not in the phone app's Chat, in this version.
 
 ## Start from your watch
 

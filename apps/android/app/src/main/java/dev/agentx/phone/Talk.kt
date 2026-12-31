@@ -101,6 +101,7 @@ class TalkService : Service() {
         const val ACTION_START = "dev.agentx.phone.talk.START"
         const val ACTION_ANSWER = "dev.agentx.phone.talk.ANSWER"
         const val ACTION_HANG_UP = "dev.agentx.phone.talk.HANG_UP"
+        const val ACTION_MUTE = "dev.agentx.phone.talk.MUTE"
         /** Keep the microphone for a call that is already on. */
         private const val ACTION_KEEP = "dev.agentx.phone.talk.KEEP"
         /** The call was started from the watch (#1664). */
@@ -237,6 +238,9 @@ class TalkService : Service() {
                 val chat = PendingIntent.getActivity(ctx, 3, Intent(ctx, TwaActivity::class.java).setData(Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
                 b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.call_open_chat), chat).build())
             }
+            TalkConnection.current?.muted?.let { muted ->
+                b.addAction(Notification.Action.Builder(null, ctx.getString(if (muted) R.string.talk_unmute else R.string.talk_mute), action(ACTION_MUTE, 4)).build())
+            }
             b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.talk_hang_up), action(ACTION_HANG_UP, 2)).build())
             return b.build()
         }
@@ -250,6 +254,12 @@ class TalkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ANSWER -> { TalkConnection.current?.answerHere(); return START_NOT_STICKY }
+            ACTION_MUTE -> {
+                TalkConnection.current?.toggleMute()
+                // The call may be on without this service: don't leave it running for a tap.
+                if (!holding) stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_HANG_UP -> { hangUp(this); stopSelf(); return START_NOT_STICKY }
         }
         val fromWatch = intent?.getBooleanExtra(EXTRA_WATCH, false) == true
@@ -354,7 +364,10 @@ class TalkConnection(
      *  named the conversation (#2713). The call screen opens it; the call
      *  notification offers it as "Open chat". */
     @Volatile var chatLink: String? = null; private set
-    private var session: TalkSession? = null
+    @Volatile private var session: TalkSession? = null
+    /** The microphone is muted; null when it can't be: only a live talk can (#3929). */
+    val muted: Boolean? get() = session?.muted
+    fun toggleMute() { session?.toggleMute() }
     private val main = Handler(Looper.getMainLooper())
 
     // The watch's audio link (#1677), set on the main thread only.
@@ -638,6 +651,9 @@ class TalkSession(
     @Volatile private var conversationId: String? = conversation
     /** The Chat conversation of this call, once the first answer named it. */
     val conversation: String? get() = conversationId
+    /** Null unless a live talk is on. A new live talk starts unmuted. */
+    val muted: Boolean? get() = if (liveOpened) live?.muted else null
+    private var liveTasks = 0
     private var tones: ToneGenerator? = null
     private val audioLog = TalkAudioLog(ctx)
 
@@ -711,7 +727,8 @@ class TalkSession(
             LiveOutcome.Unpaired -> { say(ctx.getString(R.string.talk_say_unpaired)); return }
             is LiveOutcome.Fallback -> {
                 val line = out.note ?: fallbackLine(out.why)
-                if (line != null) say(line)
+                // Shown too: the live line, and its Mute, no longer hold.
+                if (line != null) { TalkState.set(line, ctx); say(line) }
             }
         }
         // Live never opened: the agent's opener as the first turn, as before.
@@ -777,6 +794,22 @@ class TalkSession(
     /** The live talk opened (the computer said ready) at least once. */
     @Volatile private var liveOpened = false
 
+    /** From any thread: mute or unmute the live talk (#3929). */
+    @Synchronized fun toggleMute() {
+        val talk = live ?: return
+        if (!liveOpened) return
+        talk.muted = !talk.muted
+        showLive()
+    }
+
+    /** The live talk's line, on the screen and the notification. One at a
+     *  time, so a "working" frame never puts an old line over "Muted". */
+    @Synchronized private fun showLive(tasks: Int = liveTasks) {
+        liveTasks = tasks
+        val talk = live ?: return
+        if (!stopped) TalkState.set(ctx.getString(LiveTalkLogic.line(talk.muted, tasks), target.name), ctx)
+    }
+
     /** The call as a live talk, until it ends. Null when live was not
      *  tried (a mesh peer's agent, or not paired: the turns say so).
      *  [callId]: an agent's call answered here, which the talk opens on. */
@@ -787,9 +820,7 @@ class TalkSession(
         call?.waitForWatch()
         // As in listen(): on Telecom's watch route, ask for the watch's microphone.
         val watchMic = if (call?.telecomOnWatch == true) audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } else null
-        val talk = LiveTalk(base, token, target, voiceAttrs, watchMic, callId) { tasks ->
-            if (!stopped) TalkState.set(ctx.getString(if (tasks > 0) R.string.talk_live_working else R.string.talk_live, target.name), ctx)
-        }
+        val talk = LiveTalk(base, token, target, voiceAttrs, watchMic, callId) { tasks -> showLive(tasks) }
         live = talk
         if (stopped) talk.stop()
         TalkState.set(ctx.getString(R.string.talk_live_connecting), ctx)
@@ -800,7 +831,7 @@ class TalkSession(
             } else {
                 check()
                 liveOpened = true
-                TalkState.set(ctx.getString(R.string.talk_live, target.name), ctx)
+                showLive()
                 // On an agent's call the agent speaks first: no line of the phone's over it.
                 if (callId == null) say(ctx.getString(R.string.talk_say_live, target.name))
                 talk.run()

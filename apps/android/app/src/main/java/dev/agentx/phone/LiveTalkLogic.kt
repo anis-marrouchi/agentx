@@ -106,6 +106,17 @@ object LiveTalkLogic {
     /** The text frame sent before closing, so the computer ends the talk at once. */
     const val STOP = "{\"type\":\"stop\"}"
 
+    /** The microphone frame to send: silence of the same length while muted.
+     *  Frames never stop, so the computer hears a quiet room, not a lost phone (#3929). */
+    fun micFrame(buf: ByteArray, n: Int, muted: Boolean): ByteArray = if (muted) ByteArray(n) else buf.copyOf(n)
+
+    /** The call's line while live talk is on. Muted wins, so the owner never talks to nobody. */
+    fun line(muted: Boolean, tasks: Int): Int = when {
+        muted -> R.string.talk_live_muted
+        tasks > 0 -> R.string.talk_live_working
+        else -> R.string.talk_live
+    }
+
     /** What the call does after the live part finished. Every fallback has
      *  a line to say (C4: never silent), except a computer without live
      *  talk at all, where the turn greeting follows as before. */

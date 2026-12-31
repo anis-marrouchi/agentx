@@ -52,6 +52,7 @@ class TalkActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var start: Button
     private lateinit var answer: Button
+    private lateinit var mute: Button
     private lateinit var hangUp: Button
     private lateinit var list: LinearLayout
     private lateinit var watchLine: TextView
@@ -96,6 +97,7 @@ class TalkActivity : Activity() {
         }
         start = button(R.string.talk_start) { begin() }
         answer = button(R.string.talk_answer_here) { TalkConnection.current?.answerHere() }
+        mute = button(R.string.talk_mute) { TalkConnection.current?.toggleMute() }
         hangUp = button(R.string.talk_hang_up) { TalkService.hangUp(this) }
         button(R.string.talk_change) { loadAgents() }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -178,6 +180,8 @@ class TalkActivity : Activity() {
         start.visibility = if (call == null) View.VISIBLE else View.GONE
         start.isEnabled = target != null
         answer.visibility = if (call?.ringing == true) View.VISIBLE else View.GONE
+        mute.visibility = if (call?.muted != null) View.VISIBLE else View.GONE
+        mute.setText(if (call?.muted == true) R.string.talk_unmute else R.string.talk_mute)
         hangUp.visibility = if (call != null || TalkState.active) View.VISIBLE else View.GONE
         renderWatch()
         // A watch call over the lock screen: once it ends, give the lock screen back.

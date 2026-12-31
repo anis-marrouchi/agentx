@@ -37,6 +37,7 @@ class IncomingCallActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var answer: Button
     private lateinit var decline: Button
+    private lateinit var mute: Button
     private lateinit var hangUp: Button
     private val main = Handler(Looper.getMainLooper())
     private var sawCall = false
@@ -77,9 +78,10 @@ class IncomingCallActivity : Activity() {
         decline = button(R.string.call_decline) {
             TalkConnection.current?.takeIf { it.agentCall != null }?.endIfRinging(DisconnectCause.REJECTED, R.string.call_declined, endedBy = "the phone (Decline)")
         }
+        mute = button(R.string.talk_mute) { TalkConnection.current?.toggleMute() }
         hangUp = button(R.string.talk_hang_up) { TalkService.hangUp(this) }
         val spacer = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) }
-        listOf(name, reason, status, spacer, answer, decline, hangUp).forEach { column.addView(it) }
+        listOf(name, reason, status, spacer, answer, decline, mute, hangUp).forEach { column.addView(it) }
         setContentView(column)
         if (intent?.action == ACTION_ANSWER) answer()
     }
@@ -129,6 +131,8 @@ class IncomingCallActivity : Activity() {
         status.text = TalkState.text
         answer.visibility = if (conn?.ringing == true) View.VISIBLE else View.GONE
         decline.visibility = answer.visibility
+        mute.visibility = if (conn?.muted != null) View.VISIBLE else View.GONE
+        mute.setText(if (conn?.muted == true) R.string.talk_unmute else R.string.talk_mute)
         hangUp.visibility = if (conn != null && !conn.ringing) View.VISIBLE else View.GONE
         conn?.chatLink?.let { if (!chatOpened) openChat(it) }
         // The call is over (or was never here): show why, then give the lock screen back.

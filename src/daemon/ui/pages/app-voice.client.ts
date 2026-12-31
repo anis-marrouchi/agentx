@@ -11,7 +11,7 @@
 //
 // With "Chat talks" on Live conversation (Settings › Voice, #3269) a tap on
 // the orb starts a live talk instead (app-live-talk.client.ts) and a tap or
-// End talk stops it. Both sides show as text in the log. When live talk
+// End talk stops it; Mute sends silence and keeps it open. Both sides show as text in the log. When live talk
 // can't start or is cut off, one line says so and the orb goes back to hold
 // to talk, until another agent is picked or Chat is opened again.
 //
@@ -41,7 +41,7 @@ export const APP_VOICE_SCRIPT = `
   bar.innerHTML = '<p id="vx-status" class="vx-status" role="status" aria-live="polite"></p><div class="vx-row">' +
     '<button type="button" id="vx-keys" class="vx-side" aria-pressed="false" aria-label="Type a message">' + KEYS + '</button>' +
     '<button type="button" id="vx-orb" class="vx-orb" aria-describedby="vx-status"><canvas aria-hidden="true"></canvas><svg class="vx-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span class="cx-sr">Hold to talk</span></button>' +
-    '<button type="button" id="vx-speaker" class="vx-side" aria-pressed="true" aria-label="Speak answers aloud">' + SPK + '</button></div><button type="button" id="vx-end" class="fx-btn fx-danger vx-end" hidden>End talk</button>';
+    '<button type="button" id="vx-speaker" class="vx-side" aria-pressed="true" aria-label="Speak answers aloud">' + SPK + '</button></div><div id="vx-acts" class="vx-acts" hidden><button type="button" id="vx-mic-off" class="fx-btn">Mute</button><button type="button" id="vx-end" class="fx-btn fx-danger">End talk</button></div>';
   cx.appendChild(bar);
   // The text box and Stop move into the dock; CSS places them below the orb.
   bar.insertBefore(document.getElementById('cx-form'), bar.firstChild);
@@ -49,8 +49,9 @@ export const APP_VOICE_SCRIPT = `
   var keysBtn = document.getElementById('vx-keys'), spkBtn = document.getElementById('vx-speaker');
   bar.insertBefore(document.getElementById('cx-pick'), bar.firstChild);
   bar.appendChild(status);
-  var endBtn = document.getElementById('vx-end');
-  bar.appendChild(endBtn);
+  // Mute and End talk, while a live talk is on.
+  var acts = document.getElementById('vx-acts'), micBtn = document.getElementById('vx-mic-off');
+  bar.appendChild(acts);
   var row = bar.querySelector('.vx-row');
   row.insertBefore(spkBtn, row.firstChild);
   row.appendChild(keysBtn);
@@ -87,7 +88,7 @@ export const APP_VOICE_SCRIPT = `
   function remember(k, on) { try { localStorage.setItem(k, on ? '1' : '0'); } catch (e) {} }
   var v = { state: 'idle', rec: null, pressed: false, cancel: false, t0: 0, timer: 0, speakOn: recall('ax-voice-speaker', true), typing: recall('ax-voice-typing', false), said: 0,
     // mode: how Chat talks (Settings › Voice). turns: live talk failed here, so hold to talk for now. live: the talk that is on.
-    mode: 'hold', turns: false, live: null };
+    mode: 'hold', turns: false, live: null, muted: false };
   // Answers waiting to be said, oldest first.
   var speech = [], SPEECH_MAX = 5;
 
@@ -156,8 +157,8 @@ export const APP_VOICE_SCRIPT = `
   }
   function liveOff(line, bad) {
     v.live = null;
-    bar.classList.remove('vx-live');
-    endBtn.hidden = true;
+    bar.classList.remove('vx-live', 'vx-muted');
+    acts.hidden = true;
     if (words.children.length && words.isConnected) {
       var end = document.createElement('div');
       end.className = 'cx-msg cx-callnote'; end.textContent = 'Live talk ended';
@@ -165,6 +166,10 @@ export const APP_VOICE_SCRIPT = `
     }
     intro();
     idle(line, bad);
+  }
+  function showMuted() {
+    micBtn.textContent = v.muted ? 'Unmute' : 'Mute';
+    bar.classList.toggle('vx-muted', v.muted);
   }
   function startLive() {
     if (v.state === 'speaking') { stopSpeaking(); return; }
@@ -177,18 +182,19 @@ export const APP_VOICE_SCRIPT = `
     // Said aloud already: a screen reader does not say it again.
     words.className = 'vx-words'; words.setAttribute('aria-live', 'off');
     bar.classList.add('vx-live');
-    endBtn.hidden = false;
+    acts.hidden = false;
+    v.muted = false; showMuted();
     buzz(12);
     var last = '';
     v.live = Live.open({
       agent: t.agent, node: t.node,
-      onChange: function (s, speaking, meter) {
+      onChange: function (s, speaking, meter, muted) {
         showWords(s.turns);
-        var phase = liveTalkPhase(s, speaking), line = liveTalkLine(s, phase);
+        var phase = liveTalkPhase(s, speaking), line = liveTalkLine(s, phase, muted);
         if (phase + line + !!meter === last) return;
         last = phase + line + !!meter;
         show('live', line, false, meter);
-        orb.show(phase === 'opening' || phase === 'working' ? 'thinking' : phase, meter);
+        orb.show(phase === 'opening' || phase === 'working' ? 'thinking' : muted && phase === 'listening' ? 'idle' : phase, meter);
       },
       onEnd: function (s, end) {
         var after = liveTalkAfter(s, end);
@@ -202,7 +208,12 @@ export const APP_VOICE_SCRIPT = `
     orb.show('thinking', null);
   }
   function endLive() { if (v.live) v.live.stop(); }
-  endBtn.addEventListener('click', endLive);
+  document.getElementById('vx-end').addEventListener('click', endLive);
+  micBtn.addEventListener('click', function () {
+    if (!v.live) return;
+    v.muted = !v.muted; showMuted(); buzz(8);
+    v.live.mute(v.muted);
+  });
   // How Chat talks, as Settings › Voice has it. It can't be read: hold to talk.
   function readMode() {
     return fetch('/api/app/voice/settings', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {

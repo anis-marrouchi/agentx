@@ -148,8 +148,9 @@ Open **More › Settings** and set **Chat talks** to **Live conversation**. In *
 
 - **Cut in any time.** When you speak over the voice, it stops.
 - **The line under the orb says what is happening:** listening, speaking, or what an agent you handed work to is doing. You can keep talking while it works, and you hear the result when it is ready.
+- **To mute,** tap **Mute** next to **End talk**. The line says "Muted", the agent hears nothing, and you still hear it. Tap **Unmute** to talk again. Every new talk starts unmuted.
 - **Both sides show as text** in the conversation as you talk. With **Captions only** they show on the computer's screen instead.
-- **To end the talk,** tap **End talk** or the orb. It also ends when you leave **Chat**, pick another agent, lock the phone or stay quiet for 2 minutes. The microphone closes each time.
+- **To end the talk,** tap **End talk** or the orb. It also ends when you leave **Chat**, pick another agent, lock the phone or stay quiet for 2 minutes. Muted counts as quiet; the time starts again whenever the agent speaks, and does not run while it works. The microphone closes each time.
 - **If live talk can't start or is cut off,** one line says so and the orb goes back to hold to talk. Open **Chat** again or pick another agent to try live talk again. This is also what happens with an agent on another computer.
 
 ![A live talk in Chat: listening, speaking, handing work to an agent, and ended](/phone-live-talk.png)

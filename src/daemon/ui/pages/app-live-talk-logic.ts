@@ -58,8 +58,9 @@ export function liveTalkPhase(s: LiveTalkState, speaking: boolean): "opening" | 
   return !s.ready ? "opening" : speaking ? "speaking" : s.tasks ? "working" : "listening"
 }
 
-/** The one line under the orb while the talk is on. */
-export function liveTalkLine(s: LiveTalkState, phase: "opening" | "speaking" | "working" | "listening"): string {
+/** The one line under the orb while the talk is on. Muted comes first: the person must not talk to nobody. */
+export function liveTalkLine(s: LiveTalkState, phase: "opening" | "speaking" | "working" | "listening", muted = false): string {
+  if (muted) return phase === "opening" ? "Muted. Connecting…" : "Muted. The agent hears nothing. Tap Unmute to talk."
   if (phase === "opening") return "Connecting…"
   if (phase === "speaking") return "Speaking. Talk to cut in."
   if (phase === "listening") return "Listening. Talk any time."
