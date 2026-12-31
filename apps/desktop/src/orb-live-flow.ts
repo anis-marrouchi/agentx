@@ -90,6 +90,12 @@ export function liveText(tasks: number, doing = ""): string {
   return tasks > 0 ? "An agent is on it. Keep talking; you'll hear what it finds." : ""
 }
 
+/** The orb's view in a live talk. It always listens; `working` says an agent
+ *  run is under way, so the ball shows thinking (#3920). */
+export function liveView(title: string, tasks: number, doing = ""): { state: "listening"; title: string; text: string; working: boolean } {
+  return { state: "listening", title, text: liveText(tasks, doing), working: tasks > 0 }
+}
+
 export interface LiveHooks {
   /** 24 kHz PCM16 to play. */
   audio(pcm: ArrayBuffer): void

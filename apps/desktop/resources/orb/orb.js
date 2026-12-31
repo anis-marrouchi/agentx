@@ -68,8 +68,10 @@
 //
 // The glow (#3920): the ball is Lumen's, and the light around it says what is
 // going on (glow() below and orb.css): idle, listening, thinking, speaking,
-// callback (an agent calls), live (a live talk) or error (it failed, or
-// AgentX does not answer). The icon in the ball says the same without colour.
+// callback (an agent calls) or error (it failed, or AgentX does not answer).
+// A live talk shows what really happens in it: the voice plays, an agent run
+// is under way, or it listens. Idle has no light and nothing moves. The icon
+// in the ball says the same without colour.
 // The ball rests at a side of the screen: onDock says in which corner of the
 // window it is, and the words open towards the inside. They are put away
 // while the orb is dragged.
@@ -144,14 +146,38 @@
   // --- The glow (#3920) ---
   let offline = false // AgentX does not answer (the app asks it every 5 s)
   let dragging = false // the ball is under way: no words beside it
+  /** What a live talk is doing: heard, at work, deaf (at rest) or listening. */
+  function liveNow() {
+    if (live.playing.size) return "speaking"
+    if (shown.working === true) return "thinking"
+    return micOff ? "idle" : "listening"
+  }
+  // What moves in and around the ball (orb.css).
+  const MOVING = [["#orb", "::before"], [".orb-wrap", "::before"], [".orb-wrap", "::after"], [".orb-flow span"], ...[1, 2, 3, 4, 5].map((n) => [`.orb-flow i:nth-child(${n})`])]
+  let easing = []
+  /** Changes the status softly: each part goes from where it is now to where
+   *  the new status has it, so going idle settles to still. Each run ends. */
+  function ease(change) {
+    if (!orb.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return change()
+    const from = MOVING.map(([sel, pseudo]) => {
+      const el = document.querySelector(sel)
+      const { transform, scale, opacity } = getComputedStyle(el, pseudo)
+      return { el, pseudo, at: { transform, scale, opacity } }
+    })
+    easing.forEach((a) => a.cancel())
+    change()
+    easing = from.map(({ el, pseudo, at }) => el.animate([at, {}], { duration: 700, easing: "cubic-bezier(0.3, 0, 0.2, 1)", pseudoElement: pseudo }))
+  }
   /** The light around the ball and the icon in it. */
   function glow() {
     const { state, tone } = stage.dataset
     const failed = tone === "error" || (offline && state === "idle")
-    const now = state === "callback" ? "callback" : live ? "live" : failed ? "error" : state
-    stage.dataset.glow = now
-    const speaking = live ? live.playing.size > 0 : state === "speaking"
-    stage.dataset.icon = now === "callback" ? "phone" : now === "error" ? "alert" : speaking ? "lines" : "mic"
+    const now = state === "callback" ? "callback" : live ? liveNow() : failed ? "error" : state
+    const set = () => (stage.dataset.glow = now)
+    // A call and an error show at once.
+    if (now === "callback" || now === "error") set()
+    else if (now !== stage.dataset.glow) ease(set)
+    stage.dataset.icon = now === "callback" ? "phone" : now === "error" ? "alert" : now === "speaking" ? "lines" : "mic"
     const label = live ? "End the live talk" : { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[state] || "Hold to talk"
     orb.setAttribute("aria-label", now === "error" && offline ? `AgentX is not answering. ${label}` : label)
     setTip(orb, label)
@@ -430,6 +456,21 @@
     document.documentElement.style.setProperty("--level", String(Math.min(1, Math.max(0, Number(v) || 0))))
   }
 
+  /** The ball follows the voice playing through `an`, until stopped. */
+  function voiceMeter(an) {
+    const buf = new Uint8Array(an.fftSize)
+    let raf = 0
+    const tick = () => {
+      an.getByteTimeDomainData(buf)
+      let sum = 0
+      for (let i = 0; i < buf.length; i++) sum += ((buf[i] - 128) / 128) ** 2
+      level(Math.min(1, Math.sqrt(sum / buf.length) * 4))
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return { stop: () => cancelAnimationFrame(raf) }
+  }
+
   // The window takes the size of what is shown, no more (transparent space
   // would still catch clicks meant for the apps beneath). On macOS it stays as
   // it is: hold() lets those clicks through.
@@ -639,7 +680,8 @@
             pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff
             sum += v * v
           }
-          level(Math.min(1, Math.sqrt(sum / f.length) * 4))
+          // While the voice plays, the ball follows the voice (openLive()).
+          if (!live?.playing.size) level(Math.min(1, Math.sqrt(sum / f.length) * 4))
         }
         if (m.send) m.send(pcm.buffer)
         else if (m.frames.length < EARLY_FRAMES) m.frames.push(pcm.buffer)
@@ -763,7 +805,7 @@
   /** The talk is open: it hears `m` from its first sound on. */
   async function openLive(m) {
     // said: the line whose audio comes next; shows: its timers, until played.
-    const mine = { mic: m, out: null, vol: null, next: 0, playing: new Set(), said: "", shows: new Set() }
+    const mine = { mic: m, out: null, vol: null, an: null, meter: null, next: 0, playing: new Set(), said: "", shows: new Set() }
     live = mine
     liveChrome()
     fit()
@@ -781,6 +823,7 @@
     mine.vol = mine.out.createGain()
     mine.vol.gain.value = speakerOff ? 0 : 1
     mine.vol.connect(mine.out.destination)
+    mine.an = mine.out.createAnalyser() // before the volume: a muted voice still shows
     for (const pcm of m.frames) bridge.liveAudio(pcm)
     m.frames = []
     m.send = (pcm) => bridge.liveAudio(pcm)
@@ -800,6 +843,14 @@
     if (tell) bridge?.liveStop()
   }
 
+  /** The voice stopped: the ball no longer follows it. */
+  function quiet(l) {
+    if (!l.meter) return
+    l.meter.stop()
+    l.meter = null
+    level(0)
+  }
+
   function flushLive(l) {
     for (const src of l.playing) {
       try {
@@ -809,6 +860,7 @@
       }
     }
     l.playing.clear()
+    quiet(l)
     l.next = 0
     // Words not yet said are dropped with their audio.
     l.shows.forEach(clearTimeout)
@@ -829,11 +881,13 @@
     const src = l.out.createBufferSource()
     src.buffer = b
     src.connect(l.vol)
+    src.connect(l.an)
     // In order, with no gap: each piece starts where the last one ends.
     const at = Math.max(l.next, l.out.currentTime + 0.05)
     src.start(at)
     l.next = at + b.duration
     l.playing.add(src)
+    l.meter ??= voiceMeter(l.an)
     // The first audio of a said line: its words show as it starts to play (#2950).
     if (l.said) {
       const text = l.said
@@ -846,6 +900,7 @@
     }
     src.onended = () => {
       l.playing.delete(src)
+      if (!l.playing.size) quiet(l)
       if (live === l) liveHintChanged()
     }
     liveHintChanged()
@@ -1090,17 +1145,8 @@
         const src = ctx.createMediaElementSource(audio)
         src.connect(an)
         an.connect(ctx.destination)
-        const buf = new Uint8Array(an.fftSize)
-        let raf = 0
-        const tick = () => {
-          an.getByteTimeDomainData(buf)
-          let sum = 0
-          for (let i = 0; i < buf.length; i++) sum += ((buf[i] - 128) / 128) ** 2
-          level(Math.min(1, Math.sqrt(sum / buf.length) * 4))
-          raf = requestAnimationFrame(tick)
-        }
-        tick()
-        player.meter = { stop: () => (cancelAnimationFrame(raf), ctx.close().catch(() => {})) }
+        const m = voiceMeter(an)
+        player.meter = { stop: () => (m.stop(), ctx.close().catch(() => {})) }
       } catch {
         // No meter: the bars still move on their own.
       }

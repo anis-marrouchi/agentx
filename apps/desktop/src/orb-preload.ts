@@ -23,6 +23,8 @@ export interface OrbView {
   /** The whole request when `text` shows only its newest phrase (#2723):
    *  the pill opens it on hover or keyboard focus. */
   full?: string
+  /** A live talk (#3920): an agent run is under way, so the ball shows thinking. */
+  working?: boolean
   /** An agent call is on (#2523): the pill shows Hang up. */
   call?: boolean
   /** The title is the agent that answers (#2721): the page shows it as the

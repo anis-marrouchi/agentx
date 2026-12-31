@@ -13,7 +13,7 @@
 // on turn by turn as before.
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
-import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveNeeds, liveText, liveTitle, liveUrlOf, type LiveEngine, type LiveStart } from "./orb-live-flow.js"
+import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveNeeds, liveTitle, liveUrlOf, liveView, type LiveEngine, type LiveStart } from "./orb-live-flow.js"
 import { chosenAgent, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
 
 /** An agent's call as a live talk, for orb-calls. */
@@ -61,6 +61,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   // title: the agent's name before it when the owner opened the talk (#2721).
   let engineTitle = liveTitle("qwen")
   let title = engineTitle
+  let tasks = 0 // agent runs under way in this talk
   /** The agent's call being opened or talked live, if any. */
   let callTalk: CallTalk | null = null
   /** The call's talk is over: orb-calls hangs up, or goes on turn by turn. */
@@ -72,14 +73,17 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   const link = new LiveLink({
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
-    working: (tasks, doing) => showView({ state: "listening", title, text: liveText(tasks, doing) }),
+    working: (n, doing) => {
+      tasks = n
+      showView(liveView(title, tasks, doing))
+    },
     // The page shows it when its audio starts to play (#2950); a guest's
     // line opens with its name (#2979).
     said: (text, name) => o.send("orb:live-said", name ? `${name}: ${text}` : text),
     // A guest came or went (#2979): the pill's title names everyone.
     members: (names) => {
       title = `${names.join(" · ")} · ${engineTitle}`
-      showView({ state: "listening", title, text: liveText(0) })
+      showView(liveView(title, tasks))
     },
     ended: (reason, fallback, text) => {
       o.send("orb:live-end")
@@ -224,6 +228,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
         opening: () => {
           newTurn()
           title = engineTitle
+          tasks = 0
           showView({ state: "listening", title, text: "Connecting…" })
         },
       })
@@ -237,7 +242,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       const r = await link.start(url, needs.token)
       if (r.ok) {
         o.log(`orb live: open ${Date.now() - at} ms after the press`)
-        showView({ state: "listening", title, text: liveText(0) })
+        showView(liveView(title, tasks))
       }
       return r
     } catch (err) {
