@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
@@ -1603,6 +1603,52 @@ describe("wiring", () => {
     await until(() => asked.length === 1)
     expect(asked).toEqual(["coder-agent:[Call answered] why"])
     expect(logs.some((l) => l.includes("answering call call-1234 live (agent coder-agent)"))).toBe(true)
+  })
+
+  it("a talk shows only on its own device: the Mac's talk reports its lines, a phone's does not, and its runs are the phone's (#3930)", async () => {
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(4800)))
+    try {
+      const talkOn = async (query: string) => {
+        const lines: LiveLine[] = []
+        const ran: string[] = []
+        const runsOf = (where: string) => ({
+          ask: async (_a: string, _m: string, on: any) => { ran.push(where); on.onText("Hello there. "); return "" },
+          cancel: () => {},
+        })
+        const orb = new FakeOrb()
+        const s = liveSessionFactory({
+          config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, keyOf: () => "xi",
+          claude: { ...runsOf("mac"), onPhone: runsOf("phone") },
+          callOpener: () => ({ agentId: "pm-agent", opener: "why" }),
+          onLine: (l) => lines.push(l),
+        })(orb, { url: `/voice/live?call=call-1234${query}` }) as ClaudeVoiceSession
+        await s.start()
+        await until(() => orb.audio.length > 0, 2000)
+        s.stop("close_requested")
+        await tick()
+        return { ran, states: lines.map((l) => l.state), heard: orb.events.filter((e) => e.type === "said").map((e) => e.text) }
+      }
+      const mac = await talkOn("")
+      expect(mac).toMatchObject({ ran: ["mac"], heard: ["Hello there."] })
+      expect(mac.states[0]).toBe("start")
+      expect(await talkOn("&via=phone")).toEqual({ ran: ["phone"], states: [], heard: ["Hello there."] })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a phone talk's turns and handed-over work are marked, the Mac's are not (#3930)", async () => {
+    const seen: any[] = []
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "" } }, cancelChatTasks: () => 0 },
+      append: () => "", owner: (c) => c, isQueued: () => false,
+    })
+    const on = { onText: () => {}, onTool: () => {} }
+    for (const runs of [r, r.onPhone!]) {
+      await runs.ask("pm-agent", "hello", on, new AbortController().signal)
+      await runs.work!("pm-agent", "do it")
+    }
+    expect(seen.map((t) => t.onPhone)).toEqual([undefined, undefined, true, true])
   })
 
   it("a call that is not on (unknown, ended, or no call service) is refused, so the app goes turn by turn", () => {

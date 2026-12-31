@@ -458,6 +458,27 @@ describe("emitTraceStepsFromStreamEvent — stream-json → task:step", () => {
     }
   })
 
+  it("marks every step of a phone talk's run, and no other (#3930)", async () => {
+    const { emitTraceStepsFromStreamEvent } = await import("../src/agents/registry")
+    const { getEventBus } = await import("../src/events/bus")
+    const bus = getEventBus()
+    bus.removeAllListeners()
+    const seen: any[] = []
+    bus.on("task:step", (p: any) => seen.push(p))
+    const events = [
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } },
+      { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } },
+      { type: "item.completed", item: { type: "command_execution", command: "ls" } },
+    ]
+    try {
+      for (const e of events) emitTraceStepsFromStreamEvent("01TASK", "atlas", e, true)
+      for (const e of events) emitTraceStepsFromStreamEvent("01TASK", "atlas", e)
+      expect(seen.map((s) => s.onPhone)).toEqual([true, true, true, undefined, undefined, undefined])
+    } finally {
+      bus.removeAllListeners()
+    }
+  })
+
   it("emits a task:step for tool_result, status reflects is_error", async () => {
     const { emitTraceStepsFromStreamEvent } = await import("../src/agents/registry")
     const { getEventBus } = await import("../src/events/bus")

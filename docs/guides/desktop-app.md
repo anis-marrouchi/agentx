@@ -214,6 +214,8 @@ Lumen is a separate Mac app that shows an answer's words and drawings in a windo
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
 
+Only talks on this Mac show here. A talk on your phone shows on the phone.
+
 The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
 
 On macOS, the AgentX Voice app keeps its floating pill and the ⌥Space shortcut until you switch. See the [AgentX Voice guide](/guides/agentx-voice).

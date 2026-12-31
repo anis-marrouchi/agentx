@@ -693,17 +693,18 @@ function codexToolStep(item: any) {
   }
 }
 
-export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, event: any): void {
+export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, event: any, onPhone = false): void {
   if (!event || typeof event !== "object") return
   const t = event.type
   const at = new Date().toISOString()
   const bus = getEventBus()
+  const phone = onPhone ? { onPhone: true as const } : {}
 
   if (t === "item.completed") {
     const step = codexToolStep(event.item)
     if (!step) return
     bus.emit("task:step", {
-      taskId, agentId, at, name: "tool_use", action: step.tool,
+      taskId, agentId, at, ...phone, name: "tool_use", action: step.tool,
       status: step.error || event.item.status === "failed" ? "error" : "ok",
       inputSummary: step.input ? clipForTrace(redactSourcesRead(JSON.stringify(step.input))) : null,
       outputSummary: step.result == null ? null : clipForTrace(redactSourcesRead(
@@ -724,6 +725,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
           status: "in-flight",
           inputSummary: inputJson ? clipForTrace(inputJson) : null,
           at,
+          ...phone,
         } as any)
       }
     }
@@ -746,6 +748,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
           status: block.is_error ? "error" : "ok",
           outputSummary: content ? clipForTrace(redactSourcesRead(content)) : null,
           at,
+          ...phone,
         } as any)
       }
     }
@@ -4106,6 +4109,7 @@ export class AgentRegistry {
           status,
           ms: Date.now() - startedAt,
           at: new Date().toISOString(),
+          ...(task.onPhone ? { onPhone: true } : {}),
         } as any)
       } catch { /* observability never breaks the run */ }
     }
@@ -4134,7 +4138,7 @@ export class AgentRegistry {
         // Per-step trace capture (improvement plan #2). Fire one
         // task:step event per tool_use / tool_result block. The
         // SQLite subscriber persists it under traceTaskId.
-        emitTraceStepsFromStreamEvent(traceTaskId, task.agentId, event)
+        emitTraceStepsFromStreamEvent(traceTaskId, task.agentId, event, task.onPhone)
         tallyToolUses(toolUsesByName, event)
         // Claude Code's own view of the plan window; feeds the dispatch gate.
         recordRateLimitEvent(event, undefined, task.model || state.def.model, claudeAccount?.account)
@@ -4158,7 +4162,7 @@ export class AgentRegistry {
         const formatted = state.def.tier === "codex-cli" && event?.item?.type === "agent_message"
           ? "" : formatter(event)
         if (formatted) { output.streamed = true; pushToBuffer(formatted) }
-        emitTraceStepsFromStreamEvent(traceTaskId, task.agentId, event)
+        emitTraceStepsFromStreamEvent(traceTaskId, task.agentId, event, task.onPhone)
         tallyToolUses(toolUsesByName, event)
         // Claude Code's own view of the plan window; feeds the dispatch gate.
         recordRateLimitEvent(event, undefined, task.model || state.def.model, claudeAccount?.account)

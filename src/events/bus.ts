@@ -222,6 +222,9 @@ export interface AgentXEvents {
     outputSummary?: string
     error?: string
     ms?: number
+    /** A step of a talk on the phone: recorded, but not sent on the plain
+     *  `GET /events` stream that this computer's screens follow (#3930). */
+    onPhone?: true
     at: string
   }
 
