@@ -179,7 +179,7 @@ describe("the owner-words check and a close as superseded", () => {
   it("yes: the owner's close ends it, unchecked", async () => {
     await askedOnce()
     expect(store.close(ID, "dropped", "agreed: superseded", at + 2_000, null, OWNER_BY)).toBe(true)
-    expect(store.get(ID)).toMatchObject({ state: "dropped", closedBy: OWNER_BY, ownerCheck: null })
+    expect(store.get(ID)).toMatchObject({ state: "dropped", closedBy: OWNER_BY, ownerCheck: "skipped" })
   })
 
   it("no: the owner's reply sends it back with their words, and the next superseded close is asked again, not reopened", async () => {

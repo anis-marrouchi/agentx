@@ -1375,7 +1375,7 @@ const TOOLS = [
     description:
       "Say what you are doing with a request the owner gave you, so it stays on their list of open requests until it is closed. " +
       "Use accept when the work goes on after this turn; wait when the next step is the owner's answer (give the question); " +
-      "done when it is finished (give a link to the evidence: PR, issue, message, deploy); decline when you will not do it (give the reason). " +
+      "done when it is finished (give a link to the evidence, and say what the owner now sees: 'the Settings button opens the new page', with a screenshot of it; a version answer, a merge or a green build alone does not show that); decline when you will not do it (give the reason). " +
       "When newer work or a later instruction of the owner replaced the request, decline it with reasonKind:'superseded' and link (the newer work or the owner's later message): never send older work just to close it. " +
       "list shows what is still open, oldest first: use it when the owner asks what is still open. " +
       "flow gives the daily flow rate (requests closed, done or dropped, out of those asked), today first then one line per day, with the stuck, waiting and dropped counts: use it when the owner asks how the requests are flowing or what the rate is. " +
@@ -1395,7 +1395,7 @@ const TOOLS = [
       "When the owner gives a standing order ('every day', 'every week'), it is a recurring job, not a one-off: mark it with standing (number: the tracked number that proves each period, cron: the cron that runs it). A standing order cannot be closed with done or decline: report each period's number instead; only the owner ends it. " +
       "Example: {action:'done', evidence:'https://example.com/pull/42'}. " +
       "Describe example: {action:'accept', work:'research', estimateMinutes:20, headline:'Compare three hosting offers', need:'Nothing, just so you know.'}. " +
-      "Plan example: {action:'accept', steps:[{name:'Build the fix', done:'PR merged'}, {name:'Deploy', agent:'devops', kind:'deploy', done:'release live', check:{url:'https://example.com/version', contains:'1.2.3'}}, {name:'Tell the client', kind:'message', message:'The fix is live.', to:{channel:'telegram', chatId:'123'}}]}.",
+      "Plan example: {action:'accept', steps:[{name:'Build the fix', done:'PR merged'}, {name:'Deploy', agent:'devops', kind:'deploy', done:'release live', check:{url:'https://example.com/version', contains:'1.2.3'}}, {name:'Look at it', kind:'verify', done:'the Settings button opens the new page, screenshot taken'}, {name:'Tell the client', kind:'message', message:'The fix is live.', to:{channel:'telegram', chatId:'123'}}]}.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -1417,12 +1417,12 @@ const TOOLS = [
         },
         needsQa: { type: "boolean", description: "accept, wait, promise, describe, optional: true marks the request as needing a QA verdict (again, after a fix); false clears the mark." },
         verdict: { type: "string", enum: ["block", "risk", "pass"], description: "qa: block (must not ship as it is), risk (can ship, with a named risk) or pass (signed off)." },
-        headline: { type: "string", description: "accept, wait, promise, describe: what the request is, in a few plain words (at most 80 characters, no bare ids or links). Titles the owner's card, push and Desk line." },
+        headline: { type: "string", description: "accept, wait, promise, describe: what the request is, in a few plain words (at most 80 characters, no bare ids or links). Not a result: 'Put the new page live', not 'New page is live', unless a plan step checks it. Titles the owner's card, push and Desk line." },
         need: { type: "string", description: "accept, wait, promise, describe: the one thing you need from the owner (at most 160 characters), or 'Nothing, just so you know.'" },
         id: { type: "string", description: "The request id, when it is not the request of this turn. Always pass it for step." },
         steps: {
           type: "array",
-          description: "accept, optional: two or more steps, in the order they run. Each: name; done (what proves it is finished); agent (owner, default you); kind (task, deploy, verify, message…, default task); for kind message: message (the text) and to {channel, chatId}; optional check {url, contains} the daemon polls, or check {count: {provider:'github'|'gitlab', project:'owner/repo', what:'issues'|'prs'|'all', max:0}}: the step is done when that many or fewer are open; optional stallMinutes; optional depends_on: the earlier step numbers it waits for ([] = none, so it can run beside others; without it, every earlier step); optional proof: 'pr-merged@1' or 'test-pass@1', the typed proof its done report must then carry.",
+          description: "accept, optional: two or more steps, in the order they run. Each: name; done (what proves it is finished; at least one step names what the owner sees, not only a version or health answer); agent (owner, default you); kind (task, deploy, verify, message…, default task); for kind message: message (the text) and to {channel, chatId}; optional check {url, contains} the daemon polls, or check {count: {provider:'github'|'gitlab', project:'owner/repo', what:'issues'|'prs'|'all', max:0}}: the step is done when that many or fewer are open; optional stallMinutes; optional depends_on: the earlier step numbers it waits for ([] = none, so it can run beside others; without it, every earlier step); optional proof: 'pr-merged@1' or 'test-pass@1', the typed proof its done report must then carry.",
           items: {
             type: "object",
             properties: {

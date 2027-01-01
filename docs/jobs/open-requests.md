@@ -65,6 +65,8 @@ Every place that shows you a request uses the same words: its post on the Hub, i
 
 A headline must say what the request is in words. One that is only a reference, such as "#412" or a link, is refused. A popup card whose title is only a reference is not shown, and its agent is told to describe the request.
 
+A headline an agent writes must also not say a result nobody checked. "The new page is live" is refused, and the agent is told to say what the request is ("Put the new page live"). It is allowed when a step of the request's plan checks that same result.
+
 ## Decide on a request
 
 Open the request's post on the [Hub](../dashboard/hub.md#act-on-a-post), one step each:
@@ -169,6 +171,7 @@ To keep the old behaviour, run `agentx requests settings --settle off`.
 An agent can close your request in a way that does not do what you asked. It may do a smaller task, wait for something you never asked for (another person, a test, an approval you already gave), or decline it for a reason that goes against your words. The owner-words check reads every such close against your own words.
 
 - **What is checked:** every close you did not make yourself. That includes an agent closing it as done or declined, a plan finishing, a promise or a check closing it, handed-on work settling it, and an agent running `agentx requests` from its own run. Your own closes (the Hub, the terminal, a card or a chat answer) are never checked.
+- **Proof of what you see:** when you asked for something you see, hear or use, the proof must show that thing, for example "the Settings button opens the new page" with a screenshot. A stand-in alone is a **mismatch**: a version number, a merged change, a deploy, or green tests show only that the code is there. When the merge or the release is itself what you asked for, it counts.
 - **How:** within a minute or two of the close, AgentX makes one short call to the model you set (Sonnet by default, through the provider you already use). It sends your words, your latest note on the request, how the request was closed, and every proof link the agent gave for each thing you asked for. The model answers **match**, **mismatch** or **unclear**.
 - **When a check closed it:** the model is told what the check found (for example "the merge request is merged") and that the check proves only that one thing. The agent's own evidence and its proof links for the other things you asked for ("it is live") are sent beside it, so the request is not reopened for something the agent did prove. The agent's words are quoted and kept on one line, so they cannot pass for the check's result. The model is also told that the agent chose the check. The agent's reply after its `done` lists the proof links that were kept.
 - **On a mismatch:** the request opens again as **needs attention**, with the reason starting `Closed without doing what you asked`. You are told once, like any request that needs attention. How it was closed stays in its record.
@@ -180,7 +183,8 @@ An agent can close your request in a way that does not do what you asked. It may
 - **On a mismatch after two reopens:** a request is reopened by this check at most twice. The next mismatch leaves the close as it is and you are told once, with the reason, so a close that keeps coming back the same way does not loop. Reopen it or ask again to have it done. Set `"maxReopens"` beside `"enabled"` to change the number.
 - **On a match or unclear:** nothing happens. `agentx requests show <id>` shows the result.
 - **Before the close, inside done:** an agent's `done` and a plan's close run the same check first, on the request as it would read once closed. With `"beforeClose": "warn"` (the default) the close goes through, the agent is told in the tool result what the proof does not show, and this check then reopens it as above without asking the model a second time. With `"block"`, a mismatch is not closed: the agent's done is refused with the parts not shown, and a plan whose steps all finished stays open as **needs attention** (you are told once, and its agent is woken once). A model error, or less than a few seconds left of the agent's 45-second call, never blocks: the close goes through and this check reads it after. `"beforeCloseSeconds"` (5 to 40, default 20) caps how long the check may take inside a done. `"off"` checks only after the close, as before.
-- Closes older than 48 hours are not read. A call that fails is tried again at the next check; after three failures the close is marked unclear.
+- Closes older than 48 hours are not read, and are marked **skipped** with the reason. Your own closes are marked **skipped**, "closed by the owner". So every close ends with an answer, also while the check is off. A request closed as done with no check on its proof says `no check ran` and on whose word it closed.
+- A call that fails is tried again at the next check; after three failures the close is marked unclear.
 
 It is off by default. To turn it on, add this to `agentx.json` under `requests`, then restart AgentX:
 
@@ -800,6 +804,8 @@ To see what AgentX would write once these are fixed:
 
 When a request takes two or more steps (build, deploy, check it is live, tell the client), the agent can write it as a plan. The daemon then follows each step, nudges a step that goes quiet, sends a message you approved once, and tells you at the end. See [Follow a request of several steps](./tracked-plans.md).
 
+Each step says what proves it is finished. At least one step must name what you will see, such as "the Settings button opens the new page, with a screenshot". A plan that is finished only by version or health answers, merges and green builds is refused.
+
 ## Change the settings
 
 | Command | What it does |
@@ -871,6 +877,7 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 35. **Terminal:** with the mode set to `"on"`, ask an agent to promise something of its own with `priority: "critical"`. The call is refused with `Not recorded: priority critical is only for the owner's requests`, and `agentx requests list` shows no new promise.
 36. **Terminal:** with the owner-words check on and the request of step 22 reopened, ask the agent to decline it as superseded, with a link to a newer issue. Within two minutes, `agentx requests show <id>` shows it waiting on you with the question `Closed as superseded by <link>. Agree?` and the line `Superseded by: <link>`, you were told once, and the daemon log has a line ending `asked the owner, not judged again`. It is not reopened again.
 37. **Terminal:** ask an agent to promise you "Draft PR for issue 12" due in five minutes, and open no PR. Six minutes later, the daemon log has a line `fell due with no PR linked: <agent> woken`. With an agent set in `requests.promises.prLead`, about 15 minutes after that it has the line `still has no PR 15 min after <agent> was woken: <prLead agent> woken`, once.
+38. Ask an agent to put a small visible change live, with a plan. Its plan has a step that names what you will see. When it closes, **Terminal:** `agentx requests show <id>` gives evidence of that visible result, not only a version number.
 
 ## If something is wrong
 
@@ -924,6 +931,8 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 - **`the … check is turned off on this node`:** add the kind back with `agentx requests settings --checks`.
 - **A card is still titled with your own words:** the agent did not describe the request and no headline could be written. The daemon log has a line `[requests] <id>: headline not written: …` with the reason. A common cause is that the engine set in `requests.headlines.provider` is not signed in on this computer. Each request is tried once, and not again after a restart; the agent can still describe it. To see the start of your words as the title on purpose, run `agentx requests settings --headlines off`.
 - **`--headlines takes on or off`:** write `on` or `off`, nothing else.
+- **An agent's headline is refused with `says the work is already live or done`:** the headline gives a result that no plan step checks. The agent says what the request is ("Put the new page live"), or adds a plan step whose `done` names that result.
+- **A plan is refused with `no step checks what the owner will see`:** every step was finished by a version or health answer, a merge or a green build. The agent gives one step a `done` that names the visible result, for example "the Settings button opens the new page, with a screenshot".
 - **An agent's describe is refused with `headline is only a reference`:** the headline was only an issue number, an id or a link. Say what the request is in words, and put the link in the request's `home` instead.
 - **A QA verdict is refused with `a block verdict needs a note`:** a `block` or `risk` needs a sentence that says what is wrong. Add `note`.
 - **A QA verdict is refused with `qa needs id`:** the QA agent's turn is not the request's own, so it must name the request. `agentx requests` or the agent's `list` shows the ids.

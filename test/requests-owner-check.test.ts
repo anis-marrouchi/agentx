@@ -61,7 +61,7 @@ describe("who closed a request", () => {
   it("does not check a close the owner made", () => {
     store.progress(ID, 5_500)
     store.close(ID, "dropped", "not needed any more", 6_000, null, OWNER_BY)
-    expect(store.get(ID)).toMatchObject({ closedBy: OWNER_BY, ownerCheck: null })
+    expect(store.get(ID)).toMatchObject({ closedBy: OWNER_BY, ownerCheck: "skipped", ownerCheckNote: "closed by the owner" })
   })
 
   it("checks a settle and a met check, which no person made", () => {
