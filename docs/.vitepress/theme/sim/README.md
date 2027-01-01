@@ -18,7 +18,9 @@ files.
 | Seed modules | `app/seed-settings.ts` (+ `-state`, `-data`), `app/seed-pages.ts` (+ `-data`) | Everything else the Hub reads (Settings, side pages, the menu, the feed's past requests), made up for Olive & Co from the example's agents (`app/seed-types.ts`) |
 | Old frame | `app/frame.ts` | The old Hub frame's slot, so the feed and the Task page get the side menu (desktop column, phone sheet) |
 | Files, Browser | `SimFiles.vue`, `SimBrowser.vue`, `desktop-content.ts` | The dock's Files and Browser windows: the project folder and three browser tabs |
+| Orb | `OrbSim.vue`, `orb/host.ts`, `orb/sim-bridge.js`, `orb/picture.js`, `orb-pictures.ts` | The desktop app's own orb page (`apps/desktop/resources/orb`) in a frame over the scene. `orb/host.ts` plays the app's side of it with the app's own rules for the place (`orb-place.ts`), and the simulated talk a visitor starts. Tested in `test/docs-sim-orb.test.ts` |
 | Examples | `scenarios/*.json` | One file per example (`types.ts` has the shape) |
+| Orb build | `docs/.scripts/build-sim-orb.mjs` | Copies the orb's files into `docs/public/try/orb/` (not committed), part of the build below. Nothing in them is redrawn here: a change to the app's orb shows on /try with the next docs build |
 | Build | `docs/.scripts/build-sim-app.mjs` | Builds the Hub + app page into `docs/public/try/app/` (not committed); `docs:dev`, `docs:build` and `docs:check` run it |
 
 ## Add an example
@@ -42,6 +44,7 @@ files.
      a string is reply text, `{"tool":"Read","input":"{…}","result":"…"}` a tool call that folds with its result, `{"thought":"…"}` a thought,
      `{"plan":0,"state":"active"|"done"}` ticks a plan step. With `result` the request ends Done and the text (markdown) is in the Result tab.
      The run plays on while the next steps run (open the Plan tab while it works); `"await":true` waits for its end.
+   - `{"do":"orb","show":true}` shows the orb. Then any of: `"state"` (`idle`, `listening`, `thinking`, `speaking`), `"size"` (`orb`, `words`, `picture`, `full`), `"you":"…"` (the question beside the ball), `"say":"…"` (the answer, in step with the voice it would have), `"draw":"rain"` (a drawing from `orb-pictures.ts`, `""` takes it away). A visitor can click and drag the orb at any moment: the example pauses, and Play brings back what it showed.
    - Add `"on":"computer"` or `"on":"phone"` to a step that is for one screen only. On a phone the terminal steps are left out.
    - Targets: `text:<words on it>`, `label:<aria-label>`, `placeholder:<start of the placeholder>`, `css:<selector>`. A step waits up to 5 s for its target (a page may still show its skeleton).
 4. Add the file to the list in `scenarios/index.ts`.

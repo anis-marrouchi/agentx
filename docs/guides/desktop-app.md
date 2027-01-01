@@ -242,7 +242,7 @@ Point at the ball and its name for now shows inside the shape, for example **Hol
 
 #### Answers in Lumen
 
-**See it first, without installing anything:** the example [Talk to the orb, see Lumen](/try) on the demo page plays the whole path on a made-up desktop: you ask, the words show beside the ball, and the drawing grows out of it.
+**See it first, without installing anything:** the example [Talk to the orb, see Lumen](/try?example=talk-to-lumen) on the demo page plays the whole path on a made-up desktop: you ask, the words show beside the ball, and the drawing grows out of it. Click or drag the orb there to try it yourself: it is the same orb, with a simulated talk.
 
 **What you need, in order:**
 

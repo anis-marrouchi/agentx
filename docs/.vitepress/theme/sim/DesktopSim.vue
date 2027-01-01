@@ -11,6 +11,7 @@ import SimChat from "./SimChat.vue"
 import SimFiles from "./SimFiles.vue"
 import SimBrowser from "./SimBrowser.vue"
 import OrbSim from "./OrbSim.vue"
+import { NOTES } from "./orb/host"
 import { createGate, runScenario, type AppOrigin, type RunResult, type SceneApi } from "./player"
 import { createStubBridge } from "./stub-bridge"
 import type { AppBridge, Form, Scenario, Win } from "./types"
@@ -24,6 +25,8 @@ const props = defineProps<{
   /** Recording mode (/try/record): no toolbar, the scene fills the browser
    *  window, nothing plays until play() is called. */
   record?: boolean
+  /** The example that starts on its own, by id. Default: the first. */
+  first?: string
   /** Phone or computer. Default: phone when the scene is 640 px wide or less. */
   form?: Form
 }>()
@@ -37,6 +40,7 @@ const appBody = ref<HTMLElement | null>(null)
 const term = ref<InstanceType<typeof SimTerminal> | null>(null)
 const chat = ref<InstanceType<typeof SimChat> | null>(null)
 const orb = ref<InstanceType<typeof OrbSim> | null>(null)
+const orbOn = ref(false)
 
 const current = ref(0)
 const state = ref<PlayState>("idle")
@@ -180,7 +184,10 @@ const scene: SceneApi = {
     const el = chat.value?.el(spot)
     return el ? centre(el) : null
   },
-  async orb(cmd) { await orb.value?.apply(cmd) },
+  async orb(cmd) {
+    if (cmd.show !== undefined) orbOn.value = cmd.show
+    await orb.value?.apply(cmd)
+  },
   async appOpen() {
     appRunning.value = true
     focus("app")
@@ -212,15 +219,34 @@ function resetScene() {
   term.value?.reset()
   chat.value?.reset()
   orb.value?.reset()
+  orbOn.value = false
   termOpen.value = false
   chatOn.value = false
   appRunning.value = false
   filesOpen.value = false
   browserOpen.value = false
   focused.value = null
-  caption.value = ""
+  caption.value = captionBefore = ""
   const s = stage.value?.getBoundingClientRect()
   cursor.value = { x: s ? s.width * 0.55 : 0, y: s ? s.height * 0.55 : 0, pulse: 0, shown: false }
+}
+
+// --- the orb is the visitor's (#2664): a press on it stops the example, and it
+// answers as the app's does. Play goes on where the example stopped.
+let captionBefore = ""
+function orbTouched() {
+  if (state.value !== "playing" || props.record) return
+  gate.pause()
+  state.value = "paused"
+  captionBefore = caption.value
+  caption.value = NOTES.paused
+}
+function resume() {
+  orb.value?.resume()
+  if (captionBefore) caption.value = captionBefore
+  captionBefore = ""
+  gate.resume()
+  state.value = "playing"
 }
 
 /** Plays example `i` (or the one with this id); resolves when it ends. */
@@ -254,7 +280,7 @@ defineExpose({ play })
 
 function togglePlay() {
   if (state.value === "playing") { gate.pause(); state.value = "paused" }
-  else if (state.value === "paused") { gate.resume(); state.value = "playing" }
+  else if (state.value === "paused") resume()
   else play()
 }
 
@@ -308,7 +334,7 @@ onMounted(() => {
   io = new IntersectionObserver((entries) => {
     if (!entries.some((e) => e.isIntersecting)) return
     io?.disconnect(); io = null
-    if (state.value === "idle") play(0)
+    if (state.value === "idle") void play(props.first ?? 0)
   }, { threshold: 0.4 })
   if (stage.value) io.observe(stage.value)
 
@@ -374,7 +400,7 @@ const topName = computed(() => (focused.value ? WIN_NAMES[focused.value] : ""))
       <p v-if="scenario" class="dsim-blurb">{{ scenario.blurb }}</p>
     </div>
 
-    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning, 'chat-on': chatOn, driving: state === 'playing' }">
+    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning, 'chat-on': chatOn, 'orb-on': orbOn, driving: state === 'playing' }">
       <div class="dsim-wall" aria-hidden="true" />
 
       <div v-if="phone" class="dsim-status" aria-hidden="true">
@@ -414,7 +440,7 @@ const topName = computed(() => (focused.value ? WIN_NAMES[focused.value] : ""))
         <SimBrowser ref="browser" :docs-src="docsSrc" />
       </DesktopWindow>
 
-      <OrbSim ref="orb" :instant="reduced" />
+      <OrbSim ref="orb" :base="docsSrc" :instant="reduced" :phone="phone" @touched="orbTouched" @note="(t) => (caption = t)" />
 
       <div class="dsim-caption-wrap" aria-live="polite">
         <Transition name="dsim-cap" mode="out-in">
@@ -591,6 +617,8 @@ const topName = computed(() => (focused.value ? WIN_NAMES[focused.value] : ""))
 .dsim-files-win { left: 6%; top: calc(26px + 8%); bottom: 96px; width: 52%; }
 .dsim-web-win { right: 5%; top: calc(26px + 5%); bottom: 90px; width: 62%; }
 .dsim:not(.phone) .app-on .dsim-caption-wrap { top: 38px; bottom: auto; }
+/* The orb opens from the lower corner: its words and buttons stay free. */
+.dsim:not(.phone) .orb-on .dsim-caption-wrap { top: 38px; bottom: auto; }
 /* Inline, the wide scene fits the browser window's height with its toolbar. */
 .dsim:not(.big):not(.record):not(.phone) .dsim-stage { aspect-ratio: auto; height: min(calc(100cqw * 10 / 16), calc(100vh - 160px)); }
 @media (prefers-reduced-motion: reduce) { .dsim-dock { transition: none; } }

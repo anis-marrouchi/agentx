@@ -1,7 +1,7 @@
 {
   "id": "talk-to-lumen",
   "title": "Talk to the orb, see Lumen",
-  "blurb": "Ask the orb a question by voice. The answer is spoken, and Lumen's drawing grows out of the ball, with your desktop still in view.",
+  "blurb": "Ask the orb a question by voice. The answer is spoken, and Lumen's drawing grows out of the ball, with your desktop still in view. Click or drag the orb at any time: it is the app's own, with a simulated talk.",
   "seed": {
     "agents": [
       { "id": "guide", "name": "Guide", "role": "Explains things", "status": "idle" }

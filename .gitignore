@@ -31,6 +31,7 @@ docs/.vitepress/dist/
 docs/.vitepress/.temp/
 docs/public/try/alpine.erofs
 docs/public/try/app/
+docs/public/try/orb/
 
 src/web/workflow-editor/HANDOFF.md
 
