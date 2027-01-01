@@ -215,7 +215,7 @@ The ball does it all, in the same way in every state:
 - **In a live talk**: press it to end the talk.
 - **When an agent calls**: press it to answer. **Later** and **Decline** are in the shape.
 
-Point at the ball and its name for now shows inside the shape: **Hold to talk**, **Stop** or **Answer the call**. Escape stops too.
+Point at the ball and its name for now shows inside the shape, for example **Hold to talk**, **Stop**, **End the live talk** or **Answer the call**. Escape stops too.
 
 #### Answers in Lumen
 
