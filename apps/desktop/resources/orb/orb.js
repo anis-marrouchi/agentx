@@ -625,7 +625,7 @@
       width: `${w}px`,
       height: `${h}px`,
       borderRadius: `${Math.min(v.r, w / 2, h / 2)}px`,
-      background: `rgb(14 18 32 / ${0.95 * glass})`,
+      background: `rgb(var(--glass) / ${0.95 * glass})`,
       boxShadow: `0 ${0.4 * SHADOW}px ${SHADOW}px -4px rgb(0 0 0 / ${0.4 * glass * (1 - v.full)}), inset 0 0 0 1px rgb(255 255 255 / ${0.13 * glass * (1 - v.full)})`,
     })
     const far = up ? "bottom" : "top"
