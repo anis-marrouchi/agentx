@@ -66,13 +66,13 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 6. A size or place you chose stays until the talk ends.
 7. The side model moves it at most once in 4 seconds (a first guess, to tune).
 
-For #3942 the side model makes this same call, as `side`. The talk never waits for it: if it is late or fails, the rules above decide alone.
+For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses only the size, from the words of the talk. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
 
 ## Out of the way of typing
 
 Rules 4 and 5 run on a Mac only. Both change what is shown, never what was asked for, so everything comes back by itself.
 
-- **What is known.** AgentX Helper counts key presses and asks the app in front where its text cursor is. It never learns which key, and never asks for the text. It says one line for each change: `{"typing": true, "caret": {"x": 205, "y": 418, "width": 1, "height": 18}}`. The desktop app passes it to the orb. The side model (#3942) can use the same line.
+- **What is known.** AgentX Helper counts key presses and asks the app in front where its text cursor is. It never learns which key, and never asks for the text. It says one line for each change: `{"typing": true, "caret": {"x": 205, "y": 418, "width": 1, "height": 18}}`. The desktop app passes it to the orb. The side model (#3942) hears that you type too: it asks nothing and moves nothing until you stop.
 - **Typing** is two key presses within one second. It ends 1.5 seconds after the last one. Both are first guesses, to tune.
 - **The other side is not saved.** The place you chose stays yours: the ball goes back when the cursor has left.
 - **A call** shows while you type. It takes the free side when there is one.

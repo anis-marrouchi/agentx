@@ -46,6 +46,7 @@ A *seat* is a named decision point in the application. Each has its own inputs, 
 | `screen-done` | After an action of a hands-free task, is the goal already met? When `active`, a sure "yes" ends the task without another planner turn. Off by default. |
 | `screen-risk` | Would this step on screen send, delete, pay for or publish something? When `active`, it can only add a spoken confirmation. Off by default. |
 | `screen-state` | Does the gathered evidence settle the claim, and does the claim hold? |
+| `orb-side` | During a talk, should the desktop orb show the ball, the words or the drawing? Only the words of the talk are sent, and the stored record leaves them out. The place is chosen by rules on your Mac. Off by default. See [The orb makes room by itself](/guides/desktop-app#the-orb-makes-room-by-itself). |
 | `wiki-rerank` | Which candidate articles are relevant? |
 | `voice-narration` | Which predefined spoken phrase fits this event? |
 | `presence-mode` | On this voice turn, should the agent talk, act, teach, watch or stay quiet on screen; stay on screen after; and what first? |

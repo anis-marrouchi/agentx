@@ -5,7 +5,7 @@
 // token. The Hub's own voice controls work here because the window may use
 // the microphone, for the dashboard's pages only.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session, shell, systemPreferences, type Rectangle } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, session, shell, systemPreferences, type Rectangle } from "electron"
 import { execFile } from "child_process"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { homedir } from "os"
@@ -20,8 +20,11 @@ import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./se
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
 import { isAt, setupPicture } from "./orb-picture.js"
-import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
+import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbElement, orbRest, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
+import { OrbSide } from "./orb-side.js"
+import { onArea, readWindows } from "./orb-side-look.js"
+import { askSeat, readSeat, sideNote, type SideSeat } from "./orb-side-node.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { orbTextAlwaysOf } from "./orb-flow.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
@@ -276,18 +279,53 @@ function showPicture(): void {
 
 /** Out of the way of typing (#3941): watched only while the orb is there. */
 let writing: { stop: () => void } | null = null
+let lastWriting = STILL
 function watchTyping(): void {
   const want = process.platform === "darwin" && orbVisible()
   if (want && !writing) {
-    let last = STILL
-    const send = (w: Writing): void => sendToOrb("orb:writing", (last = w))
+    const send = (w: Writing): void => sendToOrb("orb:writing", (lastWriting = w))
     writing = watchWriting({ binary: helperPath(process.env, homedir()), onChange: send, log })
-    whenOrbLoaded(() => send(last)) // what was said while the page was loading
+    whenOrbLoaded(() => send(lastWriting)) // what was said while the page was loading
   } else if (!want && writing) {
     writing.stop()
     writing = null
   }
 }
+
+// --- The side model (#3942): it may move and resize the orb during a talk.
+// Only on macOS, and with a daemon on this machine: it reads this screen. ---
+
+const SIDE = process.platform === "darwin" && !DAEMON_REMOTE
+let sideSeat: SideSeat | null = null
+let sideSeatFailed = false
+async function refreshSide(): Promise<void> {
+  if (!SIDE) return
+  try {
+    const next = await readSeat(DAEMON.url)
+    sideSeatFailed = false
+    if (next?.backend === sideSeat?.backend) return
+    sideSeat = next
+    log(`orb: side model ${next ? `on, answered by ${next.backend}` : "off on the node"}`)
+    refreshTray()
+  } catch (err) {
+    // Logged once per outage; what was known stays.
+    if (!sideSeatFailed) log("orb: could not ask the node about the side model", err)
+    sideSeatFailed = true
+  }
+}
+
+const side = new OrbSide({
+  on: () => !!sideSeat && settings.orbSide,
+  rest: orbRest,
+  windows: async (area) => onArea(await readWindows(), area),
+  pointer: () => screen.getCursorScreenPoint(),
+  picture: () => !!pictureUrl(),
+  typing: () => lastWriting.typing,
+  keepWords: () => orbTextAlways,
+  ask: (look) => askSeat(DAEMON.url, look),
+  move: (ask) => orbElement(ask, "side"),
+  log,
+})
 
 function lumenRow(): TrayState["lumen"] {
   if (!lumen) return undefined
@@ -312,6 +350,7 @@ function trayState(): TrayState {
     appBuild: APP_BUILD,
     welcome: WELCOME,
     mutes,
+    side: sideSeat ? sideNote(sideSeat) : undefined,
     lumen: lumenRow(),
   }
 }
@@ -601,14 +640,27 @@ if (!app.requestSingleInstanceLock()) {
       if (!applyLoginItem()) settings.openAtLogin = app.getLoginItemSettings().openAtLogin
       guardDevices()
       appMenu()
-      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: () => (refreshTray(), watchTyping()), onClosed: orbClosed, mayShow: (url) => isAt(LUMEN_URL, url) })
+      setupOrb({
+        resources: RESOURCES,
+        userData: app.getPath("userData"),
+        log,
+        onChange: () => (refreshTray(), watchTyping()),
+        onClosed: () => {
+          orbClosed()
+          side.end()
+        },
+        mayShow: (url) => isAt(LUMEN_URL, url),
+      })
       setupPicture({ url: LUMEN_URL, shown: pictureUrl, isOrb: isOrbFrame, isOrbContents, send: sendToOrb, focus: focusOrb })
       setupOrbVoice({
         base: BASE,
         daemonUrl: DAEMON.url,
         agent: () => settings.orbAgent,
         isOrb: (e) => isOrbFrame(e),
-        show: showOrbState,
+        show: (view) => {
+          showOrbState(view)
+          side.view(view)
+        },
         send: sendToOrb,
         log,
         lumen: lumen ?? undefined,
@@ -617,7 +669,17 @@ if (!app.requestSingleInstanceLock()) {
       // A crash or Restart AgentX leaves the daemon as it was: start with the sound on.
       void muteQueue(false)
       // Qwen Live in the orb (#2796): only with a daemon on this machine.
-      setupOrbLive({ daemonUrl: DAEMON.url, remote: DAEMON_REMOTE, isOrb: (e) => isOrbFrame(e), send: sendToOrb, log })
+      setupOrbLive({
+        daemonUrl: DAEMON.url,
+        remote: DAEMON_REMOTE,
+        isOrb: (e) => isOrbFrame(e),
+        send: (channel, ...args) => {
+          sendToOrb(channel, ...args)
+          if (channel === "orb:live-said") side.said(String(args[0]))
+          else if (channel === "orb:live-end") side.end()
+        },
+        log,
+      })
       // A locked screen counts as away: each poll says so, as the Swift widget did (#2726).
       let screenLocked = false
       powerMonitor.on("lock-screen", () => (screenLocked = true))
@@ -660,7 +722,11 @@ if (!app.requestSingleInstanceLock()) {
         Menu.buildFromTemplate(orbMenu(state, trayActions)).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
       })
       void refreshAgents()
-      setInterval(() => void refreshAgents(), 60_000)
+      void refreshSide()
+      setInterval(() => {
+        void refreshAgents()
+        void refreshSide()
+      }, 60_000)
       if (settings.orbVisible) showOrb()
       applyTalkKey()
       if (WELCOME) {

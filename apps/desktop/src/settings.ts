@@ -23,12 +23,15 @@ export interface AppSettings {
   orbAgent: string
   /** The orb's sound cues: ready, sent, waiting, error (#2626). */
   orbSounds: boolean
+  /** The side model may move and resize the orb during a talk (#3942). It works
+   *  only where the node has its seat on, which is off until the owner sets it. */
+  orbSide: boolean
   /** The welcome was closed with Done (#3512): it no longer opens by itself at launch.
    *  False only on a fresh install; a settings file from before reads as true. */
   welcomeDone: boolean
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true, welcomeDone: false }
+export const DEFAULT_SETTINGS: AppSettings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true, orbSide: true, welcomeDone: false }
 
 export const SETTINGS_FILE = "settings.json"
 
@@ -47,6 +50,7 @@ export function parseSettings(raw: unknown): AppSettings {
     globalKey: typeof o.globalKey === "boolean" ? o.globalKey : DEFAULT_SETTINGS.globalKey,
     orbAgent: typeof o.orbAgent === "string" ? o.orbAgent.slice(0, 200) : DEFAULT_SETTINGS.orbAgent,
     orbSounds: typeof o.orbSounds === "boolean" ? o.orbSounds : DEFAULT_SETTINGS.orbSounds,
+    orbSide: typeof o.orbSide === "boolean" ? o.orbSide : DEFAULT_SETTINGS.orbSide,
     // A saved file without the key is a Mac set up before the welcome
     // existed: it never pops up there. Only a fresh install (no file) sees it.
     welcomeDone: typeof o.welcomeDone === "boolean" ? o.welcomeDone : true,

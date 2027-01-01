@@ -218,6 +218,9 @@ export interface AskSeatOptions<Q extends Questions> {
    *  with a short budget cannot wait for the default "local" model. */
   fallbackBackend?: string
   model?: string
+  /** This call's state is never written down, whatever the config says: a
+   *  seat that reads a talk sets it. */
+  redactState?: boolean
 }
 
 export interface SeatResult<Q extends Questions> {
@@ -320,7 +323,7 @@ function record<Q extends Questions>(
       incumbent: toIncumbent(opts.incumbent),
       links: opts.links,
       features: opts.features,
-      keepState: !redacted(settings),
+      keepState: !(opts.redactState || redacted(settings)),
     })
   } catch {
     // Recording is observability. It never breaks the call it observes.
@@ -360,7 +363,7 @@ function recordFailure<Q extends Questions>(
       links: opts.links,
       features: opts.features,
       error: String(err?.message ?? err).slice(0, 500),
-      keepState: !redacted(settings),
+      keepState: !(opts.redactState || redacted(settings)),
     })
   } catch {
     /* observability never breaks the caller */

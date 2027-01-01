@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import menu from "../dist/menu.js"
 
-const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true, welcomeDone: false }
+const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true, orbSide: true, welcomeDone: false }
 const calls = []
 const actions = {
   onToggleWindow: () => calls.push("toggle"),
@@ -25,6 +25,15 @@ test("all the controls are in the menu", () => {
   const labels = items(state()).map((i) => i.label)
   assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Mute microphone", "Mute speaker", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Restart AgentX", "Quit AgentX"])
   assert.equal(byLabel(state({ windowVisible: false }), "Show").label, "Show AgentX")
+})
+
+test("#3942: the side model's row is there only where the node has it on, and says what is read", () => {
+  assert.equal(byLabel(state(), "Orb makes room"), undefined)
+  const row = byLabel(state({ side: "what it reads" }), "Orb makes room")
+  assert.equal(row.checked, true)
+  assert.equal(row.toolTip, "what it reads")
+  row.click({ checked: false })
+  assert.deepEqual(calls.pop(), { orbSide: false })
 })
 
 test("#3512: Welcome… is there on macOS only, after the settings, and opens the welcome", () => {

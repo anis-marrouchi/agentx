@@ -102,6 +102,7 @@ On a Mac, the orb needs three switches in **System Settings › Privacy & Securi
 | **Talk: …** | Says how the talk key works now: off, hold to talk, or press twice, with the reason. |
 | **Global talk key** | Turns on ⌥Space (Alt+Space on Windows and Ubuntu) from any app. Off by default. |
 | **Orb sounds** | Turns the orb's sound cues on or off (see [The orb](#the-orb)). On by default. |
+| **Orb makes room by itself** | During a talk the orb moves off your windows and picks its own size. Shown only on a Mac, when your AgentX has the `orb-side` seat on. On by default there. See [The orb makes room by itself](#the-orb-makes-room-by-itself). |
 | **Mute microphone** | The orb hears nothing until you turn it on again. See [Turn the microphone or the speaker off](#turn-the-microphone-or-the-speaker-off). |
 | **Mute speaker** | Voices play without sound, and the answer's words keep running. |
 | **Open Lumen** | Shows Lumen's window. The three Lumen items show only on a Mac where Lumen is installed. See [Answers in Lumen](#answers-in-lumen). |
@@ -164,7 +165,28 @@ A small ball of bright colours in a polished silver rim, the orb, rests at the s
 - **Global talk key**: on macOS the system asks you to allow AgentX under **Privacy & Security › Accessibility** the first time you turn it on. AgentX looks at that one key only. It does not keep or send any other key. Until you allow it, and on Ubuntu with Wayland, the key works as press once to start and press again to send. The menu says which.
 - On Ubuntu with Wayland, the app runs through XWayland so the orb can stay on top.
 
-The orb, the talk key, the orb sounds, the last three choices and whether you clicked **Done** in the welcome are kept in `settings.json` in the app's data folder and survive a restart.
+#### The orb makes room by itself
+
+On a Mac, the orb can look for a free place during a talk, and choose its size ([#3942](https://github.com/anis-marrouchi/agentx/issues/3942)). It is off until you turn it on in your AgentX.
+
+- **Place**: fixed rules choose it, on your Mac. The orb goes to the nearest of six places that covers the least: a free spot first, then a window behind, and never under the pointer if it can help it.
+- **Size**: a small, fast AI model chooses it from the words of the talk: the ball, the words, or the drawing.
+- **You win**: move or resize the orb yourself, and it stays as you left it until the talk ends. After the talk, the orb goes back to where it was.
+- It moves at most once in 4 seconds. While you type it does nothing. The talk never waits for it. If the model is late (2 seconds) or fails, the rules still choose the place and the size stays as it is.
+
+![The orb over the window in use, then on the free side with the answer's words, then small again after a thank you, and left alone where the person put it](/screenshots/desktop-app/orb-makes-room.png)
+
+What it reads: where your windows are, which one is in front, and where the pointer is. That stays on your Mac. It takes no picture of the screen, and reads no app name and no window title. **The words of the talk do leave your Mac**: they go to the decision service your AgentX uses (TypeSafe unless you choose another), and only to choose the size.
+
+To turn it on, add the seat to `agentx.json`, next to the service's key in `.env` (see [Jev decisions](/architecture/jev)), and restart AgentX:
+
+```json
+{ "decisions": { "enabled": true, "seats": { "orb-side": { "mode": "active" } } } }
+```
+
+To turn it off on one Mac, untick **Orb makes room by itself** in the icon's menu. If the row is not in the menu, the seat is off.
+
+The orb, the talk key, the orb sounds, **Orb makes room by itself**, the last three choices and whether you clicked **Done** in the welcome are kept in `settings.json` in the app's data folder and survive a restart.
 
 Links to other websites open in your usual browser, not in the app. The app lets only the dashboard's own pages use the microphone. It never lets any page use the camera.
 
