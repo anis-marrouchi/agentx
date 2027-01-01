@@ -2,12 +2,12 @@
 // top of docs/automations/situation-check.md.
 import { C, createDiagram } from "./kit.mjs"
 
-const ROW = 136
+const ROW = 152
 const COL = (920 - 88 - 40) / 3
 const twoColumns = 44 + 2 * COL + 20
 
 const d = createDiagram({
-  height: 760,
+  height: 792,
   title: "How a scheduled run checks the situation before it acts",
   desc:
     "Five steps in two parts. Before the run: the time of the job comes, AgentX gathers what changed since the last run on this machine and the connected ones, " +
