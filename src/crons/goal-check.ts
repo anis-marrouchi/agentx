@@ -4,7 +4,7 @@ import type { MovementReader } from "@/requests/checkers/issue-movement"
 import { ownerChangedSince } from "./change-ledger"
 import { applyGoalAnswer, type GoalAnswerDeps } from "./goal-answer"
 import { raiseGoalCard, RECOMMEND_WAIT_MS, withdrawGoalCards } from "./goal-card"
-import { cronRunWindows, daysStill, lastMovementAt, NO_MOVEMENT_DAYS, type MovementCache } from "./goal-movement"
+import { CONTEXT_MOVED_DAYS, cronRunWindows, daysStill, lastMovementAt, NO_MOVEMENT_DAYS, type MovementCache } from "./goal-movement"
 import { addNote, dropNote, jobGoalState, readCronGoalState, updateJobGoalState, type ChangeOwed, type GoalCheckState, type JobGoalState } from "./goal-state"
 
 // --- A schedule's goal check, at each fire and on the minute tick (#863) ---
@@ -21,6 +21,8 @@ import { addNote, dropNote, jobGoalState, readCronGoalState, updateJobGoalState,
 //      the operator's last keep or change: is its goal record done or
 //      dropped, or has the record's issue not moved for 30 days? Then put
 //      it on goal check and wake the owner ONCE for its recommendation.
+//      14 days are enough when the job's context moved meanwhile: a new
+//      release, or newer goals (#2490).
 //
 // A failed forge read never counts as "no movement": the job runs, with
 // one Wall line. Paused jobs never fire, so they are not evaluated.
@@ -47,6 +49,8 @@ export interface GoalCheckDeps {
   movement?: MovementReader
   /** Recent good reads, so a job that runs often does not call the tracker each time. */
   movementCache?: MovementCache
+  /** What moved around a goal since a time (a release, newer goals); null: nothing. */
+  contextMoved?: (goalId: string, since: number) => string | null
   /** Null on the operator's node; else the name of the operator's node. */
   operatorNode: () => string | null
   /** A turn on the owner agent. Resolves when that run ends. */
@@ -86,7 +90,7 @@ export function findGoalCard(root: string, jobId: string, g: GoalCheckState): De
 }
 
 export function recommendText(job: GoalJob, g: GoalCheckState): string {
-  const what = g.reason === "closed" ? "is closed (done or dropped)" : `has not moved for ${g.days ?? NO_MOVEMENT_DAYS} days`
+  const what = g.reason === "closed" ? "is closed (done or dropped)" : `has not moved for ${g.days ?? NO_MOVEMENT_DAYS} days${g.moved ? `, and since then ${g.moved}` : ""}`
   return [
     `[Goal check] Your schedule "${job.id}" is on goal check: its goal ${g.goalId} ${what}. It does not run until the operator answers a Keep / Change / Drop card.`,
     `Give your recommendation now, once: agentx_schedule {action:"recommend", id:"${job.id}", choice:"keep"|"change"|"drop", why:"<one line>"}.`,
@@ -158,7 +162,7 @@ function holdOnGoalCheck(job: GoalJob, g: GoalCheckState, deps: GoalCheckDeps, n
 }
 
 /** The goal check's finding on a job not held: a reason, or null to run. */
-async function evaluateGoal(job: GoalJob & { goal: string }, s: JobGoalState, deps: GoalCheckDeps, now: number): Promise<Pick<GoalCheckState, "reason" | "days"> | null> {
+async function evaluateGoal(job: GoalJob & { goal: string }, s: JobGoalState, deps: GoalCheckDeps, now: number): Promise<Pick<GoalCheckState, "reason" | "days" | "moved"> | null> {
   let rec: GoalRecordView | null = null
   try { rec = deps.goal(job.goal) } catch (e: any) { deps.log(`[cron-goal] goal ${job.goal} not read: ${e?.message ?? e}`) }
   if (!rec) return null
@@ -177,7 +181,19 @@ async function evaluateGoal(job: GoalJob & { goal: string }, s: JobGoalState, de
   // a hold is only ever decided on a fresh read (#2065).
   const key = `${check.provider}:${check.ref}`
   const cached = deps.movementCache?.get(key, now)
-  if (cached && still(cached) < NO_MOVEMENT_DAYS) return null
+  const moved = (days: number): string | null => {
+    if (days < CONTEXT_MOVED_DAYS) return null
+    try { return deps.contextMoved?.(job.goal, now - days * DAY_MS) ?? null } catch (e: any) {
+      deps.log(`[cron-goal] "${job.id}": context not read: ${e?.message ?? e}`)
+      return null
+    }
+  }
+  const holds = (days: number): Pick<GoalCheckState, "reason" | "days" | "moved"> | null => {
+    if (days >= NO_MOVEMENT_DAYS) return { reason: "no-movement", days }
+    const why = moved(days)
+    return why ? { reason: "context-moved", days, moved: why } : null
+  }
+  if (cached && !holds(still(cached))) return null
   const read = await deps.movement(check.provider, check.ref)
   if (!read.ok) {
     update(deps, job.id, (st) => { addNote(st, "read-failed", `goal check could not read ${job.goal}: ${read.error}`, iso(now)) })
@@ -185,8 +201,7 @@ async function evaluateGoal(job: GoalJob & { goal: string }, s: JobGoalState, de
   }
   deps.movementCache?.set(key, now, read.times)
   if (s.notes?.["read-failed"] || s.notes?.["no-issue"]) update(deps, job.id, (st) => { dropNote(st, "read-failed"); dropNote(st, "no-issue") })
-  const days = still(read.times)
-  return days >= NO_MOVEMENT_DAYS ? { reason: "no-movement", days } : null
+  return holds(still(read.times))
 }
 
 /** The goal check at a fire: hold the run (and why), or let it run. `kept`:
@@ -219,10 +234,10 @@ export async function goalCheckAtFire(job: GoalJob, deps: GoalCheckDeps): Promis
   const found = await evaluateGoal({ ...job, goal: job.goal }, s, deps, now)
   if (!found) return { hold: null, kept: false }
   const at = iso(now)
-  const check: GoalCheckState = { goalId: job.goal, since: at, reason: found.reason, ...(found.days !== undefined ? { days: found.days } : {}), askedAt: at }
+  const check: GoalCheckState = { goalId: job.goal, since: at, reason: found.reason, ...(found.days !== undefined ? { days: found.days } : {}), ...(found.moved ? { moved: found.moved } : {}), askedAt: at }
   // askedAt goes in the same write as the check: the owner is woken once.
   if (!update(deps, job.id, (st) => { st.goalCheck = check })) return { hold: "goal check state not written; checked again at the next fire" }
-  deps.log(`[cron-goal] "${job.id}": on goal check (${found.reason === "closed" ? `goal ${job.goal} closed` : `no movement for ${found.days} days`}); asking ${job.agent}`)
+  deps.log(`[cron-goal] "${job.id}": on goal check (${found.reason === "closed" ? `goal ${job.goal} closed` : `no movement for ${found.days} days${found.moved ? `, ${found.moved}` : ""}`}); asking ${job.agent}`)
   wakeForRecommendation(job, check, deps)
   return { hold: `on goal check since ${day(at)}: waiting for the owner's recommendation` }
 }

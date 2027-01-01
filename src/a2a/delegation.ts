@@ -26,7 +26,7 @@
 
 import { emitSignal } from "@/improve/signals"
 import { createHash, randomBytes } from "crypto"
-import { HUMAN_CHANNELS, isHumanFacingTurn, isInsideDelegation, rootInitiatorOf, type RootInitiator } from "./initiator"
+import { carryOrigin, HUMAN_CHANNELS, isHumanFacingTurn, isInsideDelegation, rootInitiatorOf, sentOrigin, withOriginId, type RootInitiator } from "./initiator"
 import { isQueued } from "@/agents/queued"
 import { LIMIT_NOTE, MAX_LIMIT_HOLDS, limitRetryAt, usageLimitHold } from "./usage-hold"
 import { taskTypeOf } from "@/agents/task-context"
@@ -936,7 +936,7 @@ export class DelegationManager {
     const origin = opts.wayHome === "none" ? NONE_ORIGIN : originOf(opts.caller.context)
     if (!origin) throw new Error("caller turn has no channel/chatId to call back to")
     const id = `dlg-${this.now().toString(36)}-${randomBytes(4).toString("hex")}`
-    const root = rootInitiatorOf(opts.caller.context as any, opts.caller.agentId)
+    const root = withOriginId(rootInitiatorOf(opts.caller.context as any, opts.caller.agentId))
     const taskType = taskTypeOf(opts.calleeContext)
     const depth = callbackDepthOf(opts.caller.context)
     const home = normalizeHome(opts.home)
@@ -1117,7 +1117,7 @@ export class DelegationManager {
       ...(opts.calleeContext ?? {}),
       // The root always travels, and always as computed here: a caller
       // cannot claim a different origin for work it hands on.
-      initiator: root,
+      initiator: sentOrigin(root),
       // A labelled "?" sender's name is not checked (#2052): the callee
       // is told so, and a caller cannot claim otherwise. A named caller is
       // an agent of this machine (#2116: the callee's askers trust only
@@ -1135,6 +1135,7 @@ export class DelegationManager {
       // peer, shows under it on the Hub. Display only.
       ...(callerRun && record.caller !== UNNAMED_CALLER ? { parentRun: { taskId: callerRun, agentId: record.caller, ...(this.deps.nodeId ? { node: this.deps.nodeId } : {}) } } : {}),
     }
+    carryOrigin(calleeContext, root)
     const who = record.peer ? `${record.callee}@${record.peer}` : record.callee
     const wayHome = record.wayHome === "none" ? "no callback; read it by id" : `${record.wayHome ?? "callback"} to ${origin.channel}:${origin.chatId}`
     this.deps.log(`[delegation ${id}] ${record.caller} -> ${who} started (root=${root.kind}:${root.channel}, ${wayHome})`)
@@ -1904,9 +1905,10 @@ export class DelegationManager {
         // A send from this turn counts one hop more (MAX_SEND_DEPTH).
         depth: Math.max(...items.map((i) => i.rec.depth ?? 0)) + 1,
         // Work this turn hands on keeps the chain's root (#1749).
-        root: rec.root,
+        root: rec.root && sentOrigin(rec.root),
       },
     }
+    carryOrigin(context, rec.root)
     // The turn starts now: an answer marked pending at complete() no longer
     // needs its re-run (a restart from here on holds it, below). Not for a
     // reply: the end of the same delegation may still wait behind it.
@@ -2028,7 +2030,7 @@ export class DelegationManager {
 
   /** What GET /a2a/delegations/:id reads (#2007): the table, or null on a
    *  node with no database. */
-  journalReader(): Pick<HandoffStore, "read"> | null {
+  journalReader(): Pick<HandoffStore, "read" | "homeActors"> | null {
     return this.store
   }
 

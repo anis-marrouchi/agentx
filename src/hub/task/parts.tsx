@@ -104,7 +104,9 @@ export function FactList({ facts, now }: { facts: Fact[]; now: number }) {
           <div key={f.label} className="contents">
             <dt className="py-1.5 text-[13px] text-muted-foreground max-sm:pb-0">{f.label}</dt>
             <dd className={cn("min-w-0 break-words py-1.5 text-[13px] max-sm:pt-0", f.mono && "font-mono text-xs leading-5")}>
-              {f.at ? <><Ago at={f.at} now={now} /><span className="text-muted-foreground"> · {stamp(f.at)}</span></>
+              {f.at ? <><Ago at={f.at} now={now} /><span className="text-muted-foreground"> · {stamp(f.at)}{f.note ? " · " + f.note : ""}</span></>
+                : f.more ? <details><summary className="cursor-pointer text-muted-foreground">{f.more.summary}</summary>
+                  <ul className="mt-1 flex flex-col gap-0.5">{f.more.rows.map((r, i) => <li key={i}>{r.at ? stamp(r.at) + ", " : ""}{r.text}</li>)}</ul></details>
                 : f.copy ? <span className="inline-flex max-w-full items-start gap-1"><span className="min-w-0 break-all">{f.value}</span><CopyButton text={f.value} label={"Copy " + f.label.toLowerCase()} /></span>
                 : f.agent ? <Tooltip><TooltipTrigger asChild><span>{f.value}</span></TooltipTrigger><TooltipContent><code className="font-mono text-xs">{f.agent}</code></TooltipContent></Tooltip>
                 : f.value}

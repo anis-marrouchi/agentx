@@ -17,6 +17,11 @@
 //     most its own `lanes` (its maxConcurrent).
 //   - An estimate is multiplied by the agent's correction factor: how long
 //     its work really took against what it said, from its past rows.
+//   - Minutes read from finished work with the same labels (#3342) are real
+//     already: no factor. They come with the time such work took from the
+//     ask to done, and the item's due time is no earlier than that.
+//   - An agent's lane may give only a share of an hour to queued work: the
+//     rest is kept for the owner's asks (busy.ts).
 // An item's due time is when it would end in that order.
 
 export const PRIORITIES = ["critical", "high", "normal", "low"] as const
@@ -26,6 +31,8 @@ const MIN = 60_000
 
 /** An estimate is not counted over a week (#1909 review). */
 export const MAX_ESTIMATE_MINUTES = 7 * 24 * 60
+/** Nor a time from the ask to done over four (#3342). */
+export const MAX_ELAPSED_MINUTES = 4 * MAX_ESTIMATE_MINUTES
 /** What is left of a running job is never counted under this. */
 export const MIN_REMAINING_MINUTES = 5
 /** A due time moves, and its requester hears of it, only for this much. */
@@ -47,6 +54,11 @@ export interface QueueItem {
   ahead?: boolean
   /** Minutes the agent said; null: its usual or the default. */
   estimateMinutes: number | null
+  /** The minutes are what such work really took: no factor (#3342). */
+  measured?: boolean
+  /** Minutes from the ask to done that such work usually takes (#3342).
+   *  The item ends no earlier than this after it came in. */
+  elapsedMinutes?: number | null
   createdAt: number
   /** Its due time now, if it has one. */
   dueAt: number | null
@@ -74,6 +86,9 @@ export interface SlotOptions {
   factor: (agentId: string) => number
   /** Minutes for an item that has no estimate. */
   defaultMinutes: (item: QueueItem) => number
+  /** The part of an hour the agent has for queued work, over 0 to 1 (#3342).
+   *  Unset: all of it. */
+  share?: (agentId: string, at: number) => number
 }
 
 export interface Placed {
@@ -90,7 +105,7 @@ export interface Placed {
 export function minutesOf(item: QueueItem, opts: SlotOptions): number {
   const raw = item.estimateMinutes ?? opts.defaultMinutes(item)
   const est = Math.min(MAX_ESTIMATE_MINUTES, Number.isFinite(raw) && raw > 0 ? raw : 1)
-  const whole = Math.max(1, Math.round(est * Math.max(0.01, opts.factor(item.agentId))))
+  const whole = Math.max(1, Math.round(est * (item.measured ? 1 : Math.max(0.01, opts.factor(item.agentId)))))
   if (item.runningSince == null) return whole
   const ran = Math.max(0, (opts.now - item.runningSince) / MIN)
   return Math.max(MIN_REMAINING_MINUTES, Math.round(whole - ran))
@@ -103,11 +118,29 @@ function tier(item: QueueItem, now: number | undefined): number {
   return 1
 }
 
-/** The order the queue runs in at `now`. */
+/** The order the queue runs in at `now`. Work that came in the same moment
+ *  keeps the order it was given in: first written, first. */
 export function ordered(items: QueueItem[], now?: number): QueueItem[] {
   return [...items].sort((a, b) =>
     tier(a, now) - tier(b, now) || (tier(a, now) === 2 ? a.notBefore! - b.notBefore! : 0) ||
-    rank(a.priority, !!a.ahead) - rank(b.priority, !!b.ahead) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    rank(a.priority, !!a.ahead) - rank(b.priority, !!b.ahead) || a.createdAt - b.createdAt)
+}
+
+const HOUR = 60 * MIN
+
+/** When `minutes` of work that starts at `startAt` end, with only a share
+ *  of each hour for it. */
+function workEnd(startAt: number, minutes: number, share: ((at: number) => number) | null): number {
+  if (!share) return startAt + minutes * MIN
+  let at = startAt
+  let left = minutes * MIN
+  for (;;) {
+    const part = Math.min(1, Math.max(0.05, share(at)))
+    const room = (Math.floor(at / HOUR) + 1) * HOUR - at
+    if (left <= room * part) return Math.round(at + left / part)
+    left -= room * part
+    at += room
+  }
 }
 
 /** When each item starts and ends, in queue order. */
@@ -122,9 +155,11 @@ export function schedule(items: QueueItem[], opts: SlotOptions): Map<string, Pla
     const a = lanes.indexOf(Math.min(...lanes))
     const startAt = Math.max(node[n], lanes[a], item.notBefore != null && item.notBefore > opts.now ? item.notBefore : opts.now)
     const minutes = minutesOf(item, opts)
-    const endAt = startAt + minutes * MIN
-    node[n] = endAt
-    lanes[a] = endAt
+    const workedAt = workEnd(startAt, minutes, opts.share ? (at) => opts.share!(item.agentId, at) : null)
+    // The node is busy for the work; the agent also for what it keeps free.
+    node[n] = startAt + minutes * MIN
+    lanes[a] = workedAt
+    const endAt = item.elapsedMinutes ? Math.max(workedAt, item.createdAt + Math.min(MAX_ELAPSED_MINUTES, item.elapsedMinutes) * MIN) : workedAt
     out.set(item.id, { id: item.id, agentId: item.agentId, startAt, endAt, minutes })
   }
   return out
@@ -143,7 +178,12 @@ export interface SlotInputs {
   capacity: number
   estimateMinutes: number
   /** Where the estimate came from. */
-  estimateFrom: "given" | "usual" | "default"
+  estimateFrom: "given" | "history" | "default"
+  /** From history (#3342): the labels it was read from, in words, how many
+   *  finished jobs, and their minutes from the ask to done. */
+  like?: string
+  sample?: number
+  elapsedMinutes?: number
 }
 
 export interface SlotAnswer {
@@ -169,10 +209,11 @@ export function place(queue: QueueItem[], job: QueueItem, opts: SlotOptions, est
       queueMinutes: before.reduce((s, q) => s + plan.get(q.id)!.minutes, 0),
       nodeQueueLength: all.length,
       priority: job.priority,
-      factor: Math.round(opts.factor(job.agentId) * 100) / 100,
+      factor: job.measured ? 1 : Math.round(opts.factor(job.agentId) * 100) / 100,
       capacity: Math.max(1, Math.floor(opts.capacity)),
       estimateMinutes: job.estimateMinutes ?? opts.defaultMinutes(job),
       estimateFrom,
+      ...(job.elapsedMinutes ? { elapsedMinutes: job.elapsedMinutes } : {}),
     },
   }
 }

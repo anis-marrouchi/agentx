@@ -6,6 +6,7 @@
 // now. Pure, so the page (pages/ShellQueue.tsx) and its tests share it.
 import type { AdmissionSnapshot } from "../admission/queue"
 import type { AgentStatus } from "../admission/status"
+import type { Calendar, CalendarLine } from "../requests/calendar"
 import { startWords } from "../admission/format"
 import { chatHref, runHref } from "./shell/latest"
 import { taskHash } from "./task/old-links"
@@ -13,7 +14,8 @@ import { taskHash } from "./task/old-links"
 export const QUEUE_URL = "/api/queue"
 export const queueHref = () => "#page=home&pane=queue"
 
-export type QueueReply = AdmissionSnapshot
+/** `calendar` is missing while due times are off (`requests.dueTimes`). */
+export type QueueReply = AdmissionSnapshot & { calendar?: Calendar }
 export type QueueWaiting = AdmissionSnapshot["waiting"][number]
 export type QueueRunning = AdmissionSnapshot["running"][number]
 
@@ -62,6 +64,34 @@ export function waitedWords(seconds: number): string {
   const h = Math.floor(m / 60)
   if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`
   return h % 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${Math.floor(h / 24)} d`
+}
+
+/** "14:05" today, "3 Jan 14:05" on another day; in the reader's time zone. */
+function clock(at: number, now: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`
+}
+
+/** Work that waits for its turn; what runs is listed above it. */
+export const upNext = (q: QueueReply): CalendarLine[] => (q.calendar?.lines ?? []).filter((l) => !l.running)
+
+/** The one thing a planned job says by itself: its slot, or that there is none. */
+export function slotWords(l: CalendarLine, now: number): string {
+  if (l.queued || l.startAt === null || l.endAt === null) return "No slot yet: its agent has all the promises it may take"
+  if (!l.estimated) return "No estimate yet"
+  return `About ${clock(l.startAt, now)} to ${clock(l.endAt, now)}`
+}
+
+/** What a planned job says when it is opened. */
+export function planFacts(l: CalendarLine, now: number): Array<[string, string]> {
+  const sentence = (s: string) => s[0].toUpperCase() + s.slice(1)
+  return [
+    ["Estimate", sentence(l.estimate)],
+    ...(!l.estimated && l.startAt !== null && l.endAt !== null ? [["Planned", `About ${clock(l.startAt, now)} to ${clock(l.endAt, now)}, by the default length`] as [string, string]] : []),
+    ...(l.dueAt !== null ? [["Due", `${clock(l.dueAt, now)}, ${l.own ? "the time that was promised" : "worked out from the queue"}`] as [string, string]] : []),
+    ...(l.labels ? [["Labels", sentence(l.labels)] as [string, string]] : []),
+  ]
 }
 
 /** What holds all new work on this computer, first on the page: the

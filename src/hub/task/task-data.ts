@@ -13,6 +13,7 @@ import { fdState, fdStates } from "../../daemon/ui/pages/wall-feed-model"
 import { HubApiError, apiFetch } from "../api"
 import { TASK_PAGE, taskHash } from "./old-links"
 import { currentStep, stepStage } from "../tasks"
+import { guessWords, NO_ESTIMATE } from "../../requests/due-words"
 
 /** The page's `#page=` id (#2101 T3: the old run page's), in old-links.ts,
  *  which the daemon reads too. */
@@ -104,7 +105,7 @@ export interface TaskPost {
   ownerCards?: TaskOwnerCard[]
   qa?: { verdict: string; by: string; at: number; note?: string } | null
   awaitingQa?: boolean
-  loop?: { promise?: boolean; owedTo?: string | null; dueAt?: number | null; check?: string | null; verifyState?: string | null; verifyDetail?: string | null } | null
+  loop?: { promise?: boolean; owedTo?: string | null; dueAt?: number | null; dueBy?: string | null; guess?: boolean; history?: DueEntry[]; check?: string | null; verifyState?: string | null; verifyDetail?: string | null } | null
   standing?: string | null
   /** The last version the owner approved, or was shown (#3727). */
   resumedFrom?: { text: string; versions: { text: string; link: string }[] } | null
@@ -158,8 +159,9 @@ export function hm(minutes: number): string {
 }
 const mins = (ms?: number) => Math.round((ms || 0) / 60000)
 
-/** "5m", "3h", "2d": how long ago, short (orca-design C17). */
+/** "5m", "3h", "2d": how long ago, short (orca-design C17). A time ahead is "in 2d". */
 export function shortAgo(at: number, now = Date.now()): string {
+  if (at - now >= 60_000) return "in " + shortAgo(now - (at - now), now)
   const s = Math.max(0, Math.round((now - at) / 1000))
   if (s < 60) return "now"
   if (s < 3600) return Math.floor(s / 60) + "m"
@@ -227,11 +229,20 @@ export function waitReason(p: TaskPost): string {
 
 const forgeName = (provider: string) => (provider === "github" ? "GitHub" : "GitLab")
 
-/** When it is due, short: "due in 3h", "due now", "2h late". Closed or
- *  without a due time: "". */
-export function dueWord(p: TaskPost, now = Date.now()): string {
+/** One due time written for a request, as the daemon keeps it (due-record.ts). */
+export interface DueEntry { setAt: number | null; dueAt: number | null; by: string | null; guess: boolean; applied: boolean }
+
+/** When it is due, short: "due in 3h", "due now", "2h late". A time its doer
+ *  did not write is a guess, named with its author; a promise with no time
+ *  says so (#3340). Closed, or no promise and no time: "". */
+export function dueWord(p: TaskPost, now = Date.now(), nameOf: (id: string) => string = (id) => id): string {
   const at = p.loop?.dueAt
-  if (!at || !isOpen(p.state)) return ""
+  if (!isOpen(p.state)) return ""
+  if (!at) return p.loop?.promise ? NO_ESTIMATE : ""
+  if (p.loop?.guess) {
+    const by = p.loop.dueBy
+    return guessWords(Math.abs(at - now) < 60_000 ? "now" : at > now ? "in " + shortAgo(now, at) : shortAgo(at, now) + " ago", by ? nameOf(by) : null)
+  }
   if (Math.abs(at - now) < 60_000) return "due now"
   return at > now ? "due in " + shortAgo(now, at) : shortAgo(at, now) + " late"
 }
@@ -239,8 +250,8 @@ export function dueWord(p: TaskPost, now = Date.now()): string {
 /** What follows the state on the status line under the title (#2101 R18):
  *  why it was cancelled · due · owner, the owner by display name only
  *  (#2557 W5). The state itself is the feed's StateLabel. */
-export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): { text: string; late?: boolean }[] {
-  const due = dueWord(p, now)
+export function statusLine(p: TaskPost, ownerName: string, now = Date.now(), nameOf?: (id: string) => string): { text: string; late?: boolean }[] {
+  const due = dueWord(p, now, nameOf)
   return [{ text: cancelReason(p) }, { text: due, late: due.endsWith("late") }, { text: ownerName }].filter((x) => x.text)
 }
 
@@ -293,9 +304,21 @@ const LOOP_CHECK: Record<string, string> = {
   held: "check met, held after a mismatch", proof_missing: "check met, waits for proof links",
 }
 
-/** `copy`: an id, drawn in mono with a Copy button (#2557 W6).
+/** `note`: words after the time. `more`: rows that open on a click.
+ *  `copy`: an id, drawn in mono with a Copy button (#2557 W6).
  *  `agent`: the agent id behind a display name in `value`, for its tooltip (W5). */
-export interface Fact { label: string; value: string; at?: number; mono?: boolean; copy?: boolean; agent?: string }
+export interface Fact { label: string; value: string; at?: number; mono?: boolean; copy?: boolean; agent?: string; note?: string; more?: { summary: string; rows: { at: number | null; text: string }[] } }
+
+/** The times written for it, newest first, closed until asked for. Left out
+ *  when the current time is the only one. */
+function dueHistoryFact(history: DueEntry[] | undefined, nameOf: (id: string) => string): Fact | null {
+  if (!history || history.length < 2) return null
+  const rows = [...history].reverse().map((h) => ({
+    at: h.dueAt,
+    text: (h.dueAt === null ? "taken away by " : h.guess ? "a guess by " : "set by ") + (h.by ? nameOf(h.by) : "an author not recorded"),
+  }))
+  return { label: "Due time history", value: "", more: { summary: rows.length + " times written", rows } }
+}
 
 /** Who asked, where, the times and the estimate, as label and value pairs;
  *  rows with nothing to say are left out. `at` marks a time to draw.
@@ -311,7 +334,10 @@ export function taskFacts(p: TaskPost, nameOf: (id: string) => string = (id) => 
     p.project ? { label: "Project", value: p.project, mono: true } : null,
     p.goal ? { label: "Goal", value: p.goal.title } : null,
     loop?.promise && loop.owedTo ? { label: "Promised to", ...(loop.owedTo === "owner" ? { value: "you" } : who(loop.owedTo)) } : null,
-    loop?.dueAt ? { label: "Due", value: "", at: loop.dueAt } : null,
+    loop?.dueAt && loop.guess ? { label: "Due", value: "", at: loop.dueAt, note: "a guess by " + (loop.dueBy ? nameOf(loop.dueBy) : "an author not recorded") + "; " + NO_ESTIMATE }
+      : loop?.dueAt ? { label: "Due", value: "", at: loop.dueAt }
+      : loop?.promise ? { label: "Due", value: NO_ESTIMATE } : null,
+    dueHistoryFact(loop?.history, nameOf),
     loop?.check ? { label: "Closes when", value: loop.check + (loop.verifyState ? " (" + (LOOP_CHECK[loop.verifyState] ?? loop.verifyState) + (loop.verifyDetail ? ": " + loop.verifyDetail : "") + ")" : "") } : null,
     p.standing ? { label: "Standing order", value: p.standing } : null,
     { label: "Opened", value: "", at: p.createdAt },

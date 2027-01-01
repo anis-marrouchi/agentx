@@ -595,7 +595,7 @@ describe("nudges", () => {
     await sweep()
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "sent to the owner" })
     requests.waitOnOwner("req-1", "Yes or no on v4?", clock)
-    requests.setLoop("req-1", { dueAt: clock + 10 * 60 * MIN }, clock)
+    requests.setDue("req-1", clock + 10 * 60 * MIN, requests.get("req-1")!.agentId, clock)
     for (let i = 0; i < 6; i++) { clock += 31 * MIN; await sweep() }
     expect(turns).toHaveLength(1)
     expect(plans.step("req-1", 2)).toMatchObject({ state: "active", nudges: 0 })
@@ -608,7 +608,7 @@ describe("nudges", () => {
   it("does not nudge a step while the request waits on someone else with a due time ahead (#1661)", async () => {
     await sweep()
     requests.progress("req-1", clock, "waiting_other")
-    requests.setLoop("req-1", { dueAt: clock + 3 * 60 * MIN }, clock)
+    requests.setDue("req-1", clock + 3 * 60 * MIN, requests.get("req-1")!.agentId, clock)
     for (let i = 0; i < 4; i++) { clock += 31 * MIN; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ state: "active", nudges: 0 })
     clock += 2 * 60 * MIN

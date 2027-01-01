@@ -1,7 +1,12 @@
 import type Database from "better-sqlite3"
+import { storedOrigin, type RootInitiator } from "@/a2a/initiator"
 import { ensureColumns } from "@/storage/sqlite"
+import { handoffRootReader, originViewOf, type OriginView } from "./asked-first"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
+import { writeDue } from "@/requests/due-record"
+import { labelWork } from "@/requests/label-store"
 import { ensureJobEvents } from "./outbox"
+import { writeOrigin } from "./origin-row"
 import { followLabelSql } from "./request-label"
 import { transition, transitionAll } from "./transition"
 
@@ -69,6 +74,9 @@ export interface JobRecord {
   /** Where the work lives: the issue or merge request. */
   home: RequestHome | null
   parentId: string | null
+  /** Who started its chain, and the chain's root id (#3341). Null on a row
+   *  written before that was kept: shown as "not recorded". */
+  origin: RootInitiator | null
   /** When the daemon starts its next run (state continue). */
   wakeAt: number | null
   /** How many times the daemon has woken it. */
@@ -200,6 +208,7 @@ function toJob(r: any): JobRecord {
     text: r.text, headline: r.headline ?? null,
     home: r.home_kind && r.home_link ? { kind: r.home_kind, link: r.home_link } : null,
     parentId: r.parent_id ?? null,
+    origin: storedOrigin(r.origin_json),
     wakeAt: r.wake_at ?? null, wakeCount: r.wake_count ?? 0,
     waitingOn: r.waiting_on ?? (legacy && r.state === "waiting_owner" ? "owner" : null),
     until: state === "waiting" ? r.due_at ?? null : null,
@@ -258,10 +267,14 @@ export class JobStore {
     /** What the job is called, as its sender wrote it (#2555). */
     headline?: string | null
     home?: RequestHome | null; parentId?: string | null; runId?: string | null
+    /** The record of the turn that opens it (#3341); unset: its parent's. */
+    origin?: RootInitiator | null
     peer?: string | null; remoteId?: string | null
     /** Unset: working. A job handed to another node starts waiting on it. */
     state?: "working" | "waiting"
     waitingOn?: string | null
+    /** The workflow whose run opened it: its label for who asked (#3342). */
+    workflowId?: string | null
     now: number
   }): boolean {
     const res = transition(this.db, {
@@ -277,7 +290,9 @@ export class JobStore {
       input.peer ?? null, input.remoteId ?? null, input.waitingOn ? clip(input.waitingOn, WHO_MAX) : null,
       ],
     })
+    if (res.changed) writeOrigin(this.db, input.id, input)
     if (res.changed && input.runId) this.linkRun(input.id, input.runId, input.now)
+    if (res.changed) labelWork(this.db, input.id, input.now, { workflowId: input.workflowId ?? null })
     return res.changed
   }
 
@@ -285,6 +300,12 @@ export class JobStore {
   tagOwnerRow(id: string, tag: { parentId?: string | null }): void {
     this.db.prepare("UPDATE requests SET door = COALESCE(door, 'owner'), parent_id = COALESCE(?, parent_id) WHERE id = ? AND kind != ?")
       .run(tag.parentId ?? null, id, JOB_ROW_STATE)
+  }
+
+  /** Who asked first and the hands a job, request or promise went through. */
+  originView(id: string): OriginView | null {
+    const job = this.get(id)
+    return job ? originViewOf(job, { job: (i) => this.get(i), handoffRoot: handoffRootReader(this.db) }) : null
   }
 
   get(id: string): JobRecord | null {
@@ -397,11 +418,13 @@ export class JobStore {
       if (!on) throw new Error("a waiting job names who it waits on")
       // A quoted waiter is a parameter in the SET, so the label reads it
       // the same way: owner → waiting_owner, anyone else → waiting_other.
-      return this.move(id, "job:declare",
+      // The end of the wait is its one due time, set by the agent that waits (#3340).
+      return this.db.transaction(() => this.move(id, "job:declare",
         `UPDATE requests SET job_state = 'waiting', ${followLabelSql({ job_state: "'waiting'", waiting_on: on === "owner" ? "'owner'" : "NULL" }, now)},
-           updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, due_at = ?, job_note = ?, wake_at = NULL, stalled_at = NULL
+           updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, job_note = ?, wake_at = NULL, stalled_at = NULL
          WHERE id = ? AND ${OPEN_ROW}`,
-        [now, now, run, on, d.until, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id])
+        [now, now, run, on, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id])
+        && (writeDue(this.db, id, d.until, this.get(id)?.assignee ?? null, now), true))()
     }
     const why = clip(d.why, JOB_NOTE_MAX)
     if (!why) throw new Error("a blocked job says why")

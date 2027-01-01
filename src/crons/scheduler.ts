@@ -2,6 +2,7 @@ import type { DaemonConfig, CronJobDef } from "@/daemon/config"
 import type { AgentRegistry } from "@/agents/registry"
 import type { AgentTask, AgentResponse } from "@/agents/runtime"
 import type { HookRegistry } from "@/hooks"
+import { takeSituation, withSituation } from "@/tuning/situation"
 import type { CronJobState, CronRunResult } from "./types"
 import { execFile } from "child_process"
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from "fs"
@@ -184,6 +185,9 @@ export function getNextCronDate(expression: string, after: Date, timezone: strin
 const MAX_RETRIES = 5
 const RETRY_DELAYS = [30_000, 60_000, 300_000, 900_000, 3_600_000] // 30s, 1m, 5m, 15m, 60m
 
+/** The situation check's text for the top of a run (#2490, tuning/service.ts). */
+export type CronSituationSource = (job: CronJobState, run: { trigger: "schedule" | "wake"; again: boolean }) => Promise<string | undefined>
+
 /** A run started on demand via `fireNow` rather than by the schedule. */
 interface FireContext {
   firedAt: Date
@@ -222,6 +226,7 @@ export class CronScheduler {
   private wikiNotes?: DaemonConfig["wikiNotes"]
   private goalSource?: CronGoalSource
   private goalCheck?: GoalCheckDeps
+  private situation?: CronSituationSource
   private goalTimer?: ReturnType<typeof setInterval>
   /** The precheck's fetch (#2115). Tests set their own. */
   private precheckFetch?: typeof fetch
@@ -320,6 +325,11 @@ export class CronScheduler {
   /** Where `crons.<id>.goal` is read (#1568): the goal records. */
   setGoalSource(source: CronGoalSource): void {
     this.goalSource = source
+  }
+
+  /** The situation check (#2490): what changed since the job's last run. */
+  setSituation(source: CronSituationSource): void {
+    this.situation = source
   }
 
   /** The schedule goal check (#863, crons/goal-check.ts): held jobs do not
@@ -866,6 +876,13 @@ export class CronScheduler {
       if (!(await this.stillDue(job))) return
     }
 
+    // The situation check (#2490). A command job has nobody to read it.
+    let situation: string | undefined
+    if (this.situation && !job.command?.trim()) {
+      situation = await this.situation(job, { trigger: fire ? "wake" : "schedule", again: isRetry || !!job.holdRetryPending })
+      if (!this.running || !(await this.stillDue(job))) return
+    }
+
     // Named after what will actually happen. A command job saying
     // `-> agent "ops-agent"` sends a reader looking for a dispatch that
     // never occurs.
@@ -910,7 +927,7 @@ export class CronScheduler {
       const inbox = this.wikiNotesInbox(job, startedAt)
       const task: AgentTask = {
         message: withOutputCap(
-          withExitRule(withQuietRule(withNotesFirst(inbox.block, withGoalFirst(goal.brief, fire ? withEventPayload(job.prompt, fire.payload) : withLateFirst(late, withPrecheckFirst(precheckFound, job.prompt)))), job.report), job.expectExitZero),
+          withSituation(situation, withExitRule(withQuietRule(withNotesFirst(inbox.block, withGoalFirst(goal.brief, fire ? withEventPayload(job.prompt, fire.payload) : withLateFirst(late, withPrecheckFirst(precheckFound, job.prompt)))), job.report), job.expectExitZero)),
           job.maxOutputTokens,
         ),
         agentId: job.agent,
@@ -925,6 +942,9 @@ export class CronScheduler {
         context: cronContext(jobId, job),
       }
       const response = await this.registry.execute(task)
+      // The line saying how the situation check ended is the daemon's.
+      const said = situation ? takeSituation(response.content) : undefined
+      if (said?.situation) response.content = said.text ?? ""
       // The agent run can succeed while the command it was told to run
       // failed (#1540): a job with `expectExitZero` fails on the exit code.
       const error = response.error || exitCheckError(job.expectExitZero, response.content)
@@ -946,6 +966,7 @@ export class CronScheduler {
         ...(response.autonomy ? { autonomy: response.autonomy } : {}),
         ...(response.autonomyBlocks?.length ? { autonomyBlocks: response.autonomyBlocks } : {}),
         ...(!error && isQuietJobAnswer(job, response.content) ? { quiet: true } : {}),
+        ...(said?.situation ? { situation: said.situation } : {}),
       }
       if (result.autonomyBlocks) {
         this.log(`Job "${jobId}" (autonomy ${result.autonomy}): ${result.autonomyBlocks.length} action(s) blocked: ${result.autonomyBlocks.map((b) => b.ruleId).join(", ")}`)
@@ -1088,6 +1109,12 @@ export class CronScheduler {
         precheckFound = pc.found
         if (!(await this.stillDue(job))) continue
       }
+      let situation: string | undefined
+      if (this.situation && !job.command?.trim()) {
+        situation = await this.situation(job, { trigger: "schedule", again: false })
+        if (!this.running) return
+        if (!(await this.stillDue(job))) continue
+      }
 
       this.log(`Running missed job "${jobId}" (was due at ${missedAt.toISOString()})`)
 
@@ -1097,7 +1124,7 @@ export class CronScheduler {
         const inbox = this.wikiNotesInbox(job, startedAt)
         const task: AgentTask = {
           message: withOutputCap(
-            `[MISSED RUN — was scheduled for ${missedAt.toISOString()}]\n\n${withExitRule(withQuietRule(withNotesFirst(inbox.block, withGoalFirst(goal.brief, withPrecheckFirst(precheckFound, job.prompt))), job.report), job.expectExitZero)}`,
+            `[MISSED RUN — was scheduled for ${missedAt.toISOString()}]\n\n${withSituation(situation, withExitRule(withQuietRule(withNotesFirst(inbox.block, withGoalFirst(goal.brief, withPrecheckFirst(precheckFound, job.prompt))), job.report), job.expectExitZero))}`,
             job.maxOutputTokens,
           ),
           agentId: job.agent,
@@ -1108,6 +1135,9 @@ export class CronScheduler {
           context: cronContext(jobId, job),
         }
         const response = await this.registry.execute(task)
+        // The line saying how the situation check ended is the daemon's.
+        const said = situation ? takeSituation(response.content) : undefined
+        if (said?.situation) response.content = said.text ?? ""
         const error = response.error || exitCheckError(job.expectExitZero, response.content)
 
         const result: CronRunResult = {
@@ -1125,6 +1155,7 @@ export class CronScheduler {
           ...(response.autonomy ? { autonomy: response.autonomy } : {}),
           ...(response.autonomyBlocks?.length ? { autonomyBlocks: response.autonomyBlocks } : {}),
           ...(!error && isQuietJobAnswer(job, response.content) ? { quiet: true } : {}),
+          ...(said?.situation ? { situation: said.situation } : {}),
         }
 
         // Not started before the daemon stopped (#2436): the next start

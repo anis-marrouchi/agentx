@@ -276,6 +276,30 @@ describe("movement on the goal's issue", () => {
     expect(state().goalCheck).toMatchObject({ reason: "no-movement", days: 40, askedAt: new Date(T0).toISOString() })
   })
 
+  it("14 days still are enough when the context moved meanwhile; the card says what moved", async () => {
+    read = { ok: true, state: "open", times: [T0 - 15 * DAY] }
+    const contextMoved = vi.fn((_goal: string, _since: number): string | null => null)
+    expect(await goalCheckAtFire(JOB, deps({ contextMoved }))).toEqual({ hold: null, kept: false })
+    expect(contextMoved).toHaveBeenCalledWith("g", T0 - 15 * DAY)
+    contextMoved.mockReturnValue("the release moved 1.0 to 1.1")
+    expect((await goalCheckAtFire(JOB, deps({ contextMoved }))).hold).toMatch(/on goal check/)
+    expect(state().goalCheck).toMatchObject({ reason: "context-moved", days: 15, moved: "the release moved 1.0 to 1.1" })
+    expect(wakes[0].text).toContain("the release moved 1.0 to 1.1")
+    wakes[0].done()
+    await flush()
+    expect(JSON.stringify(cronGoalCards()[0])).toContain("the release moved 1.0 to 1.1")
+  })
+
+  it("under 14 days, or when the context cannot be read, the job runs", async () => {
+    const contextMoved = vi.fn((): string | null => "the release moved")
+    read = { ok: true, state: "open", times: [T0 - 13 * DAY] }
+    expect(await goalCheckAtFire(JOB, deps({ contextMoved }))).toEqual({ hold: null, kept: false })
+    expect(contextMoved).not.toHaveBeenCalled()
+    read = { ok: true, state: "open", times: [T0 - 20 * DAY] }
+    contextMoved.mockImplementation(() => { throw new Error("locked") })
+    expect(await goalCheckAtFire(JOB, deps({ contextMoved }))).toEqual({ hold: null, kept: false })
+  })
+
   it("another agent's note counts; a note inside the job's own run window does not", async () => {
     const runs = join(dir, ".agentx", "cron", "runs", "j")
     mkdirSync(runs, { recursive: true })

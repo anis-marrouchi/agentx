@@ -125,12 +125,12 @@ export function printTidy(t: TidyStageResult): void {
   if (!t.ran) { console.log(chalk.dim(`  Memory tidy: not run (${t.why}).`)); return }
   if (t.kept?.value != null) console.log(chalk.dim(`  memory-tidy-kept: ${t.kept.value}% (${t.kept.kept} kept, ${t.kept.undone} undone, last 7 days)`))
   if (t.keptError) console.log(chalk.yellow(`  memory-tidy-kept not recorded: ${t.keptError}`))
-  const busy = t.agents.filter((a) => a.facts || a.notes || a.notePairs || a.error)
+  const busy = t.agents.filter((a) => a.facts || a.notes || a.notePairs || a.unread || a.expired || a.error)
   if (busy.length === 0) { console.log(chalk.dim("  Memory tidy: nothing to change.")); return }
   for (const a of busy) {
     if (a.error) { console.log(chalk.yellow(`  tidy ${a.agent}: failed: ${a.error}`)); continue }
     const notes = a.notes ? `${a.notes} note merge(s)` : a.notePairs ? `${a.notePairs} note pair(s) not merged${a.notesWhy ? ` (${a.notesWhy})` : ""}` : ""
-    const line = `  tidy ${a.agent}: ${a.facts} fact change(s)${notes ? `, ${notes}` : ""}${a.runId ? `, run ${a.runId}` : ""}`
+    const line = `  tidy ${a.agent}: ${a.facts} fact change(s)${a.added ? `, ${a.added} of them written from ${a.read} task note(s)` : ""}${notes ? `, ${notes}` : ""}${a.unread ? `, ${a.unread} task note(s) not read (${a.unreadWhy})` : ""}${a.expired ? `, ${a.expired} expired or over the cap cleared` : ""}${a.runId ? `, run ${a.runId}` : ""}`
     console.log(a.runId ? chalk.green(line) : line)
   }
 }

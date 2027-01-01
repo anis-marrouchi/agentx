@@ -40,8 +40,10 @@ const HOUR_MS = 3_600_000
 interface ChangeBase {
   /** 1-based, the number `undo --change <n>` takes. */
   n: number
-  action: "merge" | "drop"
-  /** Why, in a word or two: "expired", "over-cap", "duplicate", "stale". */
+  /** "add": a lasting fact written from task notes (#3728). */
+  action: "merge" | "drop" | "add"
+  /** Why, in a word or two: "expired", "over-cap", "duplicate", "stale",
+   *  "newer decision", "from task notes". */
   reason?: string
   afterEtag: string | null
   undoneAt?: string
@@ -49,9 +51,9 @@ interface ChangeBase {
 
 export interface FactChange extends ChangeBase {
   store: "fact"
-  /** The full records before the change. */
+  /** The full records before the change; none for an add. */
   before: MemoryFact[]
-  /** The record kept by a merge; null for a drop. */
+  /** The record kept by a merge, or added; null for a drop. */
   after: MemoryFact | null
 }
 
@@ -93,10 +95,18 @@ export interface UndoResult {
 
 const RUN_ID = /^[A-Za-z0-9_-]+$/
 
-/** A short hash of a fact as stored: changes when any field changes. */
+const hashOf = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16)
+
+/** A short hash of a fact: changes when any field changes, except the ones
+ *  that only record a recall or the nightly reading of a note. Being used
+ *  in a prompt must not make a change impossible to undo. */
 export function factEtag(fact: MemoryFact): string {
-  return createHash("sha256").update(JSON.stringify(fact)).digest("hex").slice(0, 16)
+  const { accessCount: _a, lastAccessed: _l, nextReview: _n, intervalDays: _i, distilledAt: _d, ...said } = fact
+  return hashOf(said)
 }
+
+/** Logs written before #3728 hold the hash of every field. */
+const sameEtag = (fact: MemoryFact, etag: string | null) => factEtag(fact) === etag || hashOf(fact) === etag
 
 function tidyDir(store: MemoryStore): string {
   return resolve(store.memoryRoot(), "_tidy")
@@ -304,7 +314,7 @@ export function trimAllRuns(store: MemoryStore, now = Date.now()): string[] {
 /** What a change touched, in one line: the facts' text or the notes' names. */
 export function changeWhat(c: TidyChange, max = 100): string {
   return c.store === "fact"
-    ? c.before.map((f) => f.content.slice(0, max)).join(" | ")
+    ? (c.before.length ? c.before : c.after ? [c.after] : []).map((f) => f.content.slice(0, max)).join(" | ")
     : c.before.map((n) => n.name).join(" + ")
 }
 
@@ -318,10 +328,19 @@ function undoFacts(
     const byId = new Map(facts.map((f) => [f.id, f]))
     if (c.after) {
       const now = byId.get(c.after.id)
-      if (!force && (!now || factEtag(now) !== c.afterEtag)) {
-        result.skipped.push({ n: c.n, why: now ? "the kept fact changed after the tidy" : "the kept fact is gone" })
+      if (!force && (!now || !sameEtag(now, c.afterEtag))) {
+        result.skipped.push({ n: c.n, why: now ? "the kept fact changed after the tidy" : c.action === "add" ? "the added fact is already gone" : "the kept fact is gone" })
         continue
       }
+    }
+    // An added fact is taken out again. Its notes stay marked as read, so
+    // the next night does not write it a second time.
+    if (c.action === "add") {
+      facts = facts.filter((f) => f.id !== c.after?.id)
+      c.undoneAt = undoneAt
+      result.restored.push(c.n)
+      changed = true
+      continue
     }
     // A merge keeps one of its own facts: put that one back as it was.
     const keepId = c.after?.id

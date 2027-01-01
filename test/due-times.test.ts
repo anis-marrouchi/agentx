@@ -8,7 +8,7 @@ import { JobStore } from "../src/jobs/store"
 import { SlotStore } from "../src/requests/slot-store"
 import { RequestTracker, type RequestSettings } from "../src/requests/tracker"
 import { handleRequestsApi, type RequestsApiDeps } from "../src/requests/daemon-api"
-import { DEFAULT_DUE_TIME_SETTINGS, dueTimesCtx, NO_SOURCE_REFUSAL, type DueTimeMode } from "../src/requests/due-times"
+import { DEFAULT_DUE_TIME_SETTINGS, dueTimesCtx, type DueTimeMode } from "../src/requests/due-times"
 import { place, schedule, type QueueItem, type SlotOptions } from "../src/requests/slots"
 import { correctionFactors, EstimateCache } from "../src/requests/estimates"
 import { dueReport } from "../src/requests/due-report"
@@ -206,15 +206,16 @@ describe("a due time with a source", () => {
   })
 })
 
-describe("a due time the agent wrote with no source", () => {
-  it("is refused with a plain message when the mode is on", () => {
+describe("a due time the doer gives with no source (#3340)", () => {
+  it("is the doer's own estimate: taken as it is when the mode is on", () => {
     const res = promise("on", { estimateMinutes: 20, due: new Date(T0 + 4 * HOUR).toISOString() })
-    expect(res.status).toBe(400)
-    expect((res.body as any).error).toBe(NO_SOURCE_REFUSAL)
-    expect(store.openPromises("writer")).toBe(0)
+    expect(res.status).toBe(200)
+    const made = (res.body as any).request
+    expect(made).toMatchObject({ dueAt: T0 + 4 * HOUR, dueBy: "writer" })
+    expect(slots.get(made.id)).toMatchObject({ mode: "on", source: "agent", givenDue: T0 + 4 * HOUR, wouldRefuse: null })
     const id = ownerRequest("t1")
-    expect(accept("on", id, { work: "writing", due: new Date(T0 + 4 * HOUR).toISOString() }).status).toBe(400)
-    expect(store.get(id)!.state).toBe("candidate")
+    expect(accept("on", id, { work: "writing", estimateMinutes: 20, due: new Date(T0 + 5 * HOUR).toISOString() }).status).toBe(200)
+    expect(store.get(id)).toMatchObject({ state: "in_progress", dueAt: T0 + 5 * HOUR, dueBy: "writer" })
   })
 
   it("in shadow mode, goes through and records the time the daemon would give beside it", () => {
@@ -224,9 +225,9 @@ describe("a due time the agent wrote with no source", () => {
     expect(body.request.dueAt).toBe(T0 + 4 * HOUR)
     expect(body.due).toBeUndefined()
     expect(slots.get(body.request.id)).toMatchObject({
-      mode: "shadow", source: "agent", agentDue: T0 + 4 * HOUR, computedDue: T0 + 20 * MIN, wouldRefuse: "no source",
+      mode: "shadow", source: "agent", agentDue: T0 + 4 * HOUR, computedDue: T0 + 20 * MIN, wouldRefuse: null,
     })
-    expect(logs.some((l) => /shadow .* would give 2030-01-14 08:20 UTC \(220 min from it; would refuse: no source\)/.test(l))).toBe(true)
+    expect(logs.some((l) => /shadow .* would give 2030-01-14 08:20 UTC \(220 min from it\)/.test(l))).toBe(true)
   })
 
   it("in shadow mode, an accept with no due records the daemon's time and sets none", () => {
@@ -251,12 +252,13 @@ describe("a follow-up run's promise updates its open promise under the same rule
     return handleRequestsApi("POST", "/requests", { agentId: "writer", action: "promise", owedTo: "owner", text: "Write the summary, second pass", ...body }, d)
   }
 
-  it("a due with no source is refused when the mode is on, and P is left as it was", () => {
+  it("the doer's new time takes the place of the daemon's guess on P", () => {
     const p = (promise("on", { estimateMinutes: 20 }).body as any).request
+    expect(store.get(p.id)).toMatchObject({ dueAt: T0 + 20 * MIN, dueBy: "daemon" })
     const res = inRunOf(p.id, "on", { due: new Date(T0 + 4 * HOUR).toISOString() }, T0 + 10 * MIN)
-    expect(res.status).toBe(400)
-    expect((res.body as any).error).toBe(NO_SOURCE_REFUSAL)
-    expect(store.get(p.id)).toMatchObject({ dueAt: T0 + 20 * MIN, text: p.text })
+    expect(res.status).toBe(200)
+    expect(store.get(p.id)).toMatchObject({ dueAt: T0 + 4 * HOUR, dueBy: "writer" })
+    expect(store.dueHistory(p.id).map((d) => [d.dueAt, d.by])).toEqual([[T0 + 20 * MIN, "daemon"], [T0 + 4 * HOUR, "writer"]])
   })
 
   it("without a due, the daemon gives P its new time from the queue, and the wake moves with it", () => {
@@ -430,7 +432,7 @@ describe("the correction factor", () => {
     const ctx = dueTimesCtx(db, { ...DEFAULT_DUE_TIME_SETTINGS, mode: "on" }, { capacity: 4, lanes: () => 1, now: () => T0 }, slots)
     expect(ctx.factor("writer")).toEqual({ agentId: "writer", factor: 1, rows: 1, measured: false })
     // Nor do they make the usual minutes of the work.
-    expect(ctx.usual("writer", "writing")).toBeNull()
+    expect(ctx.history({ agentId: "writer", requestId: null, words: "a text", work: "writing" } as never, T0)).toBeNull()
     expect((promise("on", { estimateMinutes: 20 }).body as any).due.dueAt).toBe(T0 + 20 * MIN)
   })
 
@@ -617,9 +619,9 @@ describe("shadow never changes a reply (#1909 review)", () => {
       `INSERT INTO requests (id, state, channel, chat_id, agent_id, text, created_at, updated_at, estimate_minutes)
        VALUES ('huge', 'in_progress', 'telegram', 'c', 'writer', 'x', ?, ?, 1e20)`,
     ).run(T0 - HOUR, T0)
-    const res = promise("on", { estimateMinutes: 20, due: new Date(T0 + HOUR).toISOString() })
-    expect(res.status).toBe(400)
-    expect((res.body as any).wouldGive).toBe(new Date(T0 + 7 * 24 * HOUR + 20 * MIN).toISOString())
+    const res = promise("on", { estimateMinutes: 20 })
+    expect(res.status).toBe(200)
+    expect((res.body as any).request.dueAt).toBe(T0 + 7 * 24 * HOUR + 20 * MIN)
   })
 })
 
@@ -631,7 +633,7 @@ describe("the shadow report (agentx requests contract)", () => {
     const r = dueReport(db, { since: T0 - HOUR, now: T0, factorDays: 30, factorMinRows: 3 })
     expect(r.rows).toBe(3)
     expect(r.agents).toEqual([expect.objectContaining({
-      agentId: "writer", rows: 3, written: 2, noSource: 1, doesNotFit: 0, invalid: 0,
+      agentId: "writer", rows: 3, written: 2, ownTime: 1, doesNotFit: 0, invalid: 0,
       factor: { agentId: "writer", factor: 1, rows: 0, measured: false },
     })])
     // Gaps: 4 h against 20 min, and 2 h against 40 min (behind the first).

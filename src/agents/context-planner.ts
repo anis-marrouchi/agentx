@@ -58,6 +58,8 @@ export interface PlanContextInput {
   message: string
   sessions: SessionStore
   memoryStore: MemoryStore
+  /** The project the work belongs to: a cue for recall (#3728). */
+  project?: string | null
   /** Caller-controlled timeout for the Haiku planner call. Defaults to
    *  8s — the planner is in the critical path before the main agent
    *  runs, so we can't afford a long timeout. Fail-open if exceeded. */
@@ -149,7 +151,7 @@ export async function planContext(input: PlanContextInput): Promise<ContextPlan 
   let memoryFacts: MemoryFact[] = []
   if (memoryInclude && memoryQuery) {
     try {
-      const relevant = input.memoryStore.findRelevant(memoryQuery, input.agentId, 5)
+      const relevant = input.memoryStore.findRelevant(memoryQuery, input.agentId, 5, { project: input.project, channel: input.channel })
       memoryContext = input.memoryStore.buildContext(relevant)
       memoryFacts = input.memoryStore.contextFacts(relevant)
     } catch {

@@ -54,6 +54,14 @@ describe("Queue in the menu", () => {
   })
 })
 
+describe("who asked first, on a Queue row (#3341)", () => {
+  it("is named when the work was passed on, and absent when the record has none", () => {
+    const row = (o: object) => html(createElement(QueueBody, { q: reply({ waiting: [waiting("w1", { requester: "pm-agent", ...o })] }), nameOf: (id: string) => id } as any))
+    expect(row({ askedFirst: "sam" })).toContain("asked first by sam")
+    expect(row({})).not.toContain("asked first")
+  })
+})
+
 describe("the queue in plain words", () => {
   it("says why a run waits", () => {
     expect(heldWords("disk: 800 MB free, needs 2048 MB")).toBe("Not enough free disk (800 MB free, needs 2048 MB)")
@@ -216,5 +224,35 @@ describe("incidents on the Queue page", () => {
     const out = html(createElement(QueueBody, { q: reply(), now, incidentsError: "not found" }))
     expect(out).toContain("Could not read incidents: not found")
     expect(out).toContain("Try again")
+  })
+})
+
+describe("Up next: the agents' calendars (#3342)", () => {
+  const at = (min: number) => now + min * 60_000
+  const line = (id: string, o: object = {}) => ({
+    id, agentId: "devops-agent", words: `Job ${id}`, running: false, startAt: at(10), endAt: at(40), dueAt: null, own: false, queued: false,
+    estimate: "about 30 min of work, usually done within 1 h (from 7 jobs: coding)", estimated: true, labels: "kind coding", ...o,
+  })
+  const page = (lines: object[], total = lines.length) => html(createElement(QueueBody, { q: { ...reply(), calendar: { lines, total } } as QueueReply, now }))
+
+  it("one line per job: its slot, or that there is none; what runs is not listed twice", () => {
+    const out = page([line("a", { running: true }), line("b"), line("c", { estimated: false, estimate: "no estimate yet" }), line("d", { queued: true, startAt: null, endAt: null })])
+    expect(out).not.toContain("Job a")
+    expect(out).toMatch(/Job b.*About \d\d:\d\d to \d\d:\d\d/)
+    expect(out).toMatch(/Job c.*No estimate yet/)
+    expect(out).toMatch(/Job d.*No slot yet/)
+  })
+
+  it("the estimate, its jobs and the labels are folded in the row; rows after the third are folded", () => {
+    const out = page(["a", "b", "c", "d", "e"].map((id) => line(id)), 9)
+    expect(out).toContain("from 7 jobs: coding")
+    expect(out).not.toContain("<details open")
+    expect(out).toContain(">2 more<")
+    expect(out).toContain("And 4 later ones, not listed.")
+  })
+
+  it("no section when due times are off or nothing is planned", () => {
+    expect(html(createElement(QueueBody, { q: reply(), now }))).not.toContain("Up next")
+    expect(page([line("a", { running: true })])).not.toContain("Up next")
   })
 })

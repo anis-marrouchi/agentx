@@ -1,5 +1,6 @@
 import { redactDeep } from "@/agents/antigravity-cli"
 import { redactSecrets } from "@/agents/memory-trust"
+import { carriedOriginOf, carryOrigin } from "@/a2a/initiator"
 import { callerAgentOf, serializeOrigin, type RunOrigin } from "@/agents/resume/origin"
 import type { ParkedRun } from "@/storage/parked-runs"
 import type { InterruptedRun } from "@/storage/traces"
@@ -56,7 +57,10 @@ export function parkedRow(input: {
   dropAt?: number | null
 }): ParkedRun | null {
   const left = input.dropAt == null || input.origin.kind === "router" ? {} : { slotWaitMs: Math.max(1, input.dropAt - input.now) }
-  const origin = serializeOrigin(redactDeep({ ...input.origin, ...left }))
+  const redacted = redactDeep({ ...input.origin, ...left })
+  // The redacted copy is a new object: the chain's first asker goes along.
+  if (redacted.kind !== "router" && redacted.context) carryOrigin(redacted.context, input.origin.kind === "router" ? null : carriedOriginOf(input.origin.context))
+  const origin = serializeOrigin(redacted)
   if (!origin) return null
   const limit = input.maxWaitMinutes > 0 ? input.maxWaitMinutes * 60_000 : PARK_FALLBACK_MS
   return {

@@ -7,6 +7,12 @@
 // can be listed and undone. Changes are applied first and reviewed after
 // (Q2); notes are merged, never dropped as stale (Q1).
 //
+// Before task-state facts expire, they are read once and turned into one or
+// two lasting facts per project (#3728, note-facts.ts; one small-model call
+// per agent). A major fact is never dropped for its age, and is merged only
+// into a newer major one about the same project. A level set by hand keeps
+// its fact as it is.
+//
 // Never touched: held facts (they wait for an operator), secrets, lines the
 // facts file cannot parse, and the `loop_` fix rules in notes.
 //
@@ -19,9 +25,12 @@ import { existsSync, readdirSync } from "fs"
 import { z } from "zod"
 import { isRuleMemory, type AgentMemory, type MemoryRecord } from "@/agents/agent-memory"
 import type { MemoryFact, MemoryStore } from "@/agents/memory-store"
+import { isHandSet, isMajor } from "@/agents/memory-level"
+import { projectForFact, sameProject } from "@/agents/memory-project"
 import { factTrust } from "@/agents/memory-trust"
 import { tokenize } from "@/memory/bm25"
 import { canSpend, recordSpend, type ImproveSettings } from "./budget"
+import { DISTILL_PROMPT, distillInput, factsFromReply, groupNotes } from "./note-facts"
 import { backupFacts, MAX_BACKUPS, recordRun, trimAllRuns, type FactChange, type NoteChange } from "./tidy"
 import { recordKept, type KeptReading } from "./tidy-review"
 
@@ -47,6 +56,14 @@ export interface TidyAgentResult {
   notePairs: number
   /** Why note pairs were not merged. */
   notesWhy?: string
+  /** Task notes read this run, and the lasting facts written from them. */
+  read?: number
+  added?: number
+  /** Task notes waiting to be read, when no model call was made, and why. */
+  unread?: number
+  unreadWhy?: string
+  /** Expired notes cleared after the run's own changes, in a log of their own. */
+  expired?: number
   error?: string
 }
 
@@ -112,7 +129,18 @@ function untouchable(f: MemoryFact): boolean {
   return f.review === "held" || (f.review === undefined && factTrust(f) === "external")
 }
 
-/** The fact changes a tidy would make, at most `max`. Pure. */
+/** Whether a fact may be merged into a newer one. */
+function mayJoin(f: MemoryFact, newer: MemoryFact): boolean {
+  if (isHandSet(f)) return false
+  if (!isMajor(f)) return true
+  if (f.content.trim() === newer.content.trim()) return true
+  // With no project, two alike decisions may be about two clients.
+  const project = (m: MemoryFact) => m.project !== undefined ? m.project : projectForFact(m)
+  return isMajor(newer) && sameProject(project(f), project(newer))
+}
+
+/** The fact changes a tidy would make, at most `max`: merges and stale
+ *  facts first, since expired notes alone could fill every place. Pure. */
 export function planFactTidy(facts: MemoryFact[], opts: { now: number; staleDays: number; max: number }): PlannedFact[] {
   const out: PlannedFact[] = []
   const gone = new Set<string>()
@@ -121,11 +149,16 @@ export function planFactTidy(facts: MemoryFact[], opts: { now: number; staleDays
     out.push(c)
     for (const b of c.before) if (b.id !== c.after?.id) gone.add(b.id)
   }
+  const expired: PlannedFact[] = []
   for (const f of facts) {
-    if (untouchable(f)) continue
+    if (untouchable(f) || isMajor(f)) continue
     if (f.category === "task-state") {
       const end = f.expiresAt ? Date.parse(f.expiresAt) : Date.parse(f.createdAt) + TASK_STATE_TTL_DAYS * DAY_MS
-      if (end <= opts.now) { add({ store: "fact", action: "drop", reason: "expired", before: [f], after: null }); continue }
+      if (end <= opts.now) {
+        expired.push({ store: "fact", action: "drop", reason: "expired", before: [f], after: null })
+        gone.add(f.id)
+        continue
+      }
     }
     if (f.unverified && opts.now - Date.parse(f.unverified.since) > opts.staleDays * DAY_MS) {
       add({ store: "fact", action: "drop", reason: "stale", before: [f], after: null })
@@ -137,39 +170,84 @@ export function planFactTidy(facts: MemoryFact[], opts: { now: number; staleDays
   const groups: Array<{ text: Text; facts: MemoryFact[] }> = []
   for (const f of live) {
     const text = textOf(f.content)
-    const g = groups.find((x) => x.facts[0].category === f.category && alike(x.text, text))
+    const g = groups.find((x) => x.facts[0].category === f.category && alike(x.text, text) && mayJoin(f, x.facts[0]))
     if (g) g.facts.push(f)
     else groups.push({ text, facts: [f] })
   }
   for (const { facts: g } of groups) {
     if (g.length < 2) continue
-    add({ store: "fact", action: "merge", reason: "duplicate", before: g.slice().reverse(), after: g[0] })
+    const replaced = isMajor(g[0]) && g.some((f) => f.content.trim() !== g[0].content.trim())
+    add({ store: "fact", action: "merge", reason: replaced ? "newer decision" : "duplicate", before: g.slice().reverse(), after: g[0] })
   }
+  for (const e of expired) add(e)
   return out
 }
 
 /** Plan and apply the fact changes under the facts lock; the note changes
  *  already made go in the same run log. */
 function applyFacts(
-  opts: TidyStageOptions, agent: string, max: number, notes: NoteChange[], now: number,
-): { runId?: string; facts: number } {
+  opts: TidyStageOptions, agent: string, max: number, notes: NoteChange[], now: number, distilled: Distilled,
+): { runId?: string; facts: number; added: number } {
   const { store } = opts
   return store.withFactsLock(agent, () => {
     const all = store.getAll(agent)
-    const planned = planFactTidy(all, { now, staleDays: opts.settings.tidy.staleDays, max })
-    if (!opts.commit) return { facts: planned.length }
-    if (planned.length === 0 && notes.length === 0) return { facts: 0 }
+    // Checked again under the lock: the agent may have stored it meanwhile.
+    // All of them are kept (at most two per group): their notes are marked
+    // as read, so one left out would be lost. They use up the night's places.
+    const added = distilled.facts.filter((f) => !store.hasSimilar(agent, f.content, f.category))
+    const planned: PlannedFact[] = [
+      ...added.map((after) => ({ store: "fact" as const, action: "add" as const, reason: "from task notes", before: [], after })),
+      ...planFactTidy(all, { now, staleDays: opts.settings.tidy.staleDays, max: Math.max(0, max - added.length) }),
+    ]
+    if (!opts.commit) return { facts: planned.length, added: 0 }
     const at = new Date(now).toISOString()
+    for (const f of all) if (distilled.read.has(f.id)) f.distilledAt = at
+    if (planned.length === 0 && notes.length === 0) {
+      if (distilled.read.size > 0) store.rewrite(agent, all)
+      return { facts: 0, added: 0 }
+    }
     const backup = planned.length > 0 && existsSync(store.fileFor(agent))
       ? backupFacts(store, agent, { at, tag: "tidy", keep: MAX_BACKUPS })
       : undefined
     const run = recordRun(store, agent, "tidy", [...planned, ...notes], { at, backup, now })
-    if (planned.length > 0) {
+    if (planned.length > 0 || distilled.read.size > 0) {
       const gone = new Set(planned.flatMap((c) => c.before.filter((b) => b.id !== c.after?.id).map((b) => b.id)))
-      store.rewrite(agent, all.filter((f) => !gone.has(f.id)))
+      store.rewrite(agent, [...all.filter((f) => !gone.has(f.id)), ...added])
     }
-    return { runId: run.runId, facts: planned.length }
+    return { runId: run.runId, facts: planned.length, added: added.length }
   })
+}
+
+// --- Task notes into lasting facts: one model call per agent ---
+
+interface Distilled { facts: MemoryFact[]; read: Set<string>; unread?: number; why?: string }
+
+/** Ask the small model what in the unread task notes should last. Writes
+ *  nothing. When the call fails the notes stay unread, for the next night. */
+async function distillNotes(opts: TidyStageOptions, agent: string, now: number): Promise<Distilled> {
+  const { settings, db, call, store } = opts
+  const { input, sent } = distillInput(groupNotes(store, store.getAll(agent), now))
+  const ids = sent.flatMap((g) => g.notes.map((n) => n.id))
+  const none = (why?: string): Distilled => ({ facts: [], read: new Set(), ...(ids.length ? { unread: ids.length, why } : {}) })
+  if (ids.length === 0) return none()
+  if (!opts.commit) return none("preview")
+  if (!settings.enabled) return none("improve.enabled is off: reading task notes is a model call")
+  if (!call || !db || !settings.mergeModel) return none("no small model (improve.mergeModel)")
+  const gate = canSpend(db, settings, "tidy", now)
+  if (!gate.ok) return none(gate.why)
+  let reply: { text: string; usd: number | null }
+  try {
+    reply = await call(input, settings.mergeModel, DISTILL_PROMPT)
+  } catch (e: any) {
+    recordSpend(db, "tidy", null, agent, now)
+    return none(`the task notes call failed: ${String(e?.message ?? e).slice(0, 120)}`)
+  }
+  recordSpend(db, "tidy", reply.usd, agent, now)
+  try {
+    return { facts: factsFromReply(store, agent, sent, reply.text, now), read: new Set(ids) }
+  } catch {
+    return none("the task notes reply was not the JSON asked for")
+  }
 }
 
 // --- Notes: one model call per agent ---
@@ -321,9 +399,12 @@ async function tidyAgentsOnce(opts: TidyStageOptions, now: number): Promise<Tidy
       const merged = pairs.length > 0 ? await mergeNotes(opts, agent, pairs, now) : { changes: [] as NoteChange[] }
       r.notes = merged.changes.length
       if (merged.why) r.notesWhy = merged.why
-      let f: { runId?: string; facts: number }
+      const distilled = await distillNotes(opts, agent, now)
+      if (distilled.unread) { r.unread = distilled.unread; r.unreadWhy = distilled.why }
+      else if (distilled.read.size > 0) r.read = distilled.read.size
+      let f: { runId?: string; facts: number; added: number }
       try {
-        f = applyFacts(opts, agent, Math.max(0, t.maxChangesPerAgent - merged.changes.length), merged.changes, now)
+        f = applyFacts(opts, agent, Math.max(0, t.maxChangesPerAgent - merged.changes.length), merged.changes, now, distilled)
       } catch (e) {
         // The facts could not be tidied (the lock was busy): the notes
         // already merged still get their run log, so they can be undone.
@@ -331,7 +412,11 @@ async function tidyAgentsOnce(opts: TidyStageOptions, now: number): Promise<Tidy
         throw e
       }
       r.facts = f.facts
+      if (f.added) r.added = f.added
       if (f.runId) r.runId = f.runId
+      // Expired notes past the night's limit go too, in a prune log that
+      // `memory tidy undo` takes like any other.
+      if (opts.commit) r.expired = opts.store.prune(agent, now)?.changes.length || undefined
     } catch (e: any) {
       // One agent's failure stops that agent only. Changes already made are
       // in its run log or the notes' own history.

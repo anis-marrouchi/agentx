@@ -1,3 +1,4 @@
+import { withOriginId } from "@/a2a/initiator"
 import { z } from "zod"
 import type { BuiltinAction } from "@/actions/builtin/types"
 import { openPromise } from "@/requests/promise"
@@ -282,7 +283,10 @@ export const situationPromises: BuiltinAction<PromisesInput, PromisesOutput> = {
         channel: input.channel,
         chatId: input.chatId,
         dueAt: Number.isFinite(due) && due > now ? due : null,
+        // The talk's agent wrote it down: a guess when another one owes it (#3340).
+        dueBy: input.agent,
         link: { kind: "workflow", ref: `${prefix}:${i}` },
+        origin: withOriginId({ kind: "agent", channel: input.channel, chatId: input.chatId, agentId: input.agent }),
         now,
       })
       ids.push(r.id)

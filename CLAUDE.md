@@ -21,8 +21,8 @@ Build a mesh-level operations dashboard that makes automation and agent activity
 
 ## Known Risks
 
-- Cron attempts do not yet carry a stable task/trace/session join ID.
-- Mesh forwarding lacks a canonical root activity ID.
+- Cron attempts do not yet store a stable task/trace/session join ID.
+- Work keeps one root id across hand-offs and mesh hops (#3341), but a peer on an older version does not pass it on. Traces and workflow runs do not store it yet.
 - Full cron responses can contain sensitive content; list APIs must return bounded summaries.
 
 ## Impact Sweep Rule (Rule A, Anis 2026-11-25)

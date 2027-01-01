@@ -37,6 +37,8 @@ export async function extractMemories(
   agentResponse: string,
   source: { channel: string; chatId: string; sender: string },
   store: MemoryStore,
+  /** The project the conversation was about, when it is known. */
+  project?: string | null,
 ): Promise<void> {
   // Skip very short exchanges (unlikely to contain memorable facts)
   if (userMessage.length < 20 && agentResponse.length < 50) return
@@ -89,7 +91,7 @@ export async function extractMemories(
     // The node reports limits, resets and holds live (#1531).
     if (isNodeFact(fact.content)) continue
     // Skip duplicates
-    if (store.hasSimilar(agentId, fact.content)) continue
+    if (store.hasSimilar(agentId, fact.content, fact.category)) continue
 
     // One fact that cannot be written (the facts lock is busy, #2117 C1)
     // does not lose the facts after it.
@@ -100,6 +102,7 @@ export async function extractMemories(
         content: fact.content,
         keywords: fact.keywords || [],
         source: { ...source, date, trust },
+        project,
         expiresAt: fact.category === "task-state"
           ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
           : undefined,

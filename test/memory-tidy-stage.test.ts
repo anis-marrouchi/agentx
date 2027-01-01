@@ -93,11 +93,11 @@ describe("planFactTidy", () => {
     add("recently flagged", { unverified: { since: new Date(NOW - 10 * DAY).toISOString(), reason: "x" } })
     const p = plan()
     expect(p.map((c) => [c.action, c.reason, c.before.map((f) => f.content)])).toEqual([
-      ["drop", "expired", ["old task"]],
       ["drop", "stale", ["billing plan unverified"]],
       ["merge", "duplicate", ["the deploy window is friday afternoon", "deploy window is friday afternoon only"]],
+      ["drop", "expired", ["old task"]],
     ])
-    expect(p[2].after!.content).toBe("deploy window is friday afternoon only")
+    expect(p[1].after!.content).toBe("deploy window is friday afternoon only")
   })
 
   it("never touches held facts or secrets", () => {

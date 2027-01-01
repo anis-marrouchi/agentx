@@ -181,7 +181,7 @@ With the `agentx_schedule` tool, the agent that created a job (or an admin agent
 
 Each change writes a row in the job's change log.
 
-**Goal check.** When a job's goal shows no movement, the job is held, its owner is woken once, and one card goes to your Desk. Goal cards do not expire. Answering **drop** ends the job.
+**Goal check.** When a job's goal is closed, or its issue has not moved for 30 days (14 when AgentX was updated or newer goals were set meanwhile), the job is held, its owner is woken once, and one card goes to your Desk. Goal cards do not expire. Answering **drop** ends the job.
 
 **A one-time job that ran late.** When the node was off at a one-time job's `runAt`, the run made at start-up begins its brief with "This run is N h late".
 
@@ -599,12 +599,16 @@ To turn it on by hand:
 | `requests.promises.prLead` | agent id | `""` | A promise whose words say a PR is due, past its due time with no PR linked, wakes its agent at once with the issue link; 15 minutes later, still open with no PR, this agent is woken once too. `""`: only the agent that owes it. Needs `duePush`: with `duePush` set to `false`, neither is woken. This agent also gets the [warning before a plan limit](/jobs/node-facts#warnings-before-a-limit). See [Due times an agent writes](/jobs/open-requests#due-times-an-agent-writes-the-due-time-check). |
 | `requests.promises.leadMinutes` | whole number (0 to 1440) | `15` | Minutes before a promise's due time its agent is woken, once per due time. `0`: no early wake. Needs `duePush`. |
 | `requests.promises.graceMinutes` | whole number (0 to 1440) | `30` | Minutes past a promise's due time before it needs attention (**Promise not kept**, a `request_stalled` signal); one kept within them is never raised. `0`: the same minute it falls due. Needs `duePush`. |
-| `requests.dueTimes.mode` | `"off"`, `"shadow"` or `"on"` | `"off"` | Due times from the queue: a promise or an accept says how long the work takes (`estimateMinutes`) and how urgent it is (`priority`), and AgentX gives the due time from the open work, the priorities, how many runs this computer holds, and the agent's correction factor. `"shadow"` changes nothing and records the time AgentX would give next to the one the agent wrote. Only a request you made can be `critical`: `"shadow"` counts an agent's own critical as high and notes it, `"on"` refuses it. `"on"` gives the time, refuses a `due` with no `dueSource`, and answers a time you named that does not fit with the earliest time and what would move. See [Due times the daemon gives](/jobs/open-requests#due-times-the-daemon-gives-the-queue). |
+| `requests.dueTimes.mode` | `"off"`, `"shadow"` or `"on"` | `"off"` | Due times from the queue: a promise or an accept says how long the work takes (`estimateMinutes`) and how urgent it is (`priority`), and AgentX gives the due time from the open work, the priorities, how many runs this computer holds, and the agent's correction factor. `"shadow"` changes nothing and records the time AgentX would give next to the one the agent wrote. Only a request you made can be `critical`: `"shadow"` counts an agent's own critical as high and notes it, `"on"` refuses it. `"on"` gives the time where the agent set none of its own, and answers a time you named that does not fit with the earliest time and what would move. See [Due times the daemon gives](/jobs/open-requests#due-times-the-daemon-gives-the-queue). |
 | `requests.dueTimes.capacity` | whole number (0 to 100) | `0` | Runs this computer holds at once. `0`: `admission.maxSessions` when it is set, else 2. |
-| `requests.dueTimes.defaultEstimateMinutes` | number | `30` | Minutes counted for work with no estimate and no usual time for its kind. |
+| `requests.dueTimes.defaultEstimateMinutes` | number | `30` | Minutes counted for work with no estimate and no finished work like it. |
 | `requests.dueTimes.factorDays` | whole number (1 to 365) | `30` | Days of finished work the correction factor is read from. |
 | `requests.dueTimes.factorMinRows` | whole number (1 to 100) | `3` | Fewer finished pieces of work with an estimate than this: the factor is 1. |
-| `requests.dueTimes.fillMissing` | boolean | `false` | No open request or promise without a due time: a promise or an accept with no `due` gets the time AgentX computes, in `"shadow"` too, or is refused when it has no estimate and no usual time. The requests check wakes the agent of each open item with no due time once to give its own. See [Due times the daemon gives](/jobs/open-requests#due-times-the-daemon-gives-the-queue). |
+| `requests.dueTimes.fillMissing` | boolean | `false` | No open request or promise without a due time: a promise or an accept with no `due` gets the time AgentX computes, in `"shadow"` too, or is refused when it has no estimate and no finished work like it. The requests check wakes the agent of each open item with no due time once to give its own. See [Due times the daemon gives](/jobs/open-requests#due-times-the-daemon-gives-the-queue). |
+| `requests.dueTimes.maxOpenPromises` | whole number (0 to 200) | `50` | Open promises with a due time one agent may have. The next is queued with no due time until one closes. `0`: no limit. |
+| `requests.dueTimes.ownerBuffer` | number (0 to 0.8) | `0.2` | The part of every hour kept free for what you ask in between. Busy hours and weekdays keep more, quiet ones less. |
+| `requests.learning.agent` | agent id | — | The agent that learns every night how long work takes, and reports every Monday at 08:00. Not set: neither runs. See [Learn every night, report every week](/jobs/open-requests#learn-every-night-report-every-week). |
+| `quietHours` | object | the calls' `calls.quietHours` | A top-level setting: the hours you sleep, `{ "start": "23:00", "end": "07:00", "timeZone": "Europe/Paris" }`. The nightly learning runs in the middle of them. With `"enabled": false` it still uses these times. |
 | `requests.catchPromises` | object | `{}` | Catch "I'll do X": at the end of each of your turns, one short model call reads the agent's reply. A firm promise becomes a promise of that agent; a reply that asks you leaves the request waiting on you. See [Promises caught in a reply](/jobs/open-requests#promises-caught-in-a-reply). |
 | `requests.catchPromises.enabled` | boolean | `true` | Reads the replies. On by default wherever requests are on; it spends one model call on most of your turns, bounded by `dailyCap`. Also `agentx requests settings --catch on\|off`. |
 | `requests.catchPromises.dailyCap` | number (1 to 10000) | `300` | Model calls a day (UTC), across all agents. Past it, replies are not read until the next day. Also `agentx requests settings --catch-cap <n>`. |
@@ -714,7 +718,7 @@ Self-improvement from failure signals. Counting the signals is always on and cos
 | `improve.maxCardsPerDay` | number (0–3) | `1` | Decision cards the self-improvement pass may raise in any 24 hours. The retro's own limit of three a day still holds. |
 | `improve.mergeModel` | string | `"haiku"` | The small model that merges problems worded differently, once a day. Empty: no merge. |
 | `improve.minRefs` | number (2–50) | `3` | A problem is ranked only once it came from this many separate requests, hand-offs or runs. |
-| `improve.tidy.enabled` | boolean | `false` | Tidy each agent's memory every night, as the last step of the same nightly pass. See [Tidy an agent's memory](/jobs/agent-memory#12-tidy-an-agent-s-memory-each-night). |
+| `improve.tidy.enabled` | boolean | `false` | Tidy each agent's memory every night, as the last step of the same nightly pass. With `improve.enabled` on, it also saves lasting facts from task notes before they expire. See [Tidy an agent's memory](/jobs/agent-memory#12-tidy-an-agent-s-memory-each-night). |
 | `improve.tidy.staleDays` | number (7–3650) | `90` | A fact marked unverified this many days ago is dropped by the tidy. |
 | `improve.tidy.maxChangesPerAgent` | number (1–200) | `20` | At most this many changes per agent per night. |
 
@@ -753,6 +757,17 @@ What happens to work a restart cut off. Chat messages are picked up again in the
 |---|---|---|---|
 | `jobState.enabled` | boolean | `true` | A run of agent work ends by stating its job's state: done, continue, waiting or blocked. See [Say where the work stands when a run ends](/jobs/end-of-run-state). |
 | `jobState.channels` | list of strings | `["a2a", "cron", "reminder", "events"]` | Channels whose runs must state it. Chat with a person is never checked. |
+
+## `tuning`
+
+What changed since a scheduled or woken run's last run, put at the top of it. See [Look before acting](/automations/situation-check).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `tuning.enabled` | boolean | `true` | Runs start with a situation check. Off: no check, other machines get no facts from this one, and a goal check waits the full 30 days. |
+| `tuning.askAgents` | boolean | `true` | Ask agents that worked on the same issue since the job's last run. Off: recorded facts only. |
+| `tuning.replyWindowSeconds` | number | `120` | How long a run may wait for those agents (30 to 600). |
+| `tuning.maxAgents` | number | `2` | Agents asked per call, on each machine (1 to 5). |
 
 ## `homeLease`
 

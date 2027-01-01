@@ -1661,6 +1661,15 @@ const decisionsConfigSchema = z.object({
   }).default({}),
 }).default({})
 
+/** A window of the night, in the owner's time. */
+const quietHoursSchema = z.object({
+  enabled: z.boolean().default(true),
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
+  /** Whose night it is: an IANA time zone. Unset: this machine's. */
+  timeZone: z.string().refine(isTimeZone, "unknown time zone").default(machineTimeZone),
+})
+
 /** Agents ringing the owner for a live voice call (src/calls). */
 export const callsSchema = z.object({
   /** Agents allowed to call: ids, or "*" for every agent on this node.
@@ -1745,13 +1754,7 @@ export const callsSchema = z.object({
    *  this window (call request, call-back) does not ring. It is held and
    *  rings at `end`. Only priority critical with a reason rings through,
    *  and that is logged. A call the owner places is not held. */
-  quietHours: z.object({
-    enabled: z.boolean().default(true),
-    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
-    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
-    /** Whose night it is: an IANA time zone. Unset: this machine's. */
-    timeZone: z.string().refine(isTimeZone, "unknown time zone").default(machineTimeZone),
-  }).default({}),
+  quietHours: quietHoursSchema.default({}),
 }).default({})
 
 export type CallsConfig = z.infer<typeof callsSchema>
@@ -2209,13 +2212,13 @@ export const requestsConfigSchema = z.object({
    *  and the daemon gives the due time from the queue, the priorities, the
    *  node's capacity and the agent's correction factor. "shadow" changes
    *  nothing and records the time the daemon would give next to the one
-   *  the agent wrote; "on" gives the time, refuses a `due` with no source,
+   *  the agent wrote; "on" gives the time where the agent set none of its own,
    *  and answers a requester's time the queue cannot hold at once. */
   dueTimes: z.object({
     mode: z.enum(["off", "shadow", "on"]).default("off"),
     /** Runs the node holds at once. 0: admission.maxSessions when set, else 2. */
     capacity: z.number().int().min(0).max(100).default(0),
-    /** Minutes counted for work with no estimate and no usual length. */
+    /** Minutes counted for work with no estimate and no finished work like it. */
     defaultEstimateMinutes: z.number().positive().max(7 * 24 * 60).default(30),
     /** Days of closed work the correction factor is read from. */
     factorDays: z.number().int().min(1).max(365).default(30),
@@ -2226,6 +2229,18 @@ export const requestsConfigSchema = z.object({
      *  shadow, or is refused with no estimate; the requests check asks each
      *  open item with no due time, once, for its own. */
     fillMissing: z.boolean().default(false),
+    /** Open promises with a due time one agent may have (#3342). The next
+     *  one is queued without a slot until one closes. 0: no cap. */
+    maxOpenPromises: z.number().int().min(0).max(200).default(50),
+    /** The part of an hour kept free for the owner's asks (#3342), more in
+     *  the hours the agent is usually busy. 0: none. */
+    ownerBuffer: z.number().min(0).max(0.8).default(0.2),
+  }).default({}),
+  /** Learning from finished work how long work takes (#3342). Off until an
+   *  agent is named: it then gets one run a night, in quiet hours, and one
+   *  on Monday morning for the report. */
+  learning: z.object({
+    agent: z.string().trim().min(1).optional(),
   }).default({}),
   /** Closed requests are deleted after this many days. Open ones never are. */
   retentionDays: z.number().positive().max(3650).default(90),
@@ -2503,9 +2518,11 @@ export const improveConfigSchema = z.object({
   minRefs: z.number().int().min(2).max(50).default(3),
   /** The nightly memory tidy (#2117): stage 5 of the same pass. It merges
    *  near-duplicate facts and notes and drops expired and long-unverified
-   *  facts, then lists the changes for review; each can be undone. Off by
-   *  default. Note merges are model calls: they also need `enabled` and
-   *  count against `dailyUsd`. */
+   *  facts, then lists the changes for review; each can be undone. Before
+   *  task notes expire it reads them once and writes one or two lasting
+   *  facts per project (#3728). Off by default. Note merges and reading
+   *  task notes are model calls: they also need `enabled` and count
+   *  against `dailyUsd`. */
   tidy: z.object({
     enabled: z.boolean().default(false),
     /** A fact flagged unverified this many days ago is dropped. */
@@ -2852,6 +2869,10 @@ export const daemonConfigSchema = z.object({
   wikiNotes: wikiNotesSchema.default({}),
   services: z.record(z.string(), serviceSchema).default({}),
   notifications: notificationsSchema,
+  /** The hours the owner sleeps, for work that is best done then: the
+   *  nightly learning (#3342), and upgrades (#2968). Unset: the calls' own
+   *  quiet hours. */
+  quietHours: quietHoursSchema.optional(),
   calls: callsSchema,
   /** Watched WhatsApp chats triaged by an agent (src/whatsapp-triage). */
   whatsappTriage: whatsappTriageSchema,
@@ -3292,6 +3313,19 @@ export const daemonConfigSchema = z.object({
   }).default({}),
   screen: screenSchema,
   mesh: meshConfigSchema.default({}),
+  /** The situation check and its tuning call (#2490, src/tuning): what
+   *  changed since a scheduled or woken run's last run, at the top of it. */
+  tuning: z.object({
+    /** Off: runs start without a situation check, and peers get no answer. */
+    enabled: z.boolean().default(true),
+    /** Ask agents that worked on the same issue since the last run. Off:
+     *  only what the daemons know. */
+    askAgents: z.boolean().default(true),
+    /** How long a run may wait for those agents before it starts. */
+    replyWindowSeconds: z.number().int().min(30).max(600).default(120),
+    /** Agents asked per call, on each node. */
+    maxAgents: z.number().int().min(1).max(5).default(2),
+  }).default({}),
   /** SSH servers an issue can run on, chosen from the Hub as `ssh:<name>`
    *  (#2104 PR 2, src/agents/ssh-run.ts). This daemon runs the agent there
    *  over SSH; the box needs its own git access and a signed-in `claude`. */
@@ -4094,7 +4128,7 @@ export function loadDaemonConfig(configPath?: string): DaemonConfig {
   const crossed = crossFieldProblems(result.data)
   if (crossed.length) throw new Error(`Config validation failed (${foundPath}):\n${crossed.map((p) => `  ${p}`).join("\n")}`)
 
-  return withSummariesJob(withContributionJobs(result.data))
+  return withLearningJobs(withSummariesJob(withContributionJobs(result.data)))
 }
 
 /** Settings that were removed but must not stop an agentx.json that still
@@ -4285,6 +4319,48 @@ export function withSummariesJob(config: DaemonConfig, cli: string = agentxCli()
     throw new Error(`wiki.summaries: the ${WIKI_SUMMARIZE_JOB} job can't be built: ${job.error.issues.map((i) => i.message).join("; ")}`)
   }
   return { ...config, crons: { [WIKI_SUMMARIZE_JOB]: job.data, ...config.crons } }
+}
+
+/** Cron ids of the learning from finished work (#3342). */
+export const ESTIMATE_LEARNING_JOB = "estimate-learning"
+export const ESTIMATE_REPORT_JOB = "estimate-report"
+
+const LEARNING_NUMBER = "share of new work with an estimate narrower than its agent alone"
+
+/**
+ * Add the nightly learning and the weekly report when
+ * `requests.learning.agent` names who runs them (#3342). One run a night
+ * for all agents, in the middle of the quiet hours. A cron the operator
+ * defined under the same id wins.
+ */
+export function withLearningJobs(config: DaemonConfig, cli: string = agentxCli()): DaemonConfig {
+  const agent = config.requests.learning.agent
+  if (!agent) return config
+  const quiet = config.quietHours ?? config.calls.quietHours
+  const [start, end] = [quiet.start, quiet.end].map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)))
+  const middle = (start + Math.floor(((end - start + 1440) % 1440) / 2)) % 1440
+  const job = (schedule: string, metric: string, why: string, prompt: string) => cronJobSchema.parse({
+    schedule, timezone: quiet.timeZone, agent, prompt, timeout: 1800, onError: "log", value: { why, metric }, taskType: "estimates",
+  })
+  const generated: Record<string, z.infer<typeof cronJobSchema>> = {
+    [ESTIMATE_LEARNING_JOB]: job(`${middle % 60} ${Math.floor(middle / 60)} * * *`, LEARNING_NUMBER,
+      "Estimates get better as work is finished (goal: anis-marrouchi/agentx#3342)", [
+        "Goal: anis-marrouchi/agentx#3342, better estimates of how long work takes. Its number: the " + LEARNING_NUMBER + ".",
+        "",
+        `1. Run \`${cli} requests learn\`. It labels work, measures which labels tell the time best, and proposes labels to merge or split, for every agent.`,
+        "2. Read the proposals. Accept one only when the two values really mean the same kind of work (merge), or when the word really marks another kind of work (split). Close times alone are no reason. When in doubt, leave it: it is proposed again.",
+        `3. Apply the ones you accept in one call: \`${cli} requests learn --accept <key,...>\`.`,
+        "4. Answer with the number, and each merge or split you applied with its reason. Do not change anything else, and do not message anyone.",
+      ].join("\n")),
+    [ESTIMATE_REPORT_JOB]: job("0 8 * * 1", "on-time rate per agent and how far off its estimates were",
+      "The owner sees if estimates can be trusted (goal: anis-marrouchi/agentx#3342)", [
+        "Goal: anis-marrouchi/agentx#3342, better estimates of how long work takes. Its number: the " + LEARNING_NUMBER + ".",
+        "",
+        `Run \`${cli} requests estimates --days 7\` and write the weekly report from it, per agent: the label combinations used and how many jobs each, typical and slow times, the on-time rate, and whether the estimate error went up or down since the week before. Name the labels learned. To take back an agent's last ones: \`${cli} requests learn --undo <agent>\`.`,
+        "Use only figures the command printed. Say first what got better or worse.",
+      ].join("\n")),
+  }
+  return { ...config, crons: { ...generated, ...config.crons } }
 }
 
 /** How to call this release's CLI from a shell. */

@@ -3,8 +3,10 @@ import chalk from "chalk"
 import { readFileSync } from "fs"
 import { existsSync, readdirSync } from "fs"
 import { resolve } from "path"
+import { useProjectRules } from "@/projects/rules"
 import { AgentMemory, isReservedRuleName, RULE_PREFIX, type MemoryType } from "@/agents/agent-memory"
-import { MemoryStore } from "@/agents/memory-store"
+import { MemoryStore, type MemoryFact } from "@/agents/memory-store"
+import { IMPORTANCE_LEVELS, isMajor, isTaskNote, levelOf, levelText, type Importance } from "@/agents/memory-level"
 
 // --- agentx memory — audit + edit an agent's structured memory ---
 //
@@ -199,7 +201,12 @@ memory
 
 const facts = memory
   .command("facts")
-  .description("review facts extracted from conversations (held, approve, reject, scrub)")
+  .description("review facts extracted from conversations (list, show, level, held, approve, reject, scrub)")
+
+function fail(why: string): void {
+  console.error(chalk.red(`  ${why}`))
+  process.exitCode = 1
+}
 
 /** Agents with an extracted-facts file, or the one asked for. */
 function factAgents(agent?: string): string[] {
@@ -213,12 +220,75 @@ facts
   .command("summary")
   .description("count facts per agent by source trust and review state")
   .option("--agent <id>", "one agent (default: all)")
-  .action((opts: { agent?: string }) => {
+  .option("--levels", "how many are short-lived task notes, and how many of the rest are major")
+  .action((opts: { agent?: string; levels?: boolean }) => {
     const store = new MemoryStore()
     for (const id of factAgents(opts.agent)) {
+      if (opts.levels) {
+        const all = store.getAll(id)
+        const lasting = all.filter((f) => !isTaskNote(f))
+        const majors = lasting.filter(isMajor).length
+        const share = (n: number, of: number) => of ? ` (${Math.round((100 * n) / of)}%)` : ""
+        console.log(`  ${chalk.bold(id)}  ${all.length} stored, ${all.length - lasting.length} task notes${share(all.length - lasting.length, all.length)}, ${majors} of ${lasting.length} lasting facts major${share(majors, lasting.length)}`)
+        continue
+      }
       const counts = Object.entries(store.trustSummary(id)).map(([k, n]) => `${k}: ${n}`).join(", ")
       console.log(`  ${chalk.bold(id)}  ${counts || chalk.dim("(none)")}`)
     }
+  })
+
+facts
+  .command("list")
+  .description("list an agent's stored facts, newest first, without its task notes")
+  .requiredOption("--agent <id>", "agent id")
+  .option("--level <level>", `only this level: ${IMPORTANCE_LEVELS.join(", ")}`)
+  .option("--all", "task notes too")
+  .option("--limit <n>", "how many", "20")
+  .action((opts: { agent: string; level?: string; all?: boolean; limit: string }) => {
+    if (opts.level && !IMPORTANCE_LEVELS.includes(opts.level as Importance)) return fail(`--level must be one of: ${IMPORTANCE_LEVELS.join(", ")}`)
+    const limit = Number(opts.limit)
+    if (!Number.isInteger(limit) || limit < 1) return fail("--limit must be a whole number, 1 or more")
+    const found = new MemoryStore().getAll(opts.agent)
+      .filter((f) => (opts.all || !isTaskNote(f)) && (!opts.level || levelOf(f).value === opts.level))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    for (const f of found.slice(0, limit)) {
+      const line = f.content.replace(/\s+/g, " ")
+      console.log(`  ${chalk.cyan(f.id)}  ${line.length > 120 ? `${line.slice(0, 119)}…` : line}`)
+    }
+    console.log(chalk.dim(found.length ? `  ${Math.min(limit, found.length)} of ${found.length}. Open one: agentx memory facts show <id> --agent ${opts.agent}` : "  no facts"))
+  })
+
+facts
+  .command("show")
+  .description("open one fact: its text, level and why, project and source")
+  .requiredOption("--agent <id>", "agent id")
+  .argument("<id>", "fact id (from `agentx memory facts list`)")
+  .action((id: string, opts: { agent: string }) => {
+    const store = new MemoryStore()
+    const f: MemoryFact | undefined = store.getAll(opts.agent).find((x) => x.id === id)
+    if (!f) return fail(`no fact "${id}" for agent "${opts.agent}"`)
+    console.log(`  ${f.content}`)
+    console.log(chalk.dim(`  level    ${levelText(f)}`))
+    console.log(chalk.dim(`  project  ${store.projectOfFact(f) ?? "none"}`))
+    console.log(chalk.dim(`  source   ${f.source.channel} · ${f.source.sender} · ${f.source.date}`))
+  })
+
+facts
+  .command("level")
+  .description("set how much a fact matters; later runs keep your choice")
+  .requiredOption("--agent <id>", "agent id")
+  .argument("<id>", "fact id (from `agentx memory facts list`)")
+  .argument("<level>", IMPORTANCE_LEVELS.join(", "))
+  .option("--reason <text>", "why, in a few words")
+  .action((id: string, level: string, opts: { agent: string; reason?: string }) => {
+    if (!IMPORTANCE_LEVELS.includes(level as Importance)) return fail(`the level must be one of: ${IMPORTANCE_LEVELS.join(", ")}`)
+    // Inside an agent's run this is the agent, and only its own facts.
+    const self = process.env.AGENTX_AGENT_ID
+    if (self && self !== opts.agent) return fail(`${self} can set the level of its own facts only`)
+    const r = new MemoryStore().setLevel(opts.agent, id, level as Importance, { source: self ? "agent" : "owner", by: self || "owner", reason: opts.reason })
+    if (r === "unknown") return fail(`no fact "${id}" for agent "${opts.agent}"`)
+    if (r === "owner-set") return fail("the owner set this level: an agent does not change it")
+    console.log(chalk.green(`  ✓ ${id} is now ${level}`))
   })
 
 facts
@@ -357,6 +427,7 @@ memory
       import("@/improve/tidy-stage"), import("@/improve/budget"), import("@/commands/improve"),
     ])
     const settings = readImproveSettings()
+    useProjectRules(process.cwd())
     // Note merges are model calls: by hand too, only with improve.enabled,
     // and booked in the same daily budget.
     const dbPath = resolve(process.cwd(), ".agentx/db.sqlite")

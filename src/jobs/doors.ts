@@ -1,3 +1,4 @@
+import type { RootInitiator } from "@/a2a/initiator"
 import type { AgentXEvents } from "@/events/bus"
 import { firstLink, type RequestHome, type RequestStore } from "@/requests/store"
 import { PICKUP_CHANNEL, type DelegationSignal } from "@/requests/tracker"
@@ -234,7 +235,7 @@ export class JobDoors {
       const parentId = wfRun ? this.deps.requests.byLink("workflow", wfRun)?.id ?? null : null
       jobs.open({
         id, door: from.door, requester: from.requester, assignee: p.agentId, channel: p.channel, chatId: p.chatId,
-        text: ask, headline: headlineOf(null, ask) ?? daemonHeadlineOf(ask, from.requester), home, parentId, runId, now,
+        text: ask, headline: headlineOf(null, ask) ?? daemonHeadlineOf(ask, from.requester), home, parentId, origin: p.origin, runId, workflowId: p.workflowId, now,
       })
       on(id)
     })
@@ -276,7 +277,7 @@ export class JobDoors {
 
   /** An agent handed work to another from a running turn: a job owed by
    *  the callee, child of the job of that turn. */
-  delegationStarted(d: DelegationSignal & { request?: string; home?: string; headline?: string; root?: { sender?: string } }): void {
+  delegationStarted(d: DelegationSignal & { request?: string; home?: string; headline?: string; root?: RootInitiator }): void {
     this.guard("hand-off", () => {
       if (!this.deps.settings().enabled) return
       const ask = d.request === undefined ? `Work handed to ${d.callee} by ${d.caller}` : askOf(d.request)
@@ -290,7 +291,7 @@ export class JobDoors {
         id: `job-${d.id}`, door: "a2a", requester: senderLabelOf(d.caller, d.root) ?? d.caller, assignee: d.callee,
         channel: "a2a", chatId: `a2a:${d.caller}:${d.callee}:${d.id}`,
         text: ask, headline: headlineOf(d.headline, ask),
-        home: homeRef ? { kind: "issue", link: homeRef } : null, parentId,
+        home: homeRef ? { kind: "issue", link: homeRef } : null, parentId, origin: d.root,
         // On another node no run of it starts here: it waits on that node.
         ...(d.peer ? { peer: d.peer, state: "waiting" as const, waitingOn: `${d.callee}@${d.peer}` } : {}),
         now,
