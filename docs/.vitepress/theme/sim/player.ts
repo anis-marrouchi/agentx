@@ -4,7 +4,7 @@
 // windows, terminal, pointer, caption) and an AppBridge (the AgentX window).
 // Pure TS with no DOM, so a test can pass a fake scene and a fake bridge.
 
-import type { AppBridge, Form, Scenario, SimChat, SimRect, Step, Win } from "./types"
+import type { AppBridge, Form, OrbCmd, Scenario, SimChat, SimRect, Step, Win } from "./types"
 
 /** A spot in the chat app window the pointer can go to: a chat in the
  *  list, the open chat's Start button, or its message box. */
@@ -45,6 +45,8 @@ export interface SceneApi {
   moveCursorTo(x: number, y: number): Promise<void>
   /** Shows the click ring under the pointer. */
   clickPulse(): Promise<void>
+  /** The orb: shows, moves or changes the ball, its words and its drawing. */
+  orb(cmd: OrbCmd): Promise<void>
   /** Where the app's page is right now (measured, not cached). */
   appOrigin(): AppOrigin
 }
@@ -148,6 +150,7 @@ export async function runScenario(s: Scenario, scene: SceneApi, app: AppBridge, 
         case "chat.start": await pointAtChat("start"); await run(scene.chatSend("/start", 0)); break
         case "chat.send": await pointAtChat("composer"); await run(scene.chatSend(step.text, ms(TYPE_MS))); break
         case "chat.receive": await run(scene.chatReceive(step.chat, step.text, ms(step.typingMs ?? 900))); break
+        case "orb": { const { do: _do, on: _on, ...cmd } = step; await run(scene.orb(cmd)); break }
         case "focus": scene.focus(step.window); break
         case "window.open": await run(scene.windowOpen(step.window, step.page)); break
         case "window.close": await run(scene.windowClose(step.window)); break

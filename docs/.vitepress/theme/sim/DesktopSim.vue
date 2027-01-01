@@ -10,6 +10,7 @@ import SimTerminal from "./SimTerminal.vue"
 import SimChat from "./SimChat.vue"
 import SimFiles from "./SimFiles.vue"
 import SimBrowser from "./SimBrowser.vue"
+import OrbSim from "./OrbSim.vue"
 import { createGate, runScenario, type AppOrigin, type RunResult, type SceneApi } from "./player"
 import { createStubBridge } from "./stub-bridge"
 import type { AppBridge, Form, Scenario, Win } from "./types"
@@ -35,6 +36,7 @@ const iframe = ref<HTMLIFrameElement | null>(null)
 const appBody = ref<HTMLElement | null>(null)
 const term = ref<InstanceType<typeof SimTerminal> | null>(null)
 const chat = ref<InstanceType<typeof SimChat> | null>(null)
+const orb = ref<InstanceType<typeof OrbSim> | null>(null)
 
 const current = ref(0)
 const state = ref<PlayState>("idle")
@@ -178,6 +180,7 @@ const scene: SceneApi = {
     const el = chat.value?.el(spot)
     return el ? centre(el) : null
   },
+  async orb(cmd) { await orb.value?.apply(cmd) },
   async appOpen() {
     appRunning.value = true
     focus("app")
@@ -208,6 +211,7 @@ let ac: AbortController | null = null
 function resetScene() {
   term.value?.reset()
   chat.value?.reset()
+  orb.value?.reset()
   termOpen.value = false
   chatOn.value = false
   appRunning.value = false
@@ -409,6 +413,8 @@ const topName = computed(() => (focused.value ? WIN_NAMES[focused.value] : ""))
       <DesktopWindow v-if="!phone" class="dsim-web-win" title="Browser" :open="browserOpen" :focused="focused === 'browser'" :z="z.browser" closable @focus="focus('browser')" @close="windowClose('browser')">
         <SimBrowser ref="browser" :docs-src="docsSrc" />
       </DesktopWindow>
+
+      <OrbSim ref="orb" :instant="reduced" />
 
       <div class="dsim-caption-wrap" aria-live="polite">
         <Transition name="dsim-cap" mode="out-in">

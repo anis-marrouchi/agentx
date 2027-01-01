@@ -5,8 +5,9 @@ import askAnAgent from "./ask-an-agent.json"
 import sayYes from "./say-yes.json"
 import aTeam from "./a-team.json"
 import connectTelegram from "./connect-telegram.json"
+import talkToLumen from "./talk-to-lumen.json"
 
-export const scenarios = [askAnAgent, sayYes, aTeam, connectTelegram] as Scenario[]
+export const scenarios = [askAnAgent, sayYes, aTeam, connectTelegram, talkToLumen] as Scenario[]
 
 /** One example by id (a docs page that shows only that one, #2664). */
 export const scenario = (id: string): Scenario => {

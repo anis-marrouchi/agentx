@@ -219,7 +219,15 @@ Point at the ball and its name for now shows inside the shape, for example **Hol
 
 #### Answers in Lumen
 
-Lumen is a separate Mac app that shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
+**See it first, without installing anything:** the example [Talk to the orb, see Lumen](/try) on the demo page plays the whole path on a made-up desktop: you ask, the words show beside the ball, and the drawing grows out of it.
+
+**What you need, in order:**
+
+1. **The Lumen app.** Lumen is a separate Mac app. It is not in the AgentX release files, so installing AgentX does not give you Lumen. Ask the person who gave you this build for it. Without it, the orb works as described above and these menu items do not show.
+2. **A live talk may not feed it yet.** A **live talk** does not send its words to Lumen until the release with the fix for [#3941](https://github.com/anis-marrouchi/agentx/issues/3941) is installed. Until then, test with a normal question (not a live talk): those answers do reach Lumen.
+3. **Tick the two settings** below, then ask something that has a drawing.
+
+Lumen shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
 
 1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first.
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
@@ -246,7 +254,7 @@ To go back to the separate window, run the same command with `false` and open Lu
 
 Only talks on this Mac show here. A talk on your phone shows on the phone.
 
-The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. It then opens once for each live talk, at the first words. If you put it away during a talk, it stays away until the next one. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
+The window stays put away when an agent speaks. To have it open by itself, right-click the orb and tick **Open when an agent speaks** (it shows only while **Answers in Lumen** is ticked). Without it you see nothing open and think Lumen is broken: choose **Open Lumen** to look. It then opens once for each live talk, at the first words. If you put it away during a talk, it stays away until the next one. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
 
 On macOS, the AgentX Voice app keeps its floating pill and the ⌥Space shortcut until you switch. See the [AgentX Voice guide](/guides/agentx-voice).
 

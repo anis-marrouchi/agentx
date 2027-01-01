@@ -20,6 +20,7 @@ function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | n
     chatSelect: async (id) => { log.push(`chat.select:${id}`) },
     chatSend: async (t) => { log.push(`chat.send:${t}`) },
     chatReceive: async (id, t) => { log.push(`chat.receive:${id}:${t}`) },
+    orb: async () => {},
     chatPoint: (spot) => {
       log.push(`chat.point:${typeof spot === "string" ? spot : spot.chat}`)
       return opts.chatPoint === undefined ? { x: 5, y: 6 } : opts.chatPoint
@@ -180,5 +181,19 @@ describe("docs sim player", () => {
   it("plays the chat steps on a phone too", () => {
     const s = scenario([{ do: "chat.open", chats: [] }, { do: "terminal.open" }, { do: "chat.send", text: "hi" }])
     expect(stepsFor(s, "phone").map((st) => st.do)).toEqual(["chat.open", "chat.send"])
+  })
+})
+
+describe("docs sim player: the orb (#2664)", () => {
+  it("hands an orb step to the scene with only the orb's own fields", async () => {
+    const { scene, app } = fakes()
+    const seen: unknown[] = []
+    scene.orb = async (cmd) => { seen.push(cmd) }
+    const r = await runScenario(
+      scenario([{ do: "orb", show: true }, { do: "orb", state: "speaking", size: "picture", say: "Hi", draw: "rain" }]),
+      scene, app, { signal: new AbortController().signal },
+    )
+    expect(r).toBe("done")
+    expect(seen).toEqual([{ show: true }, { state: "speaking", size: "picture", say: "Hi", draw: "rain" }])
   })
 })
