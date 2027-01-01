@@ -1,0 +1,122 @@
+// A drawing on words that are being said (resources/lumen/spoken-draw.mjs).
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { find, keep, withDrawings } from "../resources/lumen/spoken-draw.mjs"
+import { plain } from "../resources/lumen/split.mjs"
+
+/** A spoken line as the page keeps it: word scenes, half a second a word from `at`. */
+function line(text, n = 0, at = 0) {
+  return plain(text).places.map((p) => ({
+    n,
+    set: p.set,
+    lines: p.say.map((l) => l.split(" ").map((t) => ({ t, at, to: (at += 0.5) }))),
+  }))
+}
+const steps = (...items) => ({ kind: "steps", items: items.map(([t, at]) => ({ t, at })) })
+const drawnIn = (places) => places.filter((p) => p.draw)
+const textOf = (places) => places.flatMap((p) => p.lines.flat().map((w) => w.t)).join(" ")
+
+test("a cue is found by its word, a phrase, or the second time it is said", () => {
+  const words = ["first", "plant", "the", "seed", "then", "the", "water"]
+  assert.equal(find(words, "Seed,"), 3)
+  assert.equal(find(words, "the water"), 5)
+  assert.equal(find(words, "the#2"), 5)
+  assert.equal(find(words, "the", 4), 5)
+  assert.equal(find(words, "sun"), -1)
+  assert.equal(find(words, ""), -1)
+  assert.equal(find(words, undefined), -1)
+})
+
+test("each part comes with its word and no word of the answer is lost", () => {
+  const text = "It is simple. You plant the seed, water it, and wait for the flower."
+  const places = withDrawings(line(text), keep(steps(["Plant", "plant"], ["Water", "water"], ["Flower", "flower."])))
+  const [p] = drawnIn(places)
+  assert.equal(textOf(places), text)
+  assert.deepEqual(p.draw.items.map((q) => q.at), [2, 3.5, 6.5])
+  assert.ok(p.lines.every((r) => r.length <= 6))
+  assert.equal(places[0].draw, undefined) // the sentence before it stays words
+})
+
+test("a part whose word is not said comes with the one before it", () => {
+  const places = withDrawings(line("Plant the seed and wait for the flower."), keep(steps(["Plant", "plant"], ["Soil", "earth"], ["Flower", "flower"])))
+  assert.deepEqual(drawnIn(places)[0].draw.items.map((q) => q.at), [0, 0, 3.5])
+})
+
+test("a part of a line still to come waits, and stays once it is shown", () => {
+  const draws = keep(steps(["Plant", "plant"], ["Flower", "flower"]))
+  const first = line("Plant the seed.")
+  assert.ok(drawnIn(withDrawings(first, draws, 0.1))[0].draw.items[1].at > 1e6)
+  const both = [...first, ...line("Then comes the flower.", 1, 2)]
+  assert.equal(drawnIn(withDrawings(both, draws, 3.6))[0].draw.items[1].at, 3.5)
+  // the line turns out slower: what is on the screen does not go away again
+  const slower = [...first, ...line("Then comes the flower.", 1, 4)]
+  assert.equal(drawnIn(withDrawings(slower, draws, 3.7))[0].draw.items[1].at, 3.5)
+})
+
+test("in the pause after a line a part still waits, and comes at its word in the next line", () => {
+  const draws = keep(steps(["Plant", "plant"], ["Water", "water"]))
+  const first = line("Plant the seed.")
+  const pause = drawnIn(withDrawings(first, draws, 2.2, false))[0].draw.items
+  assert.ok(pause[0].at <= 2.2 && pause[1].at > 1e6)
+  const both = [...first, ...line("Then water it every day.", 1, 2.5)]
+  assert.equal(drawnIn(withDrawings(both, draws, 2.6))[0].draw.items[1].at, 3)
+})
+
+test("a late drawing waits for the next line, and is given up only when the talk is over", () => {
+  const late = () => keep(steps(["Plant", "plant"], ["Water", "water"]), 0, 0.4)
+  const first = line("Plant the seed.")
+  const draws = late()
+  assert.equal(drawnIn(withDrawings(first, draws, 0.4)).length, 0)
+  assert.equal(draws[0].failed, undefined)
+  const both = [...first, ...line("Then water it every day.", 1, 2.5)]
+  const [p] = drawnIn(withDrawings(both, draws, 2.51)) // the line has just begun
+  assert.equal(p.draw.items[1].at, 3)
+  const alone = late()
+  assert.equal(drawnIn(withDrawings(first, alone, 1.6, true)).length, 0)
+  assert.match(alone[0].failed, /after its words/)
+})
+
+test("at the end of the talk a waiting part is shown", () => {
+  const places = withDrawings(line("Plant the seed."), keep(steps(["Plant", "plant"], ["Flower", "flower"])), 1, true)
+  assert.ok(drawnIn(places)[0].draw.items[1].at <= 1.5)
+})
+
+test("a drawing that comes after its words starts with the next scene", () => {
+  const text = "Plant the seed. Water it every day. Wait for the flower."
+  const draws = keep(steps(["Plant", "plant"], ["Water", "water"], ["Flower", "flower"]), 0, 1)
+  const places = withDrawings(line(text), draws, 1)
+  const i = places.findIndex((p) => p.draw)
+  assert.equal(i, 1)
+  assert.ok(places[1].draw.items[0].at >= places[1].lines[0][0].at)
+})
+
+test("a drawing that comes when everything is said is dropped with a reason", () => {
+  const draws = keep(steps(["Plant", "plant"], ["Water", "water"]), 0, 9)
+  const places = withDrawings(line("Plant and water."), draws, 9, true)
+  assert.equal(drawnIn(places).length, 0)
+  assert.match(draws[0].failed, /after its words/)
+})
+
+test("a drawing that is not valid leaves the words as they were", () => {
+  const before = line("Plant the seed and water it.")
+  for (const raw of [{ kind: "steps" }, { kind: "nothing", items: [{ t: "a", at: "plant" }] }, { kind: "bars", items: [{ t: "a", at: "plant", v: "x" }, { t: "b", at: "seed", v: 1 }] }, null, "x"]) {
+    const draws = keep(raw)
+    assert.deepEqual(withDrawings(before, draws), before)
+  }
+})
+
+test("two drawings each keep their own words", () => {
+  const text = "Plant the seed and water it. Prices went from ten to twenty."
+  const bars = { kind: "bars", example: true, items: [{ t: "Before", v: 10, at: "ten" }, { t: "Now", v: 20, at: "twenty" }] }
+  const places = withDrawings(line(text), keep([steps(["Plant", "plant"], ["Water", "water"]), bars]))
+  assert.deepEqual(drawnIn(places).map((p) => p.draw.kind), ["steps", "bars"])
+  assert.equal(drawnIn(places)[1].draw.example, 1)
+  assert.equal(textOf(places), text)
+})
+
+test("a drawing of a later line does not take the same word of an earlier one", () => {
+  const both = [...line("The seed is small."), ...line("The seed needs water.", 1, 2)]
+  const places = withDrawings(both, keep(steps(["Seed", "seed"], ["Water", "water"]), 1))
+  assert.equal(places[0].draw, undefined)
+  assert.equal(drawnIn(places)[0].draw.items[0].at, 2.5)
+})

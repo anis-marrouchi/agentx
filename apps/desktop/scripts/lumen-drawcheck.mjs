@@ -1,0 +1,82 @@
+// node scripts/lumen-drawcheck.mjs <out folder>   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+
+const out = path.resolve(process.argv[2] || "lumen-drawcheck")
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)) }) })
+
+const plant = { kind: "flow", items: [{ t: "Seed", at: "seed" }, { t: "Water", at: "water" }, { t: "Flower", at: "flower", key: 1 }] }
+const SAMPLES = {
+  flow: { text: "You plant the seed, you water it every day, and after some weeks comes the flower.", draw: plant },
+  late: { text: "You plant the seed. Then you water it every day. After some weeks comes the flower.", draw: plant, late: 450 },
+  bars: { text: "Say the small shop sells ten cakes a day, and the big shop sells forty.", draw: { kind: "bars", example: true, items: [{ t: "Small shop", v: 10, at: "ten" }, { t: "Big shop", v: 40, at: "forty", key: 1 }] } },
+  curve: { text: "Your debt grows slowly at first, and then the same rate makes it climb fast.", draw: { kind: "curve", example: true, x: [0, 10], y: [0, 30], xl: "years", yl: "debt", items: [{ f: "exp(x/3)", at: "grows" }, { p: [8, 14.4], t: "climbs fast", at: "climb" }] } },
+  versus: { text: "Renting keeps you free to move, but buying builds something of your own.", draw: { kind: "versus", items: [{ t: "Rent", at: "renting" }, { t: "Free to move", at: "free" }, { t: "Buy", at: "buying", side: 1 }, { t: "Your own", at: "own", side: 1 }] } },
+  number: { text: "Light needs about eight minutes to come from the sun.", draw: { kind: "number", source: "NASA", items: [{ t: "minutes", v: 8, at: "eight" }] } },
+  arabic: { text: "نزرع البذرة ثم نسقيها كل يوم ثم تظهر الزهرة.", draw: { kind: "flow", items: [{ t: "البذرة", at: "البذرة" }, { t: "الماء", at: "نسقيها" }, { t: "الزهرة", at: "الزهرة", key: 1 }] } },
+  broken: { text: "This one has a drawing that is not valid, so its words show as they always did.", draw: { kind: "bars", items: [{ t: "a", v: "x", at: "one" }] }, words: true },
+}
+
+const port = await freePort(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-check-"))
+fs.mkdirSync(out, { recursive: true })
+const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
+const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
+const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
+setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 55000)
+
+const debug = await new Promise((ok) => { let s = ""; chrome.stderr.on("data", (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)/); if (m) ok(m[1]) }) })
+let page
+while (!page) { await sleep(100); page = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).find((p) => p.type === "page") }
+const ws = new WebSocket(page.webSocketDebuggerUrl), waiting = new Map(), errors = []
+await new Promise((r) => (ws.onopen = r))
+ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text); waiting.get(d.id)?.(d) }
+let n = 0
+const cmd = (method, params = {}) => new Promise((ok) => { waiting.set(++n, ok); ws.send(JSON.stringify({ id: n, method, params })) })
+const ev = async (expression) => { const { result } = await cmd("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) errors.push(result.exceptionDetails.exception?.description); return result.result.value }
+const line = (body) => fetch(`http://127.0.0.1:${port}/line`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ line: 0, ...body }) })
+
+await cmd("Runtime.enable")
+await cmd("Page.enable")
+await cmd("Emulation.setDeviceMetricsOverride", { width: 720, height: 405, deviceScaleFactor: 2, mobile: false })
+for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${port}/state`).catch(() => null)); i++) await sleep(50)
+await cmd("Page.navigate", { url: `http://127.0.0.1:${port}/` })
+for (let i = 0; i < 80 && !(await ev("window.ST?.ready")); i++) await sleep(100)
+
+const report = {}
+for (const [name, s] of Object.entries(SAMPLES)) {
+  const ms = s.text.length * 30 // about twice as fast as speech
+  await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
+  if (s.late) { await sleep(s.late); await line({ talk: name, state: "draw", draw: s.draw }) }
+  await sleep(ms - (s.late ?? 0) - 100)
+  await line({ talk: name, state: "end", ms })
+  await sleep(1100)
+  fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+  const got = JSON.parse(await ev(`JSON.stringify({drawn: run.places.filter(p => p.draw).length, shown: run.places.filter(p => p.draw).flatMap(p => p.draw.items).filter(q => q.at <= clock).length, text: run.places.flatMap(p => p.lines.flat()).map(w => w.t).join(' '), errs: ST.errs.splice(0)})`))
+  report[name] = got
+  if (got.text !== s.text) errors.push(`${name}: the words changed`)
+  if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== s.draw.items.length || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
+}
+// two lines with a pause between them: a part waits for its word in the next line, and so does a drawing sent late
+for (const late of [false, true]) {
+  const name = late ? "two-lines-late" : "two-lines", draw = { kind: "steps", items: [{ t: "Plant", at: "plant" }, { t: "Water", at: "water" }] }, seen = []
+  const look = async () => seen.push(await ev("run.places.filter(p => p.draw).flatMap(p => p.draw.items).filter(q => q.at <= clock).length"))
+  await line({ talk: name, state: "start", text: "Plant the seed.", startsAt: Date.now(), ...(late ? {} : { draw }) })
+  if (late) { await sleep(300); await line({ talk: name, state: "draw", draw }) }
+  await sleep(600)
+  await line({ talk: name, state: "end", ms: late ? 900 : 600 })
+  await sleep(700)
+  await look()
+  await line({ talk: name, line: 1, state: "start", text: "Then water it every day.", startsAt: Date.now() })
+  await sleep(1400)
+  await look()
+  fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+  if (seen.join() !== (late ? "0,2" : "1,2")) errors.push(`${name}: parts shown ${seen}`)
+}
+console.log(JSON.stringify({ report, errors }, null, 1))
+stop(errors.length ? 1 : 0)

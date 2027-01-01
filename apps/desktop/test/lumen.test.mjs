@@ -67,6 +67,28 @@ test("an answer's words start and end in Lumen with the orb's voice", async (t) 
   assert.equal(s.got.length, 3)
 })
 
+test("a drawing goes with the words, or after them while they are said", async (t) => {
+  const { s, lumen } = await setup(t)
+  const draw = { kind: "steps", items: [{ t: "One", at: "one" }, { t: "Two", at: "two" }] }
+  assert.equal(lumen.drawing(draw), false, "nothing is being said")
+  lumen.started("One and two.", draw)
+  assert.equal(lumen.drawing(draw), true)
+  lumen.ended()
+  assert.equal(lumen.drawing(draw), false, "the words are over")
+  await until(() => s.got.length >= 3, "start, drawing and end")
+  const [start, late, end] = s.got.map(([, b]) => b)
+  assert.deepEqual(start.draw, draw)
+  assert.deepEqual(late, { talk: start.talk, line: 0, state: "draw", draw })
+  assert.deepEqual([end.state, "draw" in end, end.over], ["end", false, true])
+})
+
+test("a drawing that is too long is left out, and its words still show", async (t) => {
+  const { s, lumen } = await setup(t)
+  lumen.started("One.", { kind: "steps", items: [], x: "y".repeat(60_000) })
+  await until(() => s.got.length, "the words")
+  assert.deepEqual([s.got[0][1].text, "draw" in s.got[0][1]], ["One.", false])
+})
+
 test("an answer Lumen has said itself is not said again", async (t) => {
   const { s, lumen } = await setup(t)
   s.heard = true
