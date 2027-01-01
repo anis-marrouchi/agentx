@@ -16,10 +16,14 @@ export interface Pronunciation {
   /** Only lines in these languages; empty or unset: every line. */
   languages?: string[]
   /** What speech to text hears instead of the written form ("Acme and"):
-   *  swapped back to `written` in a live talk's hand-over briefs and kept
-   *  transcript (#2996). Matched whole, without case. */
-  heard?: string[]
+   *  swapped back to `written` in live talks (#2996) and in recordings
+   *  (#3939). Matched whole, without case. */
+  heard?: Heard[]
 }
+
+/** A heard form. With `languages`, it is swapped only in text in those
+ *  languages: for one that is also a real word ("HTML", #3939). */
+export type Heard = string | { text: string; languages: string[] }
 
 interface Rule { spoken: string; languages: Language[] | null; caseSensitive: boolean }
 
@@ -85,28 +89,38 @@ export function pronounce(text: string, rules: Map<string, Rule>): string {
 
 // --- The other way: what speech to text heard, back to the written form (#2996) ---
 
+interface HearingRule { written: string; languages: Language[] | null }
+
 /** Each heard form (lower case, single spaces) and its written form.
  *  A heard form listed twice keeps its first pair. */
-export function hearingRules(pairs: Pronunciation[] = []): Map<string, string> {
-  const rules = new Map<string, string>()
+export function hearingRules(pairs: Pronunciation[] = []): Map<string, HearingRule> {
+  const rules = new Map<string, HearingRule>()
   for (const p of pairs) {
     const w = norm(p.written)
     if (!w) continue
     for (const h of p.heard ?? []) {
-      const key = norm(h).toLowerCase()
-      if (key && !rules.has(key)) rules.set(key, w)
+      const { text, languages } = typeof h === "string" ? { text: h, languages: undefined } : h
+      const key = norm(text).toLowerCase()
+      if (key && !rules.has(key)) rules.set(key, { written: w, languages: langs(languages) })
     }
   }
   return rules
 }
 
-/** `text` with every heard form, as a whole word, in its written form. */
-export function unhear(text: string, rules: Map<string, string>): string {
+/** `text` with every heard form, as a whole word, in its written form. A
+ *  form kept to some languages is left alone when the text's is not clear. */
+export function unhear(text: string, rules: Map<string, HearingRule>): string {
   if (!rules.size || !text) return text
-  const alt = [...rules.keys()].sort((a, b) => b.length - a.length).map((h) => escape(h).replace(/ /g, "\\s+")).join("|")
+  const lang = detectLanguage(text)
+  const live = [...rules].filter(([, r]) => !r.languages || (lang !== null && r.languages.includes(lang))).map(([h]) => h)
+  if (!live.length) return text
+  const alt = live.sort((a, b) => b.length - a.length).map((h) => escape(h).replace(/ /g, "\\s+")).join("|")
   const re = new RegExp(`(?<![${WORD}])(?:${alt})(?![${WORD}])`, "giu")
-  return text.replace(re, (m) => rules.get(m.replace(/\s+/g, " ").toLowerCase()) ?? m)
+  return text.replace(re, (m) => rules.get(m.replace(/\s+/g, " ").toLowerCase())?.written ?? m)
 }
+
+/** A recording's words with the pairs' heard forms put back. */
+export const asWritten = (text: string, pairs: Pronunciation[]): string => unhear(text, hearingRules(pairs))
 
 /** A pronouncer for a config, rebuilt only when its pairs or people change. */
 export function pronouncer(

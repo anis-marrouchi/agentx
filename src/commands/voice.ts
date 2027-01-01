@@ -10,7 +10,7 @@ import { ORB_PALETTES, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, agentPale
 import { presenceLook } from "@/voice/presence"
 import { findMissingVoices, REINSTALL_HINT, voiceDisplayName } from "@/voice/voice-health"
 import { CARD_LIMITS, applyVoiceSettings, checkVoiceSettings, type VoiceSettingsPatch } from "@/daemon/voice-settings-api"
-import type { Pronunciation } from "@/voice/pronounce"
+import type { Heard, Pronunciation } from "@/voice/pronounce"
 import { formatLesson, gradeLesson, readLessons, type Verdict } from "@/voice/lesson-log"
 import { actionLogPath, formatActionClocks, readActionClocks } from "@/voice/action-clocks"
 import { floor } from "@/commands/voice-floor"
@@ -297,11 +297,20 @@ voice
     }
   })
 
+/** `--heard "KSI and,ar:HTML"`: a form after "ar:" is swapped only in text
+ *  in that language. */
+export function parseHeard(words: string): Heard[] {
+  return words.split(",").map((h) => h.trim()).filter(Boolean).map((h) => {
+    const limited = /^(en|fr|ar):\s*(.+)$/i.exec(h)
+    return limited ? { text: limited[2], languages: [limited[1].toLowerCase()] } : h
+  })
+}
+
 /** voice.pronunciations after `agentx voice pronounce`: the pair for
  *  `written` added or replaced (`spoken` given), or taken away (`spoken`
  *  null). Matching on the written form ignores case and spacing. */
 export function setPronunciation(
-  list: Pronunciation[], written: string, spoken: string | null, languages?: string[], heard?: string[],
+  list: Pronunciation[], written: string, spoken: string | null, languages?: string[], heard?: Heard[],
 ): Pronunciation[] {
   const key = (w: string) => w.trim().toLowerCase().replace(/\s+/g, " ")
   const rest = list.filter((p) => key(p.written) !== key(written))
@@ -316,7 +325,7 @@ voice
   .command("pronounce [written] [spoken]")
   .description("how a word is said aloud without changing how it is written: list the pairs, or set one (\"Nguyen\" \"Win\")")
   .option("--lang <langs>", "only lines in these languages, comma-separated: en, fr, ar")
-  .option("--heard <words>", "what speech to text hears instead, comma-separated: put back as <written> in live talk hand-overs")
+  .option("--heard <words>", "what speech to text hears instead, comma-separated: put back as <written> in live talks and recordings; ar:HTML only in Arabic text")
   .option("--remove", "take the pair for <written> away")
   .option("-c, --config <path>", "agentx.json to read or change")
   .action((written: string | undefined, spoken: string | undefined, opts) => {
@@ -325,7 +334,7 @@ voice
       if (written !== undefined) {
         if (!opts.remove && spoken === undefined) throw new Error("Give the spoken form too, or --remove")
         const languages = opts.lang ? String(opts.lang).split(",").map((l: string) => l.trim().toLowerCase()).filter(Boolean) : undefined
-        const heard = opts.heard ? String(opts.heard).split(",").map((h: string) => h.trim()).filter(Boolean) : undefined
+        const heard = opts.heard ? parseHeard(String(opts.heard)) : undefined
         const list = setPronunciation(loadDaemonConfig(file).voice.pronunciations, written, opts.remove ? null : spoken!, languages, heard)
         saveSettings(file, { general: { pronunciations: list as Pronunciation[] } })
       }
@@ -333,7 +342,7 @@ voice
       const pairs = config.voice.pronunciations
       const people = config.people.filter((p) => p.say)
       if (!pairs.length && !people.length) console.log(chalk.dim("  Every word is said as written. Add one: agentx voice pronounce <written> <spoken>"))
-      for (const p of pairs) console.log(`  ${p.written.padEnd(24)} said "${p.spoken}"${p.languages?.length ? chalk.dim(` (${p.languages.join(", ")} lines only)`) : ""}${p.heard?.length ? chalk.dim(`, heard as ${p.heard.map((h) => `"${h}"`).join(", ")}`) : ""}`)
+      for (const p of pairs) console.log(`  ${p.written.padEnd(24)} said "${p.spoken}"${p.languages?.length ? chalk.dim(` (${p.languages.join(", ")} lines only)`) : ""}${p.heard?.length ? chalk.dim(`, heard as ${p.heard.map((h) => typeof h === "string" ? `"${h}"` : `"${h.text}" (${h.languages.join(", ")} only)`).join(", ")}`) : ""}`)
       for (const p of people) console.log(`  ${p.name.padEnd(24)} said "${p.say}" ${chalk.dim(`(people: ${p.id})`)}`)
       if (written !== undefined) console.log(chalk.dim("  A running daemon uses this on its next spoken line."))
     } catch (e: any) {

@@ -405,7 +405,7 @@ import { safeUi } from "@/daemon/app-chat-relay"
 import { toSpeakable } from "@/voice/speakable"
 import { FIRST_LINE_INSTRUCTION, watchFirstLine, withFirstLine, withoutFirstLine } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
-import { pronouncer } from "@/voice/pronounce"
+import { asWritten, pronouncer } from "@/voice/pronounce"
 import { isNoiseTranscript, NOISE_REPLY } from "@/voice/noise"
 import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
@@ -704,6 +704,8 @@ export class AgentXDaemon {
   private voiceTalk!: VoiceTalkService
   /** Words as the voice says them (voice.pronunciations, people[].say). */
   private sayAs = pronouncer(() => ({ pairs: this.config?.voice?.pronunciations, people: this.config?.people }))
+  /** A recording's words with misheard names put back (voice.pronunciations `heard`). */
+  private hearAs = (text: string) => asWritten(text, this.config.voice.pronunciations)
   private screenBuffer?: ScreenBuffer
   /** A live stream of one app's windows, opened by an agent (#3458). */
   private screenStream?: ScreenBuffer
@@ -981,7 +983,7 @@ export class AgentXDaemon {
     // A voice note in a language with its own engine is written down before
     // the agent reads it (#3908); any other note is the agent's, as before.
     this.router.setNoteTranscriber((file, mime) => transcribeNote(
-      file, mime, this.config.voice.sttByLanguage ?? {}, () => detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice)), (m) => this.log(m),
+      file, mime, this.config.voice.sttByLanguage ?? {}, () => detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice)), (m) => this.log(m), this.hearAs,
     ))
     // Which node a run goes to (#2104): an active workflow run's home, then
     // the issue's runOn, then the agent mapping (MessageRouter.resolvePreferNode).
@@ -7138,6 +7140,7 @@ export class AgentXDaemon {
       config: () => this.config.whatsappTriage,
       stt: () => this.config.voice.stt,
       sttByLanguage: () => this.config.voice.sttByLanguage ?? {},
+      hear: this.hearAs,
       execute: (task) => this.registry.execute(task as any),
       // A push that fails must not take the Mac banner with it.
       notify: async ({ title, message, from }) => {
@@ -7722,6 +7725,7 @@ export class AgentXDaemon {
           allowUnmeasured: () => this.config.voice.allowUnmeasured,
           spokenMaxChars: () => this.config.voice.spokenMaxChars,
           pronounce: this.sayAs,
+          hear: this.hearAs,
           nodeName: this.config.node?.name,
           elevenLabsKey,
           voiceOf: (id, peer) => resolveVoice(id, peer, this.config, this.voiceMesh.voices),

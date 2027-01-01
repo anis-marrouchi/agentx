@@ -1370,7 +1370,7 @@ How a word is said aloud without changing how it is written: list the pairs, or 
 | Flag | Default | What it does |
 |---|---|---|
 | `--lang <langs>` | — | Only lines in these languages, comma-separated: en, fr, ar. |
-| `--heard <words>` | — | What speech to text hears instead, comma-separated: put back as &lt;written&gt; in live talk hand-overs. |
+| `--heard <words>` | — | What speech to text hears instead, comma-separated: put back as &lt;written&gt; in live talks and recordings; ar:HTML only in Arabic text. |
 | `--remove` | — | Take the pair for &lt;written&gt; away. |
 | `-c, --config <path>` | — | Agentx.json to read or change. |
 

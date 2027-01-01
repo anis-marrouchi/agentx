@@ -279,6 +279,13 @@ describe("speech to text per language (#3908)", () => {
     expect(heard).toEqual([["tinyasr", "ar"], ["elevenlabs", undefined]])
   })
 
+  it("misheard names are put back whichever engine answers (#3939)", async () => {
+    deps.hear = (t) => t.replace(/tiny|scribe/, "Acme")
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "Acme", engine: "tinyasr" })
+    fail.add("tinyasr")
+    expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "Acme", engine: "elevenlabs" })
+  })
+
   it("the main setting answers when the picked engine fails", async () => {
     fail.add("tinyasr")
     expect(await (await transcribe(AUDIO)).json()).toMatchObject({ text: "scribe" })

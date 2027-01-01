@@ -57,6 +57,8 @@ export interface VoiceIoDeps {
   spokenMaxChars?: () => number
   /** voice.pronunciations: how the voice says a word (#433). */
   pronounce?: (text: string) => string
+  /** voice.pronunciations `heard`: misheard names put back (#3939). */
+  hear?: (text: string) => string
   /** This node's name, for the phone's setup hint. */
   nodeName?: string
   synth?: (key: string, voice: VoiceRef, text: string) => Promise<Buffer>
@@ -130,7 +132,7 @@ async function transcribeIn(dir: string, name: string, audio: Buffer, mime: stri
       const text = await runEngine(engine, file, mime, host, dir, deps, language)
       deps.log(`[voice] phone recording transcribed with ${engine} (${Math.round(audio.length / 1024)} KB)`)
       if (!text) return [422, { error: "No words were heard. Hold the orb and speak, then let go.", engine }]
-      return [200, { text, engine }]
+      return [200, { text: deps.hear ? deps.hear(text) : text, engine }]
     } catch (e: any) {
       const why = String(e?.message ?? e).split("\n")[0].slice(0, 200)
       failures.push(`${engine}: ${why}`)

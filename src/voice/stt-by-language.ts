@@ -57,17 +57,18 @@ export async function sttOrder(
 /** A chat voice note, written down when its language has its own engine and
  *  that engine works. Null: the agent transcribes the file, as it does with
  *  no language picked. The main setting is not asked here, so a note never
- *  goes to a cloud engine nobody picked for it. */
+ *  goes to a cloud engine nobody picked for it. `hear` puts misheard names
+ *  back (#3939). */
 export async function transcribeNote(
   file: string, mime: string, rows: SttByLanguage, host: () => SttHost, log: (line: string) => void,
-  detect?: DetectLanguage, run: typeof runStt = runStt,
+  hear: (text: string) => string, detect?: DetectLanguage, run: typeof runStt = runStt,
 ): Promise<string | null> {
   if (!STT_LANGUAGES.some((l) => rows[l])) return null
   const h = host()
   const own = await languageEngine(file, rows, h, log, detect)
   if (!own) return null
   try {
-    return (await run(own.engine, file, mime, h, dirname(file), own.language)) || null
+    return hear(await run(own.engine, file, mime, h, dirname(file), own.language)) || null
   } catch (e: any) {
     log(`[voice] ${own.engine} could not write a voice note down, the agent will: ${String(e?.message ?? e).split("\n")[0].slice(0, 160)}`)
     return null
