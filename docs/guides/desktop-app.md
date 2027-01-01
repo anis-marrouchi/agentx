@@ -239,7 +239,7 @@ The drawing can show **inside the orb's own shape** instead of a window of its o
 - **Close** (the X button): the drawing goes away. An answer being read out stops; a live talk goes on. To see it again, right-click the ball and choose **Open Lumen**.
 - **Full screen** (the arrows button): press it again to go back.
 - **Escape** makes it one step smaller: from full screen to the drawing, then to the ball. A live talk goes on.
-- To end a live talk, press the ball.
+- To end a live talk, press the ball. With no drawing open, **Escape** on the ball ends it too.
 - Play, back and seek show inside the drawing while you point at it.
 
 To go back to the separate window, run the same command with `false` and open Lumen again. With an older Lumen nothing changes: its own window shows, as described above.

@@ -1611,7 +1611,10 @@
   orb.addEventListener("pointercancel", release)
 
   // Space or Enter on the focused orb: hold to talk, the keyboard way; Escape stops.
+  // In a live talk, Escape with the picture open only makes the picture smaller
+  // (the listener below), and a key held down does not go on to end the talk.
   orb.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && live && (e.repeat || size === "picture" || size === "full")) return
     if ((e.key === " " || e.key === "Enter" || e.key === "Escape") && live) {
       e.preventDefault()
       closeLive(true)
@@ -1638,7 +1641,7 @@
 
   // Escape also makes the picture smaller, then puts it away; a live talk goes on.
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !e.defaultPrevented && (live || stage.dataset.state === "idle")) pictureSaid("esc")
+    if (e.key === "Escape" && !e.repeat && !e.defaultPrevented && (live || stage.dataset.state === "idle")) pictureSaid("esc")
   })
 
   // The talk key from the app (global-key.ts): hold mode gives start then

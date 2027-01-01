@@ -2136,6 +2136,33 @@ both("Escape makes the picture one step smaller each time", (p) => {
   }
 })
 
+/** Escape with the ball focused, as in the browser: the ball hears it first, then the document. */
+function escapeOnBall(p, repeat = false) {
+  const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
+  p.els.orb.listeners.keydown(e)
+  p.docListeners.keydown(e)
+}
+
+both("Escape on the focused ball makes the picture one step smaller too", (p) => {
+  p.on.onPictureSaid("full")
+  for (const size of ["picture", "orb"]) {
+    escapeOnBall(p)
+    assert.equal(p.els.stage.dataset.size, size)
+    escapeOnBall(p, true)
+    assert.equal(p.els.stage.dataset.size, size, "a key held down is one press")
+  }
+})
+
+test("#3941: with no picture open, Escape on the focused ball ends the live talk", async () => {
+  const p = await openTalk({ search: "?room=1" })
+  await settle()
+  withPicture(p)
+  escapeOnBall(p)
+  assert.equal(named(p, "liveStop").length, 0)
+  escapeOnBall(p)
+  assert.equal(named(p, "liveStop").length, 1)
+})
+
 test("#3941: the words on what is pointed at show in the bar: at once while it is free, after a rest over other words", () => {
   const p = page({ textAlways: false })
   const { tip, orb, stage } = p.els

@@ -26,7 +26,7 @@ One dark glass shape. It grows out of the ball and goes back into it.
 - **One microphone button and one speaker button**, always beside the ball, at the same distance in every size. Off is red and stays in view.
 - **One way to talk and end:** press the ball to talk, press it again to end, in every size.
 - **Three window buttons**, in the far corner, in sight for as long as a drawing is open: close, shrink to the ball, full screen. Beside plain words only the size button shows, under the pointer.
-- **Shrink and close never end a live talk.** Only the ball does.
+- **Shrink and close never end a live talk.** Only the ball does: a press on it, or Escape on it with no drawing open.
 - **Gone:** the Mute and End buttons beside the words. The `M` key stays.
 - Play, back and seek belong to the drawing. They show inside it, under the pointer.
 
