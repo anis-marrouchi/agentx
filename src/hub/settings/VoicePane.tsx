@@ -12,6 +12,7 @@ import { apiGet } from "../api"
 import { Switch } from "../ui"
 import { Choice, KeyField, NumberField, TestButton, TextField, WriteNote, useWrite } from "./fields"
 import { LanguageStt, type LanguageSttView } from "./LanguageStt"
+import { OrbLumen } from "./OrbLumen"
 import { Disclosure, ErrorLine, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
 import { TalkEffortRow, TalkModelRow } from "./TalkModel"
@@ -253,6 +254,8 @@ export default function VoicePane() {
             <WriteNote note={w.note} />
           </SettingsGroup>
           </div>
+
+          <OrbLumen />
 
           <SettingsGroup pane={PANE} row="keys">
             {keyed.map((p) => (

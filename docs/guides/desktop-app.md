@@ -198,7 +198,7 @@ To turn it on:
 
 It works from the next talk, with no restart. The page is described in [Decisions](../dashboard/settings.md#decisions).
 
-To turn it off on one Mac, untick **Orb makes room by itself** in the icon's menu. If the row is not in the menu, the seat is off.
+To turn it off on one Mac, untick **Orb makes room by itself** in the icon's menu, or turn it off in **Settings › Voice**, under [Orb and Lumen](../dashboard/settings.md#orb-and-lumen). If the row is not in the menu, the seat is off.
 
 The orb, the talk key, the orb sounds, **Orb makes room by itself**, the last three choices and whether you clicked **Done** in the welcome are kept in `settings.json` in the app's data folder and survive a restart.
 
@@ -266,7 +266,7 @@ Point at the ball and its name for now shows inside the shape, for example **Hol
 
 Lumen shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
 
-1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first.
+1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first. The same switch is in **Settings › Voice**, under [Orb and Lumen](../dashboard/settings.md#orb-and-lumen).
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
 
@@ -462,6 +462,7 @@ To read it on a Mac:
 - **The orb says "The microphone is off"**: point at the orb and click the red microphone, or untick **Mute microphone** in the icon's menu.
 - **Agents are still silent after the app crashed**: start the app again; it turns the speaker on. Restarting the daemon does it too.
 - **Mute speaker silences the orb but not the agents' other voices**: the daemon is older than the app, or runs on another computer. Run `agentx daemon upgrade`. The log file has a line about it.
+- **Settings › Voice says the AgentX app is not running, but it is open**: the app is older than your AgentX. Update the app, then look again.
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
 - **An agent talks, but Lumen does not show its words**: Lumen follows the talk, but it is put away. Choose **Open Lumen** to see it now, or tick **Open when an agent speaks** to have it open at each talk.
 - **Only words show, no drawing**: the answer had none, or it was left out because it was not valid or came after its words. Ask again, or ask for a drawing.

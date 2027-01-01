@@ -432,6 +432,7 @@ import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
 import { VoiceTalkService } from "@/daemon/voice-talk-api"
 import { askSeat } from "@/decisions/seat"
 import { handleVoiceSide } from "@/daemon/voice-side"
+import { VoiceSwitches, type SwitchesReply } from "@/daemon/voice-switches"
 import { SaidThing } from "@/computer-use/said-thing"
 import {
   VOICE_NARRATION_SEAT,
@@ -740,6 +741,8 @@ export class AgentXDaemon {
     }
     return this.annotator
   }
+  /** The orb's and Lumen's switches, for Settings › Voice (#3962). */
+  private voiceSwitches = new VoiceSwitches()
   /** Marks what a talk names on the screen, for the orb beside it (#3942). */
   private saidThing = process.platform === "darwin"
     ? new SaidThing({
@@ -12112,6 +12115,24 @@ export class AgentXDaemon {
         case "POST /voice/side": {
           const r = await handleVoiceSide(req.method, () => readBody(req), this.saidThing)
           this.json(res, r.status, r.body)
+          break
+        }
+
+        // The orb's and Lumen's switches (#3962): the Hub's side, and the app's.
+        case "GET /voice/switches":
+          this.json(res, 200, await this.voiceSwitches.view())
+          break
+        case "POST /voice/switches": {
+          const r = await this.voiceSwitches.change(await readBody(req))
+          this.json(res, r.status, r.body)
+          break
+        }
+        case "GET /voice/switches/app":
+        case "POST /voice/switches/app": {
+          const r: SwitchesReply | null = !isLoopback(req.socket?.remoteAddress || "")
+            ? { status: 403, body: { error: "Only for the AgentX app on this computer." } }
+            : req.method === "GET" ? this.voiceSwitches.join(req, res) : this.voiceSwitches.report(await readBody(req))
+          if (r) this.json(res, r.status, r.body)
           break
         }
 
