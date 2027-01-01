@@ -47,7 +47,7 @@ Other people's messages are never recorded.
 
 1. **Terminal:** run `agentx requests`.
 2. You see every open request, oldest first, with when and where you asked, the agent, your words and the state.
-3. For one request and what is linked to it, run `agentx requests show <id>`.
+3. For one request and what is linked to it, run `agentx requests show <id>`. It also says who asked first and on which channel, the agents the work went through, and the chain's root id. See [Who asked first](ask-another-agent.md#who-asked-first).
 
 In the dashboard, each request is a post on the [Hub](../dashboard/hub.md). Open a post to see the whole request. What it shows is described in the next section.
 
@@ -749,7 +749,9 @@ A request is counted on the day it was asked, and the counts are worked out agai
 | `limit=<n>` | 1 to 500. Default 100. |
 | `offset=<n>` | Page from the oldest; the reply gives `nextOffset` while there is more. |
 
-Every reply says `total`, the number of requests that match, and `truncated: true` when it shows fewer. Without `offset`, a `since` list past its limit keeps the newest; any other list keeps the oldest.
+`GET /requests/<id>` gives one request, with its `origin`: who asked first, the channel, the root id and the chain. See [Who asked first](ask-another-agent.md#who-asked-first).
+
+Every list reply says `total`, the number of requests that match, and `truncated: true` when it shows fewer. Without `offset`, a `since` list past its limit keeps the newest; any other list keeps the oldest.
 
 `GET /requests/flow?days=7` gives the [flow rate](#how-many-requests-get-closed-the-flow-rate): `zone`, `days` (oldest first, each with `day`, `asked`, `done`, `dropped`, `moving`, `waiting`, `stuck`, `rate`, `dropReasons`, `resent` and `resentDone`), and `today`. `days` is 1 to 90; without it, `requests.flow.days` (default 7).
 

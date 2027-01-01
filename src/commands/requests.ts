@@ -248,15 +248,23 @@ export function originLines(o: OriginView | null): string[] {
 
 requests
   .command("show <id>")
-  .description("one request and the runs, delegations and cards linked to it")
+  .description("one request or job: who asked first, the chain, and the runs, delegations and cards linked to it")
   .action((id: string) => {
     const s = store()
     if (!s) return
+    const jobs = new JobStore(openDb()!)
     const r = s.get(id)
+    // A job (a hand-off, a schedule run) is no request: its name, its state and who asked first (#3341).
+    const job = r ? null : jobs.get(id)
+    if (job) {
+      console.log(`  ${job.headline ?? job.text.split("\n")[0].slice(0, 80)} ${chalk.dim(`[${job.state}] ${job.assignee}`)}`)
+      for (const line of originLines(jobs.originView(id))) console.log(chalk.dim(`    ${line}`))
+      return
+    }
     if (!r || r.state === "candidate") { console.error(chalk.red(`  no request "${id}"`)); process.exitCode = 1; return }
     printRequest(r)
     console.log(chalk.dim(`    Last activity ${when(r.updatedAt)}${r.closedAt ? ` · closed ${when(r.closedAt)}` : ""}`))
-    for (const line of originLines(new JobStore(openDb()!).originView(id))) console.log(chalk.dim(`    ${line}`))
+    for (const line of originLines(jobs.originView(id))) console.log(chalk.dim(`    ${line}`))
     for (const l of s.links(id)) console.log(chalk.dim(`    ${l.kind} ${l.ref} (${when(l.at)})`))
     const verdicts = s.verdicts(id)
     if (verdicts.length > 1) for (const v of verdicts) console.log(chalk.dim(`    qa ${describeQa(v)}`))

@@ -623,6 +623,11 @@ export class RequestStore {
     writeOrigin(this.db, input.id, { origin: withOriginId({ kind: "human", channel: WALL_CHANNEL, sender: "owner", agentId: input.agentId, owner: true }) })
   }
 
+  /** Whether an item of any kind has this id: `get` leaves jobs out. */
+  has(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM requests WHERE id = ?").get(id)
+  }
+
   /** The item a run belongs to, whatever its state or kind. */
   itemOfRun(runId: string): string | null {
     const row = this.db.prepare("SELECT request_id AS id FROM request_links WHERE kind = 'run' AND ref = ? ORDER BY rowid DESC LIMIT 1").get(runId) as { id: string } | undefined

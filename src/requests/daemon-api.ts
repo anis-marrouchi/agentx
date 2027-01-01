@@ -347,13 +347,14 @@ function followedLoop(deps: RequestsApiDeps, agentId: string, turn: { channel: s
 }
 
 /** The job or request a promise made in this turn follows (#3331): the
- *  request the tracker linked to the turn, else the hand-off's job. Null
- *  when the turn has neither; the promise then shows "not recorded". */
+ *  hand-off's job, which is the nearest item, so the chain reads every
+ *  hand in between (#3341); else the request the tracker linked to the
+ *  turn. Null when the turn has neither. */
 function parentOfTurn(deps: RequestsApiDeps, agentId: string, turn: { channel: string; chatId: string }): string | null {
-  const live = deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId)
-  if (live && deps.store.get(live)) return live
   const dlg = delegationIdOfChat(turn.chatId)
-  return dlg && deps.store.get(`job-${dlg}`) ? `job-${dlg}` : null
+  if (dlg && deps.store.has(`job-${dlg}`)) return `job-${dlg}`
+  const live = deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId)
+  return live && deps.store.get(live) ? live : null
 }
 
 /** The owner asked request `r` (#2079 review B1): not a promise, and owed
