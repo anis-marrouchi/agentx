@@ -447,7 +447,7 @@ import { MeshFeedFollower } from "@/events/peer-feed"
 import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
-import { rootInitiatorOf } from "@/a2a/initiator"
+import { carryOrigin, rootInitiatorOf, sentOrigin, withOriginId } from "@/a2a/initiator"
 import { alertKeyOf } from "@/agents/machine-alert"
 import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
@@ -1199,6 +1199,8 @@ export class AgentXDaemon {
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
               const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
+              // The wake goes on with the chain the job belongs to (#3341).
+              carryOrigin(context, job.origin)
               // The wake message is the daemon's own: the Queue page names
               // the run by the job it goes on with (#3267).
               Object.assign(context, { queueCard: {
@@ -2487,6 +2489,7 @@ export class AgentXDaemon {
         return openPromise(store, {
           agentId, owedTo: "owner", text, channel: "gitlab", chatId: home, now: Date.now(),
           home: { kind: "issue", link: home }, headline: text.slice(0, 80), wake: false,
+          origin: withOriginId({ kind: "agent", channel: "gitlab", chatId: home, sender: `${SCRIPT_PREFIX}gitlab-mr-flow` }),
         }).id
       },
       closeItem: (id, evidence) => { this.requests?.store.closeVerified(id, evidence, Date.now()) },
@@ -4287,7 +4290,7 @@ export class AgentXDaemon {
       if (cur?.state === "active") blockStep(requests.store, requests.plans, cur, `could not hand it to ${agentId}: ${error}`, Date.now())
       this.log(`[plans] ${r.id} step ${step.idx}: turn on ${agentId} failed: ${error}`)
     }
-    void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), kind) })
+    void this.registry.execute({ agentId, message: text, context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), kind) })
       .then((res) => {
         if (!res?.error || isQueued(res.error)) return
         // Cut by a daemon restart: the step goes back to its agent when the
@@ -4415,7 +4418,7 @@ export class AgentXDaemon {
         tellNotice: async (agentId, text, r) => {
           if (!this.registry.getAgent(agentId)) return
           if (!this.requestGate().decide(agentId, "plan-reassign", r.id, text).run) return
-          void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), "plan-reassign") })
+          void this.registry.execute({ agentId, message: text, context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), "plan-reassign") })
             .then((res) => { if (res?.error && !isQueued(res.error)) this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${res.error}`) })
             .catch((e: any) => this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${e?.message ?? e}`))
         },
@@ -4829,7 +4832,7 @@ export class AgentXDaemon {
     void this.registry.execute({
       agentId,
       message: text,
-      context: markWakeKind(pickupContext(r.id), kind),
+      context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), kind),
     }).then((res) => {
       if (pickupEnded(requests.store, r, res, Date.now(), agentId)) this.log(`[requests] ${r.id}: could not hand it back to ${agentId}: ${res.error}`)
       // A lean request wake handed the work over (#2891 cut 2b): the same

@@ -1,3 +1,4 @@
+import type { RootInitiator } from "@/a2a/initiator"
 import { randomBytes } from "crypto"
 import { parseEvidence, type Evidence } from "@/requests/evidence"
 import type { FactInput, WriteResult } from "@/wiki/facts/ledger"
@@ -178,6 +179,8 @@ export interface OpenPromiseInput {
   wake?: boolean
   /** The job or request of the turn that made it: where "asked first" is read from (#3331). */
   parentId?: string | null
+  /** Who started the chain (#3341); unset: its parent's. */
+  origin?: RootInitiator | null
   now: number
 }
 
@@ -260,7 +263,7 @@ export function openPromise(store: RequestStore, input: OpenPromiseInput): Reque
   const byOwner = input.owedBy === OWED_TO_OWNER
   store.addPromise({
     id, channel: input.channel, chatId: input.chatId, agentId: input.agentId, text: input.text, owedTo: input.owedTo,
-    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, parentId: input.parentId ?? null, now: input.now,
+    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, parentId: input.parentId ?? null, origin: input.origin ?? null, now: input.now,
   })
   if (input.link) store.link(id, input.link.kind, input.link.ref, input.now)
   if (byOwner) store.waitOnOwner(id, input.text, input.now)

@@ -121,7 +121,7 @@ import { randomUUID } from "crypto"
 import { ProcedureStore } from "@/procedures"
 import { matchProcedures, renderProcedureContext } from "@/procedures/match"
 import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
-import { isAgentSender, isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
+import { carriedOriginOf, isAgentSender, isHumanFacingTurn, isInsideDelegation, ownerAskedFirst, stampOrigin } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
 import { leanWakeNoteFor } from "@/jobs/lean-wake"
@@ -3746,6 +3746,9 @@ export class AgentRegistry {
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
+    // Who asked first, and the chain's root id (#3341): stamped here, before
+    // anything ranks the run, and read by all it hands on.
+    if (task.context) stampOrigin(task.context as any, task.agentId, personOfTurn(this.config.people, task.context as any))
     const runClass = priorityOfTask(task)
     const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
     const rateDropAt = Date.now() + rateWaitMs
@@ -3815,6 +3818,7 @@ export class AgentRegistry {
         chatId: qChatId,
         person: person?.id ?? null,
         owner: person?.role === "owner",
+        ownerAskedFirst: ownerAskedFirst(task.context),
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
         live: !!task.extraSlot || ownLane(task),
@@ -4564,6 +4568,7 @@ export class AgentRegistry {
       sender: senderOf(task.context),
       ...(person ? { person } : {}),
       humanRoot: isHumanFacingTurn(task.context as any),
+      ...(carriedOriginOf(task.context) ? { origin: carriedOriginOf(task.context)! } : {}),
       pickup: isPickup(task.context),
       operator: isOperatorTurn(task.context),
       dueAt: dueAtOf(task.context as Record<string, unknown> | undefined),

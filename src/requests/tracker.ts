@@ -1,3 +1,4 @@
+import type { RootInitiator } from "@/a2a/initiator"
 import { workHint } from "./work-hint.js"
 import type { DriftSettings } from "./drift/check"
 import type { AgentXEvents } from "@/events/bus"
@@ -197,6 +198,10 @@ export class RequestTracker {
    *  is linked through this: it can only start from a running turn. */
   private live = new Map<string, { requestId: string; runId: string }>()
 
+  /** Who started the chain of each running turn (#3341), recorded or not:
+   *  what the turn opens keeps it. */
+  private origins = new Map<string, { runId: string; origin: RootInitiator }>()
+
   /** Reads an owner-facing turn's reply for a promise (#1138 E). Unset:
    *  turns end as before. */
   private catcher: PromiseCatcher | null = null
@@ -233,8 +238,14 @@ export class RequestTracker {
     return this.live.get(chatKey(agentId, channel, chatId))?.requestId ?? null
   }
 
+  /** Who started the chain of the turn this agent is running in this chat. */
+  liveOrigin(agentId: string, channel: string, chatId: string): RootInitiator | null {
+    return this.origins.get(chatKey(agentId, channel, chatId))?.origin ?? null
+  }
+
   taskStarted(p: AgentXEvents["task:started"]): void {
     if (!p.taskId) return
+    if (p.origin) this.origins.set(chatKey(p.agentId, p.channel, p.chatId), { runId: p.taskId, origin: p.origin })
     this.guard("capture", () => {
       if (!this.settings().enabled) return
       const now = this.now()
@@ -287,7 +298,7 @@ export class RequestTracker {
         id: `req-${p.taskId}`, runId: p.taskId!, channel: p.channel, chatId: p.chatId,
         sender: p.sender?.name ?? p.sender?.username ?? p.sender?.id ?? null,
         person: p.person?.id ?? null,
-        agentId: p.agentId, text: p.requestText ?? p.fullMessage ?? p.messagePreview, now,
+        agentId: p.agentId, text: p.requestText ?? p.fullMessage ?? p.messagePreview, now, origin: p.origin,
       })
     })
   }
@@ -296,6 +307,7 @@ export class RequestTracker {
     if (!p.taskId) return
     this.guard("run end", () => {
       const key = chatKey(p.agentId, p.channel, p.chatId)
+      if (this.origins.get(key)?.runId === p.taskId) this.origins.delete(key)
       if (this.live.get(key)?.runId === p.taskId) this.live.delete(key)
       const req = this.store.byLink("run", p.taskId!)
       if (!req) return
@@ -399,6 +411,7 @@ export class RequestTracker {
         agentId: card.raised_by, owedTo: card.raised_by, owedBy: OWED_TO_OWNER, text: card.ask,
         channel: turn?.channel ?? CARD_CHANNEL, chatId: turn?.chatId ?? card.id,
         link: { kind: "card", ref: card.id },
+        origin: turn ? this.liveOrigin(card.raised_by, turn.channel, turn.chatId) : null,
         ...(card.title ? { headline: card.title.slice(0, 80) } : {}), now,
       })
     })

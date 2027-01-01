@@ -1,7 +1,9 @@
 import type Database from "better-sqlite3"
+import { storedOrigin, type RootInitiator } from "@/a2a/initiator"
 import { ensureColumns } from "@/storage/sqlite"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
 import { ensureJobEvents } from "./outbox"
+import { writeOrigin } from "./origin-row"
 import { followLabelSql } from "./request-label"
 import { transition, transitionAll } from "./transition"
 
@@ -69,6 +71,9 @@ export interface JobRecord {
   /** Where the work lives: the issue or merge request. */
   home: RequestHome | null
   parentId: string | null
+  /** Who started its chain, and the chain's root id (#3341). Null on a row
+   *  written before that was kept: shown as "not recorded". */
+  origin: RootInitiator | null
   /** When the daemon starts its next run (state continue). */
   wakeAt: number | null
   /** How many times the daemon has woken it. */
@@ -200,6 +205,7 @@ function toJob(r: any): JobRecord {
     text: r.text, headline: r.headline ?? null,
     home: r.home_kind && r.home_link ? { kind: r.home_kind, link: r.home_link } : null,
     parentId: r.parent_id ?? null,
+    origin: storedOrigin(r.origin_json),
     wakeAt: r.wake_at ?? null, wakeCount: r.wake_count ?? 0,
     waitingOn: r.waiting_on ?? (legacy && r.state === "waiting_owner" ? "owner" : null),
     until: state === "waiting" ? r.due_at ?? null : null,
@@ -258,6 +264,8 @@ export class JobStore {
     /** What the job is called, as its sender wrote it (#2555). */
     headline?: string | null
     home?: RequestHome | null; parentId?: string | null; runId?: string | null
+    /** The record of the turn that opens it (#3341); unset: its parent's. */
+    origin?: RootInitiator | null
     peer?: string | null; remoteId?: string | null
     /** Unset: working. A job handed to another node starts waiting on it. */
     state?: "working" | "waiting"
@@ -277,6 +285,7 @@ export class JobStore {
       input.peer ?? null, input.remoteId ?? null, input.waitingOn ? clip(input.waitingOn, WHO_MAX) : null,
       ],
     })
+    if (res.changed) writeOrigin(this.db, input.id, input)
     if (res.changed && input.runId) this.linkRun(input.id, input.runId, input.now)
     return res.changed
   }

@@ -1,3 +1,5 @@
+import { carriedOriginOf, carryOrigin, storedOrigin } from "@/a2a/initiator"
+
 // --- Where a run came from, and how to re-enter it after a restart ---
 //
 // Stored as JSON on the run's journal row (task_traces.resume_origin). The
@@ -80,7 +82,10 @@ export const MAX_ORIGIN_BYTES = 32_000
 export function serializeOrigin(origin: RunOrigin | undefined): string | null {
   if (!origin) return null
   try {
-    const json = JSON.stringify(origin)
+    // The chain's first asker (#3341) is a mark JSON does not keep, so it
+    // is written beside the context and put back by parseOrigin.
+    const root = origin.kind === "router" ? null : carriedOriginOf(origin.context)
+    const json = JSON.stringify(origin.kind === "router" ? origin : { ...origin, root: root ?? undefined })
     return json.length <= MAX_ORIGIN_BYTES ? json : null
   } catch {
     return null
@@ -90,7 +95,8 @@ export function serializeOrigin(origin: RunOrigin | undefined): string | null {
 export function parseOrigin(json: string | null | undefined): RunOrigin | null {
   if (!json) return null
   try {
-    const o = JSON.parse(json)
+    const { root, ...o } = JSON.parse(json)
+    if (root && o.context && typeof o.context === "object") carryOrigin(o.context, storedOrigin(JSON.stringify(root)))
     if (o?.kind === "router" && typeof o.adapter === "string" && o.message && typeof o.message === "object") return o
     if (o?.kind === "mesh" && typeof o.channel === "string" && typeof o.chatId === "string") return o
     if (o?.kind === "direct") return o

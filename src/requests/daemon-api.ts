@@ -829,7 +829,7 @@ export function handleRequestsApi(
       const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false }, now)
       if ("refuse" in slot) return slot.refuse
       if (slot.plan.kind === "set") loop.dueAt = slot.plan.dueAt
-      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), now })
+      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), origin: deps.tracker.liveOrigin(agentId, turn.channel, turn.chatId), now })
       // Its words name an issue or merge request and it gave no check of
       // its own (step 5): it gets the same note checker as a
       // caught promise. Before, only caught promises had one.

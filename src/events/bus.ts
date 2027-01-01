@@ -1,4 +1,5 @@
 import { EventEmitter } from "events"
+import type { RootInitiator } from "@/a2a/initiator"
 import {
   capSummary, currentRoot, EventRing, newEventId,
   type EventEnvelope, type RecentQuery,
@@ -195,6 +196,9 @@ export interface AgentXEvents {
     /** The issue or merge request the caller said the work is about, as
      *  given in the run's context as `home` (jobs, #1861). */
     home?: string
+    /** Who started the chain this run belongs to, and its root id (#3341):
+     *  the daemon's own record, stamped when the run started. */
+    origin?: RootInitiator
     /** The job this run was started to wake, when the daemon started it
      *  (jobs/wake wakeContext, #1861). Never set by a caller of /task. */
     jobId?: string
