@@ -2,7 +2,7 @@
 
 Agents get better over time because AgentX lets them remember. There are three kinds of memory, and each has a place where you stay in control:
 
-- **Facts:** after every reply, AgentX notes useful facts from the conversation ("deploys happen on Tuesdays") and reminds the agent of them later.
+- **Facts:** after every reply, AgentX notes useful facts from the conversation ("deploys happen on Tuesdays") and reminds the agent of them later. Each fact has a level (minor, normal or major) that decides [what is kept and who is reminded of it](#13-see-and-change-how-much-a-fact-matters).
 - **Memories:** notes an agent writes for itself on purpose, such as a rule you gave it.
 - **Lessons:** every night, AgentX suggests which memories are worth sharing with *all* agents, as articles in the shared wiki (a knowledge base every agent reads).
 
@@ -43,7 +43,7 @@ An agent's own notes don't copy these facts. When a note says the same thing as 
 
 ### Summaries of long conversations
 
-When a long conversation is restarted, the agent writes a short summary of it to carry on from. AgentX keeps the parts about the work in progress, and deletes them after 7 days. Any claim in the summary about an outside service (a bill, an account, an outage or a deploy) is not kept as a fact. It's sent to you as a **fact proposal**, with where it came from, and it's marked `UNVERIFIED` when the conversation carries on.
+When a long conversation is restarted, the agent writes a short summary of it to carry on from. AgentX keeps the parts about the work in progress, and deletes them after 7 days. With the [nightly tidy](#12-tidy-an-agent-s-memory-each-night) on, decisions in the summary are saved as lasting facts first. Any claim in the summary about an outside service (a bill, an account, an outage or a deploy) is not kept as a fact. It's sent to you as a **fact proposal**, with where it came from, and it's marked `UNVERIFIED` when the conversation carries on.
 
 ### Your newest decisions come first
 
@@ -387,11 +387,14 @@ Over time an agent saves the same fact twice in different words, and keeps facts
 
 Each night, for each agent, it:
 
-- merges facts that say the same thing, keeping the newest;
+- reads the agent's new task notes (the short summaries of work in progress, kept for 7 days) and saves what should outlast them: at most two facts for each project and day. An AI model writes these facts, so this needs `improve.enabled` and counts against `improve.dailyUsd`;
+- merges facts that say the same thing, keeping the newest. A major fact is replaced only by a newer decision about the same project;
 - drops task facts that have expired, and facts marked unverified more than 90 days ago (`improve.tidy.staleDays`);
 - merges notes that say the same thing into one note. An AI model writes the merged text, so this needs `improve.enabled` and counts against `improve.dailyUsd`.
 
-It never changes facts waiting in `agentx memory facts held`, the fix rules (notes named `loop_…`) or lines of the facts file it cannot read. It makes at most 20 changes per agent a night (`improve.tidy.maxChangesPerAgent`).
+It never changes facts waiting in `agentx memory facts held`, the fix rules (notes named `loop_…`) or lines of the facts file it cannot read. It makes at most 20 changes per agent a night (`improve.tidy.maxChangesPerAgent`); task notes that reached their 7 days are dropped on top of that. An agent with a lot of notes may need several nights to get through them, oldest first.
+
+It never reads notes that came from a public channel, and never merges away a fact whose level you set yourself.
 
 1. **Terminal:** see what it would change, without changing anything:
    ```sh
@@ -418,6 +421,44 @@ The number `memory-tidy-kept` (`agentx numbers show memory-tidy-kept`) says how 
 
 Each run's record is in `.agentx/memory/_tidy/` for 14 days. The facts file is copied to `.agentx/memory/_backup/` before each change.
 
+## 13. See and change how much a fact matters
+
+Every fact gets a level when it is saved. Fixed rules decide, not an AI model:
+
+- **Major:** something you decided or approved, a promise to a client, an amount of money, a correction, or a surprise.
+- **Minor:** a routine status ("the branch is merged") and every task note.
+- **Normal:** everything else.
+
+The level does two things:
+
+- **What is kept.** An agent keeps 200 facts. When there are more, minor facts go first, then normal ones, the oldest first. A major fact is never dropped because of its age or a full list.
+- **Who is reminded.** When an agent works on a project, it is offered that project's major facts, even when another agent learned them. Its own facts follow: the best match first, then the higher level, then the newer one. Facts about another project are left out. On public channels, and when AgentX cannot tell which project the work is about, an agent sees only its own facts.
+
+All reminders together still fit in 2,400 characters. There is nothing to turn on.
+
+The rules can be wrong. To change a level, in a **terminal**:
+
+1. List an agent's facts:
+   ```sh
+   agentx memory facts list --agent <agent>
+   ```
+   Add `--level major` to see only the major ones, or `--all` to include task notes.
+2. Open one to see its level, the reason, its project and where it came from:
+   ```sh
+   agentx memory facts show <id> --agent <agent>
+   ```
+3. Set the level:
+   ```sh
+   agentx memory facts level <id> major --agent <agent> --reason "we refer to this every month"
+   ```
+   Your choice stays: no later run changes it. An agent can set the level of its own facts, but not one you set.
+4. Check how many facts are major, and how many are only task notes, for each agent:
+   ```sh
+   agentx memory facts summary --levels
+   ```
+
+A fact waiting in **Approvals** shows its level when you open it.
+
 ## Check it worked
 
 1. `agentx memory facts scrub` reports `0 fact(s) contain credentials`.
@@ -435,6 +476,8 @@ Each run's record is in `.agentx/memory/_tidy/` for 14 days. The facts file is c
 13. After `agentx memory tidy --commit`, `agentx memory tidy list` shows the run, and `agentx memory tidy show <run>` lists each change.
 14. After a nightly run that changed something, the Approvals page in the Hub shows `Memory tidy for <agent>`. Answer **No** and `agentx memory tidy show <run>` marks each change `undone`; the next night `agentx numbers show memory-tidy-kept` has a reading below 100%.
 15. Start a new conversation with an agent and ask what its wiki block lists. It names page counts per type and the `wiki search` command, with no titles. With `"startCatalog": "titles"` it lists the titles.
+16. After `agentx memory facts level <id> major --agent <agent>`, `agentx memory facts show <id> --agent <agent>` says `major` with `set by`.
+17. After a nightly tidy with `improve.enabled` on, `agentx memory tidy show <run>` lists the facts it added from task notes, and `agentx memory facts list --agent <agent>` shows them.
 
 ## If something is wrong
 
@@ -450,6 +493,9 @@ Each run's record is in `.agentx/memory/_tidy/` for 14 days. The facts file is c
 - **`--failures` finds no recurring failures:** the same failure has to happen in several separate sessions. Retries inside one conversation count once. Lower `--min-sessions` or widen `--since` to look further.
 - **No proposals ever appear:** check that the nightly `wiki promote --commit` job is switched on (`agentx schedule list`) and that agents have saved memories recently.
 - **A fact you expected isn't used:** it may come from a public channel and be waiting in `agentx memory facts held`, or it contained a password or token and was never kept.
+- **An agent isn't reminded of a major fact another agent holds:** open the fact with `agentx memory facts show`. It must name one project, the same one as the work. A fact that names two projects, or none, stays with the agent that learned it.
+- **Too many facts are major:** see the share with `agentx memory facts summary --levels`, then lower the ones that don't matter with `agentx memory facts level <id> normal --agent <agent>`.
+- **The tidy adds no facts from task notes:** turn on both `improve.enabled` and `improve.tidy.enabled`, and check that the nightly job is on (`agentx schedule list`). A night with nothing lasting in the notes adds nothing.
 - **`restore` answers `no such version`:** list the versions again and copy the `id` exactly.
 - **`agentx trace lessons` says no lesson has enough runs:** only tasks run since this version record their lessons, and a task has to repeat on both sides of a lesson. Wait for more runs, widen `--since`, or lower `--min`.
 - **`agentx trace lessons` says `No db at`:** run it in the folder that holds `agentx.json`, or name that folder with `--cwd <folder>`. To read a database copied from another machine, add `--path <file>`.
@@ -467,6 +513,6 @@ Each run's record is in `.agentx/memory/_tidy/` for 14 days. The facts file is c
 - **`agentx memory check` says a note has no `checked` even though the header has one:** the date must be written `YYYY-MM-DD` (a date and time such as `2026-10-01T09:00:00Z` works too). The check prints what it could not read under the note.
 - **`agentx memory check` finds no notes:** without `--dir` it reads the AgentX store, `.agentx/agent-memory/<agent>/`, in the folder that holds `agentx.json`. Run it there, or name the notes folder with `--dir`.
 - **`agentx wiki absorb` still skips an agent you turned back on:** check the agent in `agentx.json`. `wiki.absorb.enabled` must be `true` or left out.
-- **`agentx memory tidy undo` skips a change and says the facts file is at its 200-fact cap:** the fact was dropped because the agent had more than 200 facts. Put back, it would be dropped again at the next clean-up. Remove facts you no longer need first, or add `--force`.
+- **`agentx memory tidy undo` skips a change and says the facts file is at its 200-fact cap:** the fact was dropped because the agent had more than 200 facts (minor ones go first). Put back, it would be dropped again at the next clean-up. Remove facts you no longer need first, or add `--force`.
 - **A memory command says the memory facts of an agent are busy:** another `agentx` command, or the nightly tidy, is writing that agent's facts. Try again. If nothing else is running, delete the `.lock` file named in the message.
 - **Memory changes are refused with `403`:** the request named a task from another agent. Each agent can only change its own memories.

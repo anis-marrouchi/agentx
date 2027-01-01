@@ -17,6 +17,8 @@ export interface StoreMemoInput {
   chatId: string
   reason: string
   memo: string
+  /** The project the conversation was about, when it is known. */
+  project?: string | null
 }
 
 export function storeRotationMemo(
@@ -48,6 +50,7 @@ export function storeRotationMemo(
         content: `[Rotation memo · ${m.reason}] ${routed.workState}`,
         keywords: ["rotation-memo", m.channel, ...chatKeyword],
         source: { channel: m.channel, chatId: m.chatId, sender: "system:rotation", date: new Date().toISOString().slice(0, 10) },
+        project: m.project,
       })
     } catch (e: any) {
       memoryError = `memo not saved as a fact (pinned copy kept): ${String(e?.message ?? e).slice(0, 120)}`

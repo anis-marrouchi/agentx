@@ -14,6 +14,7 @@ import { isNodeFact, NODE_FACT_STALE_TAG } from "./node-facts"
 //     source and the block gets shorter, not longer.
 
 export const MEMORY_HEADER = "[Agent Memory — persistent facts from past conversations]"
+const MEMORY_FOOTER = "[End Memory]"
 const BUDGET = 2400
 
 export interface ContextLine {
@@ -52,7 +53,7 @@ function memoryLine(m: MemoryFact, now: number): { line: string; unverified: boo
 export function memoryContextLines(memories: MemoryFact[], wikiFacts: WikiFact[] = [], now = Date.now()): ContextLine[] {
   const kept: ContextLine[] = []
   const referenced = new Set<string>()
-  let chars = MEMORY_HEADER.length
+  let chars = MEMORY_HEADER.length + MEMORY_FOOTER.length + 1
   let ruleCounted = false
 
   for (const m of memories) {
@@ -74,10 +75,12 @@ export function memoryContextLines(memories: MemoryFact[], wikiFacts: WikiFact[]
       if (wf) rendered.line += ` [differs from wiki ${wf.id}]`
     }
 
-    const extra = rendered.unverified && !ruleCounted ? VERIFY_OR_ASK_RULE.length : 0
-    if (chars + extra + rendered.line.length > BUDGET) break
+    const extra = rendered.unverified && !ruleCounted ? VERIFY_OR_ASK_RULE.length + 1 : 0
+    const size = rendered.line.length + 1 // its line break
+    // One long fact does not keep the shorter ones after it out.
+    if (chars + extra + size > BUDGET) continue
     kept.push({ fact: m, ...rendered, ...(wikiRef ? { wikiRef } : {}) })
-    chars += extra + rendered.line.length
+    chars += extra + size
     if (extra) ruleCounted = true
   }
   return kept
@@ -86,5 +89,5 @@ export function memoryContextLines(memories: MemoryFact[], wikiFacts: WikiFact[]
 export function renderMemoryBlock(kept: ContextLine[]): string {
   if (kept.length === 0) return ""
   const rule = kept.some((l) => l.unverified) ? [VERIFY_OR_ASK_RULE] : []
-  return [MEMORY_HEADER, ...rule, ...kept.map((l) => l.line), "[End Memory]"].join("\n")
+  return [MEMORY_HEADER, ...rule, ...kept.map((l) => l.line), MEMORY_FOOTER].join("\n")
 }

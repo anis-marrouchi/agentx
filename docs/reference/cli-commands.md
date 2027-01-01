@@ -2611,7 +2611,7 @@ Print the MEMORY.md index content an agent sees in its prompt.
 
 ### `agentx memory facts`
 
-Review facts extracted from conversations (held, approve, reject, scrub).
+Review facts extracted from conversations (list, show, level, held, approve, reject, scrub).
 
 ### `agentx memory facts summary`
 
@@ -2620,6 +2620,35 @@ Count facts per agent by source trust and review state.
 | Flag | Default | What it does |
 |---|---|---|
 | `--agent <id>` | — | One agent (default: all). |
+| `--levels` | — | How many are short-lived task notes, and how many of the rest are major. |
+
+### `agentx memory facts list`
+
+List an agent's stored facts, newest first, without its task notes.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--agent <id>` | required | Agent id. |
+| `--level <level>` | — | Only this level: minor, normal, major. |
+| `--all` | — | Task notes too. |
+| `--limit <n>` | `20` | How many. |
+
+### `agentx memory facts show <id>`
+
+Open one fact: its text, level and why, project and source.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--agent <id>` | required | Agent id. |
+
+### `agentx memory facts level <id> <level>`
+
+Set how much a fact matters (minor, normal, major); later runs keep your choice. See [how much a fact matters](../jobs/agent-memory.md#13-see-and-change-how-much-a-fact-matters).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--agent <id>` | required | Agent id. |
+| `--reason <text>` | — | Why, in a few words. |
 
 ### `agentx memory facts held`
 

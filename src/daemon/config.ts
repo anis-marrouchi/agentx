@@ -2518,9 +2518,11 @@ export const improveConfigSchema = z.object({
   minRefs: z.number().int().min(2).max(50).default(3),
   /** The nightly memory tidy (#2117): stage 5 of the same pass. It merges
    *  near-duplicate facts and notes and drops expired and long-unverified
-   *  facts, then lists the changes for review; each can be undone. Off by
-   *  default. Note merges are model calls: they also need `enabled` and
-   *  count against `dailyUsd`. */
+   *  facts, then lists the changes for review; each can be undone. Before
+   *  task notes expire it reads them once and writes one or two lasting
+   *  facts per project (#3728). Off by default. Note merges and reading
+   *  task notes are model calls: they also need `enabled` and count
+   *  against `dailyUsd`. */
   tidy: z.object({
     enabled: z.boolean().default(false),
     /** A fact flagged unverified this many days ago is dropped. */

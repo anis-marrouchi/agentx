@@ -35,6 +35,7 @@ import { existsSync, readdirSync, readFileSync, statSync, watch } from "fs"
 import type { FSWatcher } from "fs"
 import { extname, join, resolve } from "path"
 import yaml from "js-yaml"
+import { setKnownProjects } from "@/requests/project"
 
 export type Channel = "gitlab" | "github"
 
@@ -436,4 +437,12 @@ function matchNoteRule(rule: NoteRule, payload: {
     }
   }
   return { allow: true }
+}
+
+/** Tell this process which projects exist, as the daemon does at its start:
+ *  a command that files facts by project needs the same list (#3728). */
+export function useProjectRules(root: string): void {
+  const store = new ProjectRulesStore(resolve(root, ".agentx/projects"))
+  store.load()
+  setKnownProjects(() => store.list())
 }
