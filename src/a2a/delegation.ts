@@ -2030,7 +2030,7 @@ export class DelegationManager {
 
   /** What GET /a2a/delegations/:id reads (#2007): the table, or null on a
    *  node with no database. */
-  journalReader(): Pick<HandoffStore, "read"> | null {
+  journalReader(): Pick<HandoffStore, "read" | "homeActors"> | null {
     return this.store
   }
 

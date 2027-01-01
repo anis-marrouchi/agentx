@@ -15,6 +15,9 @@ import { runFileTime } from "./run-history"
 export const OWN_POST_SLACK_MS = 2 * 60_000
 /** No movement for this long sends the job to goal check. */
 export const NO_MOVEMENT_DAYS = 30
+/** Still for this long, and the release or the goals moved meanwhile: the
+ *  same check, sooner (#2490). */
+export const CONTEXT_MOVED_DAYS = 14
 const DAY_MS = 86_400_000
 
 /** How long a good issue read is reused (#2065). */

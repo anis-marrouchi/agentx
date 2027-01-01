@@ -610,6 +610,16 @@ List all scheduled jobs with human-readable descriptions.
 |---|---|---|
 | `-c, --config <path>` | — | Path to agentx.json. |
 
+### `agentx schedule checks`
+
+Count how scheduled runs ended their [situation check](../automations/situation-check.md), and your **no** answers to their cards before and after the checks began.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-c, --config <path>` | — | Path to agentx.json. |
+| `--days <n>` | `30` | Days to count (1 to 365). |
+| `--json` | — | Print as JSON. |
+
 ### `agentx schedule on <id>`
 
 Enable a scheduled job.

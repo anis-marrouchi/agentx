@@ -14,7 +14,7 @@ import { findConfigPath } from "@/daemon/config-mutator"
 // `approvedSchedule`. One JSON file, written whole and atomically, read by
 // the daemon, the CLI and the agent tool (separate processes).
 
-export type GoalCheckReason = "closed" | "no-movement" | "drop-answered"
+export type GoalCheckReason = "closed" | "no-movement" | "context-moved" | "drop-answered"
 export type GoalChoice = "keep" | "change" | "drop"
 export const GOAL_CHOICES: readonly GoalChoice[] = ["keep", "change", "drop"]
 
@@ -24,8 +24,10 @@ export interface GoalCheckState {
   /** ISO time the job went on goal check. */
   since: string
   reason: GoalCheckReason
-  /** Days without movement, for "no-movement". */
+  /** Days without movement, for "no-movement" and "context-moved". */
   days?: number
+  /** What moved around the goal meanwhile, for "context-moved" (#2490). */
+  moved?: string
   /** The card that asks the operator keep / change / drop. */
   cardId?: string
   /** ISO time the owner was woken for its recommendation (once). */
@@ -128,7 +130,7 @@ export function goalWallLines(s: JobGoalState, owner: string): string[] {
   const g = s.goalCheck
   if (g?.reason === "drop-answered") lines.push(`drop answered ${day(g.droppedAt)}; retired`)
   else if (g?.cardId) lines.push(`on goal check: waiting on the operator since ${day(g.since)} (card ${g.cardId})`)
-  else if (g) lines.push(`on goal check since ${day(g.since)}: goal ${g.goalId} ${g.reason === "closed" ? "closed" : `no movement for ${g.days ?? "30+"} days`}`)
+  else if (g) lines.push(`on goal check since ${day(g.since)}: goal ${g.goalId} ${g.reason === "closed" ? "closed" : `no movement for ${g.days ?? "30+"} days`}${g.moved ? `, and ${g.moved}` : ""}`)
   if (s.changeOwed) lines.push(`change owed by ${owner} since ${day(s.changeOwed.since)}`)
   for (const n of Object.values(s.notes ?? {})) lines.push(n.text)
   return lines

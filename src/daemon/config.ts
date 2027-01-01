@@ -3313,6 +3313,19 @@ export const daemonConfigSchema = z.object({
   }).default({}),
   screen: screenSchema,
   mesh: meshConfigSchema.default({}),
+  /** The situation check and its tuning call (#2490, src/tuning): what
+   *  changed since a scheduled or woken run's last run, at the top of it. */
+  tuning: z.object({
+    /** Off: runs start without a situation check, and peers get no answer. */
+    enabled: z.boolean().default(true),
+    /** Ask agents that worked on the same issue since the last run. Off:
+     *  only what the daemons know. */
+    askAgents: z.boolean().default(true),
+    /** How long a run may wait for those agents before it starts. */
+    replyWindowSeconds: z.number().int().min(30).max(600).default(120),
+    /** Agents asked per call, on each node. */
+    maxAgents: z.number().int().min(1).max(5).default(2),
+  }).default({}),
   /** SSH servers an issue can run on, chosen from the Hub as `ssh:<name>`
    *  (#2104 PR 2, src/agents/ssh-run.ts). This daemon runs the agent there
    *  over SSH; the box needs its own git access and a signed-in `claude`. */

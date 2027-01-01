@@ -25,12 +25,13 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 /** The card's fields, from the goal-check state. */
 export function goalCardInput(job: { id: string; agent: string }, g: GoalCheckState): CardInput {
   const what = g.reason === "closed" ? "is closed" : `has not moved for ${g.days ?? 30} days`
+  const meanwhile = g.moved ? ` Since the goal last moved, ${g.moved}.` : ""
   const rec = g.recommend
   return {
     title: cut(`Schedule ${job.id}: its goal ${g.goalId} ${what}`, 120),
     ask: cut(`Keep, change or drop the schedule ${job.id} (run by ${job.agent})? ${rec ? "A plain yes takes the recommendation shown." : "Pick Keep, Change or Drop."} No keeps the job.`, 300),
     recommend: cut(rec ? `${GOAL_CARD_LABELS[rec.choice]}: ${rec.why}` : `No recommendation from ${job.agent}.`, 300),
-    context: "The job does not run until you answer. No expiry: the job stays held until you answer.",
+    context: `The job does not run until you answer. No expiry: the job stays held until you answer.${meanwhile}`,
     // Never applied: cron-goal cards do not expire. The schema needs both.
     if_silent: "keep",
     expires: "30d",

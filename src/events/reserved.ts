@@ -6,7 +6,7 @@
 // in process; no request can. `job.done` and `job.blocked` stay open: they
 // are what an agent says about its own work.
 
-const RESERVED_PREFIXES = ["machine.", "sensor.", "feed:", "signal.", "issue.", "mr.", "handoff."]
+const RESERVED_PREFIXES = ["machine.", "sensor.", "feed:", "signal.", "issue.", "mr.", "handoff.", "agentx.tuning."]
 const RESERVED_NAMES = new Set([
   "job.state", "pr.merge_ready", "pr.commented", "pr.reviewed",
   "program.memory_high", "program.memory_ok",
