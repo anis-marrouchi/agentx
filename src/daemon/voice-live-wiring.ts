@@ -48,7 +48,10 @@ export type LiveTalk = LiveSession | ClaudeVoiceSession | CaptionSession
 export type CaptionRuns = Pick<CaptionDeps, "lesson" | "warm" | "show">
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
-export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | "work">
+export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | "work"> & {
+  /** The same runs for a talk on the phone: their steps stay off this computer's screens (#3930). */
+  onPhone?: ClaudeVoiceRuns
+}
 
 /** A Gemini talk's hand-over as the agent's work run (#3524): its own chat,
  *  every step streamed, stopped with the talk. The whole answer comes back
@@ -225,7 +228,7 @@ export type LiveCallOpener = (id: string) => { agentId: string; opener: string }
 
 export const CALL_GONE = "That call is no longer on."
 
-/** "phone" when the dashboard's phone relay opened the talk (?via=phone, #2823), else "orb". Only counts usage. */
+/** "phone" when the dashboard's phone relay opened the talk (?via=phone, #2823), else "orb". */
 export function liveViaOf(url: string | undefined): "orb" | "phone" {
   return new URL(url ?? "/", "http://x").searchParams.get("via") === "phone" ? "phone" : "orb"
 }
@@ -241,7 +244,7 @@ function memoryOf(o: { memory?: (agent: string, query: string) => string; log: (
   }
 }
 
-export function liveSessionFactory(o: {
+export function liveSessionFactory(all: {
   config: () => DaemonConfig
   askUrl: string
   usage: LiveUsageStore
@@ -288,6 +291,10 @@ export function liveSessionFactory(o: {
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const startedAt = Date.now()
+    const via = liveViaOf(req.url)
+    // A talk shows only on the device it runs on (#3930): a phone talk's
+    // words and its agent's steps do not go to this computer's screens.
+    const o = via === "phone" ? { ...all, onLine: undefined, claude: all.claude?.onPhone ?? all.claude } : all
     const onEnd = o.onTalkEnd ? () => o.onTalkEnd!(startedAt) : undefined
     const cfg = o.config()
     // An agent's call answered on the orb or the phone (req-01M8R223P80M9HCC81BYYAEPJ1):
@@ -300,7 +307,7 @@ export function liveSessionFactory(o: {
     // Caption mode is a way of working, not a talk provider: it wins over
     // voice.jobs.live, which picks among the talking engines (#3668).
     if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, { ...o, onEnd })
-    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), { ...o, onEnd }, call?.opener)
+    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, via, { ...o, onEnd }, call?.opener)
     const gemini = liveJob(cfg.voice).provider === "gemini" ? geminiConfigOf(cfg, o.keyOf) : null
     const qwen = gemini ? null : liveConfigOf(cfg)
     if (gemini && "refuse" in gemini) return gemini
@@ -325,7 +332,7 @@ export function liveSessionFactory(o: {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
-      agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      agent, via, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       name, ...(o.records ? { records: o.records } : {}), ...(o.held ? { held: o.held } : {}),
       ...(apple ? { pick: (words: string) => apple.pick(words) } : {}),
       ...(onEnd || apple ? { onEnd: () => { apple?.close(); onEnd?.() } } : {}),
@@ -509,7 +516,7 @@ export function claudeVoiceRuns(o: {
       over: () => { over = true; clearTimeout(timer) },
     }
   }
-  return {
+  const runs = (onPhone: boolean): ClaudeVoiceRuns => ({
     warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
@@ -531,6 +538,7 @@ export function claudeVoiceRuns(o: {
         // the agent's other runs nor the work it handed over (#2902 step 5:
         // a turn waited 48 s behind handed-over work in the one extra slot).
         liveTalk: true,
+        ...(onPhone ? { onPhone } : {}),
       }, feed ? (d) => { feed.delta(d); on.onText(d) } : on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
         if (!started) { started = true; wait.over(); on.onStart?.() }
@@ -561,6 +569,7 @@ export function claudeVoiceRuns(o: {
         systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
         context: o.owner({ channel: lane.channel, chatId: lane.chatId, sender: "Voice" }),
         voiceWork: true,
+        ...(onPhone ? { onPhone } : {}),
         ...wait.task,
         ...(o.workEffort?.() ? { effort: o.workEffort() } : {}),
         // Stopped with Claude's own interrupt, as a talk's turn is: the next
@@ -585,7 +594,8 @@ export function claudeVoiceRuns(o: {
       const c = claudeVoiceChat(agent)
       o.registry.cancelChatTasks(agent, c.channel, c.chatId, "cut in on Claude voice")
     },
-  }
+  })
+  return { ...runs(false), onPhone: runs(true) }
 }
 
 /** How long Gemini's speech model may take to its first sound before another

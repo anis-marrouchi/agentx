@@ -67,6 +67,8 @@ An agent can follow events through its `subscriptions` setting: it reads them wi
 
 `GET /events` is a server-sent event stream. Its wire format is unchanged: `event: <kind>` with the kind's own fields as `data`, for the `run`, `task`, `signal`, `mesh`, `channel` and `status` kinds. Each frame now also includes `rootId` and `node`. Filter with `?type=run,task`, `?workflow=`, `?run=`, `?actor=` and `?channel=`. Agent task steps still arrive as `event: task` with `kind: "task:step"`. The envelope-only kinds (`message`, `agent`, `announce`, and the mesh `forward` and `feed:*` events) are read through `/events/recent` or the envelope stream.
 
+Steps of a talk on the phone (`task:step`) are not on this stream, so screens on this computer do not show them. They are still recorded and in the envelope stream below.
+
 `GET /events?format=envelope` streams every envelope, whatever its kind, as `event: envelope` frames. It takes the same `kind`, `skip`, `origin` and `agent` filters as `/events/recent`, and sends a comment line every 15 seconds while it is idle. Off this machine it needs `Authorization: Bearer <mesh-token>`.
 
 ## Events from other machines

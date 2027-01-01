@@ -1881,7 +1881,7 @@ In a live talk with **Agent voice**, what the voice says is sent the same way, s
 | `end` | All of the line's sound has been sent. This often comes before you have heard it all. A line that started always ends once: if its turn was stopped or the speech failed, `ms` is the sound sent so far | `line`, `ms` (how long the line lasts) |
 | `cut` | The voice stopped, because you spoke over it or the talk ended. Lines not heard yet are dropped | none |
 
-Short waiting lines such as "One moment" are not sent.
+Short waiting lines such as "One moment" are not sent. A talk on the phone shows only on the phone: what its voice says, and its agent's steps, are not sent here.
 
 Only this computer gets `voice` events without a key. A reader on another machine must send a mesh token (`Authorization: Bearer <MESH_TOKEN>`); without one it still gets the rest of the stream, but no `voice` events. This holds even when the computer has no mesh token set. The dashboard's own `/events` never passes `voice` events on.
 

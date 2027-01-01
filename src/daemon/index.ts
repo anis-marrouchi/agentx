@@ -804,6 +804,8 @@ export class AgentXDaemon {
     this.voiceTalk.narrator.attach(getAgentEventBus())
 
     getAgentEventBus().on("task:step", (e: AgentXEvents["task:step"]) => {
+      // A phone talk's steps show on the phone, not on this computer (#3930).
+      if (e.onPhone) return
       try {
         // The voice rides along so a listener can narrate the wait in the
         // voice of the agent doing the work, before its answer arrives.

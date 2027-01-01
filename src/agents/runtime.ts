@@ -223,6 +223,9 @@ export interface AgentTask {
    *  agent, and counts against no slot. Unlike liveTalk it is a normal run,
    *  not the talk's warm process. Short memory and a full disk still hold it. */
   voiceWork?: boolean
+  /** The run belongs to a talk on the phone (#3930): its steps are marked,
+   *  so they are not shown on this computer's screens. */
+  onPhone?: boolean
   /** An alert about this machine (#3901): it runs in the agent's one alert
    *  slot, which no other run can take, and a repeat of the shortage it
    *  reports updates it while it waits (machine-alert.ts). Memory, disk
