@@ -172,8 +172,8 @@ On a Mac, the orb can look for a free place during a talk, choose its size, and 
 - **Place**: fixed rules choose it, on your Mac. The orb goes to the nearest of six places that covers the least: a free spot first, then a window behind, and never under the pointer if it can help it.
 - **Size**: a small, fast AI model chooses it from the words of the talk: the ball, the words, or the drawing.
 - **Goes along**: the same model chooses one of three. The orb stays at its place (the normal case), follows your pointer while you are shown something, or goes beside the thing that is explained. That thing gets a blue frame while the voice names it.
-- **You win**: move or resize the orb yourself, and it stays as you left it until the talk ends. After the talk, the orb goes back to where it was.
-- It moves at most once in 4 seconds. While it follows your pointer it takes small steps, and stops near it, never on it. While you type it does nothing. The talk never waits for it. If the first service fails or is late, a second one is asked, both inside 2 seconds. If that fails too, the rules still choose the place and the size stays as it is.
+- **You win**: move or resize the orb yourself, and it stays as you left it until the talk ends. A press that does not move it changes nothing. After the talk, the orb goes back to where it was. In full screen it stays where it is, and goes back a few seconds after you leave full screen.
+- It moves at most once in 4 seconds. While it follows your pointer it takes small steps, and stops near it, never on it. While you type it does nothing. The talk never waits for it. If the first service fails or is late, a second one is asked, both inside 2 seconds. If that fails too, the rules still choose the place, the size stays as it is, and an orb that goes along goes on with that.
 
 ![The orb over the window in use, then on the free side with the answer's words, then small again after a thank you, and left alone where the person put it](/screenshots/desktop-app/orb-makes-room.png)
 

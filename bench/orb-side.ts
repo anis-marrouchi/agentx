@@ -218,7 +218,8 @@ async function run(name: string, model: Model, repeats: number) {
       const done = (a: Answer | null, error?: string) => {
         const place = a ? placeOf(a.ask) : "-"
         const size = a ? a.ask?.size ?? "none" : "-"
-        // No sure answer: it stays.
+        // No sure answer: the orb goes on as it was. Each case here is the first
+        // answer of a talk, so that is at its own place. Later in a talk it is the last choice.
         const where = a ? a.ask?.where ?? "stay" : "-"
         rows.push({ case: c!.name, place, size, where, whereOk: (c!.where ?? ["stay"]).includes(where as OrbWhere), placeOk: c!.place.includes(place), sizeOk: size === c!.size, ms: performance.now() - started, costUsd: a?.costUsd ?? 0, ...(error ? { error } : {}) })
       }

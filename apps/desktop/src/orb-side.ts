@@ -263,6 +263,7 @@ export class OrbSide {
   private async act(change: Change, from: OrbRest): Promise<void> {
     const { where, thing, ...ask } = change
     if (ask.size === "orb" && this.o.keepWords()) delete ask.size
+    // Without a sure answer it goes on as it was: at its own place at the start of a talk.
     if (where && (where !== this.where || where === "follow" || thing)) {
       if (where !== this.where) this.o.log(`orb: the side model chose ${where}`)
       this.go(where, thing)
@@ -285,7 +286,8 @@ export class OrbSide {
     if (!this.talk) await this.goHome()
   }
 
-  /** After the talk the orb goes back to the place the person gave it, unless they moved it since. */
+  /** After the talk the orb goes back to the place the person gave it, unless they moved it since.
+   *  Refused as too soon, or kept by full screen, it tries again. */
   private async goHome(): Promise<void> {
     const { moved } = this
     if (!moved) return
@@ -293,9 +295,9 @@ export class OrbSide {
     if (!rest || !near(rest, moved.to)) return void (this.moved = null)
     try {
       const done = await this.o.move({ at: moved.home })
-      if (done?.ok) {
+      if (done?.ok && !done.changed.some((c) => c.startsWith("place kept"))) {
         if (this.moved === moved) this.moved = null
-      } else if (done && !this.talk) this.later(AGAIN_MS, () => void this.goHome()) // too soon after its last move
+      } else if (done && !this.talk) this.later(AGAIN_MS, () => void this.goHome())
     } catch (err) {
       this.o.log("orb: could not go back to its place", err)
     }

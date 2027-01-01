@@ -2340,3 +2340,22 @@ test("#3942: a live line is passed on with its voice, and ends when it is cut in
   p.tick()
   assert.deepEqual(phrases(p), ["Press the Save button.", ""])
 })
+
+test("#3942: a press on the ring, or with Option/Alt, that moves nothing does not end following; a move does", () => {
+  const press = (moves, el = "grip", more = {}) => {
+    const p = page({ search: "?room=1" })
+    p.on.onPlace(spot("right", true))
+    arrive(p)
+    p.on.onState({ state: "speaking" })
+    assert.ok(p.ctx.window.agentxElement({ at: { near: { x: 300, y: 300 } } }, "side").ok)
+    const on = p.els[el].listeners
+    on.pointerdown(at(100, 100, more))
+    if (moves) on.pointermove(at(160, 140, more))
+    on.pointerup(at(160, 140, more))
+    return named(p, "go").map(([, to]) => ({ ...to })).filter((to) => to.near === null).length
+  }
+  assert.equal(press(false), 0)
+  assert.equal(press(true), 1)
+  assert.equal(press(false, "orb", { altKey: true }), 0)
+  assert.equal(press(true, "orb", { altKey: true }), 1)
+})

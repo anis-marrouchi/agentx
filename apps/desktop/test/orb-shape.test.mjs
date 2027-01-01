@@ -333,3 +333,89 @@ test("#3942: beside something, the text cursor only turns the shape: the ball st
         }
   assert.ok(turnedTo > 0)
 })
+
+test("#3942: in full screen the way home waits until full screen is left", () => {
+  const go = (e) => e.did.filter(([k]) => k === "go").map(([, to]) => to)
+  // The talk ends in full screen.
+  const e = talking()
+  e.later(5000)
+  e.call(near, "side")
+  e.call({ size: "full" }, "person")
+  e.call({ state: "idle" }, "voice")
+  e.call({ at: { near: null } }, "side")
+  assert.deepEqual(go(e), [near.at], "not under the picture")
+  e.call({ size: "picture" }, "person")
+  e.call({ size: "orb" }, "person")
+  assert.deepEqual(go(e), [near.at, { near: null }], "home once")
+  // Sent home in full screen that an agent asked for, in the middle of the talk.
+  const f = talking()
+  f.later(5000)
+  f.call(near, "side")
+  f.call({ size: "full" }, "agent")
+  assert.match(f.call(near, "side").why, /full screen/)
+  assert.ok(f.call({ at: { near: null } }, "side").ok)
+  assert.deepEqual(go(f), [near.at])
+  f.call({ size: "words" }, "person")
+  assert.deepEqual(go(f), [near.at, { near: null }])
+})
+
+test("#3942: full screen that goes because its picture goes lets it go home too", () => {
+  const kinds = ["words", "picture"]
+  const e = make(kinds)
+  e.call({ state: "speaking" }, "voice")
+  e.later(5000)
+  e.call(near, "side")
+  e.call({ size: "full" }, "person")
+  e.call({ state: "idle" }, "voice")
+  kinds.pop()
+  e.call({}, "voice")
+  assert.deepEqual(e.did, [["go", near.at], ["go", { near: null }]])
+})
+
+test("#3942: a size the person chooses ends following: it stays there, and goes home after the talk", () => {
+  for (const size of ["orb", "words", "picture"]) {
+    const e = talking()
+    e.later(5000)
+    e.call(near, "side")
+    e.call({ size }, "person")
+    e.later(5000)
+    for (const at of [near.at, { near: null }, { side: "left" }]) assert.deepEqual(e.call({ at }, "side").changed, ["place kept: the person chose it"])
+    assert.deepEqual(e.did, [["go", near.at]], size)
+    e.call({ state: "idle" }, "voice")
+    assert.deepEqual(e.did.at(-1), ["go", { near: null }])
+  }
+  // Chosen before it follows: it does not start, and the rules may still choose its own place.
+  const f = talking()
+  f.call({ size: "words" }, "person")
+  f.later(5000)
+  assert.deepEqual(f.call(near, "side").changed, ["place kept: the person chose it"])
+  f.later(5000)
+  assert.deepEqual(f.call({ at: { side: "left" } }, "side").changed, [])
+  assert.deepEqual(f.did, [["go", { side: "left" }]])
+})
+
+test("#3942: in full screen the side model's own places wait too; a size that leaves it takes its place along", () => {
+  const e = talking()
+  e.later(5000)
+  e.call({ size: "full" }, "agent")
+  assert.deepEqual(e.call({ at: { side: "left" } }, "side"), { ok: true, changed: ["place kept: full screen"] })
+  e.later(5000)
+  e.call({ size: "picture" }, "person")
+  e.call({ state: "idle" }, "voice")
+  assert.deepEqual(e.did, [], "it does not move there later by itself")
+  const f = talking()
+  f.later(5000)
+  f.call({ size: "full" }, "agent")
+  assert.deepEqual(f.call({ size: "words", at: { side: "left" } }, "side").changed, [])
+  assert.deepEqual(f.did, [["go", { side: "left" }]])
+  // Without a picture there is no full screen.
+  const g = make(["words"])
+  g.call({ state: "speaking", size: "full" }, "voice")
+  g.later(5000)
+  assert.deepEqual(g.call({ at: { side: "left" } }, "side").changed, [])
+  // The person still moves it as they like.
+  const h = talking()
+  h.call({ size: "full" }, "person")
+  h.call({ at: { side: "left" } }, "person")
+  assert.deepEqual(h.did, [["go", { side: "left" }]])
+})
