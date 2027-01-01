@@ -48,6 +48,8 @@ let dock: Dock = { side: "right", up: true }
 let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; home: Point; pull: Pull | null; over?: boolean } | null = null
 // It is beside the pointer or a thing for now (#3942). That place is never saved.
 let following = false
+// On its way home from there: a press that catches it must not save where it was caught.
+let homing = false
 let glide: ReturnType<typeof setInterval> | null = null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
@@ -151,11 +153,13 @@ function goNear(w: BrowserWindow, p: Point | null): void {
   if (!p) {
     if (!following) return
     following = false
+    homing = true
     return glideTo(w, restPlace())
   }
   const { workArea: a } = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) })
   const within = (v: number, from: number, room: number): number => Math.round(Math.max(from, Math.min(from + room - CELL, v - CELL / 2)))
   following = true
+  homing = false
   glideTo(w, { x: within(p.x, a.x, a.width), y: within(p.y, a.y, a.height) })
 }
 
@@ -163,7 +167,7 @@ function goNear(w: BrowserWindow, p: Point | null): void {
 function replace(): void {
   if (!win || win.isDestroyed() || drag) return
   stopGlide()
-  following = false
+  following = homing = false
   cell = restPlace()
   dock = dockOf(cell, areaOf(cell))
   cover(win)
@@ -209,7 +213,7 @@ export function setupOrb(o: OrbOptions): void {
     const from = homeCell()
     const area = areaOf(from)
     const next = placeIn((typeof n === "number" && displays[n] ? displays[n].workArea : null) ?? area, rest, { ...dockOf(from, area), cell: from, area })
-    following = false
+    following = homing = false
     savePlace(next)
     glideTo(w, next)
   })
@@ -223,7 +227,12 @@ export function setupOrb(o: OrbOptions): void {
       if (at) cell = { x: Math.round(at.x - CELL / 2), y: Math.round(at.y - CELL / 2) }
       // One that only stepped aside (rule 4) was not on its way: a press leaves its place as it was.
       const aside = !!at && (dx as { aside?: unknown }).aside === true
-      drag = { from: cell, home, trail: [], caught: (stopGlide() || (!!at && !aside)) && !following, pull: roomy ? parsePull(dy) : null }
+      const moving = stopGlide() || (!!at && !aside)
+      // Caught on its way home: as if it still followed, so a tap lets it go on and only a drag is saved.
+      const over = moving && homing
+      if (over) following = true
+      homing = false
+      drag = { from: cell, home, trail: [], caught: moving && !following, pull: roomy ? parsePull(dy) : null, over }
     } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
       cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
       drag.trail.push({ ...cell, t: Date.now() })

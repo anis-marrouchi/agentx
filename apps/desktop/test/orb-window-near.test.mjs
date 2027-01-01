@@ -107,6 +107,21 @@ test("#3942: a press that moves nothing saves nothing; the end of following wait
   assert.deepEqual(saved(), OWN)
 })
 
+test("#3942: a tap on its way home saves nothing, and it goes on home; a drag then is still the person's", () => {
+  fresh()
+  send("orb:go", { near: { x: 300, y: 300 } })
+  send("orb:go", { near: null })
+  send("orb:drag", "start", { x: 700, y: 450 }) // the page shows the ball half way
+  send("orb:drag", "end")
+  assert.deepEqual(saved(), OWN)
+  assert.deepEqual([spot().x, spot().y, spot().near], [centre.x, centre.y, undefined])
+  send("orb:drag", "start", { x: 700, y: 450 }) // caught a second time
+  send("orb:drag", "move", -400, 0)
+  send("orb:drag", "end")
+  assert.ok(saved().x < 100, "dragged to the left edge")
+  assert.ok(!spot().near)
+})
+
 test("#3942: a drag during following is the person's: that place is saved, and it stays there", () => {
   fresh()
   send("orb:go", { near: { x: 300, y: 300 } })
