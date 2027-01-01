@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.507.0](https://github.com/anis-marrouchi/agentx/compare/v0.506.0...v0.507.0) (2027-01-01)
+
+
+### Features
+
+* **desktop:** the orb steps aside for the text cursor and for typing ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)) ([#3958](https://github.com/anis-marrouchi/agentx/issues/3958)) ([784db72](https://github.com/anis-marrouchi/agentx/commit/784db72979e60e0cab9d98871d6f9821b0634520))
+* **docs:** the orb on /try is the desktop app's own, and yours to click ([#2664](https://github.com/anis-marrouchi/agentx/issues/2664)) ([#3960](https://github.com/anis-marrouchi/agentx/issues/3960)) ([9b96668](https://github.com/anis-marrouchi/agentx/commit/9b9666800e0b0f6498ed853a870206f9006e1572))
+
+
+### Bug Fixes
+
+* **docs:** the orb on /try answers the app's typing signal ([#2664](https://github.com/anis-marrouchi/agentx/issues/2664)) ([#3963](https://github.com/anis-marrouchi/agentx/issues/3963)) ([e53f833](https://github.com/anis-marrouchi/agentx/commit/e53f833a8250809a4eb8e41899036c2382837d31))
+
 ## [0.506.0](https://github.com/anis-marrouchi/agentx/compare/v0.505.0...v0.506.0) (2027-01-01)
 
 
