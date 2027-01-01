@@ -89,10 +89,10 @@ describe("figures that only name, and amounts in a time line (#3967)", () => {
   it.each(["Step 1", "COVID-19", "Étape 2"])("%s is not a figure", (t) => {
     expect(reasons({ kind: "steps", items: [{ t, at: "a" }, { t: "Pour", at: "b" }] })).toEqual([])
   })
-  it.each(["Step 1: 40", "COVID-19 20%", "Part 1.5"])("%s is one", (t) => {
+  it.each(["Step 1: 40", "COVID-19 20%", "Part 1.5", "Sales-40", "sales-40", "Growth-20"])("%s is one", (t) => {
     expect(reasons({ kind: "steps", items: [{ t, at: "a" }, { t: "Pour", at: "b" }] })).toHaveLength(1)
   })
-  it.each([["3 million", 1], ["2M", 1], ["40 km", 1], ["12,000", 1], ["3 March", 0], ["1 May 2026", 0], ["9 am", 0], ["5 min", 0]])("time line at %s", (when, n) => {
+  it.each([["3 million", 1], ["40 percent", 1], ["30 people", 1], ["2M", 1], ["40 km", 1], ["12,000", 1], ["3 March", 0], ["1 May 2026", 0], ["9 am", 0], ["5 min", 0]])("time line at %s", (when, n) => {
     expect(reasons({ kind: "time", items: [{ t: "Start", when, at: "a" }, { t: "End", when: "2026", at: "b" }] })).toHaveLength(n as number)
   })
 })
