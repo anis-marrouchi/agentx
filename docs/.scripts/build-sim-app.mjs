@@ -1,12 +1,13 @@
 // Builds the AgentX window of the desktop simulator (#2639) into
 // docs/public/try/app/: the real React Hub (src/hub, vite.hub.config.ts)
 // plus the simulator's page (docs/.vitepress/theme/sim/app/sim.ts), which
-// puts a fake backend under it. Run before the docs build (docs:dev,
+// puts a fake backend under it. And the orb beside it (build-sim-orb.mjs). Run before the docs build (docs:dev,
 // docs:build, docs:check). The output is not committed (.gitignore).
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "vite"
+import { buildSimOrb } from "./build-sim-orb.mjs"
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 const out = join(repo, "docs", "public", "try", "app")
@@ -59,3 +60,5 @@ ${[...css].map((c) => `<link rel="stylesheet" href="${base}${c}">`).join("\n")}
 </html>
 `)
 console.log(`build-sim-app: wrote ${out}`)
+
+buildSimOrb()

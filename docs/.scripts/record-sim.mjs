@@ -43,7 +43,7 @@ const dir = mkdtempSync(join(tmpdir(), "record-sim-"))
 const port = Number(a.port)
 const chrome = spawn(pickChrome(), [
   "--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(dir, "profile")}`,
-  "--no-first-run", "--hide-scrollbars", "--mute-audio", "--disable-gpu", `--window-size=${size.width},${size.height}`,
+  "--no-first-run", "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", "--mute-audio", "--disable-gpu", `--window-size=${size.width},${size.height}`,
   "about:blank",
 ], { stdio: "ignore" })
 

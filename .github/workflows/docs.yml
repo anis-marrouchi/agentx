@@ -7,6 +7,9 @@ on:
       - "docs/**"
       # The desktop simulator on /try runs the Hub's own build (#2639).
       - "src/hub/**"
+      # Its orb is the desktop app's own (#2664).
+      - "apps/desktop/resources/orb/**"
+      - "apps/desktop/src/orb-place.ts"
       - "docs-holding/**"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -15,6 +18,8 @@ on:
     paths:
       - "docs/**"
       - "src/hub/**"
+      - "apps/desktop/resources/orb/**"
+      - "apps/desktop/src/orb-place.ts"
       - "docs-holding/**"
       - "package.json"
       - "pnpm-lock.yaml"

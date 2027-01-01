@@ -7,11 +7,14 @@ import { withBase } from "vitepress"
 import DesktopSim from "../sim/DesktopSim.vue"
 import { createAppBridge } from "../sim/bridge"
 import { scenarios } from "../sim/scenarios"
+
+// /try?example=talk-to-lumen starts with that example.
+const first = new URLSearchParams(location.search).get("example") ?? undefined
 </script>
 
 <template>
   <div class="try-wide">
-    <DesktopSim :scenarios="scenarios" :app-src="withBase('/try/app/index.html')" :bridge-factory="(f: HTMLIFrameElement) => createAppBridge(f)" />
+    <DesktopSim :scenarios="scenarios" :first="first" :app-src="withBase('/try/app/index.html')" :bridge-factory="(f: HTMLIFrameElement) => createAppBridge(f)" />
   </div>
 </template>
 
