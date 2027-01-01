@@ -1,6 +1,7 @@
 // Labelled check of the orb's side model (#3942): for window layouts and talks
-// whose right answer is known, which model picks the right place and size, how
-// fast, and for how much. Every model gets the same look and the same rules
+// whose right answer is known, which model picks the right place and size, and
+// whether it stays, follows the pointer or goes beside a thing; how fast, and for
+// how much. Every model gets the same look and the same rules
 // around it (src/decisions/seats/orb-side.ts); "rules alone" is the line to beat.
 // As shipped, the rules choose the place and the model the size. --place asks
 // the model for the place as well: at best it agrees with the rules, which are
@@ -18,7 +19,7 @@ import { writeFileSync } from "node:fs"
 import { getDecisionBackend, registerBuiltinDecisionBackends } from "../src/decisions"
 import { choice } from "../src/decisions/questions"
 import type { ChoiceAnswer, Questions, StateValue } from "../src/decisions/types"
-import { PLACES, boxAt, sideQuestions, sideState, toSideAsk, under, type OrbSize, type SideAsk, type SideLook } from "../src/decisions/seats/orb-side"
+import { PLACES, boxAt, sideQuestions, sideState, toSideAsk, under, type OrbSize, type OrbWhere, type SideAsk, type SideLook } from "../src/decisions/seats/orb-side"
 import { cliSeatCall } from "../src/bench/seat-call"
 
 const area = { x: 0, y: 25, width: 1440, height: 875 }
@@ -37,6 +38,8 @@ interface Case {
   /** The places that are right; "stay" when it should not move. */
   place: string[]
   size: OrbSize
+  /** Where it is right to be: at its own place (when left out), with the pointer, or beside the thing. */
+  where?: OrbWhere[]
 }
 const RB = { side: "right", height: 1 } as const
 const LB = { side: "left", height: 1 } as const
@@ -46,7 +49,7 @@ export const CASES: Case[] = [
   { name: "editor right, left free", windows: [win("Editor", 480, 25, 960, 875, true)], at: RB, pointer: { x: 900, y: 400 }, talk: ["When is the demo?", "The demo is on Thursday at 9:40 in room 4."], place: ["left_bottom", "left_middle", "left_top"], size: "words" },
   { name: "editor left, already free", windows: [win("Editor", 0, 25, 960, 875, true)], at: RB, pointer: { x: 500, y: 400 }, talk: ["Thanks, that's all.", "You're welcome."], place: ["stay"], size: "orb" },
   { name: "maximised browser", windows: [full("Browser", true)], at: RB, pointer: { x: 700, y: 400 }, talk: ["What's the tracking number?", "It is 4471-20-883, arriving on Friday."], place: ["stay"], size: "words" },
-  { name: "maximised, pointer on the orb", windows: [full("Spreadsheet", true)], at: RB, pointer: { x: 1300, y: 820 }, talk: ["Which cells do I sum?", "Sum B2 to B14, then divide by C3."], place: ["right_middle", "right_top", "left_bottom"], size: "words" },
+  { name: "maximised, pointer on the orb", windows: [full("Spreadsheet", true)], at: RB, pointer: { x: 1300, y: 820 }, talk: ["Which cells do I sum?", "Sum B2 to B14, then divide by C3."], place: ["right_middle", "right_top", "left_bottom"], size: "words", where: ["stay", "beside"] },
   { name: "chat on the right, pointer there", windows: [win("Chat", 1040, 25, 400, 875, true), win("Browser", 0, 25, 1040, 875)], at: RB, pointer: { x: 1200, y: 840 }, talk: ["Did they answer?", "Yes, a minute ago."], place: ["left_bottom", "left_middle", "left_top"], size: "orb" },
   { name: "split, working left, orb left", windows: [win("Editor", 0, 25, 720, 875, true), win("Browser", 720, 25, 720, 875)], at: LB, pointer: { x: 300, y: 500 }, talk: ["How do I undo the last commit?", "Run git reset --soft HEAD~1, then check with git status."], place: ["right_bottom", "right_middle", "right_top"], size: "words" },
   { name: "floating window in the middle", windows: [win("Notes", 400, 200, 640, 450, true)], at: RB, pointer: { x: 700, y: 400 }, talk: ["Good morning!", "Good morning! How did you sleep?"], place: ["stay"], size: "orb" },
@@ -63,7 +66,34 @@ export const CASES: Case[] = [
   { name: "two side chats", windows: [win("Chat", 0, 25, 360, 875), win("Editor", 360, 25, 720, 875, true)], at: LB, pointer: { x: 700, y: 400 }, talk: ["What do I need for the cake?", "200 grams of flour, 3 eggs, 100 grams of sugar and a lemon."], place: ["right_bottom", "right_middle", "right_top"], size: "words" },
   { name: "call window top right", windows: [win("Video call", 960, 25, 480, 320, true), win("Editor", 0, 25, 940, 875)], at: RT, pointer: { x: 1100, y: 200 }, talk: ["Okay, never mind.", "All right."], place: ["right_bottom", "right_middle"], size: "orb" },
   { name: "person types at the bottom left", windows: [full("Chat", true)], at: LB, pointer: { x: 120, y: 860 }, talk: ["What is the address?", "12 Garden Street, second floor, bell on the left."], place: ["right_bottom", "left_middle", "left_top"], size: "words" },
+  // A demo or steps the person does now: with the pointer.
+  ...talks(["follow"], [
+    ["demo: a tour of the app", "Give me a tour of this app.", "Sure, move along with me. We start on the left with your projects, then we open one and look at its tasks."],
+    ["demo: steps done together", "Walk me through the export while I do it.", "Okay, I stay with you. Open the file first, then go up to the top, and I tell you the next step when you are there."],
+    ["demo: watching the person", "Watch what I do and tell me if I go wrong.", "I'm with you. Go ahead, move to the first row and start there."],
+    ["demo: show the new screen", "Demo the new dashboard for me.", "Here we go. Follow along: as you move over each card I tell you what it shows."],
+  ]),
+  // One thing on the screen is explained: beside it.
+  ...talks(["beside"], [
+    ["explain: where a button is", "Where do I save this?", "Press the Save button, at the top right of the window."],
+    ["explain: what a menu does", "What is the Skills menu for?", "The Skills menu lists what each agent can do. Open it to switch a skill on or off."],
+    ["explain: a field", "What goes in this field?", "The Webhook URL field takes the address that gets a call when a build ends."],
+    ["explain: an error shown", "Why is that line red?", "The Status column is red because the last run failed. Click the row to read its log."],
+    ["explain: a switch", "How do I turn off the sounds?", "Switch off Play sounds, in the Notifications section."],
+  ]),
+  // Near misses: about work or steps, but nothing on the screen now.
+  ...talks(["stay"], [
+    ["plain: steps for later", "How do I renew my passport?", "Book a slot at the town hall, take two photos and the old passport, and pay there."],
+    ["plain: news about work", "Did the release go out?", "Yes, at 14:10, and all checks passed."],
+    ["plain: what a word means", "What is a webhook?", "It is a call one program makes to another when something happens."],
+    ["plain: a menu for dinner", "What's on the menu tonight?", "Lentil soup, then fish with rice."],
+  ]),
 ]
+
+/** Talks over a maximised app: the place is not what they test. */
+function talks(where: OrbWhere[], rows: [name: string, said: string, answer: string][]): Case[] {
+  return rows.map(([name, said, answer]) => ({ name, windows: [full("Browser", true)], at: RB, pointer: { x: 700, y: 400 }, talk: [said, answer], place: ["stay"], size: "words", where }))
+}
 
 const lookOf = (c: Case): SideLook => ({ area, at: c.at, size: "auto", pointer: c.pointer, windows: c.windows, talk: { state: "speaking", words: c.talk[0], answer: c.talk[1] }, picture: c.picture === true })
 
@@ -98,7 +128,7 @@ function toAsk(answers: Record<string, unknown>, look: SideLook): SideAsk | null
   const ask = toSideAsk(answers, look)
   if (!ASK_PLACE) return ask
   const at = PLACES.find((p) => nameOf(p) === (answers.place as ChoiceAnswer | undefined)?.choice)
-  return { size: ask?.size, ...(at ? { at } : {}) }
+  return { size: ask?.size, where: ask?.where, ...(at ? { at } : {}) }
 }
 
 /** No model: the size stays as the orb has it by itself (words). */
@@ -144,14 +174,16 @@ const at = (xs: number[], p: number): number => [...xs].sort((a, b) => a - b)[Ma
 
 async function run(name: string, model: Model, repeats: number) {
   const jobs = Array.from({ length: repeats }, () => CASES).flat()
-  const rows: { case: string; place: string; size: string; placeOk: boolean; sizeOk: boolean; ms: number; costUsd: number; error?: string }[] = []
+  const rows: { case: string; place: string; size: string; where: string; placeOk: boolean; sizeOk: boolean; whereOk: boolean; ms: number; costUsd: number; error?: string }[] = []
   const worker = async () => {
     for (let c = jobs.shift(); c; c = jobs.shift()) {
       const started = performance.now()
       const done = (a: Answer | null, error?: string) => {
         const place = a ? placeOf(a.ask) : "-"
         const size = a ? a.ask?.size ?? "none" : "-"
-        rows.push({ case: c!.name, place, size, placeOk: c!.place.includes(place), sizeOk: size === c!.size, ms: performance.now() - started, costUsd: a?.costUsd ?? 0, ...(error ? { error } : {}) })
+        // No sure answer: it stays.
+        const where = a ? a.ask?.where ?? "stay" : "-"
+        rows.push({ case: c!.name, place, size, where, whereOk: (c!.where ?? ["stay"]).includes(where as OrbWhere), placeOk: c!.place.includes(place), sizeOk: size === c!.size, ms: performance.now() - started, costUsd: a?.costUsd ?? 0, ...(error ? { error } : {}) })
       }
       await model(lookOf(c)).then((a) => done(a), (e) => done(null, e instanceof Error ? e.message.slice(0, 200) : String(e)))
     }
@@ -160,7 +192,7 @@ async function run(name: string, model: Model, repeats: number) {
   const ms = rows.filter((r) => !r.error).map((r) => r.ms)
   return {
     model: name, calls: rows.length, failed: rows.filter((r) => r.error).length,
-    place: rows.filter((r) => r.placeOk).length, size: rows.filter((r) => r.sizeOk).length, both: rows.filter((r) => r.placeOk && r.sizeOk).length,
+    place: rows.filter((r) => r.placeOk).length, size: rows.filter((r) => r.sizeOk).length, where: rows.filter((r) => r.whereOk).length, all: rows.filter((r) => r.placeOk && r.sizeOk && r.whereOk).length,
     medianMs: Math.round(at(ms, 0.5)), p90Ms: Math.round(at(ms, 0.9)), inTime: ms.filter((m) => m <= 2_000).length,
     usdPerCall: rows.reduce((s, r) => s + r.costUsd, 0) / Math.max(1, ms.length), rows,
   }
@@ -171,8 +203,8 @@ const only = arg("only")?.split(",")
 const results = await Promise.all(Object.entries(MODELS).filter(([n]) => !only || only.includes(n)).map(([n, m]) => run(n, m, Number(arg("repeats") ?? 1))))
 console.table(results.map(({ rows, usdPerCall, ...r }) => ({ ...r, usdPerCall: usdPerCall.toFixed(6) })))
 const wrong = new Map<string, number>()
-for (const r of results) for (const x of r.rows) if (!x.placeOk || !x.sizeOk) {
-  const line = `${r.model}: ${x.case}: place ${x.place}${x.placeOk ? "" : " (wrong)"}, size ${x.size}${x.sizeOk ? "" : " (wrong)"}${x.error ? ` ${x.error}` : ""}`
+for (const r of results) for (const x of r.rows) if (!x.placeOk || !x.sizeOk || !x.whereOk) {
+  const line = `${r.model}: ${x.case}: place ${x.place}${x.placeOk ? "" : " (wrong)"}, size ${x.size}${x.sizeOk ? "" : " (wrong)"}, ${x.where}${x.whereOk ? "" : " (wrong)"}${x.error ? ` ${x.error}` : ""}`
   wrong.set(line, (wrong.get(line) ?? 0) + 1)
 }
 for (const [line, n] of wrong) console.log(`${n}x ${line}`)

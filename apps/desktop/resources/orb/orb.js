@@ -463,6 +463,15 @@
     for (let i = 0; i < ends.length; i++) if (share < ends[i]) return i
     return ends.length - 1
   }
+  // The words the voice says now go to the app, which marks what they name
+  // (#3942): once per change, and "" as soon as the voice stops or is cut off.
+  let phrase = ""
+  function voiceSays(text) {
+    const now = String(text || "").trim().slice(0, 400)
+    if (now === phrase) return
+    phrase = now
+    bridge?.phrase?.(now)
+  }
   /** Moves the pill on to phrase `i`, with the fade; never back. */
   function follow(v, i) {
     if (v !== voice || v.mine !== reading || i <= v.at) return
@@ -475,6 +484,7 @@
         if (v !== voice) return
         v.fading = false
         put(v.phrases[v.at])
+        if (phrase) voiceSays(v.phrases[v.at].text) // "": the voice is not heard now
         $("text").classList.remove("fading")
         fit()
       }, FADE_MS),
@@ -504,7 +514,10 @@
     }
     audio.onplaying = () => (known() ? sync() : startTimed(v))
     audio.ontimeupdate = sync
-    audio.onpause = () => stopTimed(v)
+    audio.onpause = () => {
+      stopTimed(v)
+      voiceSays("")
+    }
   }
   /** Ties the system voice to the phrases: the word it says, else reading speed. */
   function followSpeech(v, u, text, from) {
@@ -515,8 +528,14 @@
       stopTimed(v)
       follow(v, phraseAt(v.ends, (from + (Number(e && e.charIndex) || 0)) / len))
     }
-    u.onpause = () => stopTimed(v)
-    u.onresume = () => !v.words && startTimed(v)
+    u.onpause = () => {
+      stopTimed(v)
+      voiceSays("")
+    }
+    u.onresume = () => {
+      if (!v.words) startTimed(v)
+      voiceSays(v.phrases[v.at].text)
+    }
   }
 
   function level(v) {
@@ -1084,8 +1103,8 @@
 
   /** The talk is open: it hears `m` from its first sound on. */
   async function openLive(m) {
-    // said: the line whose audio comes next; shows: its timers, until played.
-    const mine = { mic: m, out: null, vol: null, an: null, meter: null, next: 0, playing: new Set(), said: "", shows: new Set() }
+    // said: the line whose audio comes next; line: the one heard now; shows: its timers, until played.
+    const mine = { mic: m, out: null, vol: null, an: null, meter: null, next: 0, playing: new Set(), said: "", line: "", shows: new Set() }
     live = mine
     liveChrome()
     fit()
@@ -1129,6 +1148,7 @@
     l.meter.stop()
     l.meter = null
     level(0)
+    voiceSays("")
   }
 
   function flushLive(l) {
@@ -1146,6 +1166,7 @@
     l.shows.forEach(clearTimeout)
     l.shows.clear()
     l.said = ""
+    l.line = ""
     liveHintChanged()
   }
 
@@ -1174,10 +1195,13 @@
       l.said = ""
       const id = setTimeout(() => {
         l.shows.delete(id)
-        if (live === l) liveSay(text)
+        if (live !== l) return
+        l.line = text
+        liveSay(text)
+        voiceSays(text)
       }, Math.max(0, (at - l.out.currentTime) * 1000))
       l.shows.add(id)
-    }
+    } else if (l.playing.size === 1 && !l.shows.size) voiceSays(l.line) // the same line goes on after a gap
     src.onended = () => {
       l.playing.delete(src)
       if (!l.playing.size) quiet(l)
@@ -1375,6 +1399,7 @@
 
   function stopPlaying(tell) {
     playGen++
+    voiceSays("")
     // The text stops with the voice (#2708).
     if (voice) stopTimed(voice)
     if (player) {
@@ -1413,6 +1438,7 @@
       const heard = () => {
         if (!told && mine === playGen) bridge?.playing?.()
         told = true
+        if (v && mine === playGen) voiceSays(v.phrases[v.at].text)
       }
       const followed = audio.onplaying
       audio.onplaying = () => {
@@ -1452,6 +1478,7 @@
           onstart?.()
           if (!told && now === u && mine === playGen) bridge?.playing?.()
           told = true
+          if (v && now === u && mine === playGen) voiceSays(v.phrases[v.at].text)
         }
         u.onboundary = (e) => {
           if (now !== u) return

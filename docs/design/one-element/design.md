@@ -56,17 +56,34 @@ element({
 }, "side");                                           // who asks: voice, person, agent, side
 ```
 
+`at: { near: { x, y } }` puts the ball beside a point for now, and `at: { near: null }` takes it back to its own place ([Follow, or beside the thing](#follow-or-beside-the-thing)).
+
 Every field can be left out. These rules sit in code, before anyone's choice:
 
 1. Only the voice sets the state.
 2. An unknown size, side or screen is refused.
 3. A picture with nothing to draw becomes words. Words with nothing to say become the ball.
-4. It never covers the text cursor: it takes the other side, or stays a ball.
+4. It never covers the text cursor: it takes the other side, or stays a ball. Beside something, the ball keeps its place and the words open another way.
 5. When you type, it becomes the ball, and comes back when you stop.
-6. A size or place you chose stays until the talk ends.
-7. The side model moves it at most once in 4 seconds (a first guess, to tune).
+6. A size or place you chose stays until the talk ends. That also ends following.
+7. The side model moves it at most once in 4 seconds (a first guess, to tune). Starting to follow is such a move. The small steps after it are free.
+8. Only the side model follows something, only during a talk, and never from full screen.
 
-For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses only the size, from the words of the talk. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
+For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses, from the words of the talk, only the size and one of three: stay, follow the pointer, or go beside the thing. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
+
+## Follow, or beside the thing
+
+When something is shown or explained, the orb goes along (#3942). Vision, Anis by voice, 2027-01-01: the side model also decides whether the orb follows the cursor, "above all when something is being demonstrated or explained", and highlights the thing being explained.
+
+![The orb at its own place, then beside the pointer, then beside a marked button](./beside.png)
+
+- **Stay** is the normal case. **Follow** is for a demo, or steps you do now. **Beside** is for an answer about one thing on your screen.
+- **The thing** is found on your Mac. The words the voice says now are compared with the names in the front window. The one that is named gets the blue frame computer use already draws. The frame goes when the voice says the next words or stops.
+- **No mark rather than a wrong one.** A short word such as "Save" counts only when it is said as a name. Two things with the same name get no mark. Private windows and apps you excluded are not read.
+- **An agent that points** at something has its own highlight. The orb goes beside that, and nothing else is marked.
+- **Calm.** It keeps still while it is near enough (260 px). Otherwise it waits until the pointer rests, or takes one step in 0.7 seconds. It is never on the pointer, and when you reach for the orb it does not run away. These numbers are first guesses, to tune.
+- **Its own place is never changed by this.** The place beside something is not saved. When the talk ends it goes home.
+- **Press or drag it** while it follows, and it stays where you left it until the talk ends. A press that moves nothing saves nothing.
 
 ## Out of the way of typing
 

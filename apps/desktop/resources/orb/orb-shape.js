@@ -75,20 +75,33 @@
   /** The same place on the other side of its screen. */
   const across = (at) => ({ ...at, x: 2 * at.area.x + at.area.width - at.x, side: at.side === "left" ? "right" : "left" })
 
+  /** The same ball, and every other way its shape can open there without getting smaller. */
+  function turned(size, at, has) {
+    const own = goal(size, at, has)
+    const side = at.side === "left" ? "right" : "left"
+    const ways = [{ ...at, side }, { ...at, up: !at.up }, { ...at, side, up: !at.up }]
+    return ways.filter((p) => {
+      const g = goal(size, p, has)
+      return g.fx + 1 >= own.fx && g.fy + 1 >= own.fy
+    })
+  }
+
   /**
    * It never covers the text cursor, and is the ball while the person types.
    * Says what to show instead of `size`, and where; what was asked for stays as
    * it was, so it comes back by itself.
    *
    * @param size  what it would show; `has` as in goal()
-   * @param at    its own place; the answer's `at` is this, or the other side
+   * @param at    its own place; the answer's `at` is this, or the other side.
+   *              `near`: it is beside something (#3942), so the ball keeps its
+   *              place and only the shape opens another way
    * @param way   { typing, caret, must, stay }: the cursor's box on the screens
    *              or null; `must`: a call, which shows whatever is typed; `stay`:
    *              the place it must keep, as the pointer is on it
    * @returns     { size, at, shut }: `shut` is the ball without its line
    */
   function aside(size, at, has, { typing, caret, must, stay }) {
-    const sides = stay ? [stay] : [at, across(at)]
+    const sides = stay ? [stay] : at.near ? [at, ...turned(size, at, has)] : [at, across(at)]
     const ball = { size: "orb", at: sides[0], shut: true }
     const as = { size, at: sides[0], shut: false }
     if (typing && !must) size = "orb"
@@ -140,7 +153,11 @@
    * Everyone changes the element through this: the voice, the person, an agent,
    * and later the side model (#3942). A call names only what changes:
    *   { state, size, at: { screen, side, height }, content: { kind, title, text } }
-   * height is 0 (top) to 1 (bottom). The rules check it, may correct it, and say
+   * height is 0 (top) to 1 (bottom). at: { near: { x, y } } instead puts the ball
+   * at a point of the screens for now, beside the pointer or a thing (#3942);
+   * { near: null } takes it back to its own place, and so does the talk's end.
+   * Only the side model follows something, and only one call in 4 s starts it:
+   * the steps after it are free. The rules check it, may correct it, and say
    * what they did: { ok: true, changed: [] } or { ok: false, why }.
    *
    * @param page { has(kind), put(content), go(at), screens(), now() }
@@ -150,6 +167,30 @@
     const want = { state: "idle", size: "auto" }
     let held = {} // what the person chose in this talk: nobody else changes it until the talk is over
     let sideAt = -Infinity
+    let following = false // it is beside something for now, not at its own place
+
+    /** Why it cannot go beside something, or null. */
+    function nearNo(ask, by) {
+      if (by !== "side") return "only the side model follows something"
+      if (!ask.at.near) return null
+      if (want.state === "idle") return "no talk to follow for"
+      if ((held.size ? want.size : (ask.size ?? want.size)) === "full") return "full screen stays where it is"
+      return null
+    }
+
+    /** Passes the place on, and knows whether it still follows after it. */
+    function move(at, by) {
+      const near = at && "near" in at
+      if (near || (at && Object.keys(at).length)) {
+        following = !!(near && at.near)
+        return page.go({ ...at, ...(at.height === undefined ? {} : { height: clamp(at.height) }) })
+      }
+      // The talk is over, or the person took hold of it: back to its own place.
+      if (following && (want.state === "idle" || (at && by === "person"))) {
+        following = false
+        page.go({ near: null })
+      }
+    }
 
     function call(ask, by = "agent") {
       const no = (why) => ({ ok: false, why })
@@ -162,7 +203,11 @@
       if (state !== undefined && !STATES.includes(state)) return no("unknown state")
       if (at !== undefined && !known(at)) return no("unknown place")
       if (content !== undefined && !["none", "words", "picture"].includes(content?.kind)) return no("unknown content")
-      if (by === "side") {
+      const near = at !== undefined && "near" in at
+      const why = near && nearNo(ask, by)
+      if (why) return no(why)
+      const alone = near && Object.keys(ask).every((k) => k === "at" || ask[k] === undefined)
+      if (by === "side" && !(alone && (following || !at.near))) {
         if (page.now() - sideAt < AGAIN_MS) return no("too soon after the last move")
         sideAt = page.now()
       }
@@ -196,12 +241,16 @@
         // A picture stays until it is put away; the words go back to the setting.
         if (!size && want.size !== "picture" && want.size !== "full") want.size = "auto"
       }
-      if (at) page.go({ ...at, ...(at.height === undefined ? {} : { height: clamp(at.height) }) })
+      move(at, by)
       return { ok: true, changed }
     }
     function known(at) {
       if (!at || typeof at !== "object") return false
-      const { screen, side, height } = at
+      const { screen, side, height, near } = at
+      if ("near" in at) {
+        const point = near === null || (typeof near === "object" && Number.isFinite(near.x) && Number.isFinite(near.y))
+        return point && Object.keys(at).length === 1
+      }
       return (
         (screen === undefined || (Number.isInteger(screen) && screen >= 0 && screen < page.screens())) &&
         (side === undefined || side === "left" || side === "right") &&

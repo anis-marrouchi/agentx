@@ -74,6 +74,14 @@ describe("POST /computer (#2955)", () => {
     expect(s.log[0]).toMatch(/^\[computer\] coder-agent look readMs=80 totalMs=80$/)
   })
 
+  it("tells what it pointed at, by words or by a place, and only then (#3942)", async () => {
+    const pointed: unknown[] = []
+    const s = setup({ pointed: (r) => pointed.push(r) })
+    await s.call({ action: "point", target: "people" })
+    await s.call({ action: "point", rect: { x: 1, y: 2, width: 3, height: 4 } })
+    await s.call({ action: "point", target: "Wallet" })
+    expect(pointed).toEqual([{ x: 100, y: 200, width: 60, height: 20 }, { x: 1, y: 2, width: 3, height: 4 }])
+  })
   it("point by words moves the drawn cursor and highlights, never the real mouse", async () => {
     const s = setup()
     const r = await s.call({ action: "point", target: "people" })

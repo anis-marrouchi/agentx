@@ -140,6 +140,8 @@ export interface ComputerDeps {
   floorHeldByOther(agentId: string): string | null
   /** The agent's warm drawn cursor (one per agent, kept between calls). */
   pointer(agentId: string): Presence
+  /** Told what `point` marks: the orb goes beside it during a talk (#3942). */
+  pointed?(rect: Rect): void
   /** The front window; with `ocr`, text read off it is added even when
    *  the accessibility tree is rich. */
   read(opts: { ocr: boolean; request?: string }): Promise<ComputerScreen>
@@ -1155,6 +1157,7 @@ async function computer(
     const t1 = now()
     const p = deps.pointer(agentId)
     p.moveTo(given, { highlight: true, ...(style ? { style } : {}) })
+    deps.pointed?.(given)
     p.say(text || target)
     const spoken = !!text && deps.speak?.(agentId, text) === true
     return done({ pointed: { rect: given }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...waited, overlayMs: now() - t1 })
@@ -1353,6 +1356,7 @@ async function computer(
     const t2 = now()
     const p = deps.pointer(agentId)
     p.moveTo(rect, { highlight: true, ...(style ? { style } : {}) })
+    deps.pointed?.(rect)
     p.say(text || name)
     const spoken = !!text && deps.speak?.(agentId, text) === true
     return done({ pointed: { label: name, rect, at: center(rect), ...guess }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...timings, overlayMs: now() - t2 })

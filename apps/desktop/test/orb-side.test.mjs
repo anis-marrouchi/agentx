@@ -190,3 +190,85 @@ test("the seat on the node: off or unknown is off; the note says where it goes",
   assert.deepEqual(node.seatOf({ mode: "shadow", backend: "jev" }), { backend: "jev" })
   assert.match(node.sideNote({ backend: "typesafe" }), /words of the talk go to TypeSafe/)
 })
+
+// --- Stay, follow the cursor, or beside the thing (#3942) ---
+const thing = { x: 200, y: 150, width: 120, height: 30 }
+/** A follower that only writes down what it is told. */
+function followRig(t, answer, over = {}) {
+  const did = []
+  const follow = {
+    start: (at) => did.push(["start", at]),
+    resize: (s) => did.push(["resize", s]),
+    first: () => over.first ?? null,
+    sent: (done) => did.push(["sent", done?.ok]),
+    stop: () => did.push(["stop"]),
+    end: () => did.push(["end"]),
+  }
+  const lines = []
+  const r = rig(t, answer, { follow, thing: async (line) => (lines.push(line), over.find ? over.find(line) : null) })
+  return Object.assign(r, { did, lines })
+}
+
+test("#3942: follow starts with the talk's answer and ends with the talk; its own place waits meanwhile", async (t) => {
+  const r = followRig(t, { where: "follow", at: { side: "left", height: 0 } })
+  await r.view(answerView)
+  assert.deepEqual(r.did, [["start", null]])
+  assert.deepEqual(r.at, { side: "right", height: 1 })
+  await r.view({ state: "idle" })
+  assert.deepEqual(r.did.slice(1), [["stop"], ["end"]])
+  assert.deepEqual(r.lines, [], "no thing to look for")
+})
+
+test("#3942: beside: each line is looked for, a line that names nothing leaves it, and the mark goes at the end", async (t) => {
+  const r = followRig(t, { where: "beside" }, { find: (l) => (l.includes("Save") ? thing : null) })
+  r.side.phrase("First open the file.")
+  await r.view(answerView)
+  assert.deepEqual(r.lines, ["First open the file."])
+  assert.ok(!r.did.some(([k]) => k === "start"))
+  r.side.phrase("Then press the Save button.")
+  await flush()
+  assert.deepEqual(r.did.at(-1), ["start", thing])
+  r.side.phrase("")
+  await flush()
+  assert.equal(r.lines.at(-1), "", "in step: the voice stopped, so the mark goes")
+  r.side.phrase("And press Save.")
+  await flush()
+  await r.view({ state: "idle" })
+  assert.equal(r.lines.at(-1), "")
+  assert.deepEqual(r.did.slice(-2), [["stop"], ["end"]])
+})
+
+test("#3942: a late look for an older line moves nothing", async (t) => {
+  const waits = []
+  const r = followRig(t, { where: "beside" }, { find: (l) => (l ? new Promise((done) => waits.push(done)) : null) })
+  await r.view(answerView)
+  r.side.phrase("Press the Save button.")
+  r.side.phrase("Now wait.")
+  await flush()
+  waits[0](thing)
+  await flush()
+  assert.ok(!r.did.some(([k]) => k === "start"))
+})
+
+test("#3942: staying asks the node for nothing, whatever the voice says", async (t) => {
+  const r = followRig(t, { where: "stay" })
+  await r.view(answerView)
+  r.side.phrase("Press the Save button.")
+  await flush()
+  assert.deepEqual(r.lines, [])
+})
+
+test("#3942: a size and the first step go in one call, so the 4 s rule takes them as one move", async (t) => {
+  const r = followRig(t, { where: "follow", size: "words" }, { first: { x: 300, y: 300 } })
+  await r.view(answerView)
+  assert.deepEqual(r.at.near, { x: 300, y: 300 })
+  assert.equal(r.control.want.size, "words")
+  assert.deepEqual(r.did, [["start", null], ["resize", "words"], ["sent", true]])
+})
+
+test("#3942: where comes from the fixed list, and a broken thing is dropped", () => {
+  assert.deepEqual(checkAsk({ where: "follow", thing }), { where: "follow" })
+  assert.deepEqual(checkAsk({ where: "beside", thing }), { where: "beside", thing })
+  assert.deepEqual(checkAsk({ where: "beside", thing: { x: 1, y: 2, width: 0, height: 3 } }), { where: "beside" })
+  assert.equal(checkAsk({ where: "everywhere" }), null)
+})

@@ -21,6 +21,9 @@ export type OrbSize = "orb" | "words" | "picture"
 /** "auto": nobody has chosen a size in this talk; the words follow the pointer and the setting. */
 export type OrbSizeNow = OrbSize | "auto"
 const SIZES: readonly OrbSize[] = ["orb", "words", "picture"]
+/** At its own place, with the pointer, or beside the thing that is explained. */
+export type OrbWhere = "stay" | "follow" | "beside"
+const WHERES: readonly OrbWhere[] = ["stay", "follow", "beside"]
 
 /** An open window: its box, and whether the person works in it. */
 export interface SideWindow { rect: Rect; front: boolean }
@@ -39,7 +42,13 @@ export interface SideLook {
 }
 
 /** What the orb is asked to do; what is left out stays as it is. */
-export interface SideAsk { size?: OrbSize; at?: { side: "left" | "right"; height: number } }
+export interface SideAsk {
+  size?: OrbSize
+  at?: { side: "left" | "right"; height: number }
+  where?: OrbWhere
+  /** What an agent has just pointed at, on the screen: the orb goes beside it. */
+  thing?: Rect
+}
 
 const MAX_WINDOWS = 20
 const MAX_WORDS = 300
@@ -139,11 +148,20 @@ const SIZE_WORDS: Record<OrbSize, string> = {
   picture: "The drawing, the largest. Right when the answer explains something that is seen: a diagram, a map, a chart, a place, how parts fit together.",
 }
 
-/** The question for this talk; null before there is an answer: until then the size follows the talk by itself. */
+const WHERE_WORDS: Record<OrbWhere, string> = {
+  stay: "At its own place. Right for a plain talk: an answer, a fact, a number, news, small talk, or anything that is not on the person's screen now.",
+  follow: "With the person's mouse pointer. Right when the person acts and the agent guides or watches them: a demo, a tour, or steps the person does now on their screen.",
+  beside: "Beside one thing on the screen, which is marked. Right when the answer explains where something on the screen is or what it does: a button, a menu, a field, a part of a window.",
+}
+
+/** The questions for this talk; null before there is an answer: until then the size follows the talk by itself. */
 export function sideQuestions(look: SideLook): Questions | null {
   if (!look.talk.answer) return null
   const sizes = SIZES.filter((s) => s !== "picture" || look.picture)
-  return { size: choice(Object.fromEntries(sizes.map((s) => [s, SIZE_WORDS[s]])), "What should the orb show for this answer?") }
+  return {
+    size: choice(Object.fromEntries(sizes.map((s) => [s, SIZE_WORDS[s]])), "What should the orb show for this answer?"),
+    where: choice({ ...WHERE_WORDS }, "Where should the orb be while this answer is said?"),
+  }
 }
 
 /** All that the model is told. */
@@ -163,5 +181,7 @@ export function toSideAsk(answers: Record<string, unknown> | null, look: SideLoo
   if (size && size.pMax >= SURE && SIZES.includes(size.choice as OrbSize) && size.choice !== look.size && (size.choice !== "picture" || look.picture)) {
     ask.size = size.choice as OrbSize
   }
-  return ask.at || ask.size ? ask : null
+  const where = answers?.where as ChoiceAnswer | undefined
+  if (where && where.pMax >= SURE && WHERES.includes(where.choice as OrbWhere)) ask.where = where.choice as OrbWhere
+  return Object.keys(ask).length ? ask : null
 }

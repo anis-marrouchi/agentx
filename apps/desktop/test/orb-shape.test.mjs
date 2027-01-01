@@ -244,3 +244,92 @@ test("#3941: full screen covers what it was asked to cover, and the pointer on i
   assert.equal(aside("full", at, held, { ...still, caret: near }).size, "full")
   assert.deepEqual(aside("words", at, held, { ...still, caret: near, stay: at }), { size: "orb", at, shut: true })
 })
+
+// --- Beside the pointer or a thing (#3942) ---
+const near = { at: { near: { x: 300, y: 300 } } }
+/** A control in a talk. */
+const talking = () => {
+  const e = make()
+  e.call({ state: "speaking" }, "voice")
+  return e
+}
+
+test("#3942: only the side model follows something, only in a talk, and never from full screen", () => {
+  const e = make()
+  assert.equal(e.call(near, "side").ok, false, "no talk")
+  e.call({ state: "speaking" }, "voice")
+  for (const by of ["voice", "person", "agent"]) assert.match(e.call(near, by).why, /only the side model/)
+  for (const at of [{ near: { x: NaN, y: 1 } }, { near: { x: 1 } }, { near: true }, { near: { x: 1, y: 1 }, side: "left" }, { near: null, height: 1 }]) assert.deepEqual(e.call({ at }, "side"), { ok: false, why: "unknown place" }, JSON.stringify(at))
+  assert.deepEqual(e.did, [])
+  e.call({ size: "full" }, "person")
+  e.later(5000)
+  assert.match(e.call(near, "side").why, /full screen/)
+  assert.deepEqual(e.did, [])
+})
+
+test("#3942: the first step counts for the 4 s, the steps after it do not; a size keeps its wait", () => {
+  const e = talking()
+  e.later(5000)
+  assert.ok(e.call({ size: "words" }, "side").ok)
+  assert.match(e.call(near, "side").why, /too soon/, "starting to follow is a move")
+  e.later(4001)
+  assert.ok(e.call(near, "side").ok)
+  for (let i = 0; i < 5; i++) assert.ok(e.call(near, "side").ok, "free once it follows")
+  assert.match(e.call({ size: "picture", ...near }, "side").why, /too soon/)
+  e.later(3900)
+  assert.ok(e.call(near, "side").ok)
+  e.later(200)
+  assert.ok(e.call({ size: "picture", ...near }, "side").ok, "a step does not start the 4 s again")
+  assert.ok(e.call({ at: { near: null } }, "side").ok, "going home never waits")
+  assert.match(e.call(near, "side").why, /too soon/)
+})
+
+test("#3942: the person's move ends it until the talk is over", () => {
+  const e = talking()
+  e.later(5000)
+  e.call(near, "side")
+  e.call({ at: {} }, "person") // took hold of it
+  assert.deepEqual(e.did.at(-1), ["go", { near: null }])
+  e.later(5000)
+  const did = e.did.length
+  assert.ok(e.call(near, "side").changed.some((c) => c.startsWith("place kept")))
+  assert.equal(e.did.length, did)
+  e.call({ state: "idle" }, "voice")
+  e.call({ state: "speaking" }, "voice")
+  e.later(5000)
+  assert.deepEqual(e.call(near, "side").changed, [])
+})
+
+test("#3942: the end of the talk takes it home, once; another place ends it too", () => {
+  const e = talking()
+  e.later(5000)
+  e.call(near, "side")
+  e.call({ state: "idle" }, "voice")
+  e.call({ state: "idle" }, "voice")
+  assert.deepEqual(e.did, [["go", near.at], ["go", { near: null }]])
+  const f = talking()
+  f.later(5000)
+  f.call(near, "side")
+  f.call({ at: { side: "left" } }, "voice")
+  f.call({ state: "idle" }, "voice")
+  assert.deepEqual(f.did.at(-1), ["go", { side: "left" }], "no way home from a place it was given")
+})
+
+test("#3942: beside something, the text cursor only turns the shape: the ball stays there", () => {
+  let turnedTo = 0
+  for (const p of places)
+    for (const size of ["orb", "words", "picture"])
+      for (let fx = 0.05; fx < 1; fx += 0.1)
+        for (let fy = 0.05; fy < 1; fy += 0.1) {
+          const at = { ...p, x: p.area.x + p.area.width / 2, y: p.area.y + p.area.height / 2, near: true }
+          const caret = { x: at.area.x + fx * at.area.width, y: at.area.y + fy * at.area.height, width: 2, height: 18 }
+          const way = aside(size, at, held, { ...still, caret })
+          assert.deepEqual([way.at.x, way.at.y], [at.x, at.y])
+          if (way.at !== at) {
+            turnedTo++
+            assert.equal(way.size, size, "turned, not smaller")
+            assert.ok(!covers(way, held, caret))
+          }
+        }
+  assert.ok(turnedTo > 0)
+})
