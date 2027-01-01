@@ -126,32 +126,32 @@ Start, Stop and Restart act on this computer only. When the app points at a daem
 A small ball of bright colours in a polished silver rim, the orb, rests at the side of your screen, above your other windows, on every desktop, also over full-screen apps on macOS. It floats over the Hub window too. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
 
 - **Move it** ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)): drag the orb and let go. It glides to the nearest side of the screen, left or right, and stays there. A quick throw sends it to the side you throw it to. While the orb is at rest, a plain drag is enough; while it works or speaks, drag the thin ring around it (a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag. Moving never starts a recording. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
-- **Its words open towards the middle of the screen**, beside the orb: to the right when it rests on the left side, to the left when it rests on the right side, and upwards in the lower half. They never go off the screen, and the orb does not move when they open. They step aside while you drag it.
+- **One shape** ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)): the orb, its words, its two buttons and a drawing are one dark glass shape. It grows out of the ball and goes back into it. The ball stays where it is, and the shape opens towards the middle of the screen: to the right when the ball rests on the left side, to the left when it rests on the right side, upwards in the lower half and downwards in the upper half. It never goes off the screen. It closes into the ball while you drag it. The glass is dark in light mode too.
 - **Over the Hub** ([#3769](https://github.com/anis-marrouchi/agentx/issues/3769)): the orb rests on top of the Hub window too when the Hub is at that side. It never moves or resizes the Hub. If it covers something you need, drag it to the other side.
-- **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words, **Mute** and **End** show while you point at the orb, and close when you move away. Clicks beside the orb and its words go to the app beneath. The orb itself stays where it is when you point at it. The words, the two mute marks and the small label that names a mark fade in and out softly; move back while they fade and they come back from where they were. With **Reduce motion** on in your system's settings, they only fade, without moving. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the pill opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
-- Hold the orb (or the talk key) to talk. Your words show beside the orb as you speak. Let go to send. Once sent, the pill shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
+- **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words show while you point at the orb, and close when you move away. Clicks beside the shape go to the app beneath. Point at a button and its name shows inside the shape. Move back while the shape closes and it turns round from where it is. With **Reduce motion** on in your system's settings, the shape changes at once, without moving. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the shape opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
+- Hold the orb (or the talk key) to talk. Your words show in the shape as you speak. Let go to send. Once sent, the shape shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
 - The words go to the agent named in the icon's menu under **Orb talks to** (until you pick one: the node's default agent, else its first). They join one Hub conversation, so you can read it in the Hub later.
-- **See who answers, and switch** ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)): while an agent works on your words and answers, the pill names it at the top, with a small arrow. Click the name, or right-click the orb at any time, and the list of agents opens (the same list as **Orb talks to**). The right-click menu also has the two mutes and, where Lumen is installed, its items. Click another agent: your next question goes to it, in a new conversation. In a live talk the pill shows the agent before the engine, for example **Nadia · Qwen Live**.
+- **See who answers, and switch** ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)): while an agent works on your words and answers, the shape names it next to the buttons, with a small arrow. Click the name, or right-click the orb at any time, and the list of agents opens (the same list as **Orb talks to**). The right-click menu also has the two mutes and, where Lumen is installed, its items. Click another agent: your next question goes to it, in a new conversation. In a live talk the shape shows the agent before the engine, for example **Nadia · Qwen Live**.
 
-  ![The orb's pill names the answering agent, Nadia, with an arrow to switch to another agent](/screenshots/desktop-app/orb-agent.png)
+  ![The orb's shape names the answering agent, Nadia, with an arrow to switch to another agent](/screenshots/desktop-app/orb-agent.png)
 
-- While the agent works, a violet light turns around the orb. It does not show the agent's words until the answer is done ([#2523](https://github.com/anis-marrouchi/agentx/issues/2523)). Then it says the answer in the agent's voice. Beside the orb, the whole answer shows phrase by phrase, fading from one phrase to the next; nothing is cut off ([#2597](https://github.com/anis-marrouchi/agentx/issues/2597)). The phrases follow the voice: the first one waits until the voice starts, each next one comes up as the voice reaches it, and the text stops when the voice stops ([#2708](https://github.com/anis-marrouchi/agentx/issues/2708)). The answer shows as rich text: bold, italics, `code` and lists look as they do in the Hub chat, and a link shows underlined, with its address when you point at it (it does not open from the orb) ([#2722](https://github.com/anis-marrouchi/agentx/issues/2722)). Tap the orb (or press Escape) to stop it. A notice or an error, which has no voice, reads at reading speed (about 220 words a minute, each phrase at least 1.8 seconds); tap the orb to put it away early.
-- **What I asked:** while the answer shows, a speech-bubble button sits next to the agent's name (**What I asked** when you point at it). Press it to see, in place of the answer, one line that sums up your request and your full words under it; a request that fits on one line shows once. Press it again or press Escape to see the answer again. While it is open, the pill stays after the voice ends, until you close it. The one line is the same one the [Hub chat](../dashboard/hub.md) shows under that answer: it is made once when you send the request; until a long request's summary is ready, the first line of your words shows ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724)).
+- While the agent works, a violet light turns around the orb. It does not show the agent's words until the answer is done ([#2523](https://github.com/anis-marrouchi/agentx/issues/2523)). Then it says the answer in the agent's voice. In the shape, the whole answer shows phrase by phrase, fading from one phrase to the next; nothing is cut off ([#2597](https://github.com/anis-marrouchi/agentx/issues/2597)). The phrases follow the voice: the first one waits until the voice starts, each next one comes up as the voice reaches it, and the text stops when the voice stops ([#2708](https://github.com/anis-marrouchi/agentx/issues/2708)). The answer shows as rich text: bold, italics, `code` and lists look as they do in the Hub chat, and a link shows underlined, with its address when you point at it (it does not open from the orb) ([#2722](https://github.com/anis-marrouchi/agentx/issues/2722)). Tap the orb (or press Escape) to stop it. A notice or an error, which has no voice, reads at reading speed (about 220 words a minute, each phrase at least 1.8 seconds); tap the orb to put it away early.
+- **What I asked:** while the answer shows, a speech-bubble button sits next to the agent's name (**What I asked** when you point at it). Press it to see, in place of the answer, one line that sums up your request and your full words under it; a request that fits on one line shows once. Press it again or press Escape to see the answer again. While it is open, the shape stays after the voice ends, until you close it. The one line is the same one the [Hub chat](../dashboard/hub.md) shows under that answer: it is made once when you send the request; until a long request's summary is ready, the first line of your words shows ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724)).
 - When the agent does not simply answer, the orb shows the whole reason in plain words, never a cut-off error or a bare `HTTP 502`. There are two kinds of message ([#2598](https://github.com/anis-marrouchi/agentx/issues/2598)):
   - **Notices** (calm): the agent is still on your last request; your message waits for room on the machine (for example, low disk space) and starts on its own; AgentX is upgrading, with how long it will take (a message sent then waits; if the restart stops it, it shows as interrupted and you send it again). During an upgrade's last minutes, and while AgentX restarts, your question is kept (see the next point).
   - **Errors**: the model or the run failed (in the same words the Hub chat uses), the dashboard or the machine did not answer, or the app is not signed in to the dashboard.
-- **While AgentX restarts** (for example during `agentx daemon upgrade`, which takes one to three minutes), the orb keeps your question ([#2731](https://github.com/anis-marrouchi/agentx/issues/2731)). The pill says **AgentX is restarting** (or **AgentX is upgrading**, with the time) and "Your question is kept. It is sent when AgentX is back." The orb tries again by itself, a little less often each time (after 2, 4, 8, then every 15 seconds), for up to 5 minutes. Once AgentX answers, your question goes to the agent and the answer comes as usual. Tap the orb to give up early.
+- **While AgentX restarts** (for example during `agentx daemon upgrade`, which takes one to three minutes), the orb keeps your question ([#2731](https://github.com/anis-marrouchi/agentx/issues/2731)). The shape says **AgentX is restarting** (or **AgentX is upgrading**, with the time) and "Your question is kept. It is sent when AgentX is back." The orb tries again by itself, a little less often each time (after 2, 4, 8, then every 15 seconds), for up to 5 minutes. Once AgentX answers, your question goes to the agent and the answer comes as usual. Tap the orb to give up early.
 
-  ![The orb's pill says AgentX is restarting: your question is kept and sent when AgentX is back](/screenshots/desktop-app/orb-restarting.png)
+  ![The orb's shape says AgentX is restarting: your question is kept and sent when AgentX is back](/screenshots/desktop-app/orb-restarting.png)
 
   - Your question is never sent twice. The orb sends it again only when AgentX surely did not get it (it refused the connection, or said it was restarting). If the line was cut after AgentX may have got it, the orb first looks in the conversation: if your question is there, it waits for that answer instead. With no conversation to look in, the orb says **AgentX is not answering** and you ask again.
   - If AgentX restarts while the agent is answering, the orb waits for it to come back and then shows the answer.
   - On an agent call, the call stays on. What you said is sent once AgentX is back.
-  - After 5 minutes the pill says **AgentX is still away** and that your question was not sent. Ask again later.
-- While the agent works and has said nothing yet, the pill shows what it is doing, in plain words: **Searching the web**, **Reading a file**, **Messaging another agent** ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)). The line names the step, never a file path, a command or a key. It changes when the agent moves to another step, and the answer replaces it as soon as it starts. With **Agent voice** on, a live talk shows the same line while an agent is on it, and while it is quiet the voice says a short human line such as **One moment, I'm checking that**, never the step itself and never over you.
+  - After 5 minutes the shape says **AgentX is still away** and that your question was not sent. Ask again later.
+- While the agent works and has said nothing yet, the shape shows what it is doing, in plain words: **Searching the web**, **Reading a file**, **Messaging another agent** ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)). The line names the step, never a file path, a command or a key. It changes when the agent moves to another step, and the answer replaces it as soon as it starts. With **Agent voice** on, a live talk shows the same line while an agent is on it, and while it is quiet the voice says a short human line such as **One moment, I'm checking that**, never the step itself and never over you.
 
-  ![The orb's pill says Coder, Searching the web, while the agent works](/screenshots/desktop-app/orb-doing.png)
-- **Bring another agent into a live talk** ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)). With **Agent voice** on, say **invite Nadia** (or **bring Nadia in**, **Nadia, join us**) during the talk. Nadia says hello in her own voice and the pill's title names everyone in the talk. Name her at the start or the end of a sentence to ask her (**Nadia, is the copy ready?**); every other sentence goes to the agent you opened the talk with, which is told what Nadia said. Each line in the pill starts with the name of the agent who says it. Say **remove Nadia** (or **Nadia, you can go**) to let her go. Only agents on this computer can join for now.
+  ![The orb's shape says Coder, Searching the web, while the agent works](/screenshots/desktop-app/orb-doing.png)
+- **Bring another agent into a live talk** ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)). With **Agent voice** on, say **invite Nadia** (or **bring Nadia in**, **Nadia, join us**) during the talk. Nadia says hello in her own voice and the shape's title names everyone in the talk. Name her at the start or the end of a sentence to ask her (**Nadia, is the copy ready?**); every other sentence goes to the agent you opened the talk with, which is told what Nadia said. Each line in the shape starts with the name of the agent who says it. Say **remove Nadia** (or **Nadia, you can go**) to let her go. Only agents on this computer can join for now.
 - **Read a talk again later** ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)). Each live talk, with or without guests, is saved when it ends, however it ends: you stop it, the agent ends an idle talk, or the connection drops. The record holds who was in the talk, who said what in order with the time of each line, when it started and ended, and why it ended. Words only, never audio. Open it in the Hub: press ⌘K and type **Talks**, or use the talk's own link `/hub#page=home&pane=talks&open=<talk id>`, which the daemon log writes as `[voice-live] live-… talk saved: /hub#page=home&pane=talks&open=live-…`. Only the owner can see talks. They are kept on the daemon's computer in `~/.agentx/voice-talks/`, one file per talk, for 90 days and at most 500 talks. A talk where none of your words were heard is listed too, marked **Nothing heard** ([#3911](https://github.com/anis-marrouchi/agentx/issues/3911)).
 
   ![The Talks list: one talk is marked Nothing heard](/screenshots/talks/nothing-heard-list-light.png)
@@ -159,7 +159,7 @@ A small ball of bright colours in a polished silver rim, the orb, rests at the s
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
 - The light around the orb says what is going on: see [What the glow means](#what-the-glow-means).
-- Sound cues ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)), short and quiet: two rising notes when the microphone is open (start speaking then), two falling notes when you let go and the words are sent, a soft note every 1.6 seconds while the answer is on its way (it stops when the answer starts, when the pill shows a calm notice such as **AgentX is restarting**, and by itself after two minutes), and two low notes when something fails. Turn them off with **Orb sounds** in the icon's menu.
+- Sound cues ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)), short and quiet: two rising notes when the microphone is open (start speaking then), two falling notes when you let go and the words are sent, a soft note every 1.6 seconds while the answer is on its way (it stops when the answer starts, when the shape shows a calm notice such as **AgentX is restarting**, and by itself after two minutes), and two low notes when something fails. Turn them off with **Orb sounds** in the icon's menu.
 - **Global talk key**: on macOS the system asks you to allow AgentX under **Privacy & Security › Accessibility** the first time you turn it on. AgentX looks at that one key only. It does not keep or send any other key. Until you allow it, and on Ubuntu with Wayland, the key works as press once to start and press again to send. The menu says which.
 - On Ubuntu with Wayland, the app runs through XWayland so the orb can stay on top.
 
@@ -178,33 +178,44 @@ The colours in the orb and the light around it show its status, and the icon ins
 | **Thinking**: an agent works on it | Violet; the colours and an arc of light turn fast | Microphone, dimmed | ![The thinking orb in violet with a violet glow](/screenshots/desktop-app/orb-status-thinking.png) |
 | **Speaking**: the answer is read out | Orange and pink, with orange rings leaving the orb; the colours follow the voice | Moving bars | ![The speaking orb in orange and pink with an orange glow](/screenshots/desktop-app/orb-status-speaking.png) |
 | **Incoming call**: an agent calls you | Green only, a fast pulse | Phone | ![The orb on an incoming call, all green](/screenshots/desktop-app/orb-status-call.png) |
-| **Live talk**: the talk is open | What happens in the talk: **speaking** while the voice plays, **thinking** while an agent works for you (you can still talk), else **listening**. With the microphone off it rests like **idle** | As the status it shows | ![The orb in a live talk while the voice speaks, orange and pink, with Mute and End beside it](/screenshots/desktop-app/orb-status-live.png) |
+| **Live talk**: the talk is open | What happens in the talk: **speaking** while the voice plays, **thinking** while an agent works for you (you can still talk), else **listening**. With the microphone off it rests like **idle** | As the status it shows | ![The orb in a live talk while the voice speaks, orange and pink, with the spoken line and the two buttons](/screenshots/desktop-app/orb-status-live.png) |
 | **Error or offline**: something failed, or AgentX does not answer | Red only, a slow blink | Warning sign | ![The orb after an error, all red](/screenshots/desktop-app/orb-status-error.png) |
 
-If your computer is set to **Reduce Motion**, the orb keeps its colours and its light for each status, and nothing turns or drifts in it. It changes from one status to the next at once, and it is at the side of the screen at once when you let go.
+If your computer is set to **Reduce Motion**, the orb keeps its colours and its light for each status, and nothing turns or drifts in it. It changes from one status to the next at once, and it is at the side of the screen at once when you let go. The shape opens, closes and changes size at once too.
 
 #### The orb's words
 
-The words beside the orb use the same typeface as the Hub, Geist. Arabic has its own, IBM Plex Sans Arabic, and reads from right to left. Both come with the app: there is nothing to install or set.
+The orb's words use the same typeface as the Hub, Geist. Arabic has its own, IBM Plex Sans Arabic, and reads from right to left. Both come with the app: there is nothing to install or set.
 
 ![The orb answers in Arabic, in light mode then dark mode](/screenshots/desktop-app/orb-arabic.png)
 
 #### Turn the microphone or the speaker off
 
-1. Point at the orb. A small microphone and a small speaker show beside it, towards the middle of the screen.
-2. Click the one you want off. It turns red with a line through it, and stays beside the orb when you move away.
+1. Point at the orb. It stretches, and a speaker button and a microphone button show next to the ball.
+2. Click the one you want off. It turns red with a line through it, and stays in view when you move away.
 3. Click it again to turn it back on.
 
-![The orb under the pointer with both marks, then with the microphone off, the speaker off, and both off](/screenshots/desktop-app/orb-mutes-light.png)
+![The orb under the pointer with both buttons, then with the microphone off, the speaker off, and both off](/screenshots/desktop-app/orb-mutes-light.png)
 
 ![The same four in dark mode](/screenshots/desktop-app/orb-mutes-dark.png)
 
-Each mark turns off its own side only:
+There is one button for each, always at the same place next to the ball: at rest, in a talk, on a call and with a drawing open. Each turns off its own side only:
 
-- **Microphone off**: the orb hears nothing. If you turn it off in the middle of a sentence, what you said before is sent. In a live talk or on a call, the talk stays open and the agent hears silence. **Mute** in a live talk is the same switch.
+- **Microphone off**: the orb hears nothing. If you turn it off in the middle of a sentence, what you said before is sent. In a live talk or on a call, the talk stays open and the agent hears silence.
 - **Speaker off**: the orb and the agents' other voices on this computer go silent. An answer keeps running in time, so its words stay in step. Turn the speaker on and you hear the rest.
 
-The same two switches are in the icon's menu and in the orb's right-click menu. With the keyboard, press Tab to reach a mark and Space to press it. Both sides are on each time the app starts, and quitting the app turns the speaker on again.
+The same two switches are in the icon's menu and in the orb's right-click menu. With the keyboard, press Tab to reach a button and Space to press it. In a live talk, **M** turns the microphone off and on while the orb has the keyboard. Both sides are on each time the app starts, and quitting the app turns the speaker on again.
+
+#### Talk, stop and end
+
+The ball does it all, in the same way in every state:
+
+- **At rest**: hold it to talk, and let go to send. With live talk on, press it once to start.
+- **While it thinks or speaks**: press it to stop.
+- **In a live talk**: press it to end the talk.
+- **When an agent calls**: press it to answer. **Later** and **Decline** are in the shape.
+
+Point at the ball and its name for now shows inside the shape: **Hold to talk**, **Stop** or **Answer the call**. Escape stops too.
 
 #### Answers in Lumen
 
@@ -213,6 +224,21 @@ Lumen is a separate Mac app that shows an answer's words and drawings in a windo
 1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first.
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
+
+The drawing can show **inside the orb's own shape** instead of a window of its own. This needs the Lumen app that can join the orb, with joining turned on:
+
+1. Quit Lumen.
+2. In a terminal, run `defaults write tn.noqta.lumen joined -bool true`.
+3. Open Lumen, and ask the orb something that has a drawing.
+
+![A drawing inside the orb's shape, with the size button at the left and the two buttons and the ball at the right](/screenshots/desktop-app/orb-picture.png)
+
+- The shape grows out of the ball and shows the drawing.
+- **Size**: point at it and press the button in the far corner for the full screen. Press it again, or press Escape, to go back.
+- **Put it away**: press the ball once to stop the voice, and again to put the drawing away.
+- Play, back and seek show inside the drawing while you point at it.
+
+To go back to the separate window, run the same command with `false` and open Lumen again. With an older Lumen nothing changes: its own window shows, as described above.
 
 Only talks on this Mac show here. A talk on your phone shows on the phone.
 
@@ -308,14 +334,17 @@ To read it on a Mac:
 - Hold the orb and speak: the orb turns cyan and blue. Let go: it turns violet while the agent works, then orange and pink while it answers. After the answer the light fades and the orb is still again.
 - In a live talk, the orb is cyan while it listens and orange while the voice speaks.
 - Ask the orb something in Arabic: the answer reads from right to left, and the full stop is at the left end.
-- Point at the orb and click the small speaker beside it: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
+- Point at the orb and click the speaker button next to the ball: it turns red. Ask something: the words run and you hear nothing. Click it again: the sound is back.
+- Point at the orb, then move away and back quickly: the shape turns round from where it is, and the ball never moves.
+- Drag the orb to each side and near the top and the bottom, and point at it: the shape opens towards the middle and nothing goes off the screen.
+- Where Lumen joins the orb, ask something that has a drawing: the drawing grows out of the ball, and no separate window opens.
 - Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
 - Make the Hub window fill the screen: the orb stays on top of it, at its side. Drag the orb over it to the other side: the Hub keeps the size you gave it, also after you quit the app and start it again.
-- After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
+- After you ask the orb something, the shape names the agent next to the buttons. Click the name, pick another agent, and ask again: the shape now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
 - On macOS, run `open 'agentx://open?path=/hub'` in a terminal: the window comes to the front on the Hub, and the log file has `deep link opens http://127.0.0.1:4202/hub`.
-- In an Agent voice talk, say **invite** and another agent's name: it greets you in its own voice, the pill's title shows both names, and the daemon log has `[voice-live] … nadia joined the talk as a guest`.
+- In an Agent voice talk, say **invite** and another agent's name: it greets you in its own voice, the orb's title shows both names, and the daemon log has `[voice-live] … nadia joined the talk as a guest`.
 - With a guest in, say one sentence to the host; when the host hands the guest the word, the guest can repeat your sentence. A guest hears you at its own turn: your words since its last turn come first in full, then what the others said. The daemon log has `[voice-live] … turn 12 nadia room note: owner 1, others 1` for each turn, with counts only, never the words ([#3311](https://github.com/anis-marrouchi/agentx/issues/3311)).
 - Stop a live talk where you said something, then press ⌘K in the Hub and open **Talks**: the talk is at the top, and it opens on each line with the speaker's name and time.
 - Mute the microphone and start an Agent voice talk: after about 20 seconds the voice says once **I can't hear you**, and the orb shows the same words. Stop the talk: **Talks** lists it as **Nothing heard**.
@@ -344,6 +373,8 @@ To read it on a Mac:
 - **Agents are still silent after the app crashed**: start the app again; it turns the speaker on. Restarting the daemon does it too.
 - **Mute speaker silences the orb but not the agents' other voices**: the daemon is older than the app, or runs on another computer. Run `agentx daemon upgrade`. The log file has a line about it.
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
+- **The drawing opens in its own window, not in the orb**: Lumen is not joined, or it is an older one. Do the steps in [Answers in Lumen](#answers-in-lumen), then quit Lumen and open it again.
+- **The orb's shape changes with no movement**: **Reduce motion** is on in your system's settings. That is how it should be.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
 - **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted gave no answer` or a failed `open` line when the helper did not answer.
 - **The welcome keeps opening at start**: one of the three switches is off. Turn it on, or click **Done** to stop it opening by itself; **Welcome…** in the icon's menu still opens it.
