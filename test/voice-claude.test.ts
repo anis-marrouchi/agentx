@@ -667,17 +667,26 @@ describe("ClaudeVoiceSession", () => {
       expect(shown(lines)).toHaveLength(1)
     })
 
-    it("after a tool the drawing belongs to the answer, not to the words before the tool", async () => {
+    // As it is streamed: the line break comes with the first words after the tool.
+    it.each([["Let me look. ", "Boil it. "], ["Let me look.", "\n\nBoil it. "]])("after a tool the drawing belongs to the answer, not to the words before the tool (%j)", async (before, after) => {
       const lines: LiveLine[] = []
-      const { s, orb } = session({
+      const { s, orb, said } = session({
         onLine: (l) => lines.push(l),
-        ask: async (_a, _m, on) => { on.onText("Let me look. "); on.onTool("Reading"); on.onText("Boil it. "); on.onText("Pour it.\n" + DRAW); return "" },
+        ask: async (_a, _m, on) => {
+          on.onText(before)
+          on.onTool("Reading")
+          await until(() => said.length === 1, 2000) // heard while the tool runs
+          on.onText(after)
+          on.onText("Pour it.\n" + DRAW)
+          return ""
+        },
       })
       await s.start()
       talk(orb)
       await until(() => shown(lines).length === 1, 2000)
       const first = lines.find((l) => l.state === "start" && l.text === "Boil it.") as any
       expect(shown(lines)[0].line).toBe(first.line)
+      expect(said[0]).toBe("Let me look.")
     })
 
     it("an answer that comes whole is treated the same", async () => {

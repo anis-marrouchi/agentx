@@ -1440,6 +1440,9 @@ export class ClaudeVoiceSession {
         onTextEnd: () => { if (live()) handWork() },
         onTool: (doing) => {
           if (!live()) return
+          // The words before the tool are complete: they are heard now, and
+          // stay out of the part that comes after it (#3967).
+          for (const s of cutter.flush()) queue(s)
           t.part = (t.part ?? 0) + 1
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
