@@ -89,5 +89,18 @@ await line({ talk: "timer", state: "cut" })
 await sleep(200)
 const left = await waits()
 if (!open.some((ms) => ms > 10000) || left.some((ms) => ms > 10000)) errors.push(`timer: ${open} then ${left}`)
+// what happened to a drawing is kept: seen once, put away while it still has words to come, nothing when it is put away after them
+const counted = async () => (await (await fetch(`http://127.0.0.1:${port}/drawn`)).json()).kinds.ring ?? { shown: 0, closed: 0 }
+const putAway = async (talk, ms, wait) => {
+  await line({ talk, state: "start", text: "Rain fills the river and the river makes a cloud.", startsAt: Date.now(), draw: { kind: "ring", items: [{ t: "Rain", at: "rain" }, { t: "River", at: "river" }, { t: "Cloud", at: "cloud" }] } })
+  await line({ talk, state: "end", ms })
+  await sleep(wait)
+  await ev("looks('orb'); looks('window'); 0")
+  await sleep(150)
+  return counted()
+}
+const before = await counted(), early = await putAway("away-early", 3000, 1500), late = await putAway("away-late", 800, 2200)
+const kept = [early.shown - before.shown, early.closed - before.closed, late.shown - early.shown, late.closed - early.closed].join()
+if (kept !== "1,1,1,0") errors.push(`kept: ${kept}`)
 console.log(JSON.stringify({ report, errors }, null, 1))
 stop(errors.length ? 1 : 0)

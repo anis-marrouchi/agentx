@@ -285,6 +285,15 @@ To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the to
 
 ![Six drawings on spoken lines: steps, a curve, two sides, bars, a number and steps in Arabic](/screenshots/desktop-app/lumen-spoken-drawings.png)
 
+**Which drawings help.** Lumen keeps a small count on your own computer, so the drawings can be made better from facts. For each drawing it notes the time, its kind (bars, a curve, steps and so on) and what happened: it was shown, you played it again, you closed it before the end, or you asked to change it. No words, no question and no answer are kept, and nothing is sent anywhere. The count changes nothing by itself.
+
+1. While Lumen is open, see the count: `curl http://127.0.0.1:18882/drawn`
+2. To start again from zero, delete the file `drawn.jsonl` in the data folder (see the table below).
+
+**Check it worked:** the answer has `since` (when counting began) and `kinds`, with the counts for each kind. Before the first drawing, `kinds` is empty.
+
+**If something is wrong:** when `curl` cannot connect, Lumen is not open. When it answers "not found", Lumen still runs an older page: update the app, then quit Lumen and open it again.
+
 The page Lumen shows and its small server are part of the app, in `resources/lumen`. What is your own stays outside it, in a data folder. All of it is optional:
 
 | Setting (environment variable of Lumen's server) | What it is | If not set |

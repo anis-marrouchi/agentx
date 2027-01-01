@@ -30,7 +30,7 @@ async function start(t, files = {}, daemon = "http://127.0.0.1:9") {
   const url = `http://127.0.0.1:${port}`
   for (let i = 0; i < 300; i++) {
     const up = await fetch(`${url}/state`).catch(() => null)
-    if (up) return { url, state: await up.json() }
+    if (up) return { url, data, state: await up.json() }
     await new Promise((r) => setTimeout(r, 20))
   }
   assert.fail("the server did not start")
@@ -93,4 +93,21 @@ test("the daemon hears whether a drawing can be seen here: only with a window op
   assert.equal((await until(4))[3], "/events?draws=1")
   page.abort()
   assert.equal((await until(5))[4], "/events")
+})
+
+test("what happened to a drawing is kept as when, what and which kind, and counted", async (t) => {
+  const { url, data } = await start(t, { "drawn.jsonl": '{"at":"2026-01-01T00:00:00.000Z","did":"shown","kind":"bars"}\n{"at":"2026-01-' + "\n" })
+  const say = async (body) => (await post(`${url}/drawn`, body)).status
+  assert.equal(await say({ did: "shown", kind: "bars", words: "what the answer said" }), 200)
+  assert.equal(await say({ did: "changed", kind: "ring" }), 200)
+  for (const bad of [{ did: "liked", kind: "bars" }, { did: "shown", kind: "a secret" }, {}]) assert.equal(await say(bad), 400)
+  const none = { shown: 0, replayed: 0, closed: 0, changed: 0 }
+  assert.deepEqual(await (await fetch(`${url}/drawn`)).json(), { since: "2026-01-01T00:00:00.000Z", kinds: { bars: { ...none, shown: 2 }, ring: { ...none, changed: 1 } } })
+  const last = JSON.parse(fs.readFileSync(path.join(data, "drawn.jsonl"), "utf8").trim().split("\n").at(-1))
+  assert.deepEqual(Object.keys(last), ["at", "did", "kind"])
+})
+
+test("with no record yet the counts are empty", async (t) => {
+  const { url } = await start(t)
+  assert.deepEqual(await (await fetch(`${url}/drawn`)).json(), { since: null, kinds: {} })
 })

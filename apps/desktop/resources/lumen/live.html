@@ -101,8 +101,22 @@ function closing() {
   $('sum').replaceChildren(...points.slice(0, 7).map(p => { const b = mk('', () => from(starts[p.i])); b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden=true><path d="M6 4l14 8-14 8z" fill=currentColor /></svg>'; b.append(p.t); b.title = 'Play this part again'; return b; }));
   $('next2').replaceChildren(...(run.choices || []).map((t, i) => mk(t, () => tell({text: t}), i ? '' : 'main')), ...(run.choices ? [] : [mk('Yes, clear', () => { run.sent = true; state(); native('small'); }, 'main')]), mk('Explain it another way', () => tell({again: true})));
 }
+// --- what helps ---
+// Which drawings are looked at to their end, played again, put away early or asked for another way. Only the kind is kept, on this Mac (drawn.jsonl):
+// never the words. It is read to make the guide of the agents better, it changes nothing by itself.
+const drawings = () => run?.places.flatMap((p, i) => p.draw ? [{i, draw: p.draw, from: Math.min(...p.draw.items.map(q => q.at)), to: p.lines.flat().at(-1).to}] : []).map((d, n) => ({...d, n})) ?? [];
+const done = (d, did) => (run.did ??= new Set()).has(did + d.n);
+const count = (d, did) => { (run.did ??= new Set()).add(did + d.n); post('/drawn', {did, kind: d.draw.kind}).catch(e => ST.errs.push(e.message)); };
+const onScreen = d => d.from <= clock && clock < d.to;
+const sawDrawing = () => { if (look !== 'orb') for (const d of drawings()) if (onScreen(d) && !done(d, 'shown')) count(d, 'shown'); };
+/** From `was` back to `t`: every drawing seen in between plays again. */
+const sawAgain = (t, was = clock) => { if (t < was) for (const d of drawings()) if (done(d, 'shown') && d.from < was && d.to > t) count(d, 'replayed'); };
+/** The window goes away while a drawing still has words to come. */
+const putAway = () => { if (run?.live || !a.paused) for (const d of drawings()) if (onScreen(d) && done(d, 'shown') && !done(d, 'closed')) count(d, 'closed'); };
+/** Asked for another way: the drawing of that part, or all of them. */
+const askedOther = place => { for (const d of drawings()) if (place == null ? done(d, 'shown') : d.i === place) count(d, 'changed'); };
 /** Sent to the agent as the person's next words; its answer comes back here. */
-const tell = guard(async o => { const r = run; if (r.sent) return; a.pause(); r.sent = true; state(); note('Sent. The answer comes here.'); try { await post('/ask', {id: r.id, ...o}); } catch (e) { r.sent = false; closer(); lasso(); state(); throw e; } });
+const tell = guard(async o => { const r = run; if (r.sent) return; a.pause(); r.sent = true; state(); note('Sent. The answer comes here.'); try { await post('/ask', {id: r.id, ...o}); if (o.again) askedOther(o.place); } catch (e) { r.sent = false; closer(); lasso(); state(); throw e; } });
 /** Tap a part: the voice stops, the picture goes close to that part, and the agent explains just that. */
 const closer = b => { const s = $('c').style; s.transition = 'transform .7s cubic-bezier(.2,.8,.2,1)'; if (b) s.transformOrigin = `${((b.x0 + b.x1) / 2 + VW / 2) / VW * 100}% ${((b.y0 + b.y1) / 2 + VH / 2) / VH * 100}%`; s.transform = b ? 'scale(1.7)' : ''; };
 const explain = b => { if (run.sent) return; closer(b); return tell(b.item != null ? {place: b.place, item: b.item} : {place: b.place, word: b.word}); };
@@ -121,20 +135,21 @@ async function load(id, play) {
 /** Nothing on the surface: when it opens, and ten minutes after an answer was last played or touched. Older answers stay in the menu. */
 let seen = 0;
 const empty = () => { asked1++; live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); };
-const start = async () => { waiting = false; clearTimeout(begin); tail = 0; if (poster) { poster = false; clock = 0; } if (a.ended) { a.currentTime = 0; clock = 0; } try { await a.play(); } catch (e) { if (e.name === 'NotAllowedError') note('Press Play to hear it.'); else if (e.name !== 'AbortError') throw e; } };
+const start = async () => { waiting = false; clearTimeout(begin); tail = 0; if (poster) { poster = false; clock = 0; } if (a.ended) { sawAgain(0); a.currentTime = 0; clock = 0; } try { await a.play(); } catch (e) { if (e.name === 'NotAllowedError') note('Press Play to hear it.'); else if (e.name !== 'AbortError') throw e; } };
 const toggle = guard(() => !run || run.live ? undefined : a.paused ? start() : a.pause());
-const from = guard(async t => { if (!run || run.live) return; poster = false; a.currentTime = clock = Math.max(0, t - .15); await start(); });
+const from = guard(async t => { if (!run || run.live) return; sawAgain(t); poster = false; a.currentTime = clock = Math.max(0, t - .15); await start(); });
 const part = () => Math.max(0, starts.findLastIndex(t => t <= clock + .2)), older = d => { const i = ids.indexOf(run?.id); return !run || run.live ? (d < 0 ? ids.at(-1) : undefined) : ids[i + d]; };
 const setSpeed = v => { a.playbackRate = a.defaultPlaybackRate = v; localStorage.speed = v; $('speed').textContent = v + '×'; };
 $('play').onclick = toggle; $('back').onclick = () => { const i = part(); from(starts[clock - starts[i] < 1.2 ? Math.max(0, i - 1) : i]); }; $('skip').onclick = () => { const t = starts[part() + 1]; if (t != null) from(t); };
-$('seek').oninput = e => { poster = false; a.currentTime = clock = +e.target.value; tail = 0; dirty = true; };
+let pulled = null; $('seek').onchange = e => { if (pulled != null) sawAgain(+e.target.value, pulled); pulled = null; };
+$('seek').oninput = e => { pulled ??= clock; poster = false; a.currentTime = clock = +e.target.value; tail = 0; dirty = true; };
 $('track').onmousemove = e => { const r = $('track').getBoundingClientRect(), f = (e.clientX - r.left) / r.width, t = f * (a.duration || 1), i = Math.max(0, starts.findLastIndex(s => s <= t)); if (!run?.places[i]) return; $('peek').hidden = false; $('peek').textContent = said1(run.places[i]); const h = $('peek').offsetWidth / 2; $('peek').style.left = Math.max(h, Math.min(r.width - h, f * r.width)) + 'px'; }; $('track').onmouseleave = () => { $('peek').hidden = true; };
 $('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(a.defaultPlaybackRate) + 1) % SPEEDS.length]); setSpeed(+(localStorage.speed || 1));
 $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localStorage.words = T.dataset.want = T.hidden ? '' : '1'; document.body.classList.toggle('text', !T.hidden); $('words').setAttribute('aria-pressed', !T.hidden); shownAt = -1; };
 $('lost').onclick = () => tell({again: true, place: part()});
 $('on').onclick = guard(() => post('/settings', {on: !isOn}));
-$('close').onclick = () => native('small'); $('full').onclick = () => native('full');
-window.looks = l => { look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } };
+$('close').onclick = () => { putAway(); native('small'); }; $('full').onclick = () => native('full');
+window.looks = l => { if (l === 'orb' && look !== 'orb') putAway(); look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } };
 if (localStorage.font) LETTERS = localStorage.font; if (localStorage.words) { $('text').dataset.want = '1'; $('words').setAttribute('aria-pressed', true); }
 const place1 = (x, y) => { const P = $('pop'); P.hidden = false; P.style.left = Math.max(6, Math.min(innerWidth - P.offsetWidth - 6, x)) + 'px'; P.style.top = Math.max(6, Math.min(innerHeight - P.offsetHeight - 6, y)) + 'px'; };
 $('more').onclick = e => {
@@ -147,7 +162,7 @@ $('more').onclick = e => {
 const board = v => { BOARD = v; localStorage.board = v ? '1' : ''; if (run) setPlaces(run.places); dirty = true; }; BOARD = !!localStorage.board;
 /** Back to the look it came with: normal size, moving colours, its own letters. */
 const plainLook = () => { closer(); LETTERS = 'Noqta Origin'; localStorage.removeItem('font'); board(false); };
-const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a.muted = false; }, board: () => board(true), noboard: () => board(false), orb: () => native('small'), window: () => native('window'), full: () => { if (look !== 'full') native('full'); }, play: () => a.paused && toggle(), pause: () => a.pause(), again: () => from(0), back: () => $('back').click(), next: () => $('skip').click(), text: () => $('words').click()};
+const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a.muted = false; }, board: () => board(true), noboard: () => board(false), orb: () => $('close').click(), window: () => native('window'), full: () => { if (look !== 'full') native('full'); }, play: () => a.paused && toggle(), pause: () => a.pause(), again: () => from(0), back: () => $('back').click(), next: () => $('skip').click(), text: () => $('words').click()};
 (function tick(n) {
   requestAnimationFrame(tick); const d = Math.min(.1, (n - last) / 1000 || 0); last = n; if (!run) return;
   if (run.live ? live.lines.length && Date.now() / 1000 - live.t0 < live.lines.at(-1).end + 3 : !a.paused || waiting) seen = Date.now(); else if (Date.now() - Math.max(seen, opened) > 600000) { empty(); return; }
@@ -155,7 +170,7 @@ const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a
   else if (a.ended && tail < 3) { tail += d; clock += d; dirty = true; }
   else if (!a.paused) { const gap = a.currentTime - clock - d; clock += d + (Math.abs(gap) > .3 ? gap : gap * .08); dirty = true; }
   else if (!poster && !a.ended && Math.abs(a.currentTime - clock) > .02) { clock = a.currentTime; dirty = true; }
-  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); if (!run.live) track(); ST.t = clock; }
+  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
 })(0);
 
 // --- the live voice ---
@@ -227,7 +242,7 @@ const circled = (b, P) => {
   if (w < 1.5 || h < 1.5) { lasso(); return; }
   lasso(P, true); const sent = tell({place: b.place, ...b.item != null ? {item: b.item} : {}, box: [x, y, w, h].map(v => +v.toFixed(2))}); note('Looking at that part.'); return sent;
 };
-const change = async o => { run = await post('/edit', {id: run.id, ...o}); setPlaces(run.places); lay1(); dirty = true; $('pop').hidden = true; };
+const change = async o => { run = {...await post('/edit', {id: run.id, ...o}), did: run.did}; askedOther(o.place); setPlaces(run.places); lay1(); dirty = true; $('pop').hidden = true; };
 const KINDS = {steps: ['Show as steps', 2, 5], flow: ['Show as moving steps', 2, 5], ring: ['Show as a cycle', 3, 6], tree: ['Show as parts', 3, 6]};
 function menu(e, b) {
   const D = run.places[b.place].draw, P = $('pop'), add = (t, f) => { const x = document.createElement('button'); x.textContent = t; x.onclick = guard(f); P.append(x); }; P.replaceChildren(); a.pause();
@@ -248,7 +263,7 @@ document.documentElement.onmouseleave = () => document.body.classList.remove('ho
 addEventListener('mousedown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && !$('more').contains(e.target) && e.target !== $('c')) $('pop').hidden = true; });
 onkeydown = e => {
   seen = Date.now();
-  if (e.key === 'Escape') { if ($('pop').hidden) native('esc'); else $('pop').hidden = true; return; } if (/INPUT|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') { if ($('pop').hidden) { if (look === 'window') putAway(); native('esc'); } else $('pop').hidden = true; return; } if (/INPUT|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = {' ': e.target.tagName === 'BUTTON' ? null : toggle, f: () => native('full'), t: () => $('words').click(), ArrowLeft: () => $('back').click(), ArrowRight: () => $('skip').click()}[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { e.preventDefault(); k(); }
 };
 
