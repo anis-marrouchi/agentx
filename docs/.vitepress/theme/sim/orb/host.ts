@@ -215,6 +215,7 @@ export function createOrbHost(deps: OrbHostDeps) {
     begin: nothing, partial: nothing, final: nothing,
     cancel: (quiet?: boolean) => { if (quiet !== true) leave() },
     playing: nothing, played: nothing,
+    phrase: nothing, // no side model on the simulated desktop
     pickAgent: nothing,
     call: nothing,
     onRing: on("ring"),
