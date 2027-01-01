@@ -63,12 +63,6 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 
 For #3942 the side model makes this same call, as `side`. The talk never waits for it: if it is late or fails, the rules above decide alone.
 
-## Checked in the prototype
-
-`check.mjs` looks at every frame of six films, and every change between sizes and places on one and two screens. The ball, the buttons and the words never overlap, never leave the shape, and the shape never leaves the screen.
-
-This proves the shape and the rules. It does not prove the Mac window.
-
 ## Build order
 
 1. **Measure the large window first:** processor and graphics use at rest, and clicks passing through. If it costs too much, use a window of a few fixed sizes, changed only while it is a ball.
@@ -83,3 +77,18 @@ This proves the shape and the rules. It does not prove the Mac window.
 - What the large window costs at rest. Not measured.
 - Noticing that you type without reading what you type. To be proven.
 - Who starts the drawing server once its own app is gone.
+
+## Check it worked
+
+1. Open `prototype.html` in a browser.
+2. Press the size buttons quickly, one after the other. The shape turns back from where it is, and the ball stays in place.
+3. Point at the ball and press the microphone. It turns red, and stays at the same place in every size.
+
+`check.mjs` does this for every frame of six films, and for every change between sizes and places on one and two screens. The ball, the buttons and the words never overlap, never leave the shape, and the shape never leaves the screen.
+
+This proves the shape and the rules. It does not prove the Mac window.
+
+## If something is wrong
+
+- **Nothing moves:** Reduce motion is on in your system settings, so every change is instant. The `calm` film shows the same.
+- **`check.mjs` does not start:** it needs `PLAYWRIGHT` (the folder of the `playwright-core` package) and `CHROME` (the path of a Chrome program) set in the terminal. Recording also needs `ffmpeg`.
