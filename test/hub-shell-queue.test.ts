@@ -54,6 +54,14 @@ describe("Queue in the menu", () => {
   })
 })
 
+describe("who asked first, on a Queue row (#3341)", () => {
+  it("is named when the work was passed on, and absent when the record has none", () => {
+    const row = (o: object) => html(createElement(QueueBody, { q: reply({ waiting: [waiting("w1", { requester: "pm-agent", ...o })] }), nameOf: (id: string) => id } as any))
+    expect(row({ askedFirst: "sam" })).toContain("asked first by sam")
+    expect(row({})).not.toContain("asked first")
+  })
+})
+
 describe("the queue in plain words", () => {
   it("says why a run waits", () => {
     expect(heldWords("disk: 800 MB free, needs 2048 MB")).toBe("Not enough free disk (800 MB free, needs 2048 MB)")

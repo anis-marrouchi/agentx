@@ -12,6 +12,8 @@ import { readStanding, type StandingOrder } from "./standing"
 import { projectOf } from "./project"
 import { ensureRequestProjection } from "./projection"
 import { dueCounts, dueHistory, ensureDueRecord, writeDue, type DueCounts, type DueTime } from "./due-record"
+import { readOrigin, writeOrigin } from "@/jobs/origin-row"
+import { withOriginId, type RootInitiator } from "@/a2a/initiator"
 import { transition } from "@/jobs/transition"
 import { logger } from "@/utils/logger"
 
@@ -576,6 +578,8 @@ export class RequestStore {
   addCandidate(input: {
     id: string; runId: string; channel: string; chatId: string; sender?: string | null
     person?: string | null; agentId: string; text: string; now: number
+    /** Who started the chain (#3341): the turn's own record. */
+    origin?: RootInitiator | null
   }): void {
     // Owed to whoever asked: the known person, else the sender (#1039).
     const owedTo = input.person ?? input.sender ?? null
@@ -583,6 +587,7 @@ export class RequestStore {
       `INSERT OR IGNORE INTO requests (id, state, kind, channel, chat_id, sender, person, agent_id, text, created_at, updated_at, state_changed_at, owed_to, project)
        VALUES (?, 'candidate', 'candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(input.id, input.channel, input.chatId, input.sender ?? null, input.person ?? null, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, owedTo, projectOf(input))
+    writeOrigin(this.db, input.id, input)
     this.link(input.id, "run", input.runId, input.now)
   }
 
@@ -593,6 +598,8 @@ export class RequestStore {
     owedBy?: string | null; dueAt?: number | null; /** Who wrote `dueAt`. */ dueBy?: string | null; closeWhen?: CloseWhen | null; home?: RequestHome | null
     /** The job or request of the turn that made it (#3331). */
     parentId?: string | null; now: number
+    /** Who started the chain (#3341); unset: its parent's. */
+    origin?: RootInitiator | null
   }): void {
     this.db.prepare(
       `INSERT INTO requests (id, state, kind, job_state, channel, chat_id, agent_id, text, created_at, updated_at, state_changed_at, owed_to, owed_by, promise, due_at, close_when, home_kind, home_link, project)
@@ -607,6 +614,7 @@ export class RequestStore {
     if (input.dueAt != null) this.setDue(input.id, input.dueAt, input.dueBy ?? null, input.now)
     // The column belongs to the job ledger's migration: written only when asked.
     if (input.parentId) this.db.prepare("UPDATE requests SET parent_id = ? WHERE id = ?").run(input.parentId, input.id)
+    writeOrigin(this.db, input.id, input)
     if (input.home) this.linkHome(input.id, input.home, input.now)
   }
 
@@ -619,6 +627,23 @@ export class RequestStore {
        VALUES (?, 'in_progress', 'request', 'working', ?, 'owner', 'owner', ?, ?, ?, ?, ?, 'owner', ?, ?)`,
     ).run(input.id, WALL_CHANNEL, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.now,
       projectOf({ channel: WALL_CHANNEL, chatId: "owner", text: input.text }))
+    writeOrigin(this.db, input.id, { origin: withOriginId({ kind: "human", channel: WALL_CHANNEL, sender: "owner", agentId: input.agentId, owner: true }) })
+  }
+
+  /** Whether an item of any kind has this id: `get` leaves jobs out. */
+  has(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM requests WHERE id = ?").get(id)
+  }
+
+  /** The item a run belongs to, whatever its state or kind. */
+  itemOfRun(runId: string): string | null {
+    const row = this.db.prepare("SELECT request_id AS id FROM request_links WHERE kind = 'run' AND ref = ? ORDER BY rowid DESC LIMIT 1").get(runId) as { id: string } | undefined
+    return row?.id ?? null
+  }
+
+  /** Who started the chain of this item (#3341), or null: not recorded. */
+  originOf(id: string): RootInitiator | null {
+    return readOrigin(this.db, id)
   }
 
   /** The newest open promise of this agent, owed to `owedTo`, with the

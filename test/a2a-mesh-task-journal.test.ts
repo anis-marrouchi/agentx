@@ -248,7 +248,7 @@ describe("/mesh/task: only explicit async:true moves (#2007 S5)", () => {
   it("the stream and sync ways are unchanged", () => {
     expect(meshTask).toMatch(/const wantStream = body\.stream === true \|\| acceptHeader\.includes\("text\/event-stream"\)/)
     expect(meshTask).toMatch(/for await \(const ev of this\.mesh\.sendTaskStream\(/)
-    expect(meshTask).toMatch(/const result = await this\.mesh\.sendTask\(\s*body\.peer as string,\s*body\.message as string,\s*body\.agent as string \| undefined,\s*\{ context: meshContext, senderAgentId: meshSender, vouchOwner \},\s*\)\s*this\.json\(res, 200, \{ response: result \}\)/)
+    expect(meshTask).toMatch(/const result = await this\.mesh\.sendTask\(\s*body\.peer as string,\s*body\.message as string,\s*body\.agent as string \| undefined,\s*\{ context: meshContext, senderAgentId: meshSender, vouchOwner, origin: originOfTurn\(meshCaller\) \},\s*\)\s*this\.json\(res, 200, \{ response: result \}\)/)
     // The stream branch comes before the async one: a stream never becomes a row.
     expect(meshTask.indexOf("if (wantStream)")).toBeLessThan(meshTask.indexOf("if (body.async === true)"))
   })

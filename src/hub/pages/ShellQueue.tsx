@@ -110,6 +110,7 @@ function RowFacts({ r, nameOf }: { r: QueueWaiting | QueueRunning; nameOf: (id: 
     <span data-slot="queue-facts" className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
       <span>{nameOf(r.agentId)}</span>
       {r.requester && r.requester !== r.agentId ? <span>· asked by {nameOf(r.requester)}</span> : null}
+      {r.askedFirst ? <span data-slot="queue-asked-first">· asked first by {nameOf(r.askedFirst)}</span> : null}
       {r.home ? (
         <span>· {r.home.url ? (
           // Above the row's link, so it opens the issue and not the run.

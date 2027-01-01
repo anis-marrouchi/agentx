@@ -5,6 +5,7 @@ import { DEFAULT_CHECKER_SETTINGS, describeCloseWhen, parseCloseWhen, type Check
 import { localUrlRefused } from "./checkers/fetch-guard"
 import { parseDue, type LoopChecker } from "./loops"
 import { checkCloseRefused, checkEvidence, closeByCheckNow, deliverablesOf, oneLine, isRefusedLink, missingProofs, missingText, PROOF_OFF, type CloseProofCtx } from "./close-proof"
+import type { OriginView } from "@/jobs/asked-first"
 import type { RequestTracker } from "./tracker"
 import type { PlanStore } from "./plan-store"
 import { THREAD_PAGE_MAX, type ThreadStore } from "./thread-store"
@@ -94,6 +95,8 @@ export interface RequestsApiDeps {
   store: RequestStore
   tracker: RequestTracker
   enabled: boolean
+  /** Who asked first and the chain to an item, for one opened (#3341). */
+  originView?: (id: string) => OriginView | null
   hasAgent: (agentId: string) => boolean
   /** Ids of the people with the owner role (#2079 review B1). */
   ownerPeople?: () => string[]
@@ -365,13 +368,14 @@ function followedLoop(deps: RequestsApiDeps, agentId: string, turn: { channel: s
 }
 
 /** The job or request a promise made in this turn follows (#3331): the
- *  request the tracker linked to the turn, else the hand-off's job. Null
- *  when the turn has neither; the promise then shows "not recorded". */
+ *  hand-off's job, which is the nearest item, so the chain reads every
+ *  hand in between (#3341); else the request the tracker linked to the
+ *  turn. Null when the turn has neither. */
 function parentOfTurn(deps: RequestsApiDeps, agentId: string, turn: { channel: string; chatId: string }): string | null {
-  const live = deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId)
-  if (live && deps.store.get(live)) return live
   const dlg = delegationIdOfChat(turn.chatId)
-  return dlg && deps.store.get(`job-${dlg}`) ? `job-${dlg}` : null
+  if (dlg && deps.store.has(`job-${dlg}`)) return `job-${dlg}`
+  const live = deps.tracker.liveRequestId(agentId, turn.channel, turn.chatId)
+  return live && deps.store.get(live) ? live : null
 }
 
 /** The owner asked request `r` (#2079 review B1): not a promise, and owed
@@ -787,7 +791,7 @@ export function handleRequestsApi(
     const plan = deps.plans?.get(request.id)
     return {
       status: 200,
-      body: { request, links: store.links(request.id), verdicts: store.verdicts(request.id), dueHistory: store.dueHistory(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
+      body: { request, origin: deps.originView?.(request.id) ?? null, links: store.links(request.id), verdicts: store.verdicts(request.id), dueHistory: store.dueHistory(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
     }
   }
 
@@ -849,7 +853,7 @@ export function handleRequestsApi(
       const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false }, now)
       if ("refuse" in slot) return slot.refuse
       const dueBy = takeSlot(slot.plan, loop, agentId)
-      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, dueBy, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), now })
+      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, dueBy, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), origin: deps.tracker.liveOrigin(agentId, turn.channel, turn.chatId), now })
       // Its words name an issue or merge request and it gave no check of
       // its own (step 5): it gets the same note checker as a
       // caught promise. Before, only caught promises had one.

@@ -875,7 +875,7 @@ No flags.
 
 ### `agentx requests show <id>`
 
-One request and the runs, delegations and cards linked to it.
+One request or job: who asked first, the chain, and the runs, delegations and cards linked to it.
 
 No flags.
 

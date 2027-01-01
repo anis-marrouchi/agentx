@@ -177,7 +177,7 @@ To turn the wake and the check off, set `requests.jobs.wake.enabled` to `false` 
 | `roots=1` | Jobs with no parent |
 | `limit=`, `offset=` | A page of the list. `limit` is 1 to 500. |
 
-The reply has `jobs` (each with its `status` line), `total` and `counts` (jobs per state). `GET /jobs/<id>` gives one job with its `runs`, its `parent` and its `children`. Add `?tree=1` and a job handed to another machine also comes with `remote`: that machine's own `job`, `runs` and `children`, or an `error` saying why it could not be read. Both only read.
+The reply has `jobs` (each with its `status` line), `total` and `counts` (jobs per state). `GET /jobs/<id>` gives one job with its `runs`, its `parent`, its `children` and its `origin`: `askedFirst` (`null` when not recorded), `channel`, `rootId` and the `chain` of names from the first asker to this job. Add `?tree=1` and a job handed to another machine also comes with `remote`: that machine's own `job`, `runs` and `children`, or an `error` saying why it could not be read. Both only read.
 
 When the daemon has no job with that id, `GET /jobs/<id>` answers `404` with `ledger`: `"on"` means this machine keeps jobs and has no such job; `"off"` means this machine keeps no jobs, so it cannot say whether the work happened.
 

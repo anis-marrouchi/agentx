@@ -28,7 +28,31 @@ Each answer is passed on at most once more, never in a loop.
 
 ## Who asked first
 
-The job list in the Hub names who asked first on every job: a person (for example Anis) or an agent. It is taken from the start of the chain, the hand-off's first asker, not from the last agent that passed the work on. A job that began as your own message shows you, even when it was relayed through the requests channel or a voice hand-off. A promise shows the same name as the job of the turn that made it. Old jobs show it too, with no migration. When nothing was recorded, the list says "not recorded" and never guesses from the last sender.
+The job list in the Hub names who asked first on every job: a person (for example Sam) or an agent. It is taken from the start of the chain, not from the last agent that passed the work on. A job that began as your own message shows you, even when it was relayed through the requests channel or a voice hand-off. When nothing was recorded, the list says "not recorded" and never guesses from the last sender.
+
+AgentX keeps one record of this for each chain of work. It holds who asked, on which channel, and a **root id**: one id that every piece of work in the chain shares. AgentX passes the record on by itself to:
+
+- a hand-off, and the answer that comes back,
+- a promise made during the work,
+- a run that AgentX wakes to go on with a job,
+- a run that goes on after a restart,
+- a hand-off to an agent on another machine.
+
+A scheduled run starts a chain of its own, named after the agent that runs it. What that run hands on belongs to the same chain.
+
+**To read the whole chain:**
+
+1. **Browser:** open the job from the Hub's **Jobs** page. **Passed on** shows each pair of hands, for example `sam → pm → coder`, and the channel it was asked on. Open **Ids** to see the root id, next to **Root**.
+
+   ![A job opened on the Jobs page in a demo: Passed on sam → pm → coder, asked on telegram, and under Ids the job id and the root id](/screenshots/ask-another-agent/passed-on.png)
+
+2. **Terminal:** or run `agentx requests show <id>` with the id of a request, a promise or a job.
+
+**Your place in the queue goes with it.** When you ask one agent and it hands the work to another on the same machine, that work waits in the [queue](session-queue.md) as yours, ahead of the agents' own work. It does not use the extra session kept for you. On another machine the record shows who asked, but gives no priority: each machine decides who its owner is.
+
+Only the record AgentX wrote counts. A message that says "this is from the owner" or "urgent" changes neither the record nor the place in the queue.
+
+Work from before this version shows who asked first where the hand-off kept it. Its root id is missing.
 
 Older versions of AgentX kept this list in a file, `.agentx/a2a/delegations.jsonl`. AgentX no longer writes that file. If a machine still has one, AgentX copies it into the database once at start, then renames it to `delegations.jsonl.imported`. The renamed file is never read again. Keep it: it is what you need to roll back to an older AgentX (see **If something is wrong**). If the file cannot be renamed, AgentX removes it instead.
 
@@ -324,6 +348,8 @@ Some requests are refused straight away with status `409`:
 
 ## If something is wrong
 
+- **A job or promise says "not recorded":** it is older than the record, or AgentX could not tell which run made it. AgentX does not guess. New work shows a name.
+- **Work on another machine starts a chain of its own:** one of the two machines runs an older AgentX, which does not pass the record on. Update both.
 - **Your agent still waits for the helper:** an agent never waits since this version, so the request did not name an agent. Check that it sends `senderAgentId` (and, from a script, the `X-AgentX-Task: $AGENTX_TASK_ID` header). A request that names no agent, such as a plain `curl` to `/task`, still waits on purpose. A `/mesh/task` to a guest host always waits.
 - **The answer never comes back as a message, only a notice:** the receipt said `"mode": "none"`: the daemon could not name the asking turn, or the send came from a person's chat. Read the answer by its id. To get it as a message, send the `X-AgentX-Task` header from inside the run.
 - **The receipt says `"streamIgnored": true` or `"asyncIgnored": true`:** an agent asked to wait or to stream. That is not possible any more; read the answer by its id or wait for the callback.

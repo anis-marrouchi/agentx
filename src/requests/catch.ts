@@ -375,6 +375,7 @@ export class PromiseCatcher {
       dueBy: r.agentId,
       // The run that made it, so its trace is one click away.
       link: { kind: "run", ref: t.runId },
+      parentId: r.id,
       ...(v.what!.length <= HEADLINE_MAX ? { headline: v.what! } : {}),
       now,
     })
