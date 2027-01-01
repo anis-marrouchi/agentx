@@ -48,7 +48,8 @@ const live = () => true
 test("only a state line is a state; the window opens by itself only when it says so", () => {
   assert.equal(readLumen(": hello"), null)
   assert.equal(readLumen("data: nonsense"), null)
-  assert.deepEqual(readLumen('data: {"on":true,"playing":false}'), { running: true, on: true, playing: false, opens: false })
+  assert.deepEqual(readLumen('data: {"on":true,"playing":false}'), { running: true, on: true, playing: false, opens: false, joined: false })
+  assert.equal(readLumen('data: {"on":true,"joined":true}').joined, true, "its drawing is shown inside the orb (#3941)")
 })
 
 test("an answer's words start and end in Lumen with the orb's voice", async (t) => {
@@ -125,7 +126,8 @@ test("a muted speaker is told to a Lumen that starts later, and its settings are
   assert.deepEqual(s.got, [["/do", { do: "mute" }], ["/settings", { on: false }], ["/settings", { opens: true }]])
   s.got.length = 0
   lumen.set({ running: false, on: false, playing: false, opens: false }) // it went
-  lumen.set({ running: true, on: true, playing: false, opens: false }) // and came back
+  lumen.set({ running: true, on: true, playing: false, opens: false, joined: false })
+  assert.equal(readLumen('data: {"on":true,"joined":true}').joined, true, "its drawing is shown inside the orb (#3941)") // and came back
   await until(() => s.got.length === 1, "told again")
   assert.deepEqual(s.got[0], ["/do", { do: "mute" }])
 })

@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import place from "../dist/orb-place.js"
 
-const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, roomyAt, settle, speedOf, windowAt, REACH } = place
+const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, placeIn, settle, speedOf, windowAt } = place
 const main = { x: 0, y: 25, width: 1440, height: 875 }
 const second = { x: 1440, y: 0, width: 1920, height: 1080 }
 const still = { x: 0, y: 0 }
@@ -87,9 +87,17 @@ test("C2: a window taller than the room it has is kept on the screen", () => {
   assert.deepEqual(b, { x: 0, y: 20, width: 300, height: 280 })
 })
 
-test("#3920: the macOS window has its middle on the ball, and the page keeps the same room around it", () => {
-  const b = roomyAt({ x: RIGHT, y: 400 })
-  assert.deepEqual([b.x + b.width / 2, b.y + b.height / 2], [RIGHT + CELL / 2, 400 + CELL / 2])
+test("#3941: asked to go somewhere, what is left out stays as it is", () => {
+  const now = { side: "right", cell: { x: RIGHT, y: 25 + (875 - CELL) / 2 }, area: main }
+  assert.deepEqual(placeIn(main, { side: "left" }, now), { x: 0, y: Math.round(now.cell.y) })
+  assert.deepEqual(placeIn(main, { height: 1 }, now), { x: RIGHT, y: BOTTOM })
+  assert.deepEqual(placeIn(main, { height: 9 }, now), { x: RIGHT, y: BOTTOM }, "never off the screen")
+  assert.deepEqual(placeIn(main, { height: NaN }, now), placeIn(main, {}, now))
+  assert.deepEqual(placeIn(second, {}, now), { x: 1440 + 1920 - CELL, y: (1080 - CELL) / 2 }, "the same height on the other screen")
+})
+
+test("#3941: the page keeps the cell's half around the ball where the window is small", () => {
   const css = readFileSync(new URL("../resources/orb/orb.css", import.meta.url), "utf8")
-  assert.match(css, new RegExp(`body:has\\(\\[data-roomy\\]\\) \\{ box-sizing: border-box; padding: ${REACH.y}px ${REACH.x}px; \\}`))
+  assert.match(css, new RegExp(`\\.stage \\{[^}]*left: ${CELL / 2}px; top: ${CELL / 2}px;`))
+  assert.match(readFileSync(new URL("../resources/orb/orb.js", import.meta.url), "utf8"), new RegExp(`const CELL = ${CELL / 2}\\b`))
 })

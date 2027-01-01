@@ -531,7 +531,7 @@
   let now = null // the motion: each part's value and speed
   let raf = 0
   let last = 0
-  let sent = "" // the window size the app was last told
+  let sent = [0, 0] // the window size the app was last told
 
   /** Something to show changed: the shape goes there, from wherever it is. */
   function fit() {
@@ -716,11 +716,12 @@
   function sizeWindow() {
     if (!bridge || roomy) return
     const to = goalNow()
-    const at = (k) => Math.max(to[k], raf && now ? now[k].v : 0)
-    const width = Math.ceil(CELL + at("fx") + SHADOW)
-    const height = Math.ceil(CELL + at("fy") + SHADOW)
-    if (sent === `${width} ${height}`) return
-    sent = `${width} ${height}`
+    // Grown at once, and shrunk only when the shape has come to rest.
+    const at = (k, was) => Math.max(Math.ceil(CELL + to[k] + SHADOW), raf ? was : 0)
+    const width = at("fx", sent[0])
+    const height = at("fy", sent[1])
+    if (sent[0] === width && sent[1] === height) return
+    sent = [width, height]
     bridge.resize(width, height)
   }
 
