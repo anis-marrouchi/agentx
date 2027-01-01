@@ -172,7 +172,7 @@ function PlannedRow({ l, nameOf, now }: { l: PlannedLine; nameOf: (id: string) =
         <summary className={`${ROW} cursor-pointer list-none focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden`}>
           <Icon name="chevron-right" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-open/plan:rotate-90" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[13px]">{l.words}</span>
+            <span className="truncate text-[13px] group-open/plan:whitespace-normal">{l.words}</span>
             <span className="text-xs tabular-nums text-muted-foreground">{nameOf(l.agentId)} · {slotWords(l, now)}</span>
           </span>
         </summary>

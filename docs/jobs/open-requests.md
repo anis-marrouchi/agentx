@@ -499,7 +499,6 @@ Other settings, under `requests.dueTimes`:
 | `factorDays` | `30` | Days of finished work the correction factor is read from. |
 | `factorMinRows` | `3` | Fewer finished pieces of work with an estimate than this: the factor is 1. |
 | `fillMissing` | `false` | No open request or promise without a due time. A promise or an accept with no `due`, on one that has none, gets the time AgentX computes, in `"shadow"` too. With no `estimateMinutes` and no finished work like it, it is refused, never given `defaultEstimateMinutes`. The requests check also wakes the agent of each open item with no due time once, three a minute, oldest first, to give its own. |
-
 | `maxOpenPromises` | `50` | Open promises with a due time one agent may have. The next promise is queued with no due time, and gets one when another closes. `0`: no limit. |
 | `ownerBuffer` | `0.2` | The part of every hour kept free for what you ask in between, `0` to `0.8`. More is kept in the hours and on the weekdays when the agent usually gets more work. |
 
