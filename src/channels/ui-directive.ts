@@ -20,6 +20,8 @@
 // `{ "action": … }` button (a callback that runs without a user message) is
 // parsed but skipped until the inbound callback_query plumbing lands (Phase 2).
 
+import { readDraw, type Drawing } from "@/agents/visual-answers"
+
 export interface UiButton {
   label: string
   url: string
@@ -53,6 +55,10 @@ export interface UiDirective {
   /** Labels of `action` (callback) buttons dropped because Phase 2 isn't wired
    *  yet — surfaced so the caller can log them. */
   skippedActions?: string[]
+  /** Drawings shown while the answer is heard (#3967), checked. */
+  draw?: Drawing[]
+  /** Why drawings were left out, so the caller can log it. */
+  refusedDraw?: string[]
 }
 
 /** The opening fence, matched case-insensitively at a line start. */
@@ -103,6 +109,68 @@ export function stripUiDirectiveForPreview(text: string): string {
   const m = FENCE_OPEN.exec(text)
   if (!m) return text
   return text.slice(0, m.index).trimEnd()
+}
+
+// --- An answer for the ear (#3967) ---
+//
+// Spoken words must never hold a piece of a block, so here a fence counts
+// wherever it stands, also on a line with words or with its JSON beside it.
+
+const TAG = "agentx:ui"
+const SPOKEN_OPEN = /\s*```[ \t]*agentx:ui/i
+/** A last fence that stopped inside its own name. */
+const CUT_FENCE = /\s*```[ \t]*([a-z:]*)$/i
+
+export interface SpokenParts {
+  /** The words, without any block. */
+  words: string
+  /** What each complete block holds. */
+  blocks: string[]
+  /** The last block never ended. */
+  open: boolean
+}
+
+/** Takes a spoken answer, whole or still being written, apart. */
+export function spokenParts(text: string): SpokenParts {
+  const blocks: string[] = []
+  let words = ""
+  let rest = text
+  for (;;) {
+    const m = SPOKEN_OPEN.exec(rest)
+    if (!m) break
+    words += rest.slice(0, m.index)
+    const body = rest.slice(m.index + m[0].length)
+    const end = body.indexOf("```")
+    if (end < 0) return { words, blocks, open: true }
+    blocks.push(body.slice(0, end))
+    rest = body.slice(end + 3)
+  }
+  words += rest
+  const cut = CUT_FENCE.exec(words)
+  // A bare fence at the end closes ordinary code when it is the second of a pair.
+  const unfinished = cut && TAG.startsWith(cut[1].toLowerCase()) && (words.split("```").length - 1) % 2 === 1
+  return unfinished ? { words: words.slice(0, cut.index), blocks, open: true } : { words, blocks, open: false }
+}
+
+/**
+ * An answer for the ear: its words without the block, even when the block is
+ * broken or cut short, and the drawings that came with it. `refused` says why
+ * a drawing was left out.
+ */
+export function splitSpokenAnswer(text: string): { text: string; draw?: Drawing[]; refused: string[] } {
+  const { words, blocks, open } = spokenParts(text)
+  if (!blocks.length && !open) return { text, refused: [] }
+  const read = blocks.map((b) => parseDirective(b.trim()))
+  const ui = read.findLast((u) => u !== null)
+  const refused = [...(ui?.refusedDraw ?? []), ...(open || read.includes(null) ? ["the block could not be read"] : [])]
+  return { text: words.trim(), ...(ui?.draw ? { draw: ui.draw } : {}), refused }
+}
+
+/** An answer for the ear as the chat keeps it: only its words when the block
+ *  was a drawing, as written when the block holds something for the chat. */
+export function chatAnswer(text: string): string {
+  const { text: words, draw, refused } = splitSpokenAnswer(text)
+  return draw || refused.length ? words : text
 }
 
 /** Parse + validate the directive JSON. Returns null on any problem or when
@@ -161,9 +229,15 @@ function parseDirective(json: string): UiDirective | null {
     if (chips.length) ui.quickReplies = chips
   }
 
+  if (raw.draw != null) {
+    const { draw, refused } = readDraw(raw.draw)
+    if (draw.length) ui.draw = draw
+    if (refused.length) ui.refusedDraw = refused
+  }
+
   // Nothing renderable (and no skipped actions worth reporting) → treat as
   // "no directive" so the block is left in the text rather than silently
   // vanishing.
-  if (!ui.buttons && !ui.poll && !ui.media && !ui.quickReplies && !ui.replies && !ui.skippedActions) return null
+  if (!ui.buttons && !ui.poll && !ui.media && !ui.quickReplies && !ui.replies && !ui.skippedActions && !ui.draw && !ui.refusedDraw) return null
   return ui
 }

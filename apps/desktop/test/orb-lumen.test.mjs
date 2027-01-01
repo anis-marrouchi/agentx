@@ -14,6 +14,10 @@ const ORB = { sender: "orb" }
 let sent
 let told
 let thread
+let see // whether Lumen can show a drawing
+let posted // the body of each question
+let answer // the assistant row the question gets
+let late // what Lumen answers to a drawing after the start
 let say // what Lumen answers to "may the orb say this?"
 
 const reply = (body) => ({ ok: true, status: 200, headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) }, json: async () => body, text: async () => "", arrayBuffer: async () => new ArrayBuffer(4) })
@@ -24,7 +28,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (key === "POST /api/assistant/voice/transcribe") return reply({ text: "What is on today?" })
   if (key === "GET /api/assistant/thread") return reply({ messages: thread })
   if (key === "POST /api/assistant") {
-    thread.push({ role: "user", content: body.message }, { role: "assistant", status: "done", content: "Two meetings." })
+    posted.push(body)
+    thread.push({ role: "user", content: body.message }, answer)
     return reply({ threadId: "thread-1" })
   }
   if (key.endsWith("/voice/speak")) return reply({ text: body.text })
@@ -32,8 +37,10 @@ globalThis.fetch = async (url, init = {}) => {
 }
 
 const lumen = {
+  draws: () => see,
+  drawing: (draw) => (told.push(["drawing", draw]), late),
   turn: async (text) => (told.push(["turn", text]), say),
-  started: (text) => told.push(["started", text]),
+  started: (text, draw) => told.push(draw ? ["started", text, draw] : ["started", text]),
   ended: () => told.push(["ended"]),
   hush: () => told.push(["hush"]),
 }
@@ -50,6 +57,10 @@ beforeEach(() => {
   sent = []
   told = []
   thread = []
+  posted = []
+  answer = { role: "assistant", status: "done", content: "Two meetings." }
+  see = false
+  late = true
   say = true
 })
 
@@ -82,4 +93,87 @@ test("talking over an answer cuts it in Lumen too", async () => {
   assert.ok(names().includes("hush"))
   handlers["orb:playing"](ORB) // late, from the dropped answer
   assert.ok(!names().includes("started"))
+})
+
+// --- The drawing of a spoken answer (#3967) ---
+
+const DRAW = [{ kind: "steps", items: [{ t: "One", at: "Two" }, { t: "Two", at: "meetings" }] }]
+
+test("a drawing is asked for only when Lumen can show it", async () => {
+  ask()
+  await settle(() => plays())
+  assert.equal(posted[0].draws, undefined)
+  see = true
+  ask()
+  await settle(() => posted.length > 1)
+  assert.equal(posted[1].draws, true)
+})
+
+test("a drawing that is there with the words starts with them", async () => {
+  answer.draw = DRAW
+  ask()
+  await settle(() => plays())
+  handlers["orb:playing"](ORB)
+  assert.deepEqual(told.at(-1), ["started", "Two meetings.", DRAW])
+})
+
+test("the words are said before the drawing is written, which follows them", async () => {
+  Object.assign(answer, { status: "pending", whole: true })
+  ask()
+  await settle(() => plays())
+  handlers["orb:playing"](ORB)
+  assert.deepEqual(told.at(-1), ["started", "Two meetings."])
+  Object.assign(answer, { status: "done", whole: undefined, draw: DRAW })
+  await settle(() => names().includes("drawing"))
+  assert.deepEqual(told.at(-1), ["drawing", DRAW])
+  assert.equal(plays(), 1)
+})
+
+test("a drawing that comes before the sound waits for it", async () => {
+  Object.assign(answer, { status: "pending", whole: true })
+  ask()
+  await settle(() => plays())
+  Object.assign(answer, { status: "done", whole: undefined, draw: DRAW })
+  await new Promise((r) => setTimeout(r, 700))
+  assert.ok(!names().includes("drawing"))
+  handlers["orb:playing"](ORB)
+  assert.deepEqual(told.at(-1), ["started", "Two meetings.", DRAW])
+})
+
+test("the next question drops the drawing of the last answer", async () => {
+  Object.assign(answer, { status: "pending", whole: true })
+  ask()
+  await settle(() => plays())
+  handlers["orb:playing"](ORB)
+  handlers["orb:begin"](ORB)
+  Object.assign(answer, { status: "done", whole: undefined, draw: DRAW })
+  await new Promise((r) => setTimeout(r, 700))
+  assert.ok(!names().includes("drawing"))
+})
+
+test("an answer that went on after all is said after the first words", async () => {
+  Object.assign(answer, { status: "pending", whole: true })
+  ask()
+  await settle(() => plays())
+  handlers["orb:playing"](ORB)
+  Object.assign(answer, { status: "done", whole: undefined, content: "Three meetings." })
+  await new Promise((r) => setTimeout(r, 700))
+  assert.equal(plays(), 1)
+  handlers["orb:played"](ORB)
+  await settle(() => plays() > 1)
+  assert.equal(plays(), 2)
+})
+
+test("an answer that goes on is not said again from the start; its drawing goes to the words being said", async () => {
+  Object.assign(answer, { status: "pending", whole: true })
+  ask()
+  await settle(() => plays())
+  handlers["orb:playing"](ORB)
+  Object.assign(answer, { status: "done", whole: undefined, content: "Two meetings.\n\nEnjoy them.", draw: DRAW })
+  await settle(() => names().includes("drawing"))
+  assert.deepEqual(told.at(-1), ["drawing", DRAW])
+  handlers["orb:played"](ORB)
+  await settle(() => plays() > 1)
+  handlers["orb:playing"](ORB)
+  assert.deepEqual(told.at(-1), ["started", "Enjoy them."])
 })

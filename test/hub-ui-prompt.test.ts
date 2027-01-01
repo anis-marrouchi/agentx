@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { OPENUI_PROMPT_PATH, openuiPromptSource } from "../scripts/gen-openui-prompt"
 import { HUB_UI_PROMPT } from "../src/agents/openui-prompt.generated"
+import { HUB_VISUAL_PROMPT } from "../src/agents/visual-answers"
 import { hubUiReplyPrompt } from "../src/agents/registry"
 import { buildHubUiPrompt } from "../src/hub/shell/answer-parts"
 
@@ -39,8 +40,14 @@ describe("OpenUI generated prompt", () => {
 
 describe("hubUiReplyPrompt", () => {
   it("injects the prompt on written Hub/desktop chat turns", () => {
-    expect(hubUiReplyPrompt(undefined, "dashboard", "assistant")).toBe(HUB_UI_PROMPT)
-    expect(hubUiReplyPrompt(true, "dashboard", "assistant")).toBe(HUB_UI_PROMPT)
+    const both = HUB_UI_PROMPT + "\n\n" + HUB_VISUAL_PROMPT
+    expect(hubUiReplyPrompt(undefined, "dashboard", "assistant")).toBe(both)
+    expect(hubUiReplyPrompt(true, "dashboard", "assistant")).toBe(both)
+  })
+
+  it("leaves the rule for visuals out when visualAnswers is off, and no longer keeps explanations plain (#3967)", () => {
+    expect(hubUiReplyPrompt(true, "dashboard", "assistant", false)).toBe(HUB_UI_PROMPT)
+    expect(HUB_UI_PROMPT).not.toContain("explanations")
   })
 
   it("stays empty when richMessages is false", () => {
@@ -82,7 +89,7 @@ describe("hubUiReplyPrompt", () => {
   it("wires hubUiReplyPrompt next to richReplyPrompt and marks spoken Hub/orb turns as voice", () => {
     const registrySrc = readFileSync(resolve(process.cwd(), "src/agents/registry.ts"), "utf-8")
     expect(registrySrc).toContain('const surface = task.context?.via === "voice" ? "voice" : channel')
-    expect(registrySrc).toContain("hubUiReplyPrompt(def.richMessages, surface, chatId)")
+    expect(registrySrc).toContain("hubUiReplyPrompt(def.richMessages, surface, chatId, visualsOn(this.config.visualAnswers, def))")
     const daemonSrc = readFileSync(resolve(process.cwd(), "src/daemon/index.ts"), "utf-8")
     expect(daemonSrc).toContain('operatorContext({ channel: "dashboard", chatId: "assistant", sender: "operator", ...(body?.spoken === true ? { via: "voice" as const } : {}) })')
   })

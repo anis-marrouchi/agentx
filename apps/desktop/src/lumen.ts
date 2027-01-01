@@ -122,6 +122,11 @@ export class Lumen {
 
   // --- Saying an answer ---
 
+  /** True when an answer's drawing can be seen now: the agent may send one (#3967). */
+  draws(): boolean {
+    return this.state.on
+  }
+
   /** True when the orb should say `text` now. Waits while Lumen plays an
    *  answer of its own; false when it has just said this one, or when the turn
    *  was dropped meanwhile (`live`). */
