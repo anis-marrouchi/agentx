@@ -2,6 +2,27 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.509.0](https://github.com/anis-marrouchi/agentx/compare/v0.508.0...v0.509.0) (2027-01-01)
+
+
+### Features
+
+* an agent sends a drawing with its spoken answer ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([e0e7ab4](https://github.com/anis-marrouchi/agentx/commit/e0e7ab40366ea4e0339ba0863ddab5b68f2c531b))
+* an agent sends a drawing with its spoken answer ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([90e5f03](https://github.com/anis-marrouchi/agentx/commit/90e5f03c2259533d4b1ebf65d9d839065a6b7fe4))
+* **desktop:** Lumen counts which drawings help, and its labels fit ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([#3973](https://github.com/anis-marrouchi/agentx/issues/3973)) ([832104d](https://github.com/anis-marrouchi/agentx/commit/832104d546b2fa1a990ae075568611e92138e3b1))
+* **desktop:** Lumen's page ships with the app, and a drawing follows the spoken line ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([#3969](https://github.com/anis-marrouchi/agentx/issues/3969)) ([de944a3](https://github.com/anis-marrouchi/agentx/commit/de944a30de0ca4c6cd75617a33c357773b8e78fc))
+* **voice:** a live talk shows the agent's drawing while it speaks ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([9695bc0](https://github.com/anis-marrouchi/agentx/commit/9695bc03537cac467f1731dddf1ae4faf4821eb7))
+* **voice:** a live talk shows the agent's drawing while it speaks ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([cbc2bb6](https://github.com/anis-marrouchi/agentx/commit/cbc2bb602409f7f944aaea8104aa4c1c9b0f3f0b))
+
+
+### Bug Fixes
+
+* **agents:** a word with a number is a figure, only a name in capitals is not ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([43bb671](https://github.com/anis-marrouchi/agentx/commit/43bb67156ca5954d576c54a330bf205916a72224))
+* **desktop:** a point on a curve stays in the drawing when its line has left it ([#3974](https://github.com/anis-marrouchi/agentx/issues/3974)) ([#3975](https://github.com/anis-marrouchi/agentx/issues/3975)) ([d032cd1](https://github.com/anis-marrouchi/agentx/commit/d032cd178a366f2219160f817681c66fa041548f))
+* **voice:** a tool call after a drawing keeps the answer ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([a95e2df](https://github.com/anis-marrouchi/agentx/commit/a95e2df8f55dddbfb499b31ef83161792ddd35e1))
+* **voice:** say a drawn answer once, and refuse figures without a source ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([f138bf4](https://github.com/anis-marrouchi/agentx/commit/f138bf49971c9a0a7d2479511ec8f3b4b5e0788b))
+* **voice:** words before a tool are heard at once and keep out of the answer's part ([#3967](https://github.com/anis-marrouchi/agentx/issues/3967)) ([80a731d](https://github.com/anis-marrouchi/agentx/commit/80a731dd945b4a8f39ef5365810048a595503db0))
+
 ## [0.508.0](https://github.com/anis-marrouchi/agentx/compare/v0.507.0...v0.508.0) (2027-01-01)
 
 
