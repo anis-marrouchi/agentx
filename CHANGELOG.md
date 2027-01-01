@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.508.0](https://github.com/anis-marrouchi/agentx/compare/v0.507.0...v0.508.0) (2027-01-01)
+
+
+### Features
+
+* **voice:** the orb's side model has a second service to ask ([#3942](https://github.com/anis-marrouchi/agentx/issues/3942)) ([#3965](https://github.com/anis-marrouchi/agentx/issues/3965)) ([c55e698](https://github.com/anis-marrouchi/agentx/commit/c55e698663ac91f2bbaee1d669e4b80d5a99a1ae))
+
+
+### Bug Fixes
+
+* **desktop:** full screen, a chosen size and a still press no longer move a following orb ([#3942](https://github.com/anis-marrouchi/agentx/issues/3942)) ([#3966](https://github.com/anis-marrouchi/agentx/issues/3966)) ([e03a510](https://github.com/anis-marrouchi/agentx/commit/e03a510c5d58dedbfe49af6e70ae0899072b080d))
+
 ## [0.507.0](https://github.com/anis-marrouchi/agentx/compare/v0.506.0...v0.507.0) (2027-01-01)
 
 
