@@ -117,9 +117,9 @@ export function stripUiDirectiveForPreview(text: string): string {
 // wherever it stands, also on a line with words or with its JSON beside it.
 
 const TAG = "agentx:ui"
-const SPOKEN_OPEN = /\s*```[ \t]*agentx:ui/i
+const SPOKEN_OPEN = /```[ \t]*agentx:ui/i
 /** A last fence that stopped inside its own name. */
-const CUT_FENCE = /\s*```[ \t]*([a-z:]*)$/i
+const CUT_FENCE = /```[ \t]*([a-z:]*)$/i
 
 export interface SpokenParts {
   /** The words, without any block. */
@@ -163,7 +163,7 @@ export function splitSpokenAnswer(text: string): { text: string; draw?: Drawing[
   const read = blocks.map((b) => parseDirective(b.trim()))
   const ui = read.findLast((u) => u !== null)
   const refused = [...(ui?.refusedDraw ?? []), ...(open || read.includes(null) ? ["the block could not be read"] : [])]
-  return { text: words.trim(), ...(ui?.draw ? { draw: ui.draw } : {}), refused }
+  return { text: words.replace(/\n{3,}/g, "\n\n").trim(), ...(ui?.draw ? { draw: ui.draw } : {}), refused }
 }
 
 /** An answer for the ear as the chat keeps it: only its words when the block
@@ -171,6 +171,22 @@ export function splitSpokenAnswer(text: string): { text: string; draw?: Drawing[
 export function chatAnswer(text: string): string {
   const { text: words, draw, refused } = splitSpokenAnswer(text)
   return draw || refused.length ? words : text
+}
+
+/** The last characters of a text that may be the start of a fence. */
+const MAYBE_FENCE = /(?:`{1,2}|```[ \t]*([a-z:]*))$/i
+
+/**
+ * The words of an answer still being written that can be said already: without
+ * its blocks, and without a last piece that may be the start of one. Each call
+ * with more text gives the same words and more, never fewer. `end`: nothing
+ * follows, so only an unfinished block is held back.
+ */
+export function spokenWordsSoFar(text: string, end = false): string {
+  const { words, open } = spokenParts(text)
+  if (end || open) return words
+  const last = MAYBE_FENCE.exec(words)
+  return last && TAG.startsWith((last[1] ?? "").toLowerCase()) ? words.slice(0, last.index) : words
 }
 
 /** Parse + validate the directive JSON. Returns null on any problem or when

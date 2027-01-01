@@ -3,6 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import fs from "node:fs"
+import http from "node:http"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
@@ -16,12 +17,12 @@ const freePort = () =>
     })
   })
 
-async function start(t, files = {}) {
+async function start(t, files = {}, daemon = "http://127.0.0.1:9") {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-test-"))
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(data, name), text)
   const port = await freePort()
-  // the daemon's address is a closed port: the server keeps trying and serves the page meanwhile
-  const child = spawn(process.execPath, [SCRIPT, String(port)], { env: { ...process.env, LUMEN_DATA: path.join(data, Object.keys(files).length ? "" : "none"), LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
+  // the daemon's address is a closed port unless a test gives one: the server keeps trying and serves the page meanwhile
+  const child = spawn(process.execPath, [SCRIPT, String(port)], { env: { ...process.env, LUMEN_DATA: path.join(data, Object.keys(files).length ? "" : "none"), LUMEN_APP: "", AGENTX_DAEMON_URL: daemon }, stdio: "ignore" })
   t.after(() => {
     child.kill()
     fs.rmSync(data, { recursive: true, force: true })
@@ -66,4 +67,30 @@ test("a line brings its drawing to the page, and a late one may follow it", asyn
   assert.deepEqual((await next()).line, late)
   assert.equal((await post(`${url}/line`, { talk: "t", state: "draw" })).status, 400)
   await page.cancel()
+})
+
+test("the daemon hears whether a drawing can be seen here: only with a window open and Lumen on", async (t) => {
+  const asked = []
+  const daemon = http.createServer((q, s) => {
+    if (!q.url.startsWith("/events")) return s.writeHead(404).end()
+    asked.push(q.url)
+    s.writeHead(200, { "Content-Type": "text/event-stream" }).write(": hi\n\n")
+  })
+  await new Promise((ok) => daemon.listen(0, "127.0.0.1", ok))
+  t.after(() => { daemon.closeAllConnections(); daemon.close() })
+  const until = async (n) => {
+    for (let i = 0; i < 250 && asked.length < n; i++) await new Promise((r) => setTimeout(r, 20))
+    return asked.slice(0, n)
+  }
+  const { url } = await start(t, {}, `http://127.0.0.1:${daemon.address().port}`)
+  assert.deepEqual(await until(1), ["/events"])
+  const page = new AbortController()
+  await fetch(`${url}/events`, { signal: page.signal })
+  assert.deepEqual(await until(2), ["/events", "/events?draws=1"])
+  await post(`${url}/settings`, { on: false })
+  assert.equal((await until(3))[2], "/events")
+  await post(`${url}/settings`, { on: true })
+  assert.equal((await until(4))[3], "/events?draws=1")
+  page.abort()
+  assert.equal((await until(5))[4], "/events")
 })

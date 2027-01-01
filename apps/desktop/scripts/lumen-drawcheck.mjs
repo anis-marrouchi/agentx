@@ -28,7 +28,7 @@ fs.mkdirSync(out, { recursive: true })
 const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
 const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
-setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 55000)
+setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 90000)
 
 const debug = await new Promise((ok) => { let s = ""; chrome.stderr.on("data", (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)/); if (m) ok(m[1]) }) })
 let page
@@ -50,12 +50,12 @@ for (let i = 0; i < 80 && !(await ev("window.ST?.ready")); i++) await sleep(100)
 
 const report = {}
 for (const [name, s] of Object.entries(SAMPLES)) {
-  const ms = s.text.length * 30 // about twice as fast as speech
+  const ms = s.text.length * 20 // about three times as fast as speech
   await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
   if (s.late) { await sleep(s.late); await line({ talk: name, state: "draw", draw: s.draw }) }
   await sleep(ms - (s.late ?? 0) - 100)
   await line({ talk: name, state: "end", ms })
-  await sleep(1100)
+  await sleep(800)
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
   const got = JSON.parse(await ev(`JSON.stringify({drawn: run.places.filter(p => p.draw).length, shown: run.places.filter(p => p.draw).flatMap(p => p.draw.items).filter(q => q.at <= clock).length, text: run.places.flatMap(p => p.lines.flat()).map(w => w.t).join(' '), errs: ST.errs.splice(0)})`))
   report[name] = got
@@ -78,5 +78,16 @@ for (const late of [false, true]) {
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
   if (seen.join() !== (late ? "0,2" : "1,2")) errors.push(`${name}: parts shown ${seen}`)
 }
+// a line's end arrives while it is still heard: the wait for another line starts after its sound, and a cut ends it
+await ev("window.waits = new Map(); const set = setTimeout, clear = clearTimeout; window.setTimeout = (f, ms) => { const id = set(f, ms); if (ms >= 6000) waits.set(id, ms); return id }; window.clearTimeout = (id) => { waits.delete(id); clear(id) }; 0")
+const waits = async () => JSON.parse(await ev("JSON.stringify([...waits.values()])"))
+await line({ talk: "timer", state: "start", text: "Plant the seed.", startsAt: Date.now() })
+await line({ talk: "timer", state: "end", ms: 5000 })
+await sleep(200)
+const open = await waits()
+await line({ talk: "timer", state: "cut" })
+await sleep(200)
+const left = await waits()
+if (!open.some((ms) => ms > 10000) || left.some((ms) => ms > 10000)) errors.push(`timer: ${open} then ${left}`)
 console.log(JSON.stringify({ report, errors }, null, 1))
 stop(errors.length ? 1 : 0)

@@ -38,6 +38,7 @@ import { plainWaitReason } from "@/admission/wait-notice"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
+import { SPOKEN_VISUAL_PROMPT } from "@/agents/visual-answers"
 import { hearingRules, unhear } from "@/voice/pronounce"
 
 /** A talk on /voice/live, whichever engine runs it. */
@@ -51,6 +52,9 @@ export type CaptionRuns = Pick<CaptionDeps, "lesson" | "warm" | "show">
 export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "warm" | "cancel" | "work"> & {
   /** The same runs for a talk on the phone: their steps stay off this computer's screens (#3930). */
   onPhone?: ClaudeVoiceRuns
+  /** The same runs, never asked for a drawing (#3967): for a voice that says
+   *  the answer in its own words, so no drawing could follow it. */
+  wordsOnly?: ClaudeVoiceRuns
 }
 
 /** A Gemini talk's hand-over as the agent's work run (#3524): its own chat,
@@ -328,6 +332,7 @@ export function liveSessionFactory(all: {
     const screenFeed = gemini && cfg.voice.live.screen ? o.screenFeed : undefined
     // Loaded with the talk, gone with it (#3802).
     const apple = cfg.voice.live.appleModel && o.instant ? new AppleModel({ log: o.log }) : null
+    const words = o.claude?.wordsOnly ?? o.claude
     return new LiveSession(socket, {
       ...(gemini
         ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
@@ -345,7 +350,7 @@ export function liveSessionFactory(all: {
       // talk chat cannot hold it in the queue (#3524: 126 s, then lost).
       // Qwen's keeps its quick streamed run, in a free lane of the work
       // chat too, so a long job never holds the next question (#3767).
-      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : inLane(o.claude.ask) } : {}),
+      ...(words ? { askStream: gemini && words.work ? workAsStream(words.work) : inLane(words.ask) } : {}),
       // "What is running?" is answered from the daemon's own list (#3767).
       ...(o.runs ? { runs: o.runs } : {}),
       // Two-way with the running work, and the owner's other runs (#3565).
@@ -458,14 +463,16 @@ export function claudeVoiceRuns(o: {
   isQueued: (error: string | undefined) => boolean
   /** voice.live.workEffort, read per run so a config reload applies. */
   workEffort?: () => ClaudeEffort | undefined
+  /** A screen can show this agent's drawings now (#3967), read per run. */
+  draws?: (agent: string) => boolean
 }): ClaudeVoiceRuns {
   // What the talk's process is started with: the same for the early start
   // and for every turn, or the turn could not use it.
-  const start = (agent: string, opts?: { model?: string; rule?: string }) => ({
+  const start = (agent: string, opts: { model?: string; rule?: string } | undefined, append: string) => ({
     agentId: agent,
     // A talk model talks and hands real work over (#2902).
     // A live talk's hand-over gets its rule too (`URGENT:`, #3346).
-    systemPromptAppend: [o.append(agent), opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
+    systemPromptAppend: [append, opts?.model ? TALK_MODEL_RULE : "", opts?.rule ?? ""].filter(Boolean).join("\n"),
     // It only talks and hands over (#3410): no built-in tools, only the
     // screen tool, and a small session, so a turn reads far less.
     ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
@@ -516,13 +523,14 @@ export function claudeVoiceRuns(o: {
       over: () => { over = true; clearTimeout(timer) },
     }
   }
-  const runs = (onPhone: boolean): ClaudeVoiceRuns => ({
-    warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts)) ?? (() => {}),
+  const withDraws = (agent: string): string => (o.draws?.(agent) ? `${o.append(agent)}\n${SPOKEN_VISUAL_PROMPT}` : o.append(agent))
+  const runs = (onPhone: boolean, append: (agent: string) => string): ClaudeVoiceRuns => ({
+    warm: (agent, opts) => o.registry.warmChat?.(start(agent, opts, append(agent))) ?? (() => {}),
     ask: async (agent, message, on, signal, opts) => {
       let started = false
       // Its steps as they land, for a Gemini talk's hand-over (#3476).
       const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
-      const base = start(agent, opts)
+      const base = start(agent, opts, append(agent))
       const lane = opts?.lane ? takeLane(agent) : null
       const wait = waitOf(agent, lane ? on.onProgress : undefined)
       if (lane) on.onChat?.(lane.chatId)
@@ -566,7 +574,7 @@ export function claudeVoiceRuns(o: {
       const r = await o.registry.execute({
         agentId: agent, message: brief + besides(agent),
         // The talk's own rule for its answer (`URGENT:`, #3346).
-        systemPromptAppend: rule ? `${o.append(agent)}\n${rule}` : o.append(agent),
+        systemPromptAppend: rule ? `${append(agent)}\n${rule}` : append(agent),
         context: o.owner({ channel: lane.channel, chatId: lane.chatId, sender: "Voice" }),
         voiceWork: true,
         ...(onPhone ? { onPhone } : {}),
@@ -595,7 +603,8 @@ export function claudeVoiceRuns(o: {
       o.registry.cancelChatTasks(agent, c.channel, c.chatId, "cut in on Claude voice")
     },
   })
-  return { ...runs(false), onPhone: runs(true) }
+  // A phone talk shows nothing on this computer (#3930): no drawings there.
+  return { ...runs(false, withDraws), onPhone: runs(true, o.append), wordsOnly: runs(false, o.append) }
 }
 
 /** How long Gemini's speech model may take to its first sound before another

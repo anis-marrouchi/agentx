@@ -773,6 +773,8 @@ export class AgentXDaemon {
   private sseClients: Set<ServerResponse> = new Set()
   /** The /events readers that may hear the live voice (voiceFeedAllowed). */
   private voiceFeedClients: WeakSet<ServerResponse> = new WeakSet()
+  /** Of those, the screens that can show a drawing now (`/events?draws=1`, #3967). */
+  private drawScreens: Set<ServerResponse> = new Set()
   private configPath?: string
   private configWatcher?: FSWatcher
 
@@ -6441,6 +6443,8 @@ export class AgentXDaemon {
           owner: (ctx) => operatorContext(ctx),
           isQueued: (error) => !!parseQueued(error),
           workEffort: () => this.config.voice.live.workEffort,
+          // Asked for only while a screen that can draw listens (#3967).
+          draws: (agent) => this.drawScreens.size > 0 && visualsOn(this.config.visualAnswers, this.registry.getAgent(agent)),
         }),
         // Caption mode (#3668): speech to the act loop, its lines on the panel.
         caption: {
@@ -7128,7 +7132,7 @@ export class AgentXDaemon {
     const payload = `event: ${event}\ndata: ${JSON.stringify({ time: new Date().toISOString(), message: data })}\n\n`
     for (const client of this.sseClients) {
       if (event === "voice" && !this.voiceFeedClients.has(client)) continue
-      try { client.write(payload) } catch { this.sseClients.delete(client) }
+      try { client.write(payload) } catch { this.sseClients.delete(client); this.drawScreens.delete(client) }
     }
   }
 
@@ -7175,7 +7179,10 @@ export class AgentXDaemon {
       authorizationHeader: String(req.headers["authorization"] || ""),
       acceptedTokens: collectAcceptedMeshTokens(this.config),
       foreignBrowser: classifyBrowserRequest(req.headers) === "foreign",
-    })) this.voiceFeedClients.add(res)
+    })) {
+      this.voiceFeedClients.add(res)
+      if (url.searchParams.get("draws") === "1") this.drawScreens.add(res)
+    }
 
     // Bridge EventBus → this SSE client. Events that don't match the
     // filter are dropped before serialisation.
@@ -7187,6 +7194,7 @@ export class AgentXDaemon {
     req.on("close", () => {
       unsubscribe()
       this.sseClients.delete(res)
+      this.drawScreens.delete(res)
     })
   }
 

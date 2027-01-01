@@ -54,6 +54,9 @@ import { careful, correction, instantCommand, type InstantCommand } from "../ins
 import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
 import type { HeldVoice } from "@/daemon/held-input"
 import { FalseStart, MicClock, timingLine } from "./command-timing"
+import { DrawTap, type TappedDraw } from "../draw-tap"
+import { chatAnswer, splitSpokenAnswer } from "@/channels/ui-directive"
+import type { Drawing } from "@/agents/visual-answers"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveTurnSpeed, LiveUsageStore } from "./usage-store"
@@ -204,9 +207,11 @@ export function pickFiller(last: string, random: () => number = Math.random): st
  *  are heard. `startsAt` (ms since the epoch) is when the line's audio
  *  starts to play; its length comes with "end", which is sent when all of the
  *  audio is out, usually well before it has played. "cut": the voice stopped
- *  and what was queued is dropped. Fillers are not reported. */
+ *  and what was queued is dropped. "draw": drawings for the words from `line`
+ *  on (#3967), any time after that line's start. Fillers are not reported. */
 export type LiveLine =
   | { state: "start"; talk: string; line: number; agentId: string; name: string; text: string; startsAt: number }
+  | { state: "draw"; talk: string; line: number; draw: Drawing[] }
   | { state: "end"; talk: string; line: number; ms: number }
   | { state: "cut"; talk: string }
 
@@ -359,6 +364,16 @@ interface Turn {
   silenceMs?: number
   /** Its work was handed over: once per turn. */
   handed?: boolean
+  /** The answer's first line on the screen: its drawing starts there (#3967). */
+  firstLine?: number
+  /** Tools cut an answer into parts: the part being written, the one being
+   *  said, and the one `firstLine` opened. */
+  part?: number
+  saying?: number
+  firstPart?: number
+  /** Drawings waiting for the first line of their part to start. */
+  draw?: Drawing[]
+  drawPart?: number
 }
 
 export class ClaudeVoiceSession {
@@ -1356,6 +1371,7 @@ export class ClaudeVoiceSession {
     let stepAt = -Infinity
     // Only a talk model hands work over: the agent's own model does it itself.
     const tap = this.d.talkModel && this.d.work ? new HandoffTap() : null
+    const draws = new DrawTap()
     const enqueue = (say: () => Promise<void>): void => {
       busy++
       chain = chain.then(() => (live() ? say() : undefined)).finally(() => { busy-- })
@@ -1363,7 +1379,8 @@ export class ClaudeVoiceSession {
     const queue = (sentence: string): void => {
       const line = speakable(sentence)
       if (!line) return
-      enqueue(() => this.say(t, line, () => { if (!t.spoke) mark("first audio") }))
+      const part = t.part ?? 0
+      enqueue(() => { t.saying = part; return this.say(t, line, () => { if (!t.spoke) mark("first audio") }) })
     }
     // A new step while the voice is quiet: a human filler line is said,
     // the step itself stays on the pill (#2838, the owner 12-01).
@@ -1411,16 +1428,22 @@ export class ClaudeVoiceSession {
         onText: (delta) => {
           if (!live() || !delta) return
           if (!streamed) { streamed = true; firstWordsMs = mark("first words") ?? undefined }
-          const say = tap ? tap.push(delta) : delta
+          const words = draws.push(delta)
+          const say = tap ? tap.push(words) : words
           // Hand-over written first: the work starts before the lead-in is said (#3623).
           if (tap?.briefDone) handWork()
           if (say) for (const s of cutter.push(say)) queue(s)
+          this.show(t, draws.take())
         },
         // The brief is whole once its text block ends: the work starts then,
         // not when the talk run is over (#3410).
         onTextEnd: () => { if (live()) handWork() },
         onTool: (doing) => {
           if (!live()) return
+          // The words before the tool are complete: they are heard now, and
+          // stay out of the part that comes after it (#3967).
+          for (const s of cutter.flush()) queue(s)
+          t.part = (t.part ?? 0) + 1
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
           if (working && (!doing || doing === doingSent)) return
@@ -1439,13 +1462,16 @@ export class ClaudeVoiceSession {
       if (!live()) return
       // No text came as it was written (a tier without a stream): the whole answer.
       if (streamed) {
-        const rest = tap?.flush()
+        const words = draws.flush()
+        const rest = tap ? tap.push(words) + tap.flush() : words
         if (rest) for (const s of cutter.push(rest)) queue(s)
         for (const s of cutter.flush()) queue(s)
       } else {
-        const said = tap ? tap.push(answer) + tap.flush() : answer
+        const words = draws.push(answer) + draws.flush()
+        const said = tap ? tap.push(words) + tap.flush() : words
         for (const s of new SentenceCutter().push(said + "\n")) queue(s)
       }
+      this.show(t, draws.take(true))
       handWork()
       if (tap?.tell) this.tellRun(t.agent, tap.tell)
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
@@ -1468,6 +1494,8 @@ export class ClaudeVoiceSession {
     }
     await chain
     if (live()) {
+      // No line came after the tool: the drawing is for the words before it.
+      if (t.draw && t.firstLine) this.sendDraw(t, t.firstLine, t.draw)
       this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
       if (firstWordsMs !== undefined) this.speed.push({ firstWordsMs, ...(readTokens ? { tokens: readTokens } : {}) })
       t.words = "" // answered, even if its speech failed
@@ -1547,7 +1575,8 @@ export class ClaudeVoiceSession {
   private deliverKept(t: Turn, answer: string, tapped: boolean): void {
     this.kept = null
     const tap = tapped ? new HandoffTap() : null
-    const text = (tap ? tap.push(answer) + tap.flush() : answer).trim()
+    const words = chatAnswer(answer)
+    const text = (tap ? tap.push(words) + tap.flush() : words).trim()
     this.d.log(`[voice-live] ${this.id} turn ${t.n} finished after the talk ended`)
     if (t.handed) return
     if (tap?.work) { void this.handOver(t, tap.work); return }
@@ -1621,14 +1650,18 @@ export class ClaudeVoiceSession {
     const dropped = this.late.replaced(n, agent, ok && !!answer)
     if (dropped.length) this.d.log(`[voice-live] ${this.id} turn ${n} answered: hand-over ${dropped.join(", ")} it replaces is not said (it is in the chat)`)
     if (job.ac.signal.aborted && !capped) return
-    const { why, text } = urgentOf(answer)
+    const { why, text: full } = urgentOf(answer)
+    const { text, draw, refused } = splitSpokenAnswer(full)
+    const chat = chatAnswer(full)
+    this.leftOut(n, agent, refused)
     // Any end of the talk, the owner's too: to the chat and as a push (#3346).
-    if (this.ended) { this.deliverSafe(n, agent, text || "The agent finished the work from your voice talk but gave no answer."); return }
+    if (this.ended) { this.deliverSafe(n, agent, chat || "The agent finished the work from your voice talk but gave no answer."); return }
+    if (!chat) return
+    this.deliverSafe(n, agent, chat, "chat")
     if (!text) return
-    this.deliverSafe(n, agent, text, "chat")
     // A guest that left: its answer is never said in the host's voice.
     if (agent !== this.d.agent && !this.guests.has(agent)) { this.d.log(`[voice-live] ${this.id} turn ${n} late result of ${agent} not said: the guest left (it is in the chat)`); return }
-    const r = this.late.add({ n, agent, bridge: bridge ?? BRIDGE_FALLBACK, text, at: this.now(), ...(why ? { urgent: why } : {}) })
+    const r = this.late.add({ n, agent, bridge: bridge ?? BRIDGE_FALLBACK, text, ...(draw ? { draw } : {}), at: this.now(), ...(why ? { urgent: why } : {}) })
     if (!r) { this.d.log(`[voice-live] ${this.id} turn ${n} late result not said: it was cancelled or replaced (it is in the chat)`); return }
     if (why) {
       this.d.log(`[voice-live] ${this.id} turn ${n} late result is urgent (${why.slice(0, 120)}): said now, after the line being said`)
@@ -1699,6 +1732,7 @@ export class ClaudeVoiceSession {
   private async sayResult(r: LateResult, now = false): Promise<boolean> {
     r.state = "saying"
     const t: Turn = { n: r.n, agent: r.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+    this.show(t, r.draw ? { draw: r.draw, refused: [] } : null)
     if (now) this.nowLines.add(t)
     else this.turn = t
     // Settled the moment it is cut, so the turn that cut it already reads
@@ -1842,6 +1876,7 @@ export class ClaudeVoiceSession {
           lineNo = ++this.lines
           this.openLine = lineNo
           this.line({ state: "start", talk: this.id, line: lineNo, agentId: t.agent, name: this.nameOf(t.agent), text: line, startsAt })
+          this.opensWith(t, lineNo)
           // Who says it, when it is a guest (#3075), so the orb can show them.
           this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
           t.said = t.said ? `${t.said} ${line}` : line
@@ -1861,6 +1896,36 @@ export class ClaudeVoiceSession {
         this.line({ state: "end", talk: this.id, line: lineNo, ms: Math.round(bytes / OUT_BYTES_PER_MS) })
       }
     }
+  }
+
+  /** Drawings of this turn's answer (#3967): sent at once when its first line
+   *  is on the screen, else with that line. The voice never waits for them. */
+  private show(t: Turn, r: TappedDraw | null): void {
+    if (!r) return
+    this.leftOut(t.n, t.agent, r.refused)
+    if (!r.draw.length || !this.d.onLine) return
+    const part = t.part ?? 0
+    if (t.firstLine && t.firstPart === part) { this.sendDraw(t, t.firstLine, r.draw); return }
+    t.draw = [...(t.draw ?? []), ...r.draw]
+    t.drawPart = part
+  }
+
+  /** Line `n` of this turn is on the screen: the first one of its part takes the waiting drawings. */
+  private opensWith(t: Turn, n: number): void {
+    const saying = t.saying ?? 0
+    if (!t.firstLine || t.firstPart !== saying) { t.firstLine = n; t.firstPart = saying }
+    if (!t.draw || t.drawPart !== saying) return
+    this.sendDraw(t, t.firstLine, t.draw)
+    t.draw = undefined
+  }
+
+  private sendDraw(t: Turn, line: number, draw: Drawing[]): void {
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} drawing sent for line ${line}: ${draw.map((d) => d.kind).join(", ")}`)
+    this.line({ state: "draw", talk: this.id, line, draw })
+  }
+
+  private leftOut(n: number, agent: string, refused: string[]): void {
+    for (const why of refused) this.d.log(`[voice-live] ${this.id} turn ${n} drawing of ${agent} left out: ${why}`)
   }
 
   /** The voice stopped: what was queued is dropped, an open line is closed. */
