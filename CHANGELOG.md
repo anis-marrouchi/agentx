@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.505.0](https://github.com/anis-marrouchi/agentx/compare/v0.504.0...v0.505.0) (2027-01-01)
+
+
+### Features
+
+* **agents:** a correction starts with the retraction; call-backs say what was not checked ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467)) ([#3954](https://github.com/anis-marrouchi/agentx/issues/3954)) ([f6a04a7](https://github.com/anis-marrouchi/agentx/commit/f6a04a7e530b80f48cd456ae62647f24f7d13512))
+* **docs:** the orb and Lumen's drawing in /try, and a clear Lumen path for testers ([#2664](https://github.com/anis-marrouchi/agentx/issues/2664)) ([#3955](https://github.com/anis-marrouchi/agentx/issues/3955)) ([ab756ef](https://github.com/anis-marrouchi/agentx/commit/ab756efc8548a12e8beddc3d644c1b38b2386de2))
+* **requests:** a close names what the owner sees, and says what checked it ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467)) ([#3953](https://github.com/anis-marrouchi/agentx/issues/3953)) ([ded4933](https://github.com/anis-marrouchi/agentx/commit/ded493388c88f0a9f5069a17684cae427f889fdb))
+
 ## [0.504.0](https://github.com/anis-marrouchi/agentx/compare/v0.503.0...v0.504.0) (2027-01-01)
 
 
