@@ -10,6 +10,8 @@ import { DEFAULT_DROP_ORDER, DEFAULT_SIZE_CUTS, FACETS, type Facet, type Labels,
 export const MIN_SAMPLE = 5
 
 export interface HistoryRow {
+  /** The finished job, for its words. */
+  id?: string
   labels: Labels
   /** Minutes its runs took. */
   active: number

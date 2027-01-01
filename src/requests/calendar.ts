@@ -1,8 +1,9 @@
 import type Database from "better-sqlite3"
 import { slotOptions, type DueTimesCtx } from "./due-times"
-import { estimateInWords, NO_ESTIMATE_YET } from "./label-estimates"
+import { estimateInWords, minutesInWords, NO_ESTIMATE_YET } from "./label-estimates"
 import { labelRecordOf } from "./label-store"
-import { ordered, schedule, utc } from "./slots"
+import { FACETS } from "./labels"
+import { ordered, schedule, utc, type QueueItem } from "./slots"
 
 // --- An agent's calendar (#3342) ---
 //
@@ -26,6 +27,10 @@ export interface CalendarLine {
   queued: boolean
   /** In words, with the labels it was read from and how many jobs. */
   estimate: string
+  /** False: no estimate yet, its slot counts the default minutes. */
+  estimated: boolean
+  /** "kind coding, size medium"; empty when none matched. */
+  labels: string
 }
 
 export interface Calendar {
@@ -42,20 +47,22 @@ export function calendarOf(ctx: DueTimesCtx, db: Database.Database, now: number,
   const mine = ordered(queue, now).filter((q) => !opts.agentId || q.agentId === opts.agentId)
   const capped = ctx.slots.capped(opts.agentId)
   const limit = opts.limit ?? 200
-  const estimateOf = (id: string) => {
-    const e = labelRecordOf(db, id)?.estimate
-    return e ? estimateInWords(e) : NO_ESTIMATE_YET
+  const said = (id: string, q?: QueueItem) => {
+    const rec = labelRecordOf(db, id)
+    const given = q && !q.measured ? q.estimateMinutes : null
+    const estimate = given ? `${minutesInWords(given)} of work, as its agent said` : rec?.estimate ? estimateInWords(rec.estimate) : NO_ESTIMATE_YET
+    return { estimate, estimated: estimate !== NO_ESTIMATE_YET, labels: FACETS.filter((f) => rec?.labels[f]).map((f) => `${f} ${rec!.labels[f]}`).join(", ") }
   }
   const lines: CalendarLine[] = mine.slice(0, limit).map((q) => {
     const p = plan.get(q.id)!
     return {
       id: q.id, agentId: q.agentId, words: q.words ?? q.id, running: q.runningSince != null,
       startAt: q.runningSince ?? p.startAt, endAt: p.endAt, dueAt: q.dueAt, own: q.dueAt !== null && q.source !== "daemon", queued: false,
-      estimate: estimateOf(q.id),
+      ...said(q.id, q),
     }
   })
   for (const c of capped.slice(0, Math.max(0, limit - lines.length))) {
-    lines.push({ id: c.requestId, agentId: c.agentId, words: c.words, running: false, startAt: null, endAt: null, dueAt: null, own: false, queued: true, estimate: estimateOf(c.requestId) })
+    lines.push({ id: c.requestId, agentId: c.agentId, words: c.words, running: false, startAt: null, endAt: null, dueAt: null, own: false, queued: true, ...said(c.requestId) })
   }
   return { lines, total: mine.length + capped.length }
 }

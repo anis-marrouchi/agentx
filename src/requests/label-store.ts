@@ -129,14 +129,39 @@ export function saveRules(db: Database.Database, agentId: string, rules: LabelRu
   forgetHistory(db, agentId)
 }
 
-/** Back to the merges and splits before the last change. False: none kept. */
+/** Back to the merges and splits before the last change; finished work a
+ *  split had moved goes back too. False: none kept. */
 export function undoRules(db: Database.Database, agentId: string): boolean {
   ensureLabelTables(db)
-  const r = db.prepare("SELECT rules FROM label_learning WHERE agent_id = ?").get(agentId) as { rules: string | null } | undefined
+  const r = db.prepare("SELECT rules, earlier_rules FROM label_learning WHERE agent_id = ?").get(agentId) as { rules: string | null; earlier_rules: string | null } | undefined
   if (!r?.rules) return false
-  db.prepare("UPDATE label_learning SET rules = earlier_rules, earlier_rules = NULL WHERE agent_id = ?").run(agentId)
+  const before = readJson<LabelRules>(r.earlier_rules, NO_RULES)
+  db.transaction(() => {
+    db.prepare("UPDATE label_learning SET rules = earlier_rules, earlier_rules = NULL WHERE agent_id = ?").run(agentId)
+    for (const s of readJson<LabelRules>(r.rules, NO_RULES).splits) {
+      if (!before.splits.some((b) => b.facet === s.facet && b.to === s.to)) relabelDurations(db, agentId, s.facet, s.to, s.from)
+    }
+  })()
   forgetHistory(db, agentId)
   return true
+}
+
+/** Finished work of an agent with one value of a label gets another, all
+ *  of it or only where the words of the ask say so. */
+export function relabelDurations(db: Database.Database, agentId: string, facet: Facet, from: string, to: string, when?: (text: string) => boolean): number {
+  const rows = db.prepare(
+    `SELECT d.request_id AS id, d.labels, COALESCE(r.headline, '') || char(10) || COALESCE(r.text, '') AS text
+       FROM job_durations d LEFT JOIN requests r ON r.id = d.request_id WHERE d.agent_id = ? AND json_extract(d.labels, '$.' || ?) = ?`,
+  ).all(agentId, facet, from) as Array<{ id: string; labels: string; text: string }>
+  const write = db.prepare("UPDATE job_durations SET labels = ? WHERE request_id = ?")
+  let n = 0
+  for (const r of rows) {
+    if (when && !when(r.text)) continue
+    write.run(JSON.stringify({ ...readJson<Labels>(r.labels, {}), [facet]: to }), r.id)
+    n++
+  }
+  forgetHistory(db, agentId)
+  return n
 }
 
 // ── History ───────────────────────────────────────────────────────────────
@@ -157,8 +182,9 @@ export function historyOf(db: Database.Database, agentId: string, now: number): 
   if (!hasTable(db, "job_durations")) return []
   const rules = learnedOf(db, agentId).rules
   const rows = (db.prepare(
-    "SELECT labels, active_minutes, elapsed_minutes, home, closed_at FROM job_durations WHERE agent_id = ? AND runs > 0 ORDER BY closed_at DESC LIMIT ?",
+    "SELECT request_id, labels, active_minutes, elapsed_minutes, home, closed_at FROM job_durations WHERE agent_id = ? AND runs > 0 ORDER BY closed_at DESC LIMIT ?",
   ).all(agentId, HISTORY_ROWS) as any[]).map((r): HistoryRow => ({
+    id: r.request_id,
     labels: applyRules(readJson<Labels>(r.labels, {}), { merges: rules.merges, splits: [] }),
     active: r.active_minutes, elapsed: r.elapsed_minutes, home: r.home ?? null, closedAt: r.closed_at,
   }))
@@ -324,7 +350,7 @@ export function recordDurations(db: Database.Database, now: number, limit = 100)
         had?.estimate ? JSON.stringify(had.estimate) : null)
       // Counted at once, without reading the whole history again.
       if (d.runs) {
-        history.unshift({ labels, active: d.activeMinutes, elapsed: d.elapsedMinutes, home: r.home_link ?? null, closedAt: r.closed_at })
+        history.unshift({ id: r.id, labels, active: d.activeMinutes, elapsed: d.elapsedMinutes, home: r.home_link ?? null, closedAt: r.closed_at })
         if (history.length > HISTORY_ROWS) history.length = HISTORY_ROWS
       }
     }

@@ -159,6 +159,9 @@ export function labelsOf(i: LabelInput): Labels {
 
 const escaped = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
+export const hasWord = (text: string, word: string) =>
+  new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped(word)}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text)
+
 /** `labels` with the learned splits, then merges, applied. Without the
  *  words of the ask only the merges apply. */
 export function applyRules(labels: Labels, rules: LabelRules, text?: string): Labels {
@@ -166,7 +169,7 @@ export function applyRules(labels: Labels, rules: LabelRules, text?: string): La
   const out = { ...labels }
   if (text !== undefined) {
     for (const s of rules.splits) {
-      if (out[s.facet] === s.from && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped(s.word)}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text)) out[s.facet] = s.to
+      if (out[s.facet] === s.from && hasWord(text, s.word)) out[s.facet] = s.to
     }
   }
   for (const m of rules.merges) if (out[m.facet] === m.from) out[m.facet] = m.to

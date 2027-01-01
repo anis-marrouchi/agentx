@@ -22,6 +22,7 @@ import { setDueTime, type DueWake } from "@/requests/promise"
 import { drift } from "./requests-drift"
 import { sprints } from "./requests-sprints"
 import { contract } from "./requests-contract"
+import { estimatesCommand, learnCommand } from "./requests-estimates"
 import { awaitingQa, describeQa, QA_FILTERS, type QaFilter } from "@/requests/qa"
 import { normalizeProject, NO_PROJECT } from "@/requests/project"
 import { standingLine, standingRefusal, standingView } from "@/requests/standing"
@@ -39,6 +40,8 @@ export const requests = new Command("requests")
   .addCommand(drift)
   .addCommand(sprints)
   .addCommand(contract)
+  .addCommand(learnCommand)
+  .addCommand(estimatesCommand)
 
 const STATE_LABEL: Record<string, string> = {
   in_progress: "in progress",
