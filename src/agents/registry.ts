@@ -3747,8 +3747,10 @@ export class AgentRegistry {
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
     // Who asked first, and the chain's root id (#3341): stamped here, before
-    // anything ranks the run, and read by all it hands on.
-    if (task.context) stampOrigin(task.context as any, task.agentId, personOfTurn(this.config.people, task.context as any))
+    // anything ranks the run, and read by all it hands on. A caller that sent
+    // no context still starts a chain; its prompt stays as it was.
+    const runContext: NonNullable<AgentTask["context"]> = task.context ?? {}
+    const origin = stampOrigin(runContext as any, task.agentId, personOfTurn(this.config.people, runContext as any))
     const runClass = priorityOfTask(task)
     const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
     const rateDropAt = Date.now() + rateWaitMs
@@ -4015,7 +4017,7 @@ export class AgentRegistry {
       if (person) task.context.person = person.id
       else delete task.context.person
     }
-    this.runningContexts.set(runningTask.id, task.context ?? {})
+    this.runningContexts.set(runningTask.id, runContext)
     this.startRunSnapshot(runningTask.id, task.agentId, state.def.workspace)
     if (task.onStart) { try { task.onStart(runningTask.id) } catch { /* caller bug must not break the run */ } }
 
@@ -4568,7 +4570,7 @@ export class AgentRegistry {
       sender: senderOf(task.context),
       ...(person ? { person } : {}),
       humanRoot: isHumanFacingTurn(task.context as any),
-      ...(carriedOriginOf(task.context) ? { origin: carriedOriginOf(task.context)! } : {}),
+      origin,
       pickup: isPickup(task.context),
       operator: isOperatorTurn(task.context),
       dueAt: dueAtOf(task.context as Record<string, unknown> | undefined),

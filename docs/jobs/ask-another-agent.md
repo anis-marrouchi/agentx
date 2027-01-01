@@ -42,7 +42,10 @@ A scheduled run starts a chain of its own, named after the agent that runs it. W
 
 **To read the whole chain:**
 
-1. **Browser:** open the job from the Hub's **Jobs** page. **Passed on** shows each pair of hands, for example `sam → pm → coder`, and the channel it was asked on. **Root** is the root id.
+1. **Browser:** open the job from the Hub's **Jobs** page. **Passed on** shows each pair of hands, for example `sam → pm → coder`, and the channel it was asked on. Open **Ids** to see the root id, next to **Root**.
+
+   ![A job opened on the Jobs page in a demo: Passed on sam → pm → coder, asked on telegram, and under Ids the job id and the root id](/screenshots/ask-another-agent/passed-on.png)
+
 2. **Terminal:** or run `agentx requests show <id>` with the id of a request, a promise or a job.
 
 **Your place in the queue goes with it.** When you ask one agent and it hands the work to another on the same machine, that work waits in the [queue](session-queue.md) as yours, ahead of the agents' own work. It does not use the extra session kept for you. On another machine the record shows who asked, but gives no priority: each machine decides who its owner is.
