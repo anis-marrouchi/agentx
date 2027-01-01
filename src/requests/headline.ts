@@ -48,7 +48,7 @@ export function headlinePrompt(r: Pick<RequestRecord, "text" | "agentId" | "stat
     "Write a headline for a request a person gave an AI agent. It is the title of the card they see on their phone.",
     `- At most ${HEADLINE_MAX} characters, about 3 to 8 words. Say what the request is about, as a noun phrase or a short imperative.`,
     "- Use the request's own language. Plain words: no ids, links, issue numbers or quotes on their own.",
-    "- Do not answer the request or add anything that is not in it.",
+    "- Do not answer the request or add anything that is not in it. Never say it is done, live or fixed.",
     "",
     "REQUEST:",
     "```",

@@ -3,6 +3,7 @@ import { CHOICE_LIMITS } from "@/approvals/choices"
 import { STEP_TEXT_MAX, type NewStep, type PlanStep } from "./plan-store"
 import { goalLine } from "./goals"
 import { PROOF_SCHEMAS, isProofSchema } from "./proof-schemas"
+import { planWithoutOutcome } from "./outcome"
 import { describeCount, parseCountSpec, readCountSpec } from "./checkers/count"
 
 // --- What a plan is made of, and what each party is told (#788) ---
@@ -187,6 +188,9 @@ export function parseSteps(
     }
     steps.push(step)
   }
+  // Some step must name what the owner sees (#2467 item 11).
+  const blind = planWithoutOutcome(steps)
+  if (blind) return { ok: false, error: blind }
   return { ok: true, steps }
 }
 
@@ -292,9 +296,18 @@ export function summaryText(r: RequestRecord, steps: PlanStep[]): string {
   ].join("\n")
 }
 
+/** A step's evidence, cut short, with the first picture or recording it
+ *  names kept: the cut used to drop it, so the close showed the version
+ *  answer and not the screenshot (#2467 item 11). */
+function stepEvidence(evidence: string): string {
+  const cut = clip(evidence, 120)
+  const seen = evidence.match(/(?:https?:\/\/|[~/])[^\s"'<>()]+\.(?:png|jpe?g|webp|gif|mp4|mov|webm)\b/i)?.[0]
+  return seen && !cut.includes(seen) ? `${cut} (seen: ${seen})` : cut
+}
+
 /** What a finished request is closed with. */
 export function planEvidence(steps: PlanStep[]): string {
-  const done = steps.filter((s) => s.state === "done" && s.evidence).map((s) => `${s.idx}. ${clip(s.evidence!, 120)}`)
+  const done = steps.filter((s) => s.state === "done" && s.evidence).map((s) => `${s.idx}. ${stepEvidence(s.evidence!)}`)
   return done.length ? `Plan finished. ${done.join(" · ")}` : "Plan finished."
 }
 

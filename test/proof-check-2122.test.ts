@@ -180,7 +180,7 @@ describe("an agent's done with a proof link (#2122)", () => {
     const res = await done(id, "https://docs.example.com/notes", d)
     expect(res.status).toBe(200)
     expect((res.body as any).proofLinks).toBeUndefined()
-    expect(store.get(id)?.verifyState).toBeNull()
+    expect(store.get(id)).toMatchObject({ verifyState: "unverified", verifyDetail: "no check ran: closed on the word of coder" })
     expect(new FactLedger(wikiDir).list()[0]).toMatchObject({ verifiedBy: "coder" })
   })
 

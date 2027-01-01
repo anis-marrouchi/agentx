@@ -1743,7 +1743,8 @@ export class RequestStore {
     }
     const kept = (state === "done" || kind === "superseded") && proof ? JSON.stringify(proof) : null
     // A close not made by the owner waits for the owner-words check.
-    const check = by && by !== OWNER_BY ? "pending" : null
+    // The owner's own close needs none, and says so (#2467 item 11).
+    const check = by === OWNER_BY ? "skipped" : by ? "pending" : null
     // A standing order is ended by the owner alone.
     // A decline is the job state dropped with `declined` set, in the same
     // UPDATE (#3194 S13), so it never reads as a drop.
@@ -1753,11 +1754,16 @@ export class RequestStore {
        WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})${by === OWNER_BY ? "" : ` AND ${NOT_STANDING}`}`,
       [state, now, now, now, state === "done" ? text.slice(0, REASON_MAX) : null, state === "done" ? null : text.slice(0, REASON_MAX), kept, kind,
         by, check, id, ...CLOSED_STATES])
+    if (closed && by === OWNER_BY) this.db.prepare("UPDATE requests SET owner_check_at = ?, owner_check_note = 'closed by the owner' WHERE id = ?").run(now, id)
     if (closed && state === "done") {
       // What opening its proof links found (#2122), before the done hooks
       // read it: a promise's fact says who checked it.
       if (verify) this.db.prepare("UPDATE requests SET checked_at = ?, verified_at = ?, verify_state = ?, verify_detail = ? WHERE id = ?")
         .run(now, verify.state === "verified" ? now : null, verify.state, verify.detail.slice(0, REASON_MAX), id)
+      // No check ran: the close says so, instead of an empty field (#2467
+      // item 11). What an earlier check said stays.
+      else this.db.prepare("UPDATE requests SET verify_state = 'unverified', verify_detail = ? WHERE id = ? AND verify_state IS NULL")
+        .run(by === OWNER_BY ? "no check ran: the owner closed it" : `no check ran: closed on the word of ${by ?? "the daemon"}`, id)
       this.typeIfMissing(id)
       this.done(id)
     }
@@ -1772,6 +1778,15 @@ export class RequestStore {
       `SELECT * FROM requests WHERE owner_check = 'pending' AND closed_at >= ? AND state IN (${placeholders(CLOSED_STATES.length)})
        ORDER BY closed_at, rowid LIMIT ?`,
     ).all(since, ...CLOSED_STATES, limit).map(toRecord)
+  }
+
+  /** Closes before `before` that still wait for the check: marked as not
+   *  judged, with why, so none stays open for good (#2467 item 11). */
+  skipOwnerChecks(before: number, note: string, now: number): number {
+    return this.db.prepare(
+      `UPDATE requests SET owner_check = 'skipped', owner_check_at = ?, owner_check_note = ?
+       WHERE owner_check = 'pending' AND closed_at < ? AND state IN (${placeholders(CLOSED_STATES.length)})`,
+    ).run(now, note, before, ...CLOSED_STATES).changes
   }
 
   /** Record the check's verdict on a close. Only while that close stands. */

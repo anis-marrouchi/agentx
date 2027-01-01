@@ -134,6 +134,8 @@ function printRequest(r: RequestRecord): void {
   if (r.closeReason) console.log(chalk.dim(`    Reason: ${r.closeReason}`))
   if (r.closeKind === "superseded" && r.proof) console.log(chalk.dim(`    Superseded by: ${r.proof.value}`))
   if (r.closedBy) console.log(chalk.dim(`    Closed by: ${r.closedBy}`))
+  // What checked the close (#2467); with a check set, its line above says it.
+  if (r.state === "done" && !r.closeWhen && r.verifyState) console.log(chalk.dim(`    Verification: ${r.verifyState}${r.verifyDetail ? ` (${r.verifyDetail})` : ""}`))
   console.log(chalk.dim(`    Project: ${r.project ?? NO_PROJECT}`))
   if (r.ownerCheck) console.log((r.ownerCheck === "mismatch" ? chalk.red : chalk.dim)(`    Owner-words check: ${r.ownerCheck}${r.ownerCheckNote ? ` (${r.ownerCheckNote})` : ""}`))
 }

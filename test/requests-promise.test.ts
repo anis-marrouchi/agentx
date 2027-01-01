@@ -107,11 +107,11 @@ describe("done on a promise", () => {
   })
 
   it.each([
-    ["link", { evidence: "https://example.com/pull/7" }, "link: https://example.com/pull/7"],
+    ["link", { evidence: "https://example.com/pull/7" }, "link: https://example.com/pull/7", "; link not checked"],
     ["test", { proof: { kind: "test", passed: 41, failed: 0, command: "pnpm test" } }, "test: pnpm test (41 passed, 0 failed)"],
     ["output", { proof: { kind: "output", text: "agentx 0.154.2 on both hosts" } }, "output: agentx 0.154.2 on both hosts"],
     ["check", { proof: { kind: "check", value: "GET /health said 0.154.2" } }, "check: GET /health said 0.154.2"],
-  ])("closes with a %s proof and leaves a checked fact", async (kind, body, source) => {
+  ])("closes with a %s proof and leaves a checked fact", async (kind, body, source, unchecked = "") => {
     const id = await promise()
     const res = await done(id, body)
     expect(res.status).toBe(200)
@@ -120,7 +120,7 @@ describe("done on a promise", () => {
     const [f] = facts()
     expect(f).toMatchObject({
       id: r.factId, subject: "Deploy the login fix to production", attribute: "done", value: "yes",
-      source: `${source} (${id})`, verifiedBy: "coder", verifiedAt: new Date(clock).toISOString(), volatility: "work-state", ttlDays: 7,
+      source: `${source} (${id}${unchecked})`, verifiedBy: "coder", verifiedAt: new Date(clock).toISOString(), volatility: "work-state", ttlDays: 7,
     })
     expect(f.undated).toBeUndefined()
     // Trusted for factTtlDays, then stale.

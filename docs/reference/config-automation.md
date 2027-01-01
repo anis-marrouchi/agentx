@@ -572,7 +572,7 @@ To turn it on by hand:
 | `requests.ownerCheck.provider` | string | `"claude-code"` | Provider for the check's call. Use one you already set up. |
 | `requests.ownerCheck.model` | string | `"claude-sonnet-5-5"` | Model that reads each close. |
 | `requests.ownerCheck.perCheck` | number (1 to 20) | `2` | Closes read per requests check, once a minute. |
-| `requests.ownerCheck.maxAgeHours` | number | `48` | Closes older than this are not read. |
+| `requests.ownerCheck.maxAgeHours` | number | `48` | Closes older than this are not read and are marked skipped. |
 | `requests.ownerCheck.timeoutSeconds` | number (5 to 300) | `60` | How long one call may take before it is tried again at the next check. |
 | `requests.ownerCheck.wakeOnPlanMismatch` | boolean | `true` | When the check reopens a request that a tracked plan closed, the agent that owns the request is also woken with a new run. `false`: the request is reopened and you are told; no agent is woken. See [Turn one of these wake-ups off](/jobs/open-requests#turn-one-of-these-wake-ups-off). |
 | `requests.ownerCheck.wakeOnMismatch` | boolean | `true` | When the check reopens a request an agent, a check or a settle closed, the agent that closed it (or the request's agent) is woken once with the reason and the things still without a proof link. `false`: the request is reopened and you are told; no agent is woken. |

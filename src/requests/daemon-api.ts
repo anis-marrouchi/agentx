@@ -13,6 +13,7 @@ import { DEFAULT_PLAN_SETTINGS, parseSteps, parseWork, planGateOn, planRequiredF
 import { reassignStep, reportStep, type StepStatus } from "./plan-sweep"
 import { matchProof } from "./proof-schemas"
 import { parseDescription } from "./headline"
+import { unprovenHeadline } from "./outcome"
 import type { ProofChecker, ProofCheckOutcome } from "./proof-check"
 import type { ProofClaim } from "./proof-link"
 import { armPromiseWake, DEFAULT_PROMISE_SETTINGS, describeProof, issueCloseWhen, openPromise, parseProof, proofRefusal, setDueTime, type PromiseSettings } from "./promise"
@@ -817,6 +818,9 @@ export function handleRequestsApi(
     // accept, wait and promise take them alongside.
     const described = ["accept", "wait", "promise", "describe"].includes(action) ? parseDescription(input) : {}
     if (typeof described === "string") return { status: 400, body: { error: described } }
+    // A promise has no plan: its headline never says an outcome (#2467).
+    const promised = action === "promise" && described.headline ? unprovenHeadline(described.headline, []) : null
+    if (promised) return { status: 400, body: { error: promised } }
     if (action === "describe" && !described.headline && !described.need && needsQa === undefined) {
       return { status: 400, body: { error: "describe needs headline (what it is, in a few plain words) or need (what you need from the owner), or both" } }
     }
@@ -1042,6 +1046,16 @@ export function handleRequestsApi(
     if (action === "done" && !request.work) {
       const said = parseWork(input)
       if (typeof said !== "string" && said.work) store.setWork(request.id, { work: said.work })
+    }
+
+    // An agent's headline may not say an outcome its plan does not check
+    // (#2467 item 11): a later reader takes the title for the proof.
+    if (described.headline) {
+      const planned = Array.isArray(input.steps)
+        ? input.steps.filter((s: any) => s && typeof s === "object").map((s: any) => ({ kind: str(s.kind).toLowerCase(), doneWhen: str(s.done) }))
+        : deps.plans?.steps(request.id) ?? []
+      const claim = unprovenHeadline(described.headline, planned)
+      if (claim) return { status: 400, body: { error: claim } }
     }
 
     // The headline is written before the action runs, so an accept the

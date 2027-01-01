@@ -16,7 +16,8 @@
 //             with the reason, so the requests check tells the owner once
 //   unclear   recorded, nothing happens (never a reason to bother them)
 // A call that fails is tried again at the next check; after MAX_TRIES the
-// close is marked unclear. Closes older than `maxAgeHours` are left alone.
+// close is marked unclear. Closes older than `maxAgeHours` are marked
+// skipped, also while the check is off (#2467 item 11).
 //
 // A decline or drop can say it was superseded (#2082), with a link to the
 // newer work or the owner's later word. The check reads that as a match
@@ -249,7 +250,9 @@ export function ownerCheckPrompt(r: RequestRecord, d: Deliverables | null = deli
     "- it did a smaller or different task than the one asked, or only part of it;",
     "- it stops on, or waits for, a condition the owner did not set (another person, a test, a card, an approval the owner already gave or removed);",
     "- it was declined or dropped for a reason that goes against the owner's words;",
-    "- it claims done but the evidence does not show what was asked.",
+    "- it claims done but the evidence does not show what was asked;",
+    "- the owner asked for something they see, hear or use, and the evidence is only a stand-in: a version or health answer, a merge, a deploy or restart, green builds or tests, with nothing that shows the result itself. " +
+      "This is \"mismatch\", not \"unclear\": say in why what was not looked at. When the merge, release or version is itself what the owner asked for, it is not a stand-in.",
     "Answer \"match\" when the close does what was asked, or the owner's words were only a question, a status check or a remark that the close answers.",
     ...(link
       ? [
@@ -324,10 +327,14 @@ export class OwnerWordsCheck {
   async run(): Promise<{ checked: number; reopened: string[]; woken: string[]; asked: string[] }> {
     const s = this.deps.settings()
     const out = { checked: 0, reopened: [] as string[], woken: [] as string[], asked: [] as string[] }
-    if (!s.enabled || this.running) return out
+    if (this.running) return out
     this.running = true
     try {
       const now = this.deps.now?.() ?? Date.now()
+      // No close is left without an answer (#2467 item 11): one past the
+      // age limit, or made while the check is off, says it was not read.
+      this.deps.store.skipOwnerChecks(now - s.maxAgeHours * 3600_000, `not checked: closed more than ${s.maxAgeHours} hours ago`, now)
+      if (!s.enabled) return out
       for (const r of this.deps.store.pendingOwnerChecks(now - s.maxAgeHours * 3600_000, s.perCheck)) {
         out.checked++
         // Reopened once already: a close as superseded goes to the owner

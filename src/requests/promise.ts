@@ -367,8 +367,8 @@ export function promiseFact(r: RequestRecord, proof: Proof, settings: PromiseSet
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   const byOwner = r.owedBy === OWED_TO_OWNER
   // A link the daemon opened (#2122): checked by it only when it showed
-  // the claim; otherwise the fact says the link was not checked. No check
-  // ran (proofCheck off): as before.
+  // the claim; otherwise, also when no check ran (proofCheck off, #2467),
+  // the fact says the link was not checked.
   const linkChecked = !byOwner && proof.kind === "link" && r.verifyState === "verified"
   const notChecked = !byOwner && proof.kind === "link" && r.verifyState === "unverified" ? "; link not checked" : ""
   return {
