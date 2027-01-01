@@ -66,9 +66,20 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
   </div>
-  <button id="grow" class="mark grow" data-slot="orb-grow" type="button" aria-label="Full screen" data-tip="Full screen" hidden>
+  <!-- The open picture's window buttons (#3941), from the outer corner in:
+       close, back to the ball, full screen. Without a picture: only the last,
+       which brings it back. -->
+  <div id="frame" class="frame" data-slot="orb-frame" hidden>
+  <button id="shut" class="mark" data-slot="orb-close" type="button" aria-label="Close the picture" data-tip="Close the picture">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
+  <button id="shrink" class="mark" data-slot="orb-shrink" type="button" aria-label="Shrink to the orb" data-tip="Shrink to the orb">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+  </button>
+  <button id="grow" class="mark" data-slot="orb-grow" type="button" aria-label="Full screen" data-tip="Full screen">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path class="larger" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/><path class="smaller" d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
   </button>
+  </div>
   <div class="orb-wrap">
     <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
     <span id="grip" class="grip" data-slot="orb-grip" data-tip="Drag to move" aria-hidden="true"></span>
