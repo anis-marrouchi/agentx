@@ -71,6 +71,20 @@ type StepBody =
    *  "docs"). Computer only; a phone leaves these steps out. */
   | { do: "window.open"; window: "files" | "browser"; page?: string }
   | { do: "window.close"; window: "files" | "browser" }
+  /** The orb (#2664): every field left out stays as it is. `show` puts the
+   *  ball on the desktop or takes it away; `state` is what it is doing;
+   *  `you` is what the person said, shown above the words; `say` is the
+   *  answer, shown word by word; `draw` is Lumen's drawing; `size` is how
+   *  much of the shape shows (ball, words, picture, full). */
+  | ({ do: "orb" } & OrbCmd)
+
+export type OrbSize = "orb" | "words" | "picture" | "full"
+export type OrbState = "idle" | "listening" | "thinking" | "speaking"
+/** A drawing in orb-pictures.ts; "" takes the drawing away. */
+export type OrbDrawing = "rain" | ""
+
+/** What an orb step changes (see the step). */
+export interface OrbCmd { show?: boolean; size?: OrbSize; state?: OrbState; you?: string; say?: string; draw?: OrbDrawing }
 
 /** The scene's windows. */
 export type Win = "terminal" | "app" | "chat" | "files" | "browser"
