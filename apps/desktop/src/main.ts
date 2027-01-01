@@ -28,7 +28,8 @@ import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKe
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
 import { fileLog, logLine, logPath } from "./app-log.js"
-import { showAtLaunch, tourText } from "./welcome.js"
+import { helperPath, showAtLaunch, tourText } from "./welcome.js"
+import { STILL, watchWriting, type Writing } from "./typing.js"
 import { boundsToKeep, keepBounds } from "./window-bounds.js"
 import { openWelcome, readAllowed, setupWelcome } from "./welcome-window.js"
 
@@ -271,6 +272,21 @@ function showPicture(): void {
   if (pictureUrl() === pictureSent) return
   pictureSent = pictureUrl()
   sendToOrb("orb:picture", pictureSent)
+}
+
+/** Out of the way of typing (#3941): watched only while the orb is there. */
+let writing: { stop: () => void } | null = null
+function watchTyping(): void {
+  const want = process.platform === "darwin" && orbVisible()
+  if (want && !writing) {
+    let last = STILL
+    const send = (w: Writing): void => sendToOrb("orb:writing", (last = w))
+    writing = watchWriting({ binary: helperPath(process.env, homedir()), onChange: send, log })
+    whenOrbLoaded(() => send(last)) // what was said while the page was loading
+  } else if (!want && writing) {
+    writing.stop()
+    writing = null
+  }
 }
 
 function lumenRow(): TrayState["lumen"] {
@@ -564,6 +580,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on("will-quit", (event) => {
     stopGlobalKey()
+    writing?.stop()
     if (!mutes.speaker) return
     // The daemon outlives this app: its voices are heard again first.
     event.preventDefault()
@@ -584,7 +601,7 @@ if (!app.requestSingleInstanceLock()) {
       if (!applyLoginItem()) settings.openAtLogin = app.getLoginItemSettings().openAtLogin
       guardDevices()
       appMenu()
-      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: refreshTray, onClosed: orbClosed, mayShow: (url) => isAt(LUMEN_URL, url) })
+      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: () => (refreshTray(), watchTyping()), onClosed: orbClosed, mayShow: (url) => isAt(LUMEN_URL, url) })
       setupPicture({ url: LUMEN_URL, shown: pictureUrl, isOrb: isOrbFrame, isOrbContents, send: sendToOrb, focus: focusOrb })
       setupOrbVoice({
         base: BASE,

@@ -44,7 +44,7 @@ let on: Area = { x: 0, y: 0, width: 0, height: 0 }
 let dock: Dock = { side: "right", up: true }
 // A press on the orb: where it began, its last moves, whether it caught a glide,
 // and the open picture when that is what is pulled.
-let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; pull: Pull | null } | null = null
+let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; home: Point; pull: Pull | null } | null = null
 let glide: ReturnType<typeof setInterval> | null = null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
@@ -188,8 +188,11 @@ export function setupOrb(o: OrbOptions): void {
     if (step === "start") {
       // macOS: the ball may still be on its way there; it is caught where the page shows it.
       const at = parsePlace(dx) // the ball's centre
+      const home = cell
       if (at) cell = { x: Math.round(at.x - CELL / 2), y: Math.round(at.y - CELL / 2) }
-      drag = { from: cell, trail: [], caught: stopGlide() || !!at, pull: roomy ? parsePull(dy) : null }
+      // One that only stepped aside (rule 4) was not on its way: a press leaves its place as it was.
+      const aside = !!at && (dx as { aside?: unknown }).aside === true
+      drag = { from: cell, home, trail: [], caught: stopGlide() || (!!at && !aside), pull: roomy ? parsePull(dy) : null }
     } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
       cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
       drag.trail.push({ ...cell, t: Date.now() })
@@ -199,11 +202,11 @@ export function setupOrb(o: OrbOptions): void {
       draw(w)
       if (roomy) tell()
     } else if (step === "end" && drag) {
-      const { trail, caught, pull } = drag
+      const { trail, caught, pull, home } = drag
       const area = areaOf(spot())
       drag = null
       // A press that moved nothing (a tap, a hold to talk) leaves the orb where it is.
-      if (!trail.length && !caught && !pull) return
+      if (!trail.length && !caught && !pull) return void (cell = home)
       const v = speedOf(trail, Date.now())
       const to = pull ? settlePicture(cell, v, area, pull) : settle(cell, v, area)
       savePlace(to)

@@ -69,6 +69,44 @@
     }
   }
 
+  // --- Out of the way ---
+  const CLEAR = 12 // kept free between the shape and the text cursor
+
+  /** The same place on the other side of its screen. */
+  const across = (at) => ({ ...at, x: 2 * at.area.x + at.area.width - at.x, side: at.side === "left" ? "right" : "left" })
+
+  /**
+   * It never covers the text cursor, and is the ball while the person types.
+   * Says what to show instead of `size`, and where; what was asked for stays as
+   * it was, so it comes back by itself.
+   *
+   * @param size  what it would show; `has` as in goal()
+   * @param at    its own place; the answer's `at` is this, or the other side
+   * @param way   { typing, caret, must, stay }: the cursor's box on the screens
+   *              or null; `must`: a call, which shows whatever is typed; `stay`:
+   *              the place it must keep, as the pointer is on it
+   * @returns     { size, at, shut }: `shut` is the ball without its line
+   */
+  function aside(size, at, has, { typing, caret, must, stay }) {
+    const sides = stay ? [stay] : [at, across(at)]
+    const ball = { size: "orb", at: sides[0], shut: true }
+    const as = { size, at: sides[0], shut: false }
+    if (typing && !must) size = "orb"
+    // Full screen is asked for to cover everything: only typing ends it.
+    else if (!caret || size === "full") return as
+    const free = (kind, open) =>
+      sides.find((p) => {
+        if (!caret) return true
+        const r = rectOf(goal(kind, p, { ...has, open }), p.side, p.up)
+        return (
+          r.right + CLEAR <= caret.x || r.left - CLEAR >= caret.x + caret.width || r.bottom + CLEAR <= caret.y || r.top - CLEAR >= caret.y + caret.height
+        )
+      })
+    const whole = typing && !must ? null : free(size, has.open)
+    if (whole) return { ...as, at: whole }
+    return must ? as : { ...ball, at: free("orb", false) || sides[0] }
+  }
+
   // --- The motion ---
   // Springs: each starts from where it is, at the speed it has, so a change of
   // mind halfway turns round and never jumps or waits.
@@ -173,7 +211,7 @@
     return { want, call }
   }
 
-  const api = { BALL, BAR, MIC, SPEAKER, LINE, TUCK, clamp, goal, rectOf, rest, step, element }
+  const api = { BALL, BAR, MIC, SPEAKER, LINE, TUCK, clamp, goal, rectOf, aside, rest, step, element }
   if (typeof module === "object") module.exports = api
   else window.agentxOrbShape = api
 })()
