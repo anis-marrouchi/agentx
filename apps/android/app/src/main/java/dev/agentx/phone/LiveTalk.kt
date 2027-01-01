@@ -70,6 +70,9 @@ class LiveTalk(
 
     val done: Boolean get() = finish != null
 
+    /** The computer gets silence instead of the microphone; the voice still plays (#3929). */
+    @Volatile var muted = false
+
     /** The first finish wins: a hang-up stays a hang-up whatever the socket does after. */
     private fun finishWith(f: LiveFinish) {
         synchronized(this) {
@@ -230,7 +233,7 @@ class LiveTalk(
                     finishWith(LiveFinish.AudioFailed(mic = true))
                     break
                 }
-                if (got > 0) ws?.send(buf.toByteString(0, got))
+                if (got > 0) ws?.send(LiveTalkLogic.micFrame(buf, got, muted).toByteString())
             }
         } catch (e: Exception) {
             Log.w(TAG, "live talk: microphone stopped", e)

@@ -6,6 +6,7 @@
 // /api/app/voice/live (app-voice-live.ts), the frames the desktop orb uses.
 // Words said while the computer opens the voice are kept and sent once it
 // says it is ready. A "flush" (the person cut in) stops the voice at once.
+// Muted, the talk goes on and the computer gets silence, as on the Mac (#3929).
 //
 // However the talk ends, the microphone, the socket and both audio contexts
 // are closed first, then onEnd is called, once. The rules are in
@@ -34,18 +35,18 @@ window.AXLive = (function () {
     return { node: an, read: function () { return rms(an, buf); } };
   }
 
-  // h: agent, node, onChange(state, speaking, meter), onEnd(state, end),
+  // h: agent, node, onChange(state, speaking, meter, muted), onEnd(state, end),
   // onMicError(error). Call it inside a tap, so sound may play.
   function open(h) {
     var AC = window.AudioContext || window.webkitAudioContext;
-    var s = liveTalkStart(), over = false, ws = null, timer = 0;
+    var s = liveTalkStart(), over = false, muted = false, ws = null, timer = 0;
     var stream = null, inCtx = null, mic = null, tap = null, inMeter = null, left = [], early = [];
     var out = null, outMeter = null, playing = [], next = 0;
 
     function tell() {
       if (over) return;
       var speaking = playing.length > 0;
-      h.onChange(s, speaking, speaking ? outMeter && outMeter.read : inMeter && inMeter.read);
+      h.onChange(s, speaking, speaking ? outMeter && outMeter.read : !muted && inMeter && inMeter.read, muted);
     }
     function flush() {
       var was = playing; playing = []; next = 0;
@@ -90,6 +91,7 @@ window.AXLive = (function () {
       var r = liveTalkPcm(input, rate, left);
       left = r.left;
       if (!r.pcm.length) return;
+      if (muted) r.pcm.fill(0);
       if (s.ready) { if (ws.readyState === 1) ws.send(r.pcm.buffer); }
       else { early.push(r.pcm.buffer); if (early.length > EARLY_MAX) early.shift(); }
     }
@@ -118,7 +120,7 @@ window.AXLive = (function () {
     } catch (e) {
       // Not from inside open(): the caller has no talk in hand yet.
       setTimeout(function () { finish({ why: 'audio' }); }, 0);
-      return { stop: function () { finish({ why: 'stopped' }); } };
+      return { stop: function () { finish({ why: 'stopped' }); }, mute: function () {} };
     }
     ws.binaryType = 'arraybuffer';
     ws.onmessage = function (ev) { if (typeof ev.data === 'string') onText(ev.data); else play(ev.data); };
@@ -143,7 +145,7 @@ window.AXLive = (function () {
       tell();
     }).catch(function (e) { finish(null, e || new Error('no microphone')); });
 
-    return { stop: function () { finish({ why: 'stopped' }); } };
+    return { stop: function () { finish({ why: 'stopped' }); }, mute: function (on) { muted = on; tell(); } };
   }
 
   return { canTalk: canTalk, open: open };

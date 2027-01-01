@@ -26,6 +26,8 @@ describe("ocr guard (#3846)", () => {
     let finish!: (v: string) => void
     const stuck = guardedOcr(() => new Promise<string>((r) => { finish = r }), 30)
     await expect(stuck).rejects.toBeInstanceOf(OcrLate)
+    // The OCR starts just after its caller's timer: let it be clearly older than the wait.
+    await new Promise((r) => setTimeout(r, 10))
     let ran = false
     const t0 = Date.now()
     await expect(guardedOcr(async () => { ran = true }, 30)).rejects.toBeInstanceOf(OcrLate)

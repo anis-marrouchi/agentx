@@ -85,6 +85,9 @@
     <!-- Live talk (#2823): one open conversation instead of turns -->
     <string name="talk_live_connecting">Starting a live talk…</string>
     <string name="talk_live">Live with %1$s. Speak any time, and cut in when you like.</string>
+    <string name="talk_live_muted">Muted. %1$s hears nothing. Tap Unmute to talk.</string>
+    <string name="talk_mute">Mute</string>
+    <string name="talk_unmute">Unmute</string>
     <string name="talk_live_working">Live with %1$s. The agent is working on it…</string>
     <!-- Said on the call -->
     <string name="talk_say_hello">You are talking to %1$s. Speak after the beep.</string>

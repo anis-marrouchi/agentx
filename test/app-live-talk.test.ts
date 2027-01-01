@@ -33,6 +33,12 @@ describe("the rules of a live talk", () => {
     expect(liveTalkPhase(liveTalkStep(busy, { type: "working", tasks: 0 }), false)).toBe("listening")
   })
 
+  it("says Muted whatever else goes on", () => {
+    const s = after([{ type: "ready" }, { type: "working", tasks: 1, doing: "Reading the plan…" }])
+    for (const phase of ["opening", "speaking", "working", "listening"] as const) expect(liveTalkLine(s, phase, true)).toMatch(/^Muted\./)
+    expect(liveTalkLine(s, "listening")).toBe("Listening. Talk any time.")
+  })
+
   it("falls back to hold to talk only when live talk failed, with one line that says so", () => {
     const s = after([{ type: "ready" }])
     expect(liveTalkAfter(s, { why: "stopped" })).toEqual({ turns: false, line: "", bad: false })
@@ -112,6 +118,31 @@ describe("the live talk's socket and sound", () => {
     t.mic(0.25); expect(t.log.sent).toEqual([])
     t.frame({ type: "ready" }); t.mic(0.5)
     expect(t.log.sent.map((b) => new Int16Array(b).at(-1))).toEqual([8191, 16383])
+  })
+
+  it("muted, sends silence of the same length and still plays the voice (#3929)", async () => {
+    const t = rig(); await settle()
+    t.frame({ type: "ready" }); t.mic(); t.talk.mute(true); t.mic(); t.voice(100)
+    const peaks = () => t.log.sent.map((b) => Math.max(...new Int16Array(b)))
+    expect(peaks()).toEqual([16383, 0])
+    // The part of a sample left between blocks may differ by one.
+    expect(Math.abs(t.log.sent[1].byteLength - t.log.sent[0].byteLength)).toBeLessThanOrEqual(2)
+    expect(t.log.sources).toHaveLength(1)
+    expect(t.h.onChange.mock.lastCall![3]).toBe(true)
+    t.talk.mute(false); t.mic()
+    expect(peaks()).toEqual([16383, 0, 16383])
+    expect(t.h.onChange.mock.lastCall![3]).toBe(false)
+    expect(t.h.onEnd).not.toHaveBeenCalled()
+  })
+
+  it("muted before the voice is ready, what was said stays unsent; a new talk starts unmuted", async () => {
+    const t = rig(); await settle()
+    t.talk.mute(true); t.mic(); t.frame({ type: "ready" })
+    expect(t.log.sent.map((b) => Math.max(...new Int16Array(b)))).toEqual([0])
+    const next = rig(); await settle()
+    next.frame({ type: "ready" }); next.mic()
+    expect(new Int16Array(next.log.sent[0]).at(-1)).toBe(16383)
+    expect(next.h.onChange.mock.lastCall![3]).toBe(false)
   })
 
   it("speaking over the voice stops it at once", async () => {

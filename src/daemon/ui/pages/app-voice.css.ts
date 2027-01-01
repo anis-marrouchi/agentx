@@ -43,7 +43,10 @@ export const APP_VOICE_CSS = `
 @media (prefers-reduced-motion: reduce) { .vx-orb { transition: none; } }
 .vx-words { display: contents; }
 .vx-live #vx-speaker { visibility: hidden; }
-.vx-end { min-height: 44px; padding: 0 20px; margin-top: 4px; }
+.vx-acts { display: flex; gap: 12px; margin-top: 4px; }
+.vx-acts[hidden] { display: none; }
+.vx-acts .fx-btn { min-height: 44px; min-width: 104px; padding: 0 20px; }
+.vx-muted .vx-status { color: var(--ax-text); font-weight: 600; }
 .vx-talk {
   position: fixed; left: 0; right: 0; z-index: 30; pointer-events: none;
   display: grid; justify-items: center; gap: 14px; padding: 18px 16px 16px;

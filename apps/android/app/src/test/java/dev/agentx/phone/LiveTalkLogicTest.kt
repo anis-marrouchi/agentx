@@ -1,5 +1,6 @@
 package dev.agentx.phone
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -156,5 +157,17 @@ class LiveTalkLogicTest {
     fun anEndWithoutFallbackEnds() {
         assertEquals(LiveOutcome.Ended(bye = false), LiveTalkLogic.outcome(LiveFinish.ServerEnd("close_requested", false, null)))
         assertEquals(LiveOutcome.Ended(bye = false), LiveTalkLogic.outcome(LiveFinish.ServerEnd("settings_changed", false, "note")))
+    }
+
+    @Test fun mutedSendsSilenceOfTheSameLength() {
+        val mic = byteArrayOf(1, 2, 3, 4, 5, 6)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), LiveTalkLogic.micFrame(mic, 4, muted = true))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), LiveTalkLogic.micFrame(mic, 4, muted = false))
+    }
+
+    @Test fun mutedLineWinsOverWorking() {
+        assertEquals(R.string.talk_live_muted, LiveTalkLogic.line(muted = true, tasks = 1))
+        assertEquals(R.string.talk_live_working, LiveTalkLogic.line(muted = false, tasks = 1))
+        assertEquals(R.string.talk_live, LiveTalkLogic.line(muted = false, tasks = 0))
     }
 }
