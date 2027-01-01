@@ -170,6 +170,10 @@ const redraw = () => {
   setPlaces(run.places); dirty = true;
 };
 /** A drawing for this talk, with a line or after it. Its words never wait for it. */
+// A line that ends is not the end of the talk: another may follow within PAUSE seconds, later ones are a new talk. Until then a drawing's
+// unsaid parts wait for their words. A voice that knows it has said everything sends `over` with the end.
+const PAUSE = 6; let quiet = 0;
+const talkOver = s => { const L = live; clearTimeout(quiet); if (!s) live.over = true; else quiet = setTimeout(() => { if (live === L) { live.over = true; redraw(); } }, s * 1000); };
 const addDraw = (m, since) => { if (m.draw) live.draws.push(...draws.keep(m.draw, m.line ?? 0, since)); };
 async function said(m) {
   // the agent's own words do not push away an answer that waits for them to end, or photos just opened to be tapped
@@ -177,13 +181,13 @@ async function said(m) {
   if (run && !run.live && photoPart() >= 0 && Date.now() - opened < 180000) return;
   if (m.state === 'start') {
     closer(); if (!live && (!a.paused || !$('pop').hidden)) return;
-    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > 6) { live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
+    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
     const L = {n: m.line, at: m.startsAt / 1000 - live.t0, words: []};
     L.places = split(m.text, live.mood).places.map(p => ({move: 'plain', set: p.set, lines: p.say.map(l => l.split(' ').map(t => { const w = {t, k: t === p.key ? 1 : 0}; L.words.push(w); return w; }))}));
-    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; addDraw(m, 0); redraw();
+    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); redraw();
   } else if (live?.talk === m.talk) {
     if (m.state === 'draw') { addDraw(m, Math.max(.001, Date.now() / 1000 - live.t0)); if (live.lines.length) redraw(); }
-    else if (m.state === 'end') { const i = live.lines.findIndex(L => L.n === m.line); if (i >= 0) { spread(live.lines[i], m.ms); live.over = i === live.lines.length - 1; redraw(); } }
+    else if (m.state === 'end') { const i = live.lines.findIndex(L => L.n === m.line); if (i >= 0) { spread(live.lines[i], m.ms); if (i === live.lines.length - 1) talkOver(m.over ? 0 : PAUSE); redraw(); } }
     else { const now = Date.now() / 1000 - live.t0; for (const L of live.lines) for (const p of L.places) p.lines = p.lines.map(l => l.filter(w => w.at <= now)).filter(l => l.length); for (const L of live.lines) L.places = L.places.filter(p => p.lines.length); live.lines = live.lines.filter(L => L.places.length); if (live.lines.length) redraw(); }
   }
 }

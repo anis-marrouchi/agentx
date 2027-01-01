@@ -30,15 +30,15 @@ const rows = place => {
   return r;
 };
 
-/** One drawing's span: the first scene it may take. null: none of its words is said yet. */
-function open(D, places, all, now, after) {
+/** One drawing's span: the first scene it may take. null: it waits for a line that may still come. */
+function open(D, places, all, after, over) {
   const words = all.map(o => places[o.p].n >= D.from ? bare(o.w.t) : ''), at = partsIn(D.raw.items, words), said = at.filter(i => i >= 0);
   if (!said.length) return null;
   let p = D.start ? all.find(o => o.w === D.start)?.p ?? places.length : all[Math.min(...said)].p;
-  // a drawing that came after its words starts with the next scene, it never changes the one being read
-  if (!D.start && D.since > 0) { const next = places.findIndex(q => q.lines[0][0].at > now); p = Math.max(p, next < 0 ? places.length : next); }
+  // a drawing that came after its words starts with the next scene after it came, it never changes the one being read
+  if (!D.start && D.since > 0) { const next = places.findIndex(q => q.lines[0][0].at > D.since); p = Math.max(p, next < 0 ? places.length : next); }
   p = Math.max(p, after + 1);
-  if (p >= places.length) throw new Error('the drawing came after its words');
+  if (p >= places.length) { if (!over) return null; throw new Error('the drawing came after its words'); }
   return {D, words, at, p, lastSaid: Math.max(...said)};
 }
 
@@ -69,11 +69,11 @@ export const keep = (raw, from = 0, since = 0) => (Array.isArray(raw) ? raw : [r
 
 /**
  * The scenes of a talk with its drawings in them. places: word scenes ({set, lines, n: line}), draws: from keep(), now: the talk's second,
- * over: its last line has ended. A drawing that cannot be shown is marked `failed` with the reason, and its words stay as they were.
+ * over: no line can follow any more (the end of a line is not the end of the talk). A drawing that cannot be shown is marked `failed` with the reason, and its words stay as they were.
  */
 export function withDrawings(places, draws, now = 0, over = false) {
   const all = places.flatMap((p, i) => p.lines.flat().map(w => ({w, p: i}))), spans = [], safe = (D, f) => { try { return f(); } catch (e) { D.failed = e.message; return null; } };
-  for (const D of draws) if (!D.failed) { const s = safe(D, () => open(D, places, all, now, spans.at(-1)?.p ?? -1)); if (s) spans.push(s); }
+  for (const D of draws) if (!D.failed) { const s = safe(D, () => open(D, places, all, spans.at(-1)?.p ?? -1, over)); if (s) spans.push(s); }
   const drawn = spans.map((s, i) => safe(s.D, () => build(s, (spans[i + 1]?.p ?? places.length) - 1, places, all, now, over))).filter(Boolean);
   const out = [];
   for (let i = 0; i < places.length;) { const d = drawn.find(x => x.p === i); out.push(d ? d.place : places[i]); i = d ? d.q + 1 : i + 1; }

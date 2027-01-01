@@ -62,5 +62,21 @@ for (const [name, s] of Object.entries(SAMPLES)) {
   if (got.text !== s.text) errors.push(`${name}: the words changed`)
   if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== s.draw.items.length || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
 }
+// two lines with a pause between them: a part waits for its word in the next line, and so does a drawing sent late
+for (const late of [false, true]) {
+  const name = late ? "two-lines-late" : "two-lines", draw = { kind: "steps", items: [{ t: "Plant", at: "plant" }, { t: "Water", at: "water" }] }, seen = []
+  const look = async () => seen.push(await ev("run.places.filter(p => p.draw).flatMap(p => p.draw.items).filter(q => q.at <= clock).length"))
+  await line({ talk: name, state: "start", text: "Plant the seed.", startsAt: Date.now(), ...(late ? {} : { draw }) })
+  if (late) { await sleep(300); await line({ talk: name, state: "draw", draw }) }
+  await sleep(600)
+  await line({ talk: name, state: "end", ms: late ? 900 : 600 })
+  await sleep(700)
+  await look()
+  await line({ talk: name, line: 1, state: "start", text: "Then water it every day.", startsAt: Date.now() })
+  await sleep(1400)
+  await look()
+  fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+  if (seen.join() !== (late ? "0,2" : "1,2")) errors.push(`${name}: parts shown ${seen}`)
+}
 console.log(JSON.stringify({ report, errors }, null, 1))
 stop(errors.length ? 1 : 0)

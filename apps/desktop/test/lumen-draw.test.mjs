@@ -53,6 +53,29 @@ test("a part of a line still to come waits, and stays once it is shown", () => {
   assert.equal(drawnIn(withDrawings(slower, draws, 3.7))[0].draw.items[1].at, 3.5)
 })
 
+test("in the pause after a line a part still waits, and comes at its word in the next line", () => {
+  const draws = keep(steps(["Plant", "plant"], ["Water", "water"]))
+  const first = line("Plant the seed.")
+  const pause = drawnIn(withDrawings(first, draws, 2.2, false))[0].draw.items
+  assert.ok(pause[0].at <= 2.2 && pause[1].at > 1e6)
+  const both = [...first, ...line("Then water it every day.", 1, 2.5)]
+  assert.equal(drawnIn(withDrawings(both, draws, 2.6))[0].draw.items[1].at, 3)
+})
+
+test("a late drawing waits for the next line, and is given up only when the talk is over", () => {
+  const late = () => keep(steps(["Plant", "plant"], ["Water", "water"]), 0, 0.4)
+  const first = line("Plant the seed.")
+  const draws = late()
+  assert.equal(drawnIn(withDrawings(first, draws, 0.4)).length, 0)
+  assert.equal(draws[0].failed, undefined)
+  const both = [...first, ...line("Then water it every day.", 1, 2.5)]
+  const [p] = drawnIn(withDrawings(both, draws, 2.51)) // the line has just begun
+  assert.equal(p.draw.items[1].at, 3)
+  const alone = late()
+  assert.equal(drawnIn(withDrawings(first, alone, 1.6, true)).length, 0)
+  assert.match(alone[0].failed, /after its words/)
+})
+
 test("at the end of the talk a waiting part is shown", () => {
   const places = withDrawings(line("Plant the seed."), keep(steps(["Plant", "plant"], ["Flower", "flower"])), 1, true)
   assert.ok(drawnIn(places)[0].draw.items[1].at <= 1.5)

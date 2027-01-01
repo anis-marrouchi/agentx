@@ -1,4 +1,4 @@
-// The settings behind the words: real photographs and museum pieces (bg/credits.json, all CC0), chosen by what is being said. A talk never shows the same picture twice in a row; the first one depends on the talk.
+// The settings behind the words: photographs and museum pieces, when the data folder has them (bg/, none is shipped with the app), chosen by what is being said. A talk never shows the same picture twice in a row; the first one depends on the talk.
 const SW=1920,SH=1080,grad=(x,stops,a,b,c,d,e,f)=>{const q=f==null?x.createLinearGradient(a,b,c,d):x.createRadialGradient(a,b,c,d,e,f);for(const [o,k] of stops)q.addColorStop(o,k);return q};
 const IMG={},pics=(name,n)=>Array.from({length:n},(_,i)=>{const im=new Image();im.src=`/bg/${name}-${i}.jpg`;return im});let SEED=0;
 // shade = the light left on the picture, tone = the colour of the shadow, so letters always win

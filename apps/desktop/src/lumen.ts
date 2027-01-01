@@ -14,6 +14,8 @@ export const LUMEN_URL = process.env.AGENTX_LUMEN_URL || "http://127.0.0.1:18882
 export const LUMEN_ID = process.env.AGENTX_LUMEN_ID || "tn.noqta.lumen"
 const AGAIN_MS = 3_000
 const REPLY_MS = 2_000
+/** The longest body its server takes (resources/lumen/live.mjs): a longer one would lose the words too. */
+const LINE_MAX = 60_000
 const LOOK_MS = 200
 
 export interface LumenState {
@@ -137,7 +139,11 @@ export class Lumen {
     this.cut()
     if (!this.state.on) return
     this.line = { talk: randomUUID(), text, at: Date.now() }
-    void this.tell("/line", { talk: this.line.talk, line: 0, state: "start", text, startsAt: this.line.at, ...(draw ? { draw } : {}) })
+    const line = { talk: this.line.talk, line: 0, state: "start", text, startsAt: this.line.at }
+    const drawn = { ...line, draw }
+    const fits = !draw || JSON.stringify(drawn).length <= LINE_MAX
+    if (!fits) this.o.log("lumen: the drawing is too long, only the words show")
+    void this.tell("/line", draw && fits ? drawn : line)
   }
 
   /** The drawing of the words being said, when it came after them. False: nothing is being said any more. */
@@ -149,7 +155,7 @@ export class Lumen {
 
   ended(): void {
     const l = this.take()
-    if (l) void this.tell("/line", { talk: l.talk, line: 0, state: "end", ms: Math.max(1, Date.now() - l.at) })
+    if (l) void this.tell("/line", { talk: l.talk, line: 0, state: "end", ms: Math.max(1, Date.now() - l.at), over: true })
   }
 
   /** The voice was stopped before its end. */

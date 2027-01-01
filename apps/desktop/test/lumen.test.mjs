@@ -79,7 +79,14 @@ test("a drawing goes with the words, or after them while they are said", async (
   const [start, late, end] = s.got.map(([, b]) => b)
   assert.deepEqual(start.draw, draw)
   assert.deepEqual(late, { talk: start.talk, line: 0, state: "draw", draw })
-  assert.deepEqual([end.state, "draw" in end], ["end", false])
+  assert.deepEqual([end.state, "draw" in end, end.over], ["end", false, true])
+})
+
+test("a drawing that is too long is left out, and its words still show", async (t) => {
+  const { s, lumen } = await setup(t)
+  lumen.started("One.", { kind: "steps", items: [], x: "y".repeat(60_000) })
+  await until(() => s.got.length, "the words")
+  assert.deepEqual([s.got[0][1].text, "draw" in s.got[0][1]], ["One.", false])
 })
 
 test("an answer Lumen has said itself is not said again", async (t) => {
