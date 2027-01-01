@@ -99,6 +99,7 @@ export function createSimpleJevBackend(opts: SimpleJevOptions = {}): DecisionBac
   return {
     name,
     capabilities,
+    hasKey: () => (!opts.apiKeyEnv && !opts.apiKeyFile) || resolveKey(opts.apiKeyEnv, opts.apiKeyFile) !== undefined,
     async decide<Q extends Questions>(
       request: DecisionRequest<Q>,
     ): Promise<DecisionResponse<Q>> {
