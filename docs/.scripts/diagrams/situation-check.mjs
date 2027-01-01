@@ -7,7 +7,7 @@ const COL = (920 - 88 - 40) / 3
 const twoColumns = 44 + 2 * COL + 20
 
 const d = createDiagram({
-  height: 792,
+  height: 690,
   title: "How a scheduled run checks the situation before it acts",
   desc:
     "Five steps in two parts. Before the run: the time of the job comes, AgentX gathers what changed since the last run on this machine and the connected ones, " +
@@ -29,6 +29,7 @@ const before = d.row(
     { title: ["Others add what", "only they know"], note: ["agents that worked on", "the same issue since"], who: "ink" },
   ],
   y,
+  { h: ROW },
 )
 
 const band = y + ROW + 36
@@ -41,7 +42,7 @@ d.row(
     { title: ["It goes ahead, adjusts", "or asks"], note: ["the outcome is kept", "with the run"], who: "accent" },
   ],
   y,
-  { to: twoColumns },
+  { h: ROW, to: twoColumns },
 )
 const end = d.now
 d.callout(twoColumns + 20, y + (ROW - 68) / 2, COL, {
