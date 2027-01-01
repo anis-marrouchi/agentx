@@ -223,7 +223,7 @@ import { GuestHostStore, askHost } from "@/guests/hosts"
 import { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { handleRequestsCall, type CallerProof as RequestCallerProof } from "@/requests/daemon-api"
 import { capacityOf, dueTimeSettingsOf, dueTimesCtx, type DueTimesCtx } from "@/requests/due-times"
-import { calendarOf, calendarText } from "@/requests/calendar"
+import { calendarOf, calendarText, type Calendar } from "@/requests/calendar"
 import { giveFreedSlots, replanSlips } from "@/requests/replan"
 import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
@@ -4830,6 +4830,16 @@ export class AgentXDaemon {
       everyMinutes: (this.config.requests.checkers ?? DEFAULT_CHECKER_SETTINGS).checkEveryMinutes,
       now: Date.now(), log: this.log, wake: this.checksWakeDeps(requests), arrived,
     })
+  }
+
+  /** Every agent's open work with its slot, for the Queue page (#3342). */
+  private queueCalendar(): Calendar | undefined {
+    const ctx = this.requests && this.dueTimes(this.requests)
+    if (!ctx || !this.db) return undefined
+    try { return calendarOf(ctx, this.db, Date.now()) } catch (e: any) {
+      this.log(`[due-times] calendar not read: ${e?.message ?? e}`)
+      return undefined
+    }
   }
 
   /** Due times from the queue (#1909). Undefined while the mode is off. A
@@ -10214,7 +10224,7 @@ export class AgentXDaemon {
       // order and next in line. Read-only; `agentx queue` prints it.
       if (req.method === "GET" && path === "/api/queue") {
         await this.registry.admission.refresh()
-        this.json(res, 200, this.registry.queueSnapshot())
+        this.json(res, 200, { ...this.registry.queueSnapshot(), calendar: this.queueCalendar() })
         return
       }
 

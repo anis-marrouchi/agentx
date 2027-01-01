@@ -203,7 +203,7 @@ describe("the calendar (#3342)", () => {
     const cal = calendarOf(ctxOf(T0, { maxOpenPromises: 2 }), db, T0, { agentId: "writer" })
     expect(cal.lines.map((l) => [l.id, l.queued])).toEqual([[a.request.id, false], [b.request.id, false], [c.request.id, true]])
     // The slot and the promise are one: the same end and due time.
-    expect(cal.lines[1]).toMatchObject({ startAt: T0 + 30 * MIN, endAt: T0 + HOUR, dueAt: T0 + HOUR, own: false, estimate: "no estimate yet" })
+    expect(cal.lines[1]).toMatchObject({ startAt: T0 + 30 * MIN, endAt: T0 + HOUR, dueAt: T0 + HOUR, own: false, estimate: "30 min of work, as its agent said", estimated: true })
     const text = calendarText(cal, T0)
     expect(text).toContain("It is 2030-01-14 08:00 UTC.")
     expect(text).toContain("queued, no slot yet")
