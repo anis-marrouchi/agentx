@@ -1,0 +1,81 @@
+// A drawing on words that are being said. An agent's drawing names, per part, the spoken word it comes with ("at"); here those words are
+// found in the lines of the talk, and the scenes around them become one drawn scene with the words under it. Pure: no page, no clock.
+import {drawing} from './drawing.mjs';
+
+/** How long a drawing stays after its last part, and how far apart parts come that are all late. In seconds. */
+const STAY = 5, APART = .25, NEVER = 1e9;
+const ROW = 6;
+const bare = t => String(t).toLowerCase().normalize('NFKC').match(/[\p{L}\p{M}\p{N}]+/gu)?.join('') || '';
+
+/** Where a cue is said: one word or a few in a row, "word#2" for the second time it is said. First after `from`, else anywhere. -1: not said (yet). */
+export function find(words, cue, from = 0) {
+  const [, text, nth] = /^(.*?)(?:#(\d+))?$/s.exec(String(cue ?? '').trim()), want = text.split(/\s+/).map(bare).filter(Boolean);
+  if (!want.length) return -1;
+  const hits = words.flatMap((w, i) => want.every((x, k) => words[i + k] === x) ? [i] : []);
+  return (nth ? hits[nth - 1] : hits.find(i => i >= from) ?? hits[0]) ?? -1;
+}
+
+/** The place in the talk of each part. A part whose word is not said comes with the part before it; at the end of the list it waits (-1). */
+function partsIn(items, words) {
+  let from = 0;
+  const at = items.map(q => { const i = find(words, q?.at, from); if (i >= from) from = i; return i; });
+  const last = at.findLastIndex(i => i >= 0);
+  for (let i = 0; i < last; i++) if (at[i] < 0) at[i] = i ? at[i - 1] : at.find(n => n >= 0);
+  return at;
+}
+
+const rows = place => {
+  const w = place.lines.flat().map(x => ({...x, k: 0})), size = Math.ceil(w.length / Math.ceil(w.length / ROW)), r = [];
+  for (let i = 0; i < w.length; i += size) r.push(w.slice(i, i + size));
+  return r;
+};
+
+/** One drawing's span: the first scene it may take. null: none of its words is said yet. */
+function open(D, places, all, now, after) {
+  const words = all.map(o => places[o.p].n >= D.from ? bare(o.w.t) : ''), at = partsIn(D.raw.items, words), said = at.filter(i => i >= 0);
+  if (!said.length) return null;
+  let p = D.start ? all.find(o => o.w === D.start)?.p ?? places.length : all[Math.min(...said)].p;
+  // a drawing that came after its words starts with the next scene, it never changes the one being read
+  if (!D.start && D.since > 0) { const next = places.findIndex(q => q.lines[0][0].at > now); p = Math.max(p, next < 0 ? places.length : next); }
+  p = Math.max(p, after + 1);
+  if (p >= places.length) throw new Error('the drawing came after its words');
+  return {D, words, at, p, lastSaid: Math.max(...said)};
+}
+
+function build({D, words, at, p, lastSaid}, end, places, all, now, over) {
+  const waits = at.includes(-1), lastAt = all[lastSaid].w.at;
+  let q = Math.max(p, all[lastSaid].p);
+  while (q + 1 < places.length && (waits || places[q + 1].lines[0][0].at < lastAt + STAY)) q++;
+  q = Math.min(q, end);
+  const a = all.findIndex(o => o.p === p), b = all.findLastIndex(o => o.p === q), W = all.map(o => o.w);
+  const cue = (v, or) => { const i = find(words, v); return i < 0 ? or : i; };
+  const items = D.raw.items.map((o, i) => ({...o, at: at[i] < 0 ? b : at[i],
+    ...o.go ? {go: {...o.go, at: cue(o.go.at, at[i] < 0 ? b : at[i])}} : {}, ...o.spin ? {spin: {...o.spin, at: cue(o.spin.at, at[i] < 0 ? b : at[i])}} : {}}));
+  const draw = drawing({...D.raw, items, close: D.raw.close == null ? undefined : cue(D.raw.close, b)}, W, a, b);
+  let late = 0;
+  draw.items.forEach((o, i) => {
+    if (at[i] < 0) o.at = over ? W[b].to - .2 : NEVER;
+    else if (at[i] < a) o.at += APART * late++;
+    // what is on the screen stays there
+    if (D.seen[i] != null) o.at = Math.min(o.at, D.seen[i]);
+    if (o.at <= now) D.seen[i] = o.at;
+  });
+  D.start ??= W[a];
+  return {p, q, place: {move: 'plain', set: places[p].set, draw, lines: places.slice(p, q + 1).flatMap(rows)}};
+}
+
+/** A drawing as it came, kept with the talk. from: the first line it belongs to. since: when it came, in the talk's seconds (0: with its line). */
+export const keep = (raw, from = 0, since = 0) => (Array.isArray(raw) ? raw : [raw]).map(r => ({raw: {...r, items: Array.isArray(r?.items) ? r.items : []}, from, since, seen: []}));
+
+/**
+ * The scenes of a talk with its drawings in them. places: word scenes ({set, lines, n: line}), draws: from keep(), now: the talk's second,
+ * over: its last line has ended. A drawing that cannot be shown is marked `failed` with the reason, and its words stay as they were.
+ */
+export function withDrawings(places, draws, now = 0, over = false) {
+  const all = places.flatMap((p, i) => p.lines.flat().map(w => ({w, p: i}))), spans = [], safe = (D, f) => { try { return f(); } catch (e) { D.failed = e.message; return null; } };
+  for (const D of draws) if (!D.failed) { const s = safe(D, () => open(D, places, all, now, spans.at(-1)?.p ?? -1)); if (s) spans.push(s); }
+  const drawn = spans.map((s, i) => safe(s.D, () => build(s, (spans[i + 1]?.p ?? places.length) - 1, places, all, now, over))).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < places.length;) { const d = drawn.find(x => x.p === i); out.push(d ? d.place : places[i]); i = d ? d.q + 1 : i + 1; }
+  return out;
+}

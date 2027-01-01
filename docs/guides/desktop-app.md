@@ -267,6 +267,18 @@ Lumen shows an answer's words and drawings in a window while you hear it. When i
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
 
+An answer can bring a drawing with it: bars, a curve, steps, a comparison and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
+
+![Six drawings on spoken lines: steps, a curve, two sides, bars, a number and steps in Arabic](/screenshots/desktop-app/lumen-spoken-drawings.png)
+
+The page Lumen shows and its small server are part of the app, in `resources/lumen`. What is your own stays outside it, in a data folder. All of it is optional:
+
+| Setting (environment variable of Lumen's server) | What it is | If not set |
+| --- | --- | --- |
+| `LUMEN_DATA` | The data folder: Lumen's settings, recorded answers, photos and your own typefaces | `~/.agentx/lumen` |
+| `LUMEN_AUDIO` | The folder with the sound of recorded answers | `audio` in the data folder |
+| `LUMEN_CLAUDE` | The Claude program that explains a part you tap in a recorded answer | `~/.local/bin/claude` |
+
 The drawing can show **inside the orb's own shape** instead of a window of its own. This needs the Lumen app that can join the orb, with joining turned on:
 
 1. Quit Lumen.
@@ -426,6 +438,7 @@ To read it on a Mac:
 - **Mute speaker silences the orb but not the agents' other voices**: the daemon is older than the app, or runs on another computer. Run `agentx daemon upgrade`. The log file has a line about it.
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
 - **An agent talks, but Lumen does not show its words**: Lumen follows the talk, but it is put away. Choose **Open Lumen** to see it now, or tick **Open when an agent speaks** to have it open at each talk.
+- **Only words show, no drawing**: the answer had none, or it was left out because it was not valid or came after its words. Ask again, or ask for a drawing.
 - **The drawing opens in its own window, not in the orb**: Lumen is not joined, or it is an older one. Do the steps in [Answers in Lumen](#answers-in-lumen), then quit Lumen and open it again.
 - **The open drawing has no close and shrink buttons**: the app is version 0.503.0 or older: update it. If the drawing is in a window of its own, Lumen is not joined: see [Answers in Lumen](#answers-in-lumen).
 - **The drawing stays away after you shrink or close it in a live talk**: that is your choice, kept until the talk ends. After shrink, or when a new drawing has come, point at the ball and press **Show the picture**. At any time, right-click the ball and choose **Open Lumen**.

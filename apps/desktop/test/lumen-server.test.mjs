@@ -1,0 +1,69 @@
+// Lumen's own server (resources/lumen/live.mjs), started as the app ships it: with no data folder of its own.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+
+const SCRIPT = path.join(import.meta.dirname, "../resources/lumen/live.mjs")
+const freePort = () =>
+  new Promise((ok) => {
+    const s = net.createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => ok(port))
+    })
+  })
+
+async function start(t, files = {}) {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-test-"))
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(data, name), text)
+  const port = await freePort()
+  // the daemon's address is a closed port: the server keeps trying and serves the page meanwhile
+  const child = spawn(process.execPath, [SCRIPT, String(port)], { env: { ...process.env, LUMEN_DATA: path.join(data, Object.keys(files).length ? "" : "none"), LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
+  t.after(() => {
+    child.kill()
+    fs.rmSync(data, { recursive: true, force: true })
+  })
+  const url = `http://127.0.0.1:${port}`
+  for (let i = 0; i < 300; i++) {
+    const up = await fetch(`${url}/state`).catch(() => null)
+    if (up) return { url, state: await up.json() }
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.fail("the server did not start")
+}
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+
+test("with nothing of its own it serves the page, every module and the shipped typefaces", async (t) => {
+  const { url, state } = await start(t)
+  assert.deepEqual([state.on, state.list], [true, []])
+  for (const p of ["/", "/engine.js", "/draw.js", "/figure.js", "/sets.js", "/pen.js", "/dua.js", "/hall.js", "/solid.js", "/split.mjs", "/drawing.mjs", "/spoken-draw.mjs", "/reed.json", "/dua.json", "/latin.woff2", "/geist.woff2", "/arabic.ttf", "/amiri.ttf"]) {
+    const r = await fetch(url + p)
+    assert.equal(r.status, 200, p)
+    assert.ok((await r.arrayBuffer()).byteLength > 0, p)
+  }
+  assert.equal((await fetch(`${url}/bg/lamp-0.jpg`)).status, 404)
+})
+
+test("a person's own typeface is used when it is there", async (t) => {
+  const { url } = await start(t, { "latin.woff2": "mine" })
+  assert.equal(await (await fetch(`${url}/latin.woff2`)).text(), "mine")
+})
+
+test("a line brings its drawing to the page, and a late one may follow it", async (t) => {
+  const { url } = await start(t)
+  const page = (await fetch(`${url}/events`)).body.pipeThrough(new TextDecoderStream()).getReader()
+  const next = async () => JSON.parse((await page.read()).value.slice(6))
+  await next() // the settings
+  const draw = { kind: "steps", items: [{ t: "One", at: "one" }, { t: "Two", at: "two" }] }
+  const line = { talk: "t", line: 0, state: "start", text: "One and two.", startsAt: Date.now(), draw }
+  assert.equal((await post(`${url}/line`, line)).status, 200)
+  assert.deepEqual((await next()).line, line)
+  const late = { talk: "t", line: 0, state: "draw", draw }
+  assert.equal((await post(`${url}/line`, late)).status, 200)
+  assert.deepEqual((await next()).line, late)
+  assert.equal((await post(`${url}/line`, { talk: "t", state: "draw" })).status, 400)
+  await page.cancel()
+})

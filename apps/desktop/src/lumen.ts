@@ -132,12 +132,19 @@ export class Lumen {
     return live() && !heard
   }
 
-  /** The voice of `text` started in the orb: its words run in Lumen too. */
-  started(text: string): void {
+  /** The voice of `text` started in the orb: its words run in Lumen too, with a drawing where the answer has one (#3967). */
+  started(text: string, draw?: unknown): void {
     this.cut()
     if (!this.state.on) return
     this.line = { talk: randomUUID(), text, at: Date.now() }
-    void this.tell("/line", { talk: this.line.talk, line: 0, state: "start", text, startsAt: this.line.at })
+    void this.tell("/line", { talk: this.line.talk, line: 0, state: "start", text, startsAt: this.line.at, ...(draw ? { draw } : {}) })
+  }
+
+  /** The drawing of the words being said, when it came after them. False: nothing is being said any more. */
+  drawing(draw: unknown): boolean {
+    if (!this.line || !draw) return false
+    void this.tell("/line", { talk: this.line.talk, line: 0, state: "draw", draw })
+    return true
   }
 
   ended(): void {
