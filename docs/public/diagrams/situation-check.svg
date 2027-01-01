@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 760" width="920" height="760" role="img" aria-labelledby="t d" style="--cycle:3.5s">
+<title id="t">How a scheduled run checks the situation before it acts</title>
+<desc id="d">Five steps in two parts. Before the run: the time of the job comes, AgentX gathers what changed since the last run on this machine and the connected ones, and agents that worked on the same issue may add what only they know. The run: the agent reads the facts and answers five questions, then goes ahead, changes its plan, or asks instead of acting. If nobody answers in time, the run starts with the facts at hand.</desc>
+<defs><filter id="soft" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0B0D12" flood-opacity="0.07"/></filter></defs>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif; fill: #0B0D12; }
+.h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+.sub { font-size: 16px; fill: #475569; }
+.legend { font-size: 14px; font-weight: 600; }
+.band { font-size: 12.5px; font-weight: 700; letter-spacing: 0.12em; fill: #1A66FF; }
+.band.warn { fill: #B45309; }
+.title { font-size: 17px; font-weight: 650; }
+.note { font-size: 14px; fill: #475569; }
+.rowname { font-size: 15px; font-weight: 600; }
+.symptom { font-size: 15.5px; font-weight: 650; }
+.state { font-size: 12.5px; font-weight: 600; }
+.num { font-size: 14.5px; font-weight: 700; fill: #fff; }
+.pill { font-size: 13px; font-weight: 700; fill: #fff; }
+.wintitle { font-size: 13.5px; font-weight: 600; fill: #475569; }
+.card { fill: #fff; stroke: #E2E8F0; stroke-width: 1.25; filter: url(#soft); }
+.card.accent { stroke: #C7D9FF; }
+.card.win { stroke: #0B0D12; stroke-width: 1.5; }
+.link { fill: none; stroke: #1A66FF; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wrap { fill: none; stroke: #1A66FF; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 100; animation: draw 0.9s ease-in-out backwards; }
+.rise { animation: rise 0.55s cubic-bezier(.2,.7,.2,1) backwards; }
+.fade { animation: fade 0.4s ease-out backwards; }
+.pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: pulse var(--cycle) ease-out infinite; }
+.blink { animation: blink 1.6s ease-in-out infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes pulse { 0% { opacity: .7; transform: scale(1); } 9% { opacity: 0; transform: scale(1.9); } 100% { opacity: 0; transform: scale(1.9); } }
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rise, .fade, .wrap, .pulse, .blink { animation: none; } }
+</style>
+<rect width="920" height="760" rx="24" fill="#FFFFFF"/>
+<text x="44" y="56" class="h1" text-anchor="start">A run looks before it acts</text>
+<text x="44" y="82" class="sub" text-anchor="start">What changed since last time comes first, the work second.</text>
+<circle cx="704" cy="50" r="7" fill="#1A66FF"/><text x="718" y="55" class="legend" text-anchor="start">The agent doing the job</text>
+<circle cx="704" cy="74" r="7" fill="#0B0D12"/><text x="718" y="79" class="legend" text-anchor="start">AgentX and the others</text>
+<rect x="20" y="104" width="880" height="200" rx="20" fill="#F6F7F9"/>
+<text x="44" y="132" class="band" text-anchor="start">BEFORE THE RUN</text>
+<g class="rise" style="animation-delay:0.32s">
+<rect x="44" y="148" width="264" height="136" rx="14" class="card"/>
+<circle cx="70" cy="176" r="15" fill="none" stroke="#0B0D12" stroke-width="2" class="pulse" style="animation-delay:4.30s"/>
+<circle cx="70" cy="176" r="15" fill="#0B0D12"/>
+<text x="70" y="181" class="num" text-anchor="middle">1</text>
+<text x="60" y="220" class="title" text-anchor="start">The job's time comes</text>
+<text x="60" y="242" class="note" text-anchor="start">or an event</text>
+<text x="60" y="259" class="note" text-anchor="start">wakes the agent</text>
+</g>
+<g class="rise" style="animation-delay:0.64s">
+<rect x="328" y="148" width="264" height="136" rx="14" class="card"/>
+<circle cx="354" cy="176" r="15" fill="none" stroke="#0B0D12" stroke-width="2" class="pulse" style="animation-delay:5.00s"/>
+<circle cx="354" cy="176" r="15" fill="#0B0D12"/>
+<text x="354" y="181" class="num" text-anchor="middle">2</text>
+<text x="344" y="220" class="title" text-anchor="start">AgentX gathers</text>
+<text x="344" y="241" class="title" text-anchor="start">what changed</text>
+<text x="344" y="263" class="note" text-anchor="start">here and on your</text>
+<text x="344" y="280" class="note" text-anchor="start">other machines</text>
+</g>
+<g class="fade" style="animation-delay:0.47s"><path d="M311 216 H323" class="link"/><path d="M319 212 L324 216 L319 220" class="link"/></g>
+<g class="rise" style="animation-delay:0.96s">
+<rect x="612" y="148" width="264" height="136" rx="14" class="card"/>
+<circle cx="638" cy="176" r="15" fill="none" stroke="#0B0D12" stroke-width="2" class="pulse" style="animation-delay:5.70s"/>
+<circle cx="638" cy="176" r="15" fill="#0B0D12"/>
+<text x="638" y="181" class="num" text-anchor="middle">3</text>
+<text x="628" y="220" class="title" text-anchor="start">Others add what</text>
+<text x="628" y="241" class="title" text-anchor="start">only they know</text>
+<text x="628" y="263" class="note" text-anchor="start">agents that worked on</text>
+<text x="628" y="280" class="note" text-anchor="start">the same issue since</text>
+</g>
+<g class="fade" style="animation-delay:0.79s"><path d="M595 216 H607" class="link"/><path d="M603 212 L608 216 L603 220" class="link"/></g>
+<rect x="20" y="320" width="880" height="200" rx="20" fill="#F3F7FF"/>
+<text x="92" y="348" class="band" text-anchor="start">THE RUN</text>
+<path d="M744 284 V302 Q744 312 734 312 H80 Q70 312 70 322 V360" class="wrap" pathLength="100" style="animation-delay:1.26s"/>
+<path d="M65 355 L70 361 L75 355" class="link fade" style="animation-delay:2.16s"/>
+<g class="rise" style="animation-delay:1.28s">
+<rect x="44" y="364" width="264" height="136" rx="14" class="card accent"/>
+<circle cx="70" cy="392" r="15" fill="none" stroke="#1A66FF" stroke-width="2" class="pulse" style="animation-delay:6.40s"/>
+<circle cx="70" cy="392" r="15" fill="#1A66FF"/>
+<text x="70" y="397" class="num" text-anchor="middle">4</text>
+<text x="60" y="436" class="title" text-anchor="start">The agent reads it</text>
+<text x="60" y="457" class="title" text-anchor="start">and asks itself</text>
+<text x="60" y="479" class="note" text-anchor="start">is the reason for</text>
+<text x="60" y="496" class="note" text-anchor="start">this run still true?</text>
+</g>
+<g class="rise" style="animation-delay:1.60s">
+<rect x="328" y="364" width="264" height="136" rx="14" class="card accent"/>
+<circle cx="354" cy="392" r="15" fill="none" stroke="#1A66FF" stroke-width="2" class="pulse" style="animation-delay:7.10s"/>
+<circle cx="354" cy="392" r="15" fill="#1A66FF"/>
+<text x="354" y="397" class="num" text-anchor="middle">5</text>
+<text x="344" y="436" class="title" text-anchor="start">It goes ahead, adjusts</text>
+<text x="344" y="457" class="title" text-anchor="start">or asks</text>
+<text x="344" y="479" class="note" text-anchor="start">the outcome is kept</text>
+<text x="344" y="496" class="note" text-anchor="start">with the run</text>
+</g>
+<g class="fade" style="animation-delay:1.43s"><path d="M311 432 H323" class="link"/><path d="M319 428 L324 432 L319 436" class="link"/></g>
+<g class="rise" style="animation-delay:1.90s"><rect x="612" y="398" width="264" height="68" rx="14" class="card"/><rect x="612" y="398" width="6" height="68" rx="3" fill="#DC2626"/><text x="634" y="427" class="title" text-anchor="start">Nobody answers</text><text x="634" y="449" class="note" text-anchor="start">The run starts with the facts.</text></g>
+<g class="rise" style="animation-delay:2.60s"><text x="44" y="556" class="band warn" text-anchor="start">IF IT DOES NOT WORK</text></g>
+<g class="rise" style="animation-delay:2.80s"><circle cx="49" cy="582.5" r="4" fill="#B45309"/><text x="62" y="588" class="symptom" text-anchor="start">No check in the run</text><text x="62" y="608" class="note" text-anchor="start">See that tuning.enabled is on.</text></g>
+<g class="rise" style="animation-delay:3.05s"><circle cx="465" cy="582.5" r="4" fill="#B45309"/><text x="478" y="588" class="symptom" text-anchor="start">Runs start late</text><text x="478" y="608" class="note" text-anchor="start">Lower tuning.replyWindowSeconds.</text></g>
+</svg>

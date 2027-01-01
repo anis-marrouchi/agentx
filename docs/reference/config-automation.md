@@ -181,7 +181,7 @@ With the `agentx_schedule` tool, the agent that created a job (or an admin agent
 
 Each change writes a row in the job's change log.
 
-**Goal check.** When a job's goal shows no movement, the job is held, its owner is woken once, and one card goes to your Desk. Goal cards do not expire. Answering **drop** ends the job.
+**Goal check.** When a job's goal is closed, or its issue has not moved for 30 days (14 when AgentX was updated or newer goals were set meanwhile), the job is held, its owner is woken once, and one card goes to your Desk. Goal cards do not expire. Answering **drop** ends the job.
 
 **A one-time job that ran late.** When the node was off at a one-time job's `runAt`, the run made at start-up begins its brief with "This run is N h late".
 
@@ -753,6 +753,17 @@ What happens to work a restart cut off. Chat messages are picked up again in the
 |---|---|---|---|
 | `jobState.enabled` | boolean | `true` | A run of agent work ends by stating its job's state: done, continue, waiting or blocked. See [Say where the work stands when a run ends](/jobs/end-of-run-state). |
 | `jobState.channels` | list of strings | `["a2a", "cron", "reminder", "events"]` | Channels whose runs must state it. Chat with a person is never checked. |
+
+## `tuning`
+
+What changed since a scheduled or woken run's last run, put at the top of it. See [Look before acting](/automations/situation-check).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `tuning.enabled` | boolean | `true` | Runs start with a situation check. Off: no check, other machines get no facts from this one, and a goal check waits the full 30 days. |
+| `tuning.askAgents` | boolean | `true` | Ask agents that worked on the same issue since the job's last run. Off: recorded facts only. |
+| `tuning.replyWindowSeconds` | number | `120` | How long a run may wait for those agents (30 to 600). |
+| `tuning.maxAgents` | number | `2` | Agents asked per call, on each machine (1 to 5). |
 
 ## `homeLease`
 

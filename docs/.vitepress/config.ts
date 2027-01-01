@@ -57,6 +57,7 @@ const groups = [
     { text: "Describe what you want", link: "/automations/describe-it" },
     { text: "Check that it worked", link: "/automations/check-it-worked" },
     { text: "Schedules from chat", link: "/automations/schedules-from-chat" },
+    { text: "Look before acting", link: "/automations/situation-check" },
     { text: "Due reminders", link: "/automations/reminders" },
     { text: "Follow events", link: "/automations/event-subscriptions" },
   ] },

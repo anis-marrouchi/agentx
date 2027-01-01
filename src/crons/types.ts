@@ -3,6 +3,7 @@ import type { AutonomyLevel } from "@/guard/autonomy"
 import type { AutonomyBlock } from "@/guard/autonomy-enforce"
 import type { CronReportMode } from "./quiet"
 import type { CronPrecheck } from "./precheck"
+import type { Situation } from "@/tuning/situation"
 
 // --- Cron system types ---
 
@@ -134,4 +135,7 @@ export interface CronRunResult {
   /** The run did not start: its precheck found nothing to do (#2115). Not
    *  a run and not a failure; no model was called. */
   skipped?: "precheck"
+  /** What the run did after its situation check (#2490). Absent when it
+   *  had none or did not say. */
+  situation?: Situation
 }
