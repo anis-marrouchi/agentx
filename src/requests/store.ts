@@ -10,6 +10,7 @@ import type { QaFilter, QaRecord, QaVerdict } from "./qa"
 import type { GoalRequest, GoalSummary, RequestGoal } from "./goals"
 import { readStanding, type StandingOrder } from "./standing"
 import { projectOf } from "./project"
+import { labelWork } from "./label-store"
 import { ensureRequestProjection } from "./projection"
 import { dueCounts, dueHistory, ensureDueRecord, writeDue, type DueCounts, type DueTime } from "./due-record"
 import { readOrigin, writeOrigin } from "@/jobs/origin-row"
@@ -589,6 +590,7 @@ export class RequestStore {
     ).run(input.id, input.channel, input.chatId, input.sender ?? null, input.person ?? null, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, owedTo, projectOf(input))
     writeOrigin(this.db, input.id, input)
     this.link(input.id, "run", input.runId, input.now)
+    labelWork(this.db, input.id, input.now)
   }
 
   /** An agent's promise (#1039): open at once, in progress, owed to
@@ -616,6 +618,7 @@ export class RequestStore {
     if (input.parentId) this.db.prepare("UPDATE requests SET parent_id = ? WHERE id = ?").run(input.parentId, input.id)
     writeOrigin(this.db, input.id, input)
     if (input.home) this.linkHome(input.id, input.home, input.now)
+    labelWork(this.db, input.id, input.now)
   }
 
   /** A post the owner wrote on the Wall (#1355): open at once, in
@@ -628,6 +631,7 @@ export class RequestStore {
     ).run(input.id, WALL_CHANNEL, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.now,
       projectOf({ channel: WALL_CHANNEL, chatId: "owner", text: input.text }))
     writeOrigin(this.db, input.id, { origin: withOriginId({ kind: "human", channel: WALL_CHANNEL, sender: "owner", agentId: input.agentId, owner: true }) })
+    labelWork(this.db, input.id, input.now)
   }
 
   /** Whether an item of any kind has this id: `get` leaves jobs out. */
@@ -878,6 +882,8 @@ export class RequestStore {
       this.db.prepare("UPDATE requests SET estimate_minutes = ?, first_estimate_minutes = COALESCE(first_estimate_minutes, ?) WHERE id = ?")
         .run(w.estimateMinutes, w.estimateMinutes, id)
     }
+    // What the doer says it is changes its kind and its size (#3342).
+    if (w.work !== undefined || w.estimateMinutes !== undefined) labelWork(this.db, id, Date.now())
   }
 
   /** What the request is, in the owner's terms (#1126). The agent's words

@@ -4,6 +4,7 @@ import { ensureColumns } from "@/storage/sqlite"
 import { handoffRootReader, originViewOf, type OriginView } from "./asked-first"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
 import { writeDue } from "@/requests/due-record"
+import { labelWork } from "@/requests/label-store"
 import { ensureJobEvents } from "./outbox"
 import { writeOrigin } from "./origin-row"
 import { followLabelSql } from "./request-label"
@@ -272,6 +273,8 @@ export class JobStore {
     /** Unset: working. A job handed to another node starts waiting on it. */
     state?: "working" | "waiting"
     waitingOn?: string | null
+    /** The workflow whose run opened it: its label for who asked (#3342). */
+    workflowId?: string | null
     now: number
   }): boolean {
     const res = transition(this.db, {
@@ -289,6 +292,7 @@ export class JobStore {
     })
     if (res.changed) writeOrigin(this.db, input.id, input)
     if (res.changed && input.runId) this.linkRun(input.id, input.runId, input.now)
+    if (res.changed) labelWork(this.db, input.id, input.now, { workflowId: input.workflowId ?? null })
     return res.changed
   }
 

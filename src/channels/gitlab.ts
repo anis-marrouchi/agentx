@@ -1,5 +1,6 @@
 import type { ChannelAdapter, IncomingMessage, OutgoingMessage, ChannelMeta, SeededMessage } from "./types"
 import { signedBy } from "@/channels/note-author"
+import { noteIssueLabels } from "./issue-labels"
 import { noWakeLabelIn } from "./no-wake"
 import { createServer, type IncomingMessage as HttpRequest, type ServerResponse } from "http"
 import { debug } from "@/observability/debug"
@@ -816,6 +817,8 @@ export class GitLabAdapter implements ChannelAdapter {
 
     this.log(`Event: ${objectKind} from ${(event as any).project?.path_with_namespace || "unknown"}`)
 
+    this.noteLabels(objectKind, event as any)
+
     // Route based on event type
     switch (objectKind) {
       case "note":
@@ -835,6 +838,16 @@ export class GitLabAdapter implements ChannelAdapter {
         res.writeHead(200)
         res.end("ok")
     }
+  }
+
+  /** Keeps the labels the event carries (#3342): an issue's and a merge
+   *  request's own are on the event, a comment's are on its thread. */
+  private noteLabels(kind: string, event: any): void {
+    const project = event.project?.path_with_namespace
+    const mr = event.merge_request ?? (kind === "merge_request" ? event.object_attributes : undefined)
+    const thread = event.issue ?? mr ?? (kind === "issue" ? event.object_attributes : undefined)
+    if (!project || !thread?.iid || !["issue", "merge_request", "note"].includes(kind)) return
+    noteIssueLabels(`${project}${mr ? "!" : "#"}${thread.iid}`, kind === "note" ? thread.labels : event.labels ?? thread.labels)
   }
 
   /**

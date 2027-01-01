@@ -1,3 +1,4 @@
+import { labelLines } from "@/requests/label-store"
 import { Command } from "commander"
 import { existsSync, readFileSync } from "fs"
 import chalk from "chalk"
@@ -262,13 +263,13 @@ requests
     const job = r ? null : jobs.get(id)
     if (job) {
       console.log(`  ${job.headline ?? job.text.split("\n")[0].slice(0, 80)} ${chalk.dim(`[${job.state}] ${job.assignee}`)}`)
-      for (const line of originLines(jobs.originView(id))) console.log(chalk.dim(`    ${line}`))
+      for (const line of [...originLines(jobs.originView(id)), ...labelLines(openDb()!, id)]) console.log(chalk.dim(`    ${line}`))
       return
     }
     if (!r || r.state === "candidate") { console.error(chalk.red(`  no request "${id}"`)); process.exitCode = 1; return }
     printRequest(r)
     console.log(chalk.dim(`    Last activity ${when(r.updatedAt)}${r.closedAt ? ` · closed ${when(r.closedAt)}` : ""}`))
-    for (const line of originLines(jobs.originView(id))) console.log(chalk.dim(`    ${line}`))
+    for (const line of [...originLines(jobs.originView(id)), ...labelLines(openDb()!, id)]) console.log(chalk.dim(`    ${line}`))
     for (const l of s.links(id)) console.log(chalk.dim(`    ${l.kind} ${l.ref} (${when(l.at)})`))
     // Times written before the current one, and guesses beside it (#3340).
     const due = s.dueHistory(id)

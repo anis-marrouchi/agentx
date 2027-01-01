@@ -4,6 +4,7 @@ import { readFileSync } from "fs"
 import { debug } from "@/observability/debug"
 import { isStatusComment } from "@/channels/status-tag"
 import { signedBy } from "@/channels/note-author"
+import { noteIssueLabels } from "./issue-labels"
 import { noWakeLabelIn } from "./no-wake"
 import { CI_FIX_ATTEMPTS_DEFAULT, CI_HOLD_SECONDS_DEFAULT, CiFixLoop, ciFixKey, ciNoOwnerNote, ciOwner, ciStillRedNote } from "./ci-fix"
 import {
@@ -698,6 +699,9 @@ export class GitHubAdapter implements ChannelAdapter {
     const event = headers["x-github-event"] as string || "unknown"
     const repo = (body.repository as any)?.full_name || "unknown"
     this.log(`GitHub event: ${event} from ${repo}`)
+
+    const thread = (body.issue ?? body.pull_request) as { number?: number; labels?: unknown } | undefined
+    if (thread?.number) noteIssueLabels(`${repo}#${thread.number}`, thread.labels)
 
     await this.signByAuthor(event, body)
     switch (event) {

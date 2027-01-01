@@ -193,6 +193,7 @@ import { checkCount, forgeCounter } from "@/requests/checkers/count"
 import { checkGoals, goalBrief } from "@/requests/goal-store"
 import { checkNumber } from "@/numbers/goal-check"
 import { DEFAULT_NUMBER_SETTINGS, readDueNumbers, syncConfigNumbers } from "@/numbers/sweep"
+import { recordDurations } from "@/requests/label-store"
 import { shellRunner } from "@/numbers/sources"
 import { handleNumbersApi } from "@/numbers/daemon-api"
 import { parsePeriod } from "@/numbers/model"
@@ -4728,6 +4729,12 @@ export class AgentXDaemon {
     // Only when the mode is not off do the owner's words go to the model
     // before a close (#692 S8). One run at a time per request.
     if ((this.config.requests.closeProof?.mode ?? "off") !== "off") void this.deliverablesReader(requests).run()
+    // What finished work took, kept before the work itself ages out (#3342).
+    try {
+      if (this.db) recordDurations(this.db, Date.now())
+    } catch (e: any) {
+      this.log(`[labels] durations not recorded: ${e?.message ?? e}`)
+    }
     // Finished jobs age out like closed requests (#1861).
     try {
       requests.jobs.pruneDone(Date.now() - this.config.requests.retentionDays * 86_400_000)

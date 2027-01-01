@@ -235,7 +235,7 @@ export class JobDoors {
       const parentId = wfRun ? this.deps.requests.byLink("workflow", wfRun)?.id ?? null : null
       jobs.open({
         id, door: from.door, requester: from.requester, assignee: p.agentId, channel: p.channel, chatId: p.chatId,
-        text: ask, headline: headlineOf(null, ask) ?? daemonHeadlineOf(ask, from.requester), home, parentId, origin: p.origin, runId, now,
+        text: ask, headline: headlineOf(null, ask) ?? daemonHeadlineOf(ask, from.requester), home, parentId, origin: p.origin, runId, workflowId: p.workflowId, now,
       })
       on(id)
     })

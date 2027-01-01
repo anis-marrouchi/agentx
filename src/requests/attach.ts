@@ -1,3 +1,5 @@
+import { setIssueLabelKeeper } from "@/channels/issue-labels"
+import { rememberIssueLabels } from "./label-store"
 import type Database from "better-sqlite3"
 import { getEventBus } from "@/events/bus"
 import { HandoffStore } from "@/a2a/handoff-store"
@@ -110,6 +112,13 @@ export function attachRequests(
   const jobCompleted = doors.taskCompleted.bind(doors)
   bus.on("task:started", jobStarted)
   bus.on("task:completed", jobCompleted)
+  setIssueLabelKeeper((home, labels) => {
+    try {
+      rememberIssueLabels(db, home, labels, Date.now())
+    } catch (e: any) {
+      log(`[labels] labels of ${home} not kept: ${e?.message ?? e}`)
+    }
+  })
   const jobEvents = new JobEventPublisher(db, bus, log)
   jobEvents.start()
   return {
@@ -127,6 +136,7 @@ export function attachRequests(
     jobEvents,
     slots: new SlotStore(db),
     detach: () => {
+      setIssueLabelKeeper(null)
       bus.off("task:started", started)
       bus.off("task:completed", completed)
       bus.off("task:started", jobStarted)
