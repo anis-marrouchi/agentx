@@ -110,6 +110,18 @@ export function carriedOriginOf(ctx: object | undefined | null): RootInitiator |
   return (ctx as Record<symbol, RootInitiator | undefined> | undefined | null)?.[ORIGIN] ?? null
 }
 
+/** The record a mesh peer sent beside its task (`origin`), or null. Read
+ *  only from a forward: it names the first asker and never ranks the run. */
+export function peerOrigin(body: Record<string, unknown>): RootInitiator | null {
+  const ctx = body.context as { fromPeer?: unknown } | undefined
+  return ctx?.fromPeer === true ? validRoot(body.origin) : null
+}
+
+/** The record of a turn that is running now, or null when none is known. */
+export function originOfTurn(turn: { agentId: string; context?: InitiatorContext } | null | undefined): RootInitiator | null {
+  return turn ? rootInitiatorOf(turn.context, turn.agentId) : null
+}
+
 /** True when the owner's own turn on this machine started the chain. */
 export function ownerAskedFirst(ctx: object | undefined | null): boolean {
   return carriedOriginOf(ctx)?.owner === true

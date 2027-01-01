@@ -447,7 +447,7 @@ import { MeshFeedFollower } from "@/events/peer-feed"
 import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
-import { carryOrigin, rootInitiatorOf, sentOrigin, withOriginId } from "@/a2a/initiator"
+import { carryOrigin, originOfTurn, peerOrigin, rootInitiatorOf, sentOrigin, withOriginId } from "@/a2a/initiator"
 import { alertKeyOf } from "@/agents/machine-alert"
 import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
@@ -8155,6 +8155,7 @@ export class AgentXDaemon {
           store: requests.store,
           tracker: requests.tracker,
           enabled: this.config.requests.enabled,
+          originView: (id) => requests.jobs.originView(id),
           hasAgent: (id) => !!this.registry.getAgent(id),
           runningTurn: (id, p) => this.provenTurn(id, p),
           ownerPeople: () => (this.config.people ?? []).filter((x) => x.role === "owner").map((x) => x.id),
@@ -11609,6 +11610,10 @@ export class AgentXDaemon {
           }, { identity: true, callback: body.stream !== true && !String(req.headers["accept"] || "").includes("text/event-stream") })
           if (!("track" in gate)) { const a = gateAnswer(gate); this.json(res, a.status, a.body); break }
           const track = gate.track
+          // Who asked first crosses a waiting hop too (#3341): the calling
+          // turn's record here, or the one a peer sent with the task.
+          const hopOrigin = track.root ?? peerOrigin(body)
+          if (hopOrigin) body.context = carryOrigin({ ...((body.context as Record<string, unknown>) ?? {}) }, hopOrigin)
           // Per-task context strategy override. When absent, registry falls
           // back to config.session.contextStrategy. Used by the bench
           // harness to A/B the same request under "layered" vs "planner"
@@ -12393,7 +12398,7 @@ export class AgentXDaemon {
               callee: targetAgent ?? "default",
               peer: peerName,
               message,
-              run: () => mesh.sendTask(peerName, message, targetAgent, { context: meshContext, senderAgentId: sender, vouchOwner }),
+              run: () => mesh.sendTask(peerName, message, targetAgent, { context: meshContext, senderAgentId: sender, vouchOwner, origin: originOfTurn(meshCaller) }),
             }, { identity: true })
             // A refusal is final here too, as on /task and /send/agent (#282).
             if (!("track" in gate)) {
@@ -12523,6 +12528,7 @@ export class AgentXDaemon {
                 vouchOwner,
                 context: meshContext,
                 senderAgentId: meshSender,
+                origin: originOfTurn(meshCaller),
               }),
             })
             this.json(res, accepted.status, accepted.body)
@@ -12533,7 +12539,7 @@ export class AgentXDaemon {
             body.peer as string,
             body.message as string,
             body.agent as string | undefined,
-            { context: meshContext, senderAgentId: meshSender, vouchOwner },
+            { context: meshContext, senderAgentId: meshSender, vouchOwner, origin: originOfTurn(meshCaller) },
           )
           this.json(res, 200, { response: result })
           break

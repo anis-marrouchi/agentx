@@ -52,6 +52,8 @@ export interface HubJob {
 export interface HubJobRun { runId: string; status: string | null; startedAt: number | null; finishedAt: number | null; costUsd: number | null; error?: string | null }
 export interface HubJobDetail {
   job: HubJob; runs: HubJobRun[]; parent: HubJob | null; children: HubJob[]
+  /** Who asked first, where, and each agent it passed through (#3341). */
+  origin?: { channel: string | null; rootId: string | null; chain: Array<{ kind: "person" | "agent"; name: string }> } | null
   /** A job handed to another machine: the same job as that machine keeps
    *  it, read from there (the tree across machines). */
   remote?: { peer: string; detail: HubJobDetail | null; err: string } | null
@@ -339,14 +341,17 @@ export function jlDetailHtml(d: HubJobDetail | null, err: string, node: string, 
       ? "<p>" + jlLinkHtml(far.detail.job, far.peer, names) + "</p>" +
         (farKids.length ? '<p class="k">Handed out there (' + farKids.length + ')</p><ul class="wjl__kids">' + farKids.map((c) => "<li>" + jlLinkHtml(c, far.peer, names) + "</li>").join("") + "</ul>" : "")
       : "<p>Not read from " + jlEsc(far.peer) + ": " + jlEsc(far.err || "no answer") + ".</p>") + "</div>"
+  const o = d.origin
+  const chain = o && o.chain.length > 1 ? '<p><span class="k">Passed on</span> ' + o.chain.map((c) => '<span title="' + jlEsc(c.name) + '">' + jlEsc(jlName(c.name, names)) + "</span>").join(" → ") + (o.channel ? " <small>asked on " + jlEsc(o.channel) + "</small>" : "") + "</p>" : ""
   return '<div class="wjl__d">' +
     '<p class="wjl__text">' + jlEsc(d.job.text) + "</p>" +
+    chain +
     (d.parent ? '<p><span class="k">Part of</span> ' + jlLinkHtml(d.parent, node, names) + "</p>" : "") +
     (kids.length ? '<p class="k">Handed out from this job (' + kids.length + ')</p><ul class="wjl__kids">' + kids.map((c) => "<li>" + jlLinkHtml(c, node, names) + "</li>").join("") + "</ul>" : "") +
     farHtml +
     (runs ?'<div class="wjl__scroll"><table class="wjl__runs"><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Took</th><th>Cost</th></tr></thead><tbody>' + runs + "</tbody></table></div>"
       : '<p class="k">No run is linked to this job yet.</p>') +
-    '<details class="wjl__ids"><summary class="k">Ids</summary><p class="k">Job <code>' + jlEsc(d.job.id) + "</code></p></details></div>"
+    '<details class="wjl__ids"><summary class="k">Ids</summary><p class="k">Job <code>' + jlEsc(d.job.id) + "</code></p>" + (o && o.rootId ? '<p class="k">Root <code>' + jlEsc(o.rootId) + "</code></p>" : "") + "</details></div>"
 }
 
 /** One job: the row, its facts line and, when opened, its details. */

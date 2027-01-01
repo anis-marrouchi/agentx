@@ -1,6 +1,6 @@
 import { JOB_DOORS, JOB_STATES, OPEN_JOB_STATES, type JobDoor, type JobRecord, type JobRun, type JobState, type JobStore } from "./store"
 import { statusLine, type JobFacts } from "./status"
-import { askedFirstOf, type AskedFirst } from "./asked-first"
+import { askedFirstOf, originViewOf, type AskedFirst } from "./asked-first"
 import type { RootInitiator } from "@/a2a/initiator"
 
 // --- The daemon's /jobs endpoints (#1861) ---
@@ -10,7 +10,9 @@ import type { RootInitiator } from "@/a2a/initiator"
 //                   ?state=open|all|<state>[,<state>]  (default open)
 //                   ?door= ?agent= ?requester= ?parent= ?roots=1
 //                   ?limit= (1-500, default 100) ?offset=
-//   GET /jobs/:id   one job, its runs, its parent and its children.
+//   GET /jobs/:id   one job, its runs, its parent and its children, and
+//                   its `origin`: who asked first, where, the chain's
+//                   root id and each agent it passed through (#3341).
 //                   An id it does not have is a 404 with `ledger`: "on"
 //                   (there is no such job) or "off" (this node keeps no
 //                   jobs, so the work may well be here). A 404 without
@@ -36,7 +38,7 @@ export interface JobsApiDeps {
   handoffRoot?: (dlgId: string) => RootInitiator | null
 }
 
-export interface JobView extends JobRecord {
+export interface JobView extends Omit<JobRecord, "origin"> {
   status: string
   /** Who asked first, a person or an agent; null is "not recorded". */
   askedFirst: AskedFirst | null
@@ -53,12 +55,16 @@ export function ledgerFacts(runs: JobRun[]): JobFacts {
   return { lastRunEndedAt: last }
 }
 
+const chainDeps = (deps: Pick<JobsApiDeps, "store" | "handoffRoot">) => ({ job: (id: string) => deps.store.get(id), handoffRoot: (d: string) => deps.handoffRoot?.(d) ?? null })
+
 export function jobView(job: JobRecord, deps: Pick<JobsApiDeps, "store" | "facts" | "handoffRoot">, now: number): JobView {
   let cached: JobRun[] | null = null
   const runs = () => (cached ??= deps.store.runs(job.id))
   const facts = deps.facts ? deps.facts(job, runs) : ledgerFacts(runs())
-  const askedFirst = askedFirstOf(job, { job: (id) => deps.store.get(id), handoffRoot: (d) => deps.handoffRoot?.(d) ?? null })
-  return { ...job, status: statusLine(job, facts, now), askedFirst }
+  const askedFirst = askedFirstOf(job, chainDeps(deps))
+  // The stored record stays here: the opened job reads it as `origin`.
+  const { origin: _origin, ...rest } = job
+  return { ...rest, status: statusLine(job, facts, now), askedFirst }
 }
 
 function parseStates(raw: string | null): readonly JobState[] | undefined | string {
@@ -112,6 +118,7 @@ export function handleJobsApi(method: string, path: string, deps: JobsApiDeps): 
     status: 200,
     body: {
       job: jobView(job, deps, now),
+      origin: originViewOf(job, chainDeps(deps)),
       runs: deps.store.runs(id),
       parent: parent ? jobView(parent, deps, now) : null,
       children: deps.store.children(id).map((c) => jobView(c, deps, now)),

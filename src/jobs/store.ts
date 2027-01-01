@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { storedOrigin, type RootInitiator } from "@/a2a/initiator"
 import { ensureColumns } from "@/storage/sqlite"
+import { handoffRootReader, originViewOf, type OriginView } from "./asked-first"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
 import { ensureJobEvents } from "./outbox"
 import { writeOrigin } from "./origin-row"
@@ -294,6 +295,12 @@ export class JobStore {
   tagOwnerRow(id: string, tag: { parentId?: string | null }): void {
     this.db.prepare("UPDATE requests SET door = COALESCE(door, 'owner'), parent_id = COALESCE(?, parent_id) WHERE id = ? AND kind != ?")
       .run(tag.parentId ?? null, id, JOB_ROW_STATE)
+  }
+
+  /** Who asked first and the hands a job, request or promise went through. */
+  originView(id: string): OriginView | null {
+    const job = this.get(id)
+    return job ? originViewOf(job, { job: (i) => this.get(i), handoffRoot: handoffRootReader(this.db) }) : null
   }
 
   get(id: string): JobRecord | null {

@@ -5,6 +5,7 @@ import { DEFAULT_CHECKER_SETTINGS, describeCloseWhen, parseCloseWhen, type Check
 import { localUrlRefused } from "./checkers/fetch-guard"
 import { parseDue, type LoopChecker } from "./loops"
 import { checkCloseRefused, checkEvidence, closeByCheckNow, deliverablesOf, oneLine, isRefusedLink, missingProofs, missingText, PROOF_OFF, type CloseProofCtx } from "./close-proof"
+import type { OriginView } from "@/jobs/asked-first"
 import type { RequestTracker } from "./tracker"
 import type { PlanStore } from "./plan-store"
 import { THREAD_PAGE_MAX, type ThreadStore } from "./thread-store"
@@ -92,6 +93,8 @@ export interface RequestsApiDeps {
   store: RequestStore
   tracker: RequestTracker
   enabled: boolean
+  /** Who asked first and the chain to an item, for one opened (#3341). */
+  originView?: (id: string) => OriginView | null
   hasAgent: (agentId: string) => boolean
   /** Ids of the people with the owner role (#2079 review B1). */
   ownerPeople?: () => string[]
@@ -767,7 +770,7 @@ export function handleRequestsApi(
     const plan = deps.plans?.get(request.id)
     return {
       status: 200,
-      body: { request, links: store.links(request.id), verdicts: store.verdicts(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
+      body: { request, origin: deps.originView?.(request.id) ?? null, links: store.links(request.id), verdicts: store.verdicts(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
     }
   }
 

@@ -4,6 +4,7 @@ import chalk from "chalk"
 import { openDb } from "@/storage/sqlite"
 import { CLOSED_STATES, OPEN_STATES, OWNER_ASKED, OWNER_BY, RequestStore, type RequestRecord } from "@/requests/store"
 import { JobStore } from "@/jobs/store"
+import type { OriginView } from "@/jobs/asked-first"
 import { LIST_MAX } from "@/requests/daemon-api"
 import { startOfDay, todayRows } from "@/requests/today"
 import { DEFAULT_FLOW, describeFlow, FLOW_DAYS_MAX, flowReport } from "@/requests/flow"
@@ -235,6 +236,16 @@ function printStalled(s: RequestStore, json: boolean): void {
   console.log(chalk.dim(`\n  ${n} stalled. Close one by hand: agentx requests done <id> --reason <text> · agentx requests drop <id>`))
 }
 
+/** Who asked first and the chain to this item, for an opened one (#3341). */
+export function originLines(o: OriginView | null): string[] {
+  const first = o?.askedFirst
+  return [
+    `Asked first by ${first ? `${first.name} (${first.kind})` : "not recorded"}${o?.channel ? ` on ${o.channel}` : ""}`,
+    ...(o && o.chain.length > 1 ? [`Chain: ${o.chain.map((c) => c.name).join(" → ")}`] : []),
+    ...(o?.rootId ? [`Root id: ${o.rootId}`] : []),
+  ]
+}
+
 requests
   .command("show <id>")
   .description("one request and the runs, delegations and cards linked to it")
@@ -245,6 +256,7 @@ requests
     if (!r || r.state === "candidate") { console.error(chalk.red(`  no request "${id}"`)); process.exitCode = 1; return }
     printRequest(r)
     console.log(chalk.dim(`    Last activity ${when(r.updatedAt)}${r.closedAt ? ` · closed ${when(r.closedAt)}` : ""}`))
+    for (const line of originLines(new JobStore(openDb()!).originView(id))) console.log(chalk.dim(`    ${line}`))
     for (const l of s.links(id)) console.log(chalk.dim(`    ${l.kind} ${l.ref} (${when(l.at)})`))
     const verdicts = s.verdicts(id)
     if (verdicts.length > 1) for (const v of verdicts) console.log(chalk.dim(`    qa ${describeQa(v)}`))
