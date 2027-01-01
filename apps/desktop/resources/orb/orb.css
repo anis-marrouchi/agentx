@@ -45,8 +45,9 @@
   --silver: #b9c0ca;
   --silver-deep: #3d434d;
   --ball-ink: #ffffff;
-  /* The one shape: dark glass, in light and dark. */
-  --glass: rgb(14 18 32 / 0.95);
+  /* The one shape: dark glass, in light and dark. Its whole look is these
+     lines; --glass is red, green and blue, and orb.js fades it in. */
+  --glass: 14 18 32;
   --glass-button: rgb(255 255 255 / 0.12);
   --glass-hover: rgb(255 255 255 / 0.22);
   --glass-ink: #eaf3ff;
@@ -83,7 +84,7 @@ body {
 .pic iframe { position: absolute; border: 0; transform-origin: 0 0; }
 .pic[hidden] { display: none; }
 /* Behind the ball, the buttons and the line while the picture is full screen. */
-.chip { position: absolute; top: -29px; height: 58px; border-radius: 29px; background: rgb(14 18 32 / 0.82); opacity: 0; pointer-events: none; }
+.chip { position: absolute; top: -29px; height: 58px; border-radius: 29px; background: rgb(var(--glass) / 0.82); opacity: 0; pointer-events: none; }
 .line { position: absolute; left: 102px; top: -21px; display: grid; grid-template-rows: 100%; align-items: center; width: max-content; max-width: 175px; height: 42px; color: var(--glass-ink); }
 .stage[data-side="right"] .line { left: auto; right: 102px; }
 .line > * { grid-area: 1 / 1; margin: 0; }

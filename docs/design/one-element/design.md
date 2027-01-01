@@ -18,7 +18,7 @@ One dark glass shape. It grows out of the ball and goes back into it.
 - **The ball stays where it is** when the size changes. The shape opens inwards: up from the lower half of the screen, down from the upper half.
 - **To change side or screen** the shape closes into the ball, the ball travels, and it opens there. It is never half on two screens.
 - **Every move can be cut in on.** A new order starts from the present place and speed. With Reduce motion on, it changes at once, without movement.
-- **The glass is dark in the light and the dark theme**, because the drawings are made for a dark ground.
+- **The glass is dark in the light and the dark theme**, because the drawings are made for a dark ground. Its colour is set in one place: the `--glass` lines at the top of `orb.css`.
 
 ## The controls
 
@@ -35,6 +35,7 @@ Before, the ball and the drawing were two apps with two windows, and the drawing
 - The desktop app owns the only window. The drawing page is shown inside the shape, so one shape clips and moves both.
 - The drawing engine and its local server stay as they are.
 - The window is see-through, lets clicks pass, and is as large as the screen. It never changes size, because a window that changes size makes the ball jump on a Mac (#3920).
+- Measured on one Mac with the built orb (1440 × 900 screen): at rest the large window costs no more than a small one, or than no orb at all. While it thinks it costs about one percent of a processor core more. The numbers are on #3941.
 - The drawing app starts the engine and its server. When it is set to join the orb, it opens no window of its own, and the orb shows its page.
 - On Linux and Windows the window is only as large as the shape, and there is no drawing engine.
 - Without the drawing engine, people get the ball and the words.

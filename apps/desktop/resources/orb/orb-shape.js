@@ -110,7 +110,7 @@
   function element(page) {
     // "auto": the words follow the pointer and the setting, as they always did.
     const want = { state: "idle", size: "auto" }
-    let held = {} // what the person chose: nobody else changes it until the talk is over
+    let held = {} // what the person chose in this talk: nobody else changes it until the talk is over
     let sideAt = -Infinity
 
     function call(ask, by = "agent") {
@@ -129,8 +129,10 @@
         sideAt = page.now()
       }
       const changed = []
-      if (by === "person") held = { size: held.size || size !== undefined, at: held.at || at !== undefined }
-      else if (by !== "voice") {
+      if (by === "person") {
+        // At rest there is no talk to hold it for: kept, it would stop the next talk from showing its picture.
+        if (want.state !== "idle") held = { size: held.size || size !== undefined, at: held.at || at !== undefined }
+      } else if (by !== "voice") {
         if (held.size && size !== undefined) {
           size = undefined
           changed.push("size kept: the person chose it")
