@@ -44,7 +44,10 @@ let on: Area = { x: 0, y: 0, width: 0, height: 0 }
 let dock: Dock = { side: "right", up: true }
 // A press on the orb: where it began, its last moves, whether it caught a glide,
 // and the open picture when that is what is pulled.
-let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; home: Point; pull: Pull | null } | null = null
+// `over`: what it followed ended while it was held, so a press that moves nothing sends it home.
+let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; home: Point; pull: Pull | null; over?: boolean } | null = null
+// It is beside the pointer or a thing for now (#3942). That place is never saved.
+let following = false
 let glide: ReturnType<typeof setInterval> | null = null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
@@ -92,7 +95,7 @@ function holdPointer(w: BrowserWindow, on: boolean): void {
 /** Tells the page where the ball belongs. `v`: the speed it was thrown with. */
 function tell(v?: Point): void {
   const d = displayOf(spot())
-  sendToOrb("orb:place", { x: cell.x + CELL / 2, y: cell.y + CELL / 2, ...dock, area: d.workArea, screen: d.bounds, win: on, screens: screen.getAllDisplays().length, held: !!drag, v } satisfies OrbSpot)
+  sendToOrb("orb:place", { x: cell.x + CELL / 2, y: cell.y + CELL / 2, ...dock, area: d.workArea, screen: d.bounds, win: on, screens: screen.getAllDisplays().length, held: !!drag, v, ...(following ? { near: true } : {}) } satisfies OrbSpot)
 }
 
 /** The corner of the window the ball is in, where the window is as small as what it shows. */
@@ -135,10 +138,32 @@ function restPlace(): Point {
   return orbPlace(savedPlace(), screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea)
 }
 
+/** Its own place: the saved one while it follows something, else where it is. */
+const homeCell = (): Point => (following ? restPlace() : cell)
+
+/** Beside a point of the screens for now, or (null) back to its own place (#3942). Never saved. */
+function goNear(w: BrowserWindow, p: Point | null): void {
+  if (drag) {
+    // The hand keeps it; what to do once it lets go is remembered.
+    if (following) drag.over = !p
+    return
+  }
+  if (!p) {
+    if (!following) return
+    following = false
+    return glideTo(w, restPlace())
+  }
+  const { workArea: a } = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) })
+  const within = (v: number, from: number, room: number): number => Math.round(Math.max(from, Math.min(from + room - CELL, v - CELL / 2)))
+  following = true
+  glideTo(w, { x: within(p.x, a.x, a.width), y: within(p.y, a.y, a.height) })
+}
+
 /** A screen came, went or changed: back to the saved place, or the default one. */
 function replace(): void {
   if (!win || win.isDestroyed() || drag) return
   stopGlide()
+  following = false
   cell = restPlace()
   dock = dockOf(cell, areaOf(cell))
   cover(win)
@@ -175,10 +200,16 @@ export function setupOrb(o: OrbOptions): void {
   ipcMain.on("orb:full", (e, full: unknown) => fromOrb(e)?.setAlwaysOnTop(true, full === true ? "screen-saver" : "floating"))
   ipcMain.on("orb:go", (e, to: unknown) => {
     const w = fromOrb(e)
-    if (!w || drag || !to || typeof to !== "object") return
+    if (!w || !to || typeof to !== "object") return
+    if ("near" in to) return to.near === null ? goNear(w, null) : void (parsePlace(to.near) && goNear(w, parsePlace(to.near)))
+    if (drag) return goNear(w, null)
     const displays = screen.getAllDisplays()
     const { screen: n, ...rest } = to as Place & { screen?: number }
-    const next = placeIn((typeof n === "number" && displays[n] ? displays[n].workArea : null) ?? areaOf(cell), rest, { ...dock, cell, area: areaOf(cell) })
+    // What it leaves out stays as its own place has it, not as where it followed to.
+    const from = homeCell()
+    const area = areaOf(from)
+    const next = placeIn((typeof n === "number" && displays[n] ? displays[n].workArea : null) ?? area, rest, { ...dockOf(from, area), cell: from, area })
+    following = false
     savePlace(next)
     glideTo(w, next)
   })
@@ -192,7 +223,7 @@ export function setupOrb(o: OrbOptions): void {
       if (at) cell = { x: Math.round(at.x - CELL / 2), y: Math.round(at.y - CELL / 2) }
       // One that only stepped aside (rule 4) was not on its way: a press leaves its place as it was.
       const aside = !!at && (dx as { aside?: unknown }).aside === true
-      drag = { from: cell, home, trail: [], caught: stopGlide() || (!!at && !aside), pull: roomy ? parsePull(dy) : null }
+      drag = { from: cell, home, trail: [], caught: (stopGlide() || (!!at && !aside)) && !following, pull: roomy ? parsePull(dy) : null }
     } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
       cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
       drag.trail.push({ ...cell, t: Date.now() })
@@ -202,11 +233,15 @@ export function setupOrb(o: OrbOptions): void {
       draw(w)
       if (roomy) tell()
     } else if (step === "end" && drag) {
-      const { trail, caught, pull, home } = drag
+      const { trail, caught, pull, home, over } = drag
       const area = areaOf(spot())
       drag = null
       // A press that moved nothing (a tap, a hold to talk) leaves the orb where it is.
-      if (!trail.length && !caught && !pull) return void (cell = home)
+      if (!trail.length && !caught && !pull) {
+        cell = home
+        return over ? goNear(w, null) : undefined
+      }
+      following = false
       const v = speedOf(trail, Date.now())
       const to = pull ? settlePicture(cell, v, area, pull) : settle(cell, v, area)
       savePlace(to)
@@ -219,6 +254,7 @@ export function setupOrb(o: OrbOptions): void {
 }
 
 function createOrb(): BrowserWindow {
+  following = false
   cell = restPlace()
   size = { width: CELL, height: CELL } // the page sends its real size once loaded
   dock = dockOf(cell, areaOf(cell))
@@ -282,9 +318,15 @@ export function orbVisible(): boolean {
 /** Where the ball rests, as element() names a place, and its screen's work area; null while it is closed or held (#3942). */
 export function orbRest(): { side: "left" | "right"; height: number; area: Area } | null {
   if (!orbVisible() || drag) return null
-  const area = areaOf(cell)
-  const height = (cell.y - area.y) / Math.max(1, area.height - CELL)
-  return { side: dock.side, height: Math.max(0, Math.min(1, height)), area }
+  const at = homeCell()
+  const area = areaOf(at)
+  const height = (at.y - area.y) / Math.max(1, area.height - CELL)
+  return { side: dockOf(at, area).side, height: Math.max(0, Math.min(1, height)), area }
+}
+
+/** The ball's centre on the screens now; null while it is closed or held (#3942). */
+export function orbBall(): Point | null {
+  return orbVisible() && !drag ? { x: cell.x + CELL / 2, y: cell.y + CELL / 2 } : null
 }
 
 /** The keyboard goes to the orb's window. */

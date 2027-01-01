@@ -7,8 +7,11 @@
 // time; an answer that is late, wrong or missing changes nothing, and the orb's
 // own rules go on alone. It moves the orb only through the one control, as
 // "side" (resources/orb/orb-shape.js): there a size or a place the person chose
-// stays, and it may act once in 4 seconds.
+// stays, and it may act once in 4 seconds. It may also go beside the pointer or
+// the thing a talk explains (orb-follow.ts); then the steps after the first are
+// not counted, and it ends with the talk.
 
+import type { OrbFollow } from "./orb-follow.js"
 import type { Area, Point } from "./orb-place.js"
 import type { OpenWindow } from "./orb-side-look.js"
 import type { OrbAnswer, OrbAsk, OrbView } from "./orb-preload.js"
@@ -32,6 +35,15 @@ export interface OrbRest {
 
 type Place = { side: "left" | "right"; height: number }
 type Size = "orb" | "words" | "picture"
+/** Where it belongs in this talk: its own place, with the pointer, or beside the thing explained. */
+type Where = "stay" | "follow" | "beside"
+interface Change {
+  size?: Size
+  at?: Place
+  where?: Where
+  /** What an agent has just pointed at. */
+  thing?: Area
+}
 
 export interface OrbSideOptions {
   /** Switched on in the menu, and the node has the seat on. */
@@ -50,18 +62,29 @@ export interface OrbSideOptions {
   ask: (look: unknown) => Promise<unknown>
   /** The one control, as "side". */
   move: (ask: OrbAsk) => Promise<OrbAnswer | null>
+  /** Keeps it beside the pointer or a thing; absent: it only ever stays. */
+  follow?: Pick<OrbFollow, "start" | "resize" | "first" | "sent" | "stop" | "end">
+  /** What the line names on the screen, marked there by the node; "" takes the mark away. */
+  thing?: (line: string) => Promise<unknown>
   log: (message: string, err?: unknown) => void
   now?: () => number
 }
 
-/** Keeps only a known size and a full place; everything else is ignored. Null: nothing to do. */
-export function checkAsk(raw: unknown): { size?: Size; at?: Place } | null {
-  const o = raw && typeof raw === "object" ? (raw as { size?: unknown; at?: { side?: unknown; height?: unknown } | null }) : {}
-  const out: { size?: Size; at?: Place } = {}
+const isArea = (v: unknown): v is Area => {
+  const { x, y, width, height } = (v && typeof v === "object" ? v : {}) as Record<string, unknown>
+  return [x, y, width, height].every((n) => typeof n === "number" && Number.isFinite(n)) && (width as number) > 0 && (height as number) > 0
+}
+
+/** Keeps only known sizes and places; everything else is ignored. Null: nothing to do. */
+export function checkAsk(raw: unknown): Change | null {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { size?: unknown; at?: { side?: unknown; height?: unknown } | null; where?: unknown; thing?: unknown }
+  const out: Change = {}
   if (o.size === "orb" || o.size === "words" || o.size === "picture") out.size = o.size
   const { side, height } = o.at && typeof o.at === "object" ? o.at : {}
   if ((side === "left" || side === "right") && typeof height === "number" && height >= 0 && height <= 1) out.at = { side, height }
-  return out.size || out.at ? out : null
+  if (o.where === "stay" || o.where === "follow" || o.where === "beside") out.where = o.where
+  if (out.where === "beside" && isArea(o.thing)) out.thing = { x: o.thing.x, y: o.thing.y, width: o.thing.width, height: o.thing.height }
+  return Object.keys(out).length ? out : null
 }
 
 const near = (a: Place, b: Place): boolean => a.side === b.side && Math.abs(a.height - b.height) < 0.05
@@ -84,6 +107,10 @@ export class OrbSide {
   private live = false // a live talk: its lines come one by one
   private timer: ReturnType<typeof setTimeout> | null = null
   private failed = false
+  private where: Where = "stay"
+  private line = "" // what the voice says now
+  private looks = 0 // counts the lines looked for: a late answer to an older one is dropped
+  private marked = false // the node may have a mark on the screen
 
   constructor(private readonly o: OrbSideOptions) {}
 
@@ -111,14 +138,28 @@ export class OrbSide {
     this.want()
   }
 
+  /** The words the voice says now; "" once it stops. What they name is marked while it explains. */
+  phrase(text: string): void {
+    this.line = text
+    if (this.where === "beside") void this.mark()
+  }
+
   end(): void {
+    this.line = ""
     if (!this.talk) return
+    this.go("stay")
+    this.o.follow?.end()
     this.talk = 0
     this.state = this.words = this.answer = this.seen = ""
     this.size = "auto"
     this.again = this.live = false
     this.stopTimer()
     void this.goHome()
+  }
+
+  /** It went beside something by itself: that counts as its move. */
+  acted(): void {
+    this.actedAt = this.now()
   }
 
   private begin(): void {
@@ -138,6 +179,39 @@ export class OrbSide {
       this.timer = null
       then()
     }, ms)
+  }
+
+  /** Stays at its own place, goes with the pointer, or beside the thing explained. */
+  private go(where: Where, thing?: Area): void {
+    const was = this.where
+    this.where = this.o.follow ? where : "stay"
+    if (this.where === "follow") this.o.follow?.start(null)
+    // Beside what was pointed at; else the line says what, and it stays until then.
+    else if (thing) this.o.follow?.start(thing)
+    else if (this.where !== was) this.o.follow?.stop()
+    if (this.where !== "beside") this.unmark()
+    else if (!thing && was !== "beside") void this.mark()
+  }
+
+  private unmark(): void {
+    this.looks++
+    if (!this.marked) return
+    this.marked = false
+    this.o.thing?.("").catch((err) => this.o.log("orb: could not take the mark away", err))
+  }
+
+  /** Marks what the line names, and goes beside it. A line that names nothing leaves the orb where it is. */
+  private async mark(): Promise<void> {
+    const { line } = this
+    if (!line || !this.o.on()) return this.unmark()
+    const look = ++this.looks
+    this.marked = true
+    try {
+      const thing = await this.o.thing?.(line)
+      if (look === this.looks && isArea(thing)) this.o.follow?.start(thing)
+    } catch (err) {
+      this.o.log("orb: could not look for what the talk names", err)
+    }
   }
 
   /** Asks now, or as soon as it may: many changes in between are one question. */
@@ -186,12 +260,22 @@ export class OrbSide {
     }
   }
 
-  private async act(ask: { size?: Size; at?: Place }, from: OrbRest): Promise<void> {
+  private async act(change: Change, from: OrbRest): Promise<void> {
+    const { where, thing, ...ask } = change
     if (ask.size === "orb" && this.o.keepWords()) delete ask.size
+    if (where && (where !== this.where || where === "follow" || thing)) {
+      if (where !== this.where) this.o.log(`orb: the side model chose ${where}`)
+      this.go(where, thing)
+    }
+    // Beside something the rules for its own place wait.
+    if (this.where !== "stay") delete ask.at
     if (!ask.size && !ask.at) return
     const talk = this.talk
+    if (ask.size) this.o.follow?.resize(ask.size)
+    const first = ask.size ? this.o.follow?.first() : null
     this.actedAt = this.now()
-    const done = await this.o.move(ask)
+    const done = await this.o.move(first ? { size: ask.size, at: { near: first } } : ask)
+    if (first && talk === this.talk) this.o.follow?.sent(done)
     if (!done?.ok) return this.o.log(`orb: the side model's change was refused (${done ? done.why : "the orb is closed"})`)
     const kept = (what: string): boolean => done.changed.some((c) => c.startsWith(`${what} kept`))
     if (ask.size && !kept("size") && talk === this.talk) this.size = ask.size

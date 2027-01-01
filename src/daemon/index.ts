@@ -382,7 +382,7 @@ import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type C
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { cdpPage } from "@/computer-use/page-dom"
 import { CAPTION_SIZE, PANEL_ID, PanelHost, PANEL_SECONDS } from "@/computer-use/panel"
-import { HELPER } from "@/computer-use/screen"
+import { HELPER, readScreen } from "@/computer-use/screen"
 import { helperCall, helperVerb, openOnScreen, readFront, scrollChecked, settleScreen, stopHelperRuns, typedField } from "@/computer-use/act"
 import { macIcons } from "@/computer-use/icons"
 import { onHelperLetGo } from "@/computer-use/resident"
@@ -429,6 +429,7 @@ import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
 import { VoiceTalkService } from "@/daemon/voice-talk-api"
 import { askSeat } from "@/decisions/seat"
 import { handleVoiceSide } from "@/daemon/voice-side"
+import { SaidThing } from "@/computer-use/said-thing"
 import {
   VOICE_NARRATION_SEAT,
   voiceNarrationQuestions,
@@ -736,6 +737,15 @@ export class AgentXDaemon {
     }
     return this.annotator
   }
+  /** Marks what a talk names on the screen, for the orb beside it (#3942). */
+  private saidThing = process.platform === "darwin"
+    ? new SaidThing({
+        mayRead: async () => (await macScreenContext({ excluded: this.config.voice?.excludedApps }))?.app ?? null,
+        read: () => readScreen({ ocr: false }),
+        marks: () => this.ensureAnnotator(),
+        log: (m) => this.log(m),
+      })
+    : undefined
   /** Clear marks drawn during a voice talk or lesson once it ends (#3776). */
   private clearMarksSince(startedAt: number): void {
     const cleared = this.annotator?.clearSince(startedAt) ?? []
@@ -2159,6 +2169,7 @@ export class AgentXDaemon {
         return f.held && f.agentId !== id ? f.holder ?? "someone" : null
       },
       pointer: (id) => this.voiceTalk.presence.pointer(id),
+      pointed: (rect) => this.saidThing?.pointed(rect),
       holding: (id, on) => this.voiceTalk.presence.holding(id, on),
       speak: (id, line) => speakPointed(id, line, {
         talks: () => this.voiceLive?.talks() ?? [],
@@ -12045,7 +12056,7 @@ export class AgentXDaemon {
         // Where the orb sits and how large it is during a talk (#3942).
         case "GET /voice/side":
         case "POST /voice/side": {
-          const r = await handleVoiceSide(req.method, () => readBody(req))
+          const r = await handleVoiceSide(req.method, () => readBody(req), this.saidThing)
           this.json(res, r.status, r.body)
           break
         }

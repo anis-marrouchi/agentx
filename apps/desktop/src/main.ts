@@ -20,11 +20,12 @@ import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./se
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
 import { isAt, setupPicture } from "./orb-picture.js"
-import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbElement, orbRest, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
+import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbBall, orbElement, orbRest, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
+import { OrbFollow } from "./orb-follow.js"
 import { OrbSide } from "./orb-side.js"
 import { onArea, readWindows } from "./orb-side-look.js"
-import { askSeat, readSeat, sideNote, type SideSeat } from "./orb-side-node.js"
+import { askSeat, askThing, readSeat, sideNote, type SideSeat } from "./orb-side-node.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { orbTextAlwaysOf } from "./orb-flow.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
@@ -314,7 +315,18 @@ async function refreshSide(): Promise<void> {
   }
 }
 
-const side = new OrbSide({
+const screenAt = (at: { x: number; y: number }) => screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) }).workArea
+const follow = new OrbFollow({
+  pointer: () => screen.getCursorScreenPoint(),
+  ball: orbBall,
+  area: screenAt,
+  caret: () => lastWriting.caret,
+  typing: () => lastWriting.typing,
+  move: (ask) => orbElement(ask, "side"),
+  moved: () => side.acted(),
+  log,
+})
+const side: OrbSide = new OrbSide({
   on: () => !!sideSeat && settings.orbSide,
   rest: orbRest,
   windows: async (area) => onArea(await readWindows(), area),
@@ -324,8 +336,19 @@ const side = new OrbSide({
   keepWords: () => orbTextAlways,
   ask: (look) => askSeat(DAEMON.url, look),
   move: (ask) => orbElement(ask, "side"),
+  follow,
+  thing: (line) => askThing(DAEMON.url, line),
   log,
 })
+
+/** The longest line the orb's page may say it is at. */
+const PHRASE_MAX = 400
+/** The words the voice says now, to mark what they name (#3942). Never written down. */
+function hearPhrases(): void {
+  ipcMain.on("orb:phrase", (e, text: unknown) => {
+    if (isOrbFrame(e) && typeof text === "string" && text.length <= PHRASE_MAX) side.phrase(text)
+  })
+}
 
 function lumenRow(): TrayState["lumen"] {
   if (!lumen) return undefined
@@ -651,6 +674,7 @@ if (!app.requestSingleInstanceLock()) {
         },
         mayShow: (url) => isAt(LUMEN_URL, url),
       })
+      hearPhrases()
       setupPicture({ url: LUMEN_URL, shown: pictureUrl, isOrb: isOrbFrame, isOrbContents, send: sendToOrb, focus: focusOrb })
       setupOrbVoice({
         base: BASE,

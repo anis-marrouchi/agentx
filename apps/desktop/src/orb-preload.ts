@@ -77,10 +77,18 @@ export interface OrbSpot {
   win: Box
   /** How many screens there are. */
   screens: number
+  /** Beside the pointer or a thing for now (#3942), not at its own place. */
+  near?: boolean
   /** Being dragged: it follows the hand. */
   held: boolean
   /** The speed it was thrown with, px per second. */
   v?: { x: number; y: number }
+}
+
+/** Beside a point of the screens while a talk explains something; null: back to
+ *  its own place. Only for the side model (#3942), and never saved. */
+export interface OrbNear {
+  near: { x: number; y: number } | null
 }
 
 /** A change to the one element (#3941); what is left out stays as it is. */
@@ -89,7 +97,7 @@ export interface OrbAsk {
   state?: OrbView["state"]
   size?: "orb" | "words" | "picture" | "full"
   /** height: 0 is the top of the screen, 1 the bottom. */
-  at?: { screen?: number; side?: "left" | "right"; height?: number }
+  at?: { screen?: number; side?: "left" | "right"; height?: number } | OrbNear
   content?: { kind: "none" | "words" | "picture"; title?: string; text?: string }
 }
 
@@ -171,6 +179,8 @@ if (!process.isMainFrame) {
   full: (on: boolean) => ipcRenderer.send("orb:full", on === true),
   /** To another screen, side or height. */
   go: (at: OrbAsk["at"]) => ipcRenderer.send("orb:go", at),
+  /** The words the agent's voice says now; "" once it stops or is cut off (#3942). */
+  phrase: (text: string) => ipcRenderer.send("orb:phrase", text),
   /** The address of the page with an answer's drawings, or "": asked once, then sent on every change. */
   picture: (): Promise<string> => ipcRenderer.invoke("orb:picture"),
   onPicture: (cb: (url: string) => void) => {
