@@ -4,7 +4,7 @@
 // Writing that block takes seconds, and the voice never waits for it: the
 // words before it are whole as soon as the block starts.
 
-import { stripUiDirectiveForPreview } from "@/channels/ui-directive"
+import { spokenParts } from "@/channels/ui-directive"
 import { startsToolCall } from "./first-line"
 
 export interface WholeWordsWatch {
@@ -12,25 +12,32 @@ export interface WholeWordsWatch {
   onDelta: (delta: string, full: string) => void
   /** The run's onEvent: a raw runtime event. */
   onEvent: (event: unknown) => void
+  /** The final answer without what was written before the last tool call: a
+   *  one-shot run returns the text of all its steps. */
+  answer: (content: string) => string
 }
 
 /** Calls `whole` once, with the words after the last tool call, when the block after them starts. */
 export function watchWholeWords(whole: (words: string) => void): WholeWordsWatch {
-  let length = 0
+  let text = ""
   let from = 0
   let over = false
   return {
     onDelta: (_delta, full) => {
       if (full.length < from) from = 0 // the runtime began its text again
-      length = full.length
+      text = full
       if (over) return
-      const answer = full.slice(from)
-      const words = stripUiDirectiveForPreview(answer)
-      if (words === answer || !words.trim()) return
+      const { words, blocks, open } = spokenParts(full.slice(from))
+      // A fence that is not named yet may still be ordinary code.
+      if (!(blocks.length || (open && /agentx:ui/i.test(full.slice(from)))) || !words.trim()) return
       over = true
       whole(words.trim())
     },
     // What was written before a tool call is not the answer (first-line.ts).
-    onEvent: (event) => { if (startsToolCall(event)) from = length },
+    onEvent: (event) => { if (startsToolCall(event)) from = text.length },
+    answer: (content) => {
+      const last = text.slice(from).trim()
+      return last && content.trimEnd().endsWith(last) ? last : content
+    },
   }
 }

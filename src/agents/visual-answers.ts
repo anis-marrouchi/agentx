@@ -60,7 +60,7 @@ const SPOKEN_FORMAT = [
   '- bars: 2 to 6, "v" the amount, "say" how it is written; number: 1 to 3, "v" the figure, "pre" and "post" up to 6 characters',
   '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" or "p": [x, y]',
   '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
-  'A drawing with figures, also a number in a label, needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown.',
+  'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]
 
 /** Added to a spoken turn whose asker can see drawings. */
@@ -85,15 +85,21 @@ export function visualsOn(all: boolean | undefined, agent?: { visualAnswers?: bo
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "")
-/** A number standing by itself ("40 %", "3.5"), not one inside a name ("H2O"). */
-const FIGURE = /(?:^|[^\p{L}\p{N}])\p{N}/u
+/** Names of substances hold digits that are no figures: H2O, CO₂. */
+const FORMULA = /(?<![\p{L}\p{N}])(?:(?:H|C|N|O|S|P|K|Na|Cl|Ca|Fe|Mg|Si|Al)[\d₀-₉]{0,2}){2,}(?![\p{L}\p{N}])/gu
+/** Any other digit is a figure, also one after a letter: USD40, x2. */
+const figureIn = (s: string): boolean => /\p{N}/u.test(s.replace(FORMULA, ""))
+/** A year alone is a date, not an amount. */
+const withoutYears = (s: string): string => s.replace(/(?<![\p{L}\p{N}.,])[12]\d{3}(?![\p{L}\p{N}%٪]|[.,]\d)/gu, "")
+/** An amount where a date belongs: 40%, $5, 400k. */
+const AMOUNT = /[%٪‰\p{Sc}]|\p{N}\s?(?:k|bn|x)(?!\p{L})|(?:USD|EUR|GBP|TND)/iu
 
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
   if (kind === "bars" || kind === "number") return true
-  if (kind === "curve" && items.some((i) => i.p != null)) return true
+  if (kind === "curve") return true // a formula makes figures too
   // Dates are what a time line is made of.
-  if (kind === "time") return false
-  return items.some((i) => FIGURE.test(textOf(i.t)))
+  if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
+  return items.some((i) => figureIn(textOf(i.t)))
 }
 
 function readOne(raw: unknown): Drawing {

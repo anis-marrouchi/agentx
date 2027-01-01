@@ -111,16 +111,66 @@ export function stripUiDirectiveForPreview(text: string): string {
   return text.slice(0, m.index).trimEnd()
 }
 
+// --- An answer for the ear (#3967) ---
+//
+// Spoken words must never hold a piece of a block, so here a fence counts
+// wherever it stands, also on a line with words or with its JSON beside it.
+
+const TAG = "agentx:ui"
+const SPOKEN_OPEN = /\s*```[ \t]*agentx:ui/i
+/** A last fence that stopped inside its own name. */
+const CUT_FENCE = /\s*```[ \t]*([a-z:]*)$/i
+
+export interface SpokenParts {
+  /** The words, without any block. */
+  words: string
+  /** What each complete block holds. */
+  blocks: string[]
+  /** The last block never ended. */
+  open: boolean
+}
+
+/** Takes a spoken answer, whole or still being written, apart. */
+export function spokenParts(text: string): SpokenParts {
+  const blocks: string[] = []
+  let words = ""
+  let rest = text
+  for (;;) {
+    const m = SPOKEN_OPEN.exec(rest)
+    if (!m) break
+    words += rest.slice(0, m.index)
+    const body = rest.slice(m.index + m[0].length)
+    const end = body.indexOf("```")
+    if (end < 0) return { words, blocks, open: true }
+    blocks.push(body.slice(0, end))
+    rest = body.slice(end + 3)
+  }
+  words += rest
+  const cut = CUT_FENCE.exec(words)
+  // A bare fence at the end closes ordinary code when it is the second of a pair.
+  const unfinished = cut && TAG.startsWith(cut[1].toLowerCase()) && (words.split("```").length - 1) % 2 === 1
+  return unfinished ? { words: words.slice(0, cut.index), blocks, open: true } : { words, blocks, open: false }
+}
+
 /**
  * An answer for the ear: its words without the block, even when the block is
  * broken or cut short, and the drawings that came with it. `refused` says why
  * a drawing was left out.
  */
 export function splitSpokenAnswer(text: string): { text: string; draw?: Drawing[]; refused: string[] } {
-  const { cleanText, ui } = extractUiDirective(text)
-  const words = stripUiDirectiveForPreview(cleanText)
-  const refused = [...(ui?.refusedDraw ?? []), ...(!ui && words !== cleanText ? ["the block could not be read"] : [])]
-  return { text: words, ...(ui?.draw ? { draw: ui.draw } : {}), refused }
+  const { words, blocks, open } = spokenParts(text)
+  if (!blocks.length && !open) return { text, refused: [] }
+  const read = blocks.map((b) => parseDirective(b.trim()))
+  const ui = read.findLast((u) => u !== null)
+  const refused = [...(ui?.refusedDraw ?? []), ...(open || read.includes(null) ? ["the block could not be read"] : [])]
+  return { text: words.trim(), ...(ui?.draw ? { draw: ui.draw } : {}), refused }
+}
+
+/** An answer for the ear as the chat keeps it: only its words when the block
+ *  was a drawing, as written when the block holds something for the chat. */
+export function chatAnswer(text: string): string {
+  const { text: words, draw, refused } = splitSpokenAnswer(text)
+  return draw || refused.length ? words : text
 }
 
 /** Parse + validate the directive JSON. Returns null on any problem or when

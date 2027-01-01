@@ -113,6 +113,32 @@ describe("a spoken answer with a drawing", () => {
     }
   })
 
+  it("says an answer once when a one-shot run returns the text of all its steps", async () => {
+    const steps = ["Let me look that up.", "Now the second file."]
+    const tool = { type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Read", input: {} }] } }
+    for (const voice of [{ firstLine: true }, { firstLine: false }]) {
+      const { ask } = await start(async (_task, onDelta, _think, onEvent) => {
+        let full = ""
+        const write = (t: string) => { full += t; onDelta(t, full) }
+        for (const t of steps) { write(t); onEvent(tool) }
+        write(WORDS + block(DRAW))
+        return { content: full }
+      }, { voice })
+      const last = await ask({ spoken: true, draws: true })
+      await vi.waitFor(async () => expect(await last()).toMatchObject({ status: "done", draw: [DRAW] }))
+      const { content } = await last()
+      expect(content).not.toContain("second file")
+      expect(content.endsWith(WORDS)).toBe(true)
+    }
+  })
+
+  it("does not read a drawing aloud that came without being asked for", async () => {
+    const { ask } = await start(async () => ({ content: WORDS + block(DRAW) }))
+    const last = await ask({ spoken: true })
+    await vi.waitFor(async () => expect(await last()).toMatchObject({ status: "done", content: WORDS }))
+    expect((await last()).draw).toBeUndefined()
+  })
+
   it("is not asked for when nothing can show it, or when it is turned off", async () => {
     const cases: Array<[object, object]> = [[{ spoken: true }, {}], [{ draws: true }, {}], [{ spoken: true, draws: true }, { visualAnswers: false }]]
     for (const [body, config] of cases) {

@@ -359,7 +359,7 @@ import { setupAllWorkspaces } from "@/agents/workspace-setup"
 import { attachWorkspaceHistory } from "@/agents/workspace-history"
 import { resolveWorkspaceFile, WORKSPACE_FILE_ROUTE_MAX } from "@/daemon/workspace-path-guard"
 import { checkPayloadWithConfirmation, checkAutonomyPayload, checkPersonLimitPayload, setAutonomyHookPort, type PreToolUsePayload } from "@/guard"
-import { extractUiDirective, splitSpokenAnswer, type UiDirective } from "@/channels/ui-directive"
+import { chatAnswer, extractUiDirective, splitSpokenAnswer, type UiDirective } from "@/channels/ui-directive"
 import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/system-voices"
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
@@ -9324,7 +9324,11 @@ export class AgentXDaemon {
               // Queued, restarting or a raw model error: the plain line (#2598).
               const out = assistantOutcome(resp)
               const said = out.status === "done" && !out.notice ? firstLine?.said() : null
-              const answer = draws && out.status === "done" ? splitSpokenAnswer(out.content) : { text: out.content, refused: [] }
+              const answer = body?.spoken !== true || out.status !== "done" ? { text: out.content, refused: [] }
+                // The same text the words were taken from, so they are not said twice.
+                : wholeWords ? splitSpokenAnswer(wholeWords.answer(out.content))
+                // No drawing was asked for; one that came anyway is not read aloud.
+                : { text: chatAnswer(out.content), refused: [] }
               if (answer.draw) this.log(`[voice] drawing ${agentId} after ${Date.now() - askedAt}ms: ${answer.draw.map((d) => d.kind).join(", ")} (assistant)`)
               for (const why of answer.refused) this.log(`[voice] drawing of ${agentId} left out: ${why} (assistant)`)
               store.resolve(thread!.id, seq, withFirstLine(answer.text, said), out.status, out.notice, answer.draw)

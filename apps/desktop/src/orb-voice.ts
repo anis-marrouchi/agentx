@@ -442,8 +442,13 @@ async function followDraw(name: string, said: string, before: number, live: () =
     if (a.kind !== "done") return o.log(`orb: no drawing came with the answer (${a.kind})`)
     // The agent went on after all: what it wrote last is the answer, said next.
     if (a.text.trim() !== said.trim()) {
+      // Heard once: only what comes after the words already said (#3967).
+      const goesOn = a.text.trim().startsWith(said.trim())
+      if (goesOn && a.draw) giveDraw(a.draw)
       while (live() && playTurn === turn) await new Promise((r) => setTimeout(r, DRAW_POLL_MS))
-      if (live()) await speak(name, a.text, live, asked, a.draw)
+      if (!live()) return
+      if (goesOn) await speak(name, a.text.trim().slice(said.trim().length).trim(), live, asked)
+      else await speak(name, a.text, live, asked, a.draw)
       return
     }
     if (a.draw) giveDraw(a.draw)
