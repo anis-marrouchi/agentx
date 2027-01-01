@@ -73,7 +73,17 @@ After an upgrade or a restart, a hand-off that was already past due by more than
 
 It applies when a person started the conversation on one of these: Telegram, WhatsApp, a GitLab or GitHub comment, the phone app, voice, or the dashboard chat.
 
-A GitLab or GitHub comment written by an agent does not count as a person's, even when it was posted with a person's account. AgentX recognises these comments by the hidden AgentX signature at the end. Every comment AgentX posts carries it. The signature counts only when:
+A GitLab or GitHub comment written by an agent does not count as a person's, even when it was posted with a person's account. AgentX finds who wrote it in this order:
+
+1. The comment's id, when AgentX posted the comment itself or saw an agent's `gh` or `glab` command post it.
+2. The command an agent was running on that issue at that moment.
+3. The hidden AgentX signature at the end of the comment, when the agent it names was running then. A signature that names an agent of another computer is kept.
+
+So a comment an agent posts with your account shows as that agent's, also when the agent left the signature out. When AgentX can tell that an agent wrote it but not which one, it says "An AgentX agent (not recorded which…)", never your name.
+
+A comment an agent on another computer posts with your account and without a signature still looks like yours. So does one posted by a script file the agent runs, because AgentX sees only the script's name.
+
+The signature counts only when:
 
 - the comment was posted by an account AgentX itself posts with: the owner of one of its tokens, its GitHub App, or a name listed in `githubUsernames` or `gitlabUsernames` under `agentMappings`;
 - it is outside quoted lines and code blocks.

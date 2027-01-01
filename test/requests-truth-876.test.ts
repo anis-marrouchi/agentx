@@ -183,7 +183,7 @@ describe("cause 3: an overdue request wakes its agent, and a later touch does no
 
   it("wakes the agent at its due time once, though it was touched after it fell due", async () => {
     const due = 10 * HOUR
-    store.setLoop(ID, { dueAt: due }, 6_000)
+    store.setDue(ID, due, store.get(ID)!.agentId, 6_000)
     store.touch(ID, due + 30 * 60_000)
     const told: string[] = []
     const res = await sweepAt(due + HOUR, told)
@@ -205,7 +205,7 @@ describe("cause 3: an overdue request wakes its agent, and a later touch does no
 
   it("reports an overdue owner wait once per due time and keeps it open for the answer", async () => {
     const due = 10 * HOUR
-    store.setLoop(ID, { dueAt: due }, 6_000)
+    store.setDue(ID, due, store.get(ID)!.agentId, 6_000)
     store.waitOnOwner(ID, "Can I proceed?", 7_000)
     const notices: string[] = []
     const woken: string[] = []
@@ -228,9 +228,9 @@ describe("cause 3: an overdue request wakes its agent, and a later touch does no
     expect(woken).toEqual([])
 
     const moved = due + HOUR
-    store.setLoop(ID, { dueAt: moved }, due + 3)
+    store.setDue(ID, moved, store.get(ID)!.agentId, due + 3)
     await sweep(moved + 1)
-    store.setLoop(ID, { dueAt: due }, moved + 2)
+    store.setDue(ID, due, store.get(ID)!.agentId, moved + 2)
     expect(store.get(ID)?.attentionReason).toBeNull()
     await sweep(moved + 3)
     expect(notices).toEqual([
@@ -244,10 +244,10 @@ describe("cause 3: an overdue request wakes its agent, and a later touch does no
 
   it("a new due time wakes it again", async () => {
     const told: string[] = []
-    store.setLoop(ID, { dueAt: 10 * HOUR }, 6_000)
+    store.setDue(ID, 10 * HOUR, store.get(ID)!.agentId, 6_000)
     await sweepAt(11 * HOUR, told)
     store.progress(ID, 11 * HOUR)
-    store.setLoop(ID, { dueAt: 13 * HOUR }, 11 * HOUR)
+    store.setDue(ID, 13 * HOUR, store.get(ID)!.agentId, 11 * HOUR)
     await sweepAt(12 * HOUR, told)
     expect(told).toHaveLength(1)
     await sweepAt(14 * HOUR, told)
@@ -299,7 +299,7 @@ describe("#2085: the due time of a request waiting on the owner", () => {
   })
 
   it("S9: card, Wall, stall line and CLI detail show the due line on the wait, and the question without it", () => {
-    store.setLoop(ID, { dueAt: due }, 6_000)
+    store.setDue(ID, due, store.get(ID)!.agentId, 6_000)
     store.waitOnOwner(ID, "Can I proceed with the long migration plan?".repeat(6), 7_000)
     const before = store.get(ID)!
     expect(requestCard(before, store).why).toBe(before.question)
@@ -319,7 +319,7 @@ describe("#2085: the due time of a request waiting on the owner", () => {
     store.addWallPost({ id: second, agentId: "coder", text: "second", now: 5_500 })
     for (const id of [ID, second]) {
       store.progress(id, 5_600)
-      store.setLoop(id, { dueAt: due }, 6_000)
+      store.setDue(id, due, store.get(id)!.agentId, 6_000)
       store.waitOnOwner(id, "Which one?", 7_000)
     }
     const notices: string[] = []
@@ -329,7 +329,7 @@ describe("#2085: the due time of a request waiting on the owner", () => {
   })
 
   it("S6/S12: after the report the owner's answer releases it, the line goes, and the same due time wakes nobody", async () => {
-    store.setLoop(ID, { dueAt: due }, 6_000)
+    store.setDue(ID, due, store.get(ID)!.agentId, 6_000)
     store.waitOnOwner(ID, "Can I proceed?", 7_000)
     const notices: string[] = []
     const woken: string[] = []

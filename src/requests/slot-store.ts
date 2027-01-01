@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { ensureJobColumns } from "@/jobs/store"
 import { ensureColumns } from "@/storage/sqlite"
+import { DUE_BY_DAEMON, writeDue } from "./due-record"
 import { isoOf, PRIORITIES, type Priority, type QueueItem, type SlotInputs } from "./slots"
 
 // --- Where work is registered in the queue (#1909) ---
@@ -18,7 +19,7 @@ import { isoOf, PRIORITIES, type Priority, type QueueItem, type SlotInputs } fro
  *    daemon     computed from the queue
  *    requester  the words of the one who asked
  *    fact       an outside fact: a posting slot, a meeting
- *    agent      written by the agent with no source */
+ *    agent      set by the agent itself (#3340) */
 export const DUE_SOURCES = ["daemon", "requester", "fact", "agent"] as const
 export type DueSource = (typeof DUE_SOURCES)[number]
 
@@ -37,7 +38,7 @@ export interface SlotRow {
   agentDue: number | null
   /** The time the row has now. */
   givenDue: number | null
-  /** What the daemon would have refused, in shadow: "no source", "does not fit". */
+  /** What the daemon would have refused, in shadow: "does not fit". */
   wouldRefuse: string | null
   inputs: SlotInputs | null
   createdAt: number
@@ -149,14 +150,16 @@ export class SlotStore {
 
   /** The due time moved with the queue: the request's due time, a wake
    *  armed for the old one and its note (which names the time), and the
-   *  slot row. */
+   *  slot row. Only a time the daemon gave moves: the doer's own stands
+   *  (#3340), and then this does nothing. */
   moveDue(requestId: string, from: number, to: number, now: number): void {
     this.ensure()
+    if (!writeDue(this.db, requestId, to, DUE_BY_DAEMON, now)) return
     this.db.prepare(
-      `UPDATE requests SET due_at = ?, due_pushed_at = NULL,
+      `UPDATE requests SET
          job_note = CASE WHEN wake_at = ? AND job_note IS NOT NULL THEN REPLACE(job_note, ?, ?) ELSE job_note END,
          wake_at = CASE WHEN wake_at = ? THEN ? ELSE wake_at END, updated_at = ? WHERE id = ?`,
-    ).run(to, from, isoOf(from), isoOf(to), from, to, now, requestId)
+    ).run(from, isoOf(from), isoOf(to), from, to, now, requestId)
     this.db.prepare("UPDATE due_slots SET given_due = ?, updated_at = ? WHERE request_id = ?").run(to, now, requestId)
   }
 
@@ -231,7 +234,7 @@ export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
     ? "s.priority, s.ahead, s.source, s.created_at AS slot_at, json_extract(s.inputs, '$.estimateMinutes') AS slot_est"
     : "NULL AS priority, 0 AS ahead, NULL AS source, NULL AS slot_at, NULL AS slot_est"
   const rows = db.prepare(
-    `SELECT r.id, r.agent_id, r.created_at, r.updated_at, r.estimate_minutes, r.due_at, r.state, r.job_state, r.wake_at, r.owed_to, r.sender, r.requester,
+    `SELECT r.id, r.agent_id, r.created_at, r.updated_at, r.estimate_minutes, r.due_at, r.due_by, r.state, r.job_state, r.wake_at, r.owed_to, r.sender, r.requester,
             COALESCE(r.headline, r.text) AS words, ${slotCols},
             ${RUNNING} AS running,
             CASE WHEN ${RUNNING}
@@ -254,9 +257,9 @@ export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
     createdAt: r.slot_at ?? r.created_at,
     dueAt: r.due_at ?? null,
     requester: r.state === "job" ? r.requester ?? null : r.owed_to ?? r.sender ?? "owner",
-    // A due time with no slot row was written before the daemon gave
-    // them: it is the agent's, and does not move on its own.
-    source: r.source ?? (r.due_at ? "agent" : "none"),
+    // Only a time the record says the daemon wrote moves with the queue
+    // (#3340): one an agent or the owner gave does not move on its own.
+    source: !r.due_at ? "none" : r.due_by === DUE_BY_DAEMON ? "daemon" : r.source && r.source !== "daemon" ? r.source : "agent",
     words: String(r.words ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
     runningSince: r.running ? Math.min(read.now, r.run_at ?? r.updated_at) : null,
     notBefore: r.job_state === "continue" && r.wake_at != null && r.wake_at > read.now && r.wake_at !== r.due_at ? r.wake_at : null,

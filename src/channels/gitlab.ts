@@ -1,4 +1,5 @@
 import type { ChannelAdapter, IncomingMessage, OutgoingMessage, ChannelMeta, SeededMessage } from "./types"
+import { signedBy } from "@/channels/note-author"
 import { noWakeLabelIn } from "./no-wake"
 import { createServer, type IncomingMessage as HttpRequest, type ServerResponse } from "http"
 import { debug } from "@/observability/debug"
@@ -87,6 +88,9 @@ export interface GitLabChannelConfig {
    *  (default 3; 0 never wakes). holdSeconds: the red pipelines of one
    *  commit within this window make one wake (default 30). */
   ci?: { fixAttempts?: number; holdSeconds?: number }
+  /** Who really wrote a note from an account AgentX posts with (#3340).
+   *  Unset: the signature in the text is taken as it is. */
+  noteAuthor?: import("./note-author").NoteAuthorOf
   /** Where the CI fix counts persist. Unset: in memory only. */
   ciStateFile?: string
   /** The agent of the open request homed on issue `n` of `project`, for an
@@ -126,6 +130,8 @@ interface GitLabNoteEvent {
     url: string
     /** "create" or "update" on current GitLab; absent on older ones. */
     action?: string
+    /** "2027-01-31 08:00:00 UTC" */
+    created_at?: string
   }
   issue?: { iid: number; title: string; state: string; labels?: Array<{ title: string }> }
   merge_request?: { iid: number; title: string; state: string; source_branch: string; target_branch: string; labels?: Array<{ title: string }> }
@@ -836,6 +842,7 @@ export class GitLabAdapter implements ChannelAdapter {
    * Routes @mention comments to the right agent.
    */
   private async handleNote(event: GitLabNoteEvent, res: ServerResponse): Promise<void> {
+    await this.signByAuthor(event)
     const note = event.object_attributes.note
     const project = event.project.path_with_namespace
     const user = event.user
@@ -1439,6 +1446,23 @@ export class GitLabAdapter implements ChannelAdapter {
       for (const [k, exp] of this.dispatchedTargets) {
         if (exp < now) this.dispatchedTargets.delete(k)
       }
+    }
+  }
+
+  /** Before anyone reads a note: its signature is the one of its real
+   *  author (#3340), whatever the text said. */
+  private async signByAuthor(event: GitLabNoteEvent): Promise<void> {
+    const attrs = event.object_attributes
+    const number = event.issue?.iid ?? event.merge_request?.iid
+    if (!this.config.noteAuthor || !number || isStatusComment(attrs.note) || this.sentNoteIds.has(String(attrs.id))) return
+    if (!this.postsAs(event.user.username) && !this.isBotUser(event.user.username)) return
+    try {
+      const author = await this.config.noteAuthor({
+        channel: "gitlab", repo: event.project.path_with_namespace, number, id: String(attrs.id), body: attrs.note, at: attrs.created_at,
+      })
+      attrs.note = signedBy(attrs.note, author)
+    } catch (e: any) {
+      this.log(`author of note ${attrs.id} not read: ${e?.message || e}`)
     }
   }
 
@@ -2230,7 +2254,9 @@ export class GitLabAdapter implements ChannelAdapter {
       if (sinceMs && new Date(n.created_at).getTime() < sinceMs) continue
       // Only a note posted by an account AgentX posts with can be an
       // agent's; anyone can type the marker (see postsAs).
-      const sourceAgent = this.postsAs(n.author?.username ?? "") ? detectAgentxMarker(n.body) : null
+      const sourceAgent = !this.postsAs(n.author?.username ?? "") ? null
+        : this.config.noteAuthor ? await this.config.noteAuthor({ channel: "gitlab", repo: project, number: Number(iid), id: String(n.id), body: n.body, old: true })
+        : detectAgentxMarker(n.body)
       const cleanBody = stripAgentxMarkers(n.body)
       out.push({
         role: sourceAgent ? "agent" : "user",

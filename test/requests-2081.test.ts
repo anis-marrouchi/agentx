@@ -98,7 +98,7 @@ describe("agentx requests due sets a due time after a run and arms its check (#2
   it("sets the due time of an open promise and wakes its agent then", async () => {
     const p = promise()
     expect(store.get(p.id)?.dueAt ?? null).toBeNull()
-    expect(setDueTime(store, p.id, clock + 2 * HOUR, clock)).toEqual({ wake: "armed" })
+    expect(setDueTime(store, p.id, clock + 2 * HOUR, "coder", clock)).toEqual({ wake: "armed" })
     expect(store.get(p.id)?.dueAt).toBe(clock + 2 * HOUR)
     clock += HOUR
     expect(wake.tick().woken).toBe(0)
@@ -110,19 +110,19 @@ describe("agentx requests due sets a due time after a run and arms its check (#2
 
   it("moves the wake when the due time changes, later or sooner", () => {
     const p = promise({ dueAt: clock + 2 * HOUR })
-    expect(setDueTime(store, p.id, clock + 5 * HOUR, clock)).toEqual({ wake: "moved" })
+    expect(setDueTime(store, p.id, clock + 5 * HOUR, "coder", clock)).toEqual({ wake: "moved" })
     clock += 3 * HOUR
     expect(wake.tick().woken).toBe(0)
-    expect(setDueTime(store, p.id, clock + HOUR, clock)).toEqual({ wake: "moved" })
+    expect(setDueTime(store, p.id, clock + HOUR, "coder", clock)).toEqual({ wake: "moved" })
     clock += HOUR
     expect(wake.tick().woken).toBe(1)
   })
 
   it("refuses a closed request, a past time, and an unknown id", () => {
     const p = promise()
-    expect(setDueTime(store, p.id, clock - 1, clock)).toBe("the due time must be ahead")
+    expect(setDueTime(store, p.id, clock - 1, "coder", clock)).toBe("the due time must be ahead")
     store.close(p.id, "done", "https://x.test/1", clock)
-    expect(setDueTime(store, p.id, clock + HOUR, clock)).toMatch(/is closed/)
-    expect(setDueTime(store, "nope", clock + HOUR, clock)).toBe('no request "nope"')
+    expect(setDueTime(store, p.id, clock + HOUR, "coder", clock)).toMatch(/is closed/)
+    expect(setDueTime(store, "nope", clock + HOUR, "coder", clock)).toBe('no request "nope"')
   })
 })

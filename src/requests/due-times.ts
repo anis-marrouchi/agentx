@@ -7,9 +7,11 @@ import { describeMoves, fit, isoOf, MAX_ESTIMATE_MINUTES, movesBy, place, PRIORI
 //
 // A promise or an accept registers the work (estimateMinutes, priority)
 // and the daemon answers with the due time, read off the queue (slots.ts).
-// A due time the agent writes needs a source: the requester's words or an
-// outside fact. A requester's time is checked against the queue: it fits,
-// or the answer is the earliest time and what would have to move.
+// That time is a guess until the doer gives their own (#3340): a `due` from
+// the doer is their estimate and is taken as it is. One they say comes from
+// the requester's words or an outside fact (dueSource) is checked against
+// the queue: it fits, or the answer is the earliest time and what would
+// have to move.
 //
 // Three modes (requests.dueTimes.mode):
 //   off      nothing changes (the default)
@@ -17,8 +19,8 @@ import { describeMoves, fit, isoOf, MAX_ESTIMATE_MINUTES, movesBy, place, PRIORI
 //            nothing written but the due_slots row with the time the
 //            daemon would have given next to the time the agent wrote.
 //            Fields the agent got wrong are noted there, never refused.
-//   on       a call without `due` gets the computed time; a `due` with no
-//            source is refused; a requester's time that does not fit is
+//   on       a call without `due` gets the computed time, unless the doer
+//            already set one; a requester's time that does not fit is
 //            answered at once, and nothing is accepted until they choose;
 //            work that goes ahead moves the daemon's due times behind it,
 //            and each requester is told once
@@ -163,6 +165,8 @@ export interface DueAsk {
   due: number | null
   /** The due time the item already has, if any. */
   keptDue?: number | null
+  /** That time is the doer's own (#3340): it stands. */
+  keptOwn?: boolean
   fields: DueFields
   requester: string | null
   words: string
@@ -190,21 +194,17 @@ export type DuePlan =
   | { kind: "pass"; finish: (requestId: string, now: number) => void }
   /** `binding`: refused in shadow too, not only noted. */
   | { kind: "refuse"; status: number; body: Record<string, unknown>; binding?: boolean }
-  /** Go on with this due time; `finish` keeps the slot and moves others. */
-  | { kind: "set"; dueAt: number; finish: (requestId: string, now: number) => DueGiven }
+  /** Go on with this due time; `source` "daemon": the daemon wrote it, a
+   *  guess until the doer gives one. `finish` keeps the slot and moves others. */
+  | { kind: "set"; dueAt: number; source: DueSource; finish: (requestId: string, now: number) => DueGiven }
 
 const NOTHING = { kind: "pass", finish: () => {} } as const
 
-export const NO_SOURCE_REFUSAL =
-  "Not recorded: you wrote a due time with no source. Register the work instead: send estimateMinutes and priority without due, " +
-  "and the daemon gives the time from your queue. If the requester named the time, or an outside fact sets it (a posting slot, a meeting), " +
-  'send due with dueSource {kind:"requester"|"fact", text:"<their words, or the fact>"}.'
-
 /** fillMissing refuses work with no due time, no estimate and no usual
- *  length: the default minutes would be a guessed time. */
+ *  length: the default minutes say nothing about this work. */
 export const NO_ESTIMATE_REFUSAL =
-  "Not recorded: no due time and no estimate. Send estimateMinutes (and work) so the daemon gives the time from your queue, " +
-  'or send due with dueSource {kind:"requester"|"fact", text:"<their words, or the fact>"}.'
+  "Not recorded: no due time and no estimate. Send due, the time you will have it done. " +
+  "If you cannot tell yet, send estimateMinutes (and work): the daemon then writes a guess from your queue until you set your own time."
 
 /** On refuses an agent's own critical (#1919). */
 export const CRITICAL_OWNER_ONLY =
@@ -217,6 +217,8 @@ export const CRITICAL_LOWERED = "critical asked, lowered to high: not the owner'
 export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number): DuePlan {
   if (!ctx || ctx.settings.mode === "off") return NOTHING
   const mode = ctx.settings.mode
+  // The doer's own time stands (#3340): a call that gives none keeps it.
+  if (mode === "on" && ask.due === null && ask.keptDue != null && ask.keptOwn) ask = { ...ask, due: ask.keptDue }
   // Critical is the owner's word (#1919).
   const lowered = ask.fields.priority === "critical" && !ask.ownerSourced
   if (lowered && mode === "on") return { kind: "refuse", status: 403, body: { error: CRITICAL_OWNER_ONLY, priorityRefused: "critical" } }
@@ -252,8 +254,9 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
   const computed = place(queue, job, opts, from)
   const source: DueSource = ask.due === null ? "daemon" : ask.fields.source?.kind ?? "agent"
   const fitted = ask.due !== null && ask.fields.source ? fit(queue, job, ask.due, opts, from) : null
-  const refusal = ask.due !== null && !ask.fields.source ? "no source"
-    : fitted && !fitted.fits && !(ask.fields.makeRoom && fitted.withRoom.meets) ? "does not fit"
+  // A time the doer gives with no source is their own estimate: it is taken
+  // as it is (#3340). Only one they say comes from outside is checked.
+  const refusal = fitted && !fitted.fits && !(ask.fields.makeRoom && fitted.withRoom.meets) ? "does not fit"
     : ask.problems?.length ? `invalid: ${ask.problems.join("; ")}`.slice(0, 300) : null
   // A lowered critical (shadow only) is noted after any other refusal.
   const wouldRefuse = [refusal, lowered ? CRITICAL_LOWERED : null].filter(Boolean).join("; ") || null
@@ -274,6 +277,7 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
     return {
       kind: "set",
       dueAt: computed.dueAt,
+      source,
       finish: (requestId, at) => {
         ctx.slots.put(row(requestId, computed.dueAt, false, computed.inputs), at)
         ctx.log?.(`[due-times] shadow ${requestId} @${ask.agentId}: no due written, given ${utc(computed.dueAt)} (fillMissing)`)
@@ -299,7 +303,6 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
 
   // on
   if (ask.problems?.length) return { kind: "refuse", status: 400, body: { error: ask.problems[0] } }
-  if (refusal === "no source") return { kind: "refuse", status: 400, body: { error: NO_SOURCE_REFUSAL, dueSourceRequired: true, wouldGive: iso(computed) } }
   if (fitted && !fitted.fits && refusal) return { kind: "refuse", status: 409, body: doesNotFit(ask.due!, fitted.earliest, fitted.withRoom) }
 
   const ahead = !!fitted && !fitted.fits
@@ -308,6 +311,7 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
   return {
     kind: "set",
     dueAt,
+    source,
     finish: (requestId, at) => {
       const placed: QueueItem = { ...job, id: requestId, ahead }
       const moves = movesBy(queue, placed, opts)
@@ -366,7 +370,8 @@ export function moveText(m: Move, ask: Pick<DueAsk, "words" | "fields" | "agentI
 /** One line for the agent's reply. */
 export function describeDue(d: DueGiven): string {
   const i = d.inputs
-  const from = d.source === "daemon" ? "Due time given by the daemon" : `Due time from the ${d.source === "fact" ? "outside fact" : "requester"}, checked against the queue`
+  const from = d.source === "daemon" ? "A guess by the daemon, until you set your own time (accept with due)"
+    : d.source === "agent" ? "Your due time" : `Due time from the ${d.source === "fact" ? "outside fact" : "requester"}, checked against the queue`
   return `${from}: ${utc(d.dueAt)}. From: ${i.queueLength} job(s) of yours ahead (${i.queueMinutes} min), priority ${i.priority}, ` +
     `estimate ${Math.round(i.estimateMinutes)} min (${i.estimateFrom}) × correction ${i.factor}, ${i.capacity} run(s) at once on this node.` +
     (d.moved ? ` ${d.moved} other job(s) moved later; their requesters were told.` : "")

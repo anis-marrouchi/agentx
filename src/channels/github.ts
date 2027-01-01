@@ -3,6 +3,7 @@ import { createHmac, createSign, timingSafeEqual } from "crypto"
 import { readFileSync } from "fs"
 import { debug } from "@/observability/debug"
 import { isStatusComment } from "@/channels/status-tag"
+import { signedBy } from "@/channels/note-author"
 import { noWakeLabelIn } from "./no-wake"
 import { CI_FIX_ATTEMPTS_DEFAULT, CI_HOLD_SECONDS_DEFAULT, CiFixLoop, ciFixKey, ciNoOwnerNote, ciOwner, ciStillRedNote } from "./ci-fix"
 import {
@@ -98,6 +99,9 @@ export interface GitHubChannelConfig {
   ciStateFile?: string
   /** Where the green-PR review waits persist. Unset: in memory only. */
   reviewWaitFile?: string
+  /** Who really wrote a note from an account AgentX posts with (#3340).
+   *  Unset: the signature in the text is taken as it is. */
+  noteAuthor?: import("./note-author").NoteAuthorOf
   /** The agent of the open request homed on issue `n` of `repo`, for a PR
    *  on branch `agentx/issue-<n>` (#2102). */
   ciAgentForIssue?: (repo: string, n: number) => string | undefined
@@ -695,6 +699,7 @@ export class GitHubAdapter implements ChannelAdapter {
     const repo = (body.repository as any)?.full_name || "unknown"
     this.log(`GitHub event: ${event} from ${repo}`)
 
+    await this.signByAuthor(event, body)
     switch (event) {
       case "issue_comment":
         this.noteIssueComment(body as unknown as GitHubIssueCommentEvent)
@@ -731,6 +736,27 @@ export class GitHubAdapter implements ChannelAdapter {
         break
       default:
         this.log(`Unhandled GitHub event: ${event}`)
+    }
+  }
+
+  /** Before anyone reads a note: its signature is the one of its real
+   *  author (#3340), whatever the text said. */
+  private async signByAuthor(event: string, payload: Record<string, unknown>): Promise<void> {
+    const kind = ({ issue_comment: "comment", pull_request_review: "review", pull_request_review_comment: "review-comment" } as const)[event]
+    if (!kind || !this.config.noteAuthor) return
+    const p = payload as any
+    const note = kind === "review" ? p.review : p.comment
+    const number = (p.issue ?? p.pull_request)?.number
+    if (!note?.id || !number || !this.isAgentLogin(note.user?.login ?? "") || isStatusComment(note.body)) return
+    // This channel posted it and signed it itself.
+    if (this.sentCommentIds.has(String(note.id))) return
+    try {
+      const author = await this.config.noteAuthor({
+        channel: "github", repo: p.repository.full_name, number, id: String(note.id), kind, body: note.body, at: note.created_at ?? note.submitted_at,
+      })
+      note.body = signedBy(note.body ?? "", author)
+    } catch (e: any) {
+      this.log(`author of ${kind} ${note.id} not read: ${e?.message || e}`)
     }
   }
 

@@ -1,5 +1,7 @@
 import { markdownToHtml } from "@/utils/markdown-html"
 import type { RequestRecord, RequestStore } from "./store"
+import type { DueTime } from "./due-record"
+import { isGuess } from "./due-words"
 import type { PlanState, PlanStore, StepState } from "./plan-store"
 import { describeCloseWhen } from "./checkers"
 import { activeStepAgentOf, stalledWhy, waitsOn, type StallGroup } from "./loops"
@@ -60,6 +62,12 @@ export interface RequestCard extends RequestRecord {
     owedTo: string | null
     promise: boolean
     dueAt: number | null
+    /** Who wrote that time, and whether it is only a guess: not written by
+     *  the one who owes the work (#3340). */
+    dueBy: string | null
+    guess: boolean
+    /** Every time written for it, oldest first: only when one request is read. */
+    history?: DueTime[]
     /** What its check waits for, in words. */
     check: string | null
     verifyState: string | null
@@ -107,7 +115,7 @@ export interface StallLookup { staleAfterHours: number; now: number; isAgent: (i
  *  card and the Hub's post (#1440) both show it. */
 export function loopOf(r: RequestRecord): RequestCard["loop"] {
   return r.promise || r.dueAt !== null || r.closeWhen ? {
-    owedTo: r.owedTo, promise: r.promise, dueAt: r.dueAt, check: r.closeWhen ? describeCloseWhen(r.closeWhen) : null,
+    owedTo: r.owedTo, promise: r.promise, dueAt: r.dueAt, dueBy: r.dueBy, guess: isGuess(r), check: r.closeWhen ? describeCloseWhen(r.closeWhen) : null,
     verifyState: r.verifyState, verifyDetail: r.verifyDetail,
   } : null
 }

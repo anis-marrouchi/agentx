@@ -2209,7 +2209,7 @@ export const requestsConfigSchema = z.object({
    *  and the daemon gives the due time from the queue, the priorities, the
    *  node's capacity and the agent's correction factor. "shadow" changes
    *  nothing and records the time the daemon would give next to the one
-   *  the agent wrote; "on" gives the time, refuses a `due` with no source,
+   *  the agent wrote; "on" gives the time where the agent set none of its own,
    *  and answers a requester's time the queue cannot hold at once. */
   dueTimes: z.object({
     mode: z.enum(["off", "shadow", "on"]).default("off"),

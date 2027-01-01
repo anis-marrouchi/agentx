@@ -6,6 +6,7 @@ import type { DecisionCard, IfSilent } from "@/approvals/cards"
 import { cardWords, loopOf, summarize, type RequestCard } from "@/requests/card-view"
 import { activeStepAgentOf, stalledWhy, waitsOn } from "@/requests/loops"
 import { awaitingQa, type QaRecord } from "@/requests/qa"
+import type { DueTime } from "@/requests/due-record"
 import type { PlanStore } from "@/requests/plan-store"
 import { OPEN_STATES, type RequestRecord, type RequestStore } from "@/requests/store"
 import { chatKey, findOverlaps, worktreeKey, type RunOverlap, type RunSpan } from "./concurrent-runs"
@@ -71,7 +72,7 @@ const TEXT_MAX = 600
 const FAILED_LIMIT = 200
 
 export interface WallDeps {
-  store: Pick<RequestStore, "listOpen" | "listClosedSince" | "get" | "byLink"> & Partial<Pick<RequestStore, "goalCounts">>
+  store: Pick<RequestStore, "listOpen" | "listClosedSince" | "get" | "byLink"> & Partial<Pick<RequestStore, "goalCounts" | "dueHistory">>
   plans?: Pick<PlanStore, "get" | "steps" | "events"> | null
   db: Database.Database | null
   now: number
@@ -772,7 +773,7 @@ export function wallPost(r: RequestRecord, deps: WallDeps, reads?: WallPostReads
     ownerCards: ownerCardsOf(r.id, deps),
     qa: r.qa ? { ...r.qa, note: r.qa.note ? redactSecrets(r.qa.note) : null } : null,
     awaitingQa: awaitingQa(r),
-    loop: loopOfPost(r),
+    loop: loopOfPost(r, reads ? undefined : deps.store.dueHistory?.(r.id)),
     standing: r.standing ? standingLine(standingView(r.standing, numbersOf(deps.db))) : null,
     resumedFrom: reads ? null : resumedFromOf(r, deps.db),
   }
@@ -792,9 +793,9 @@ function numbersOf(db: Database.Database | null): NumberStore | null {
 }
 
 /** loopOf, with what the check said redacted as the post's other words are. */
-function loopOfPost(r: RequestRecord): WallPost["loop"] {
+function loopOfPost(r: RequestRecord, history?: DueTime[]): WallPost["loop"] {
   const loop = loopOf(r)
-  return loop ? { ...loop, verifyDetail: loop.verifyDetail ? clean(loop.verifyDetail, 200) : null } : null
+  return loop ? { ...loop, verifyDetail: loop.verifyDetail ? clean(loop.verifyDetail, 200) : null, ...(history?.length ? { history } : {}) } : null
 }
 
 /** Milliseconds per part of a Wall build, for `?timings=1` (#1252). */

@@ -912,6 +912,8 @@ Close a job whose chat is gone, so no run can state it (#2318). Only the job's r
 
 Set or change the due time of an open request after the run that made it has ended. `<time>` is an ISO date such as `2030-01-31T17:00:00Z`, ahead of now. A wake stands behind it: the agent that owes it is woken at that time. When the request already had a wake for its old due time, that wake moves. An earlier wake stays. The command says which one happened. Nothing wakes at a due time you owe yourself.
 
+A time from anyone but the one who owes the work is a guess. In your own terminal the time is yours (`owner`); inside an agent's run it is that agent's. When the one who owes the work has set a time, that time stays and the command says so. See [One due time, set by the one who does the work](../jobs/open-requests.md#one-due-time-set-by-the-one-who-does-the-work).
+
 No flags.
 
 ### `agentx requests contract`
@@ -931,7 +933,7 @@ Measure what agents owe you when they deliver or go quiet: five numbers per agen
 
 ### `agentx requests flow`
 
-The daily flow rate: how many of the requests asked each day are closed (done, declined or dropped), today first, then one line per day. Read only. See [How many requests get closed](../jobs/open-requests.md#how-many-requests-get-closed-the-flow-rate).
+The daily flow rate: how many of the requests asked each day are closed (done, declined or dropped), today first, then one line per day. A last line counts the open promises with a due time from the one who does the work, a guess, or none. Read only. See [How many requests get closed](../jobs/open-requests.md#how-many-requests-get-closed-the-flow-rate).
 
 | Flag | Default | What it does |
 |---|---|---|

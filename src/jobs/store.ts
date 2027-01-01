@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { ensureColumns } from "@/storage/sqlite"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
+import { writeDue } from "@/requests/due-record"
 import { ensureJobEvents } from "./outbox"
 import { followLabelSql } from "./request-label"
 import { transition, transitionAll } from "./transition"
@@ -397,11 +398,13 @@ export class JobStore {
       if (!on) throw new Error("a waiting job names who it waits on")
       // A quoted waiter is a parameter in the SET, so the label reads it
       // the same way: owner → waiting_owner, anyone else → waiting_other.
-      return this.move(id, "job:declare",
+      // The end of the wait is its one due time, set by the agent that waits (#3340).
+      return this.db.transaction(() => this.move(id, "job:declare",
         `UPDATE requests SET job_state = 'waiting', ${followLabelSql({ job_state: "'waiting'", waiting_on: on === "owner" ? "'owner'" : "NULL" }, now)},
-           updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, due_at = ?, job_note = ?, wake_at = NULL, stalled_at = NULL
+           updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, job_note = ?, wake_at = NULL, stalled_at = NULL
          WHERE id = ? AND ${OPEN_ROW}`,
-        [now, now, run, on, d.until, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id])
+        [now, now, run, on, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id])
+        && (writeDue(this.db, id, d.until, this.get(id)?.assignee ?? null, now), true))()
     }
     const why = clip(d.why, JOB_NOTE_MAX)
     if (!why) throw new Error("a blocked job says why")

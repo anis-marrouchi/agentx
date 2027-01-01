@@ -40,6 +40,7 @@ import { stopAllLogins } from "@/agents/cli-account-login"
 import { setPlanPriority } from "@/agents/plan-priority"
 import { budgetConfigFrom, budgetProjectOf, getBudgetView, monthStart, recordAgentSpend, seedMonthSpend, setAgentBudgets, setBudgetProjectResolver } from "@/agents/agent-budget"
 import { budgetProjectResolver, spendByProject } from "@/agents/budget-projects"
+import { noteAuthorResolver } from "@/channels/note-author"
 import { mappedForgeUsernames, markBody, UNKNOWN_AGENT } from "@/channels/outbound-marker"
 import { resolvePermission, warmProcessChat, type AgentTask } from "@/agents/runtime"
 import { isRestricted } from "@/guard/autonomy"
@@ -5405,6 +5406,7 @@ export class AgentXDaemon {
     // scripts write as that agent, not the shared account. Live config.
     setAgentGitlabTokenResolver((agentId) =>
       this.config.channels.gitlab?.ownTokenInAgentEnv === false ? undefined : ownGitlabToken(this.config, agentId))
+    const noteAuthor = noteAuthorResolver({ db: () => this.db ?? null, isLocalAgent: (id) => !!this.config.agents[id] })
     if (this.config.channels.gitlab?.enabled && this.config.channels.gitlab.token) {
       const gitlab = new GitLabAdapter(
         {
@@ -5419,6 +5421,7 @@ export class AgentXDaemon {
           // custom usernames); anything else gets a default derivation on
           // (re)start. Add/remove an agent → no GitLab config change needed.
           knownAgentIds: Object.keys(this.config.agents),
+          noteAuthor,
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
           agentUsernamePrefixes: this.config.channels.gitlab.agentUsernamePrefixes,
           // Read live, so a config reload applies (#3122 AC4).
@@ -5558,6 +5561,7 @@ export class AgentXDaemon {
           reviewWaitFile: resolve(process.cwd(), ".agentx/state/review-wait-github.json"),
           onCiStillRed: (r: CiStillRed) => this.ciStillRedStep(r),
           knownAgentIds: Object.keys(this.config.agents),
+          noteAuthor,
           // The webhook lands on one node; a marked PR's agent may live on
           // a peer. The router forwards the wake there (#2227).
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
@@ -10754,6 +10758,7 @@ export class AgentXDaemon {
             const respBody = await glRes.text().catch(() => "")
             let noteId = ""
             try { noteId = String((JSON.parse(respBody) as any).id || "") } catch { /* ignore */ }
+            if (noteId && agentId) getAgentEventBus().emit("forge:commented", { channel: "gitlab", chatId: `${project}:${noteableType}:${noteableIid}`, commentId: noteId, agentId, at: new Date().toISOString() })
             this.log(`[gitlab/send-note] agent="${agentId}" -> POST ${ep} : ${glRes.status} noteId=${noteId || "?"}`)
             // GitLab's own message travels back, so the sending node can
             // tell its agent why the note did not land (#984).
@@ -10843,6 +10848,7 @@ export class AgentXDaemon {
             const respBody = await ghRes.text().catch(() => "")
             let commentId = ""
             try { commentId = String((JSON.parse(respBody) as any).id || "") } catch { /* */ }
+            if (commentId && agentId) getAgentEventBus().emit("forge:commented", { channel: "github", chatId: `${repo}:issue:${issueNumber}`, commentId, agentId, at: new Date().toISOString() })
             this.log(`[github/send-comment] agent="${agentId}" -> POST ${ep} : ${ghRes.status} commentId=${commentId || "?"}`)
             this.json(res, 200, { ok: ghRes.ok, status: ghRes.status, commentId })
           } catch (e: any) {

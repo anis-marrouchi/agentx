@@ -2,6 +2,8 @@ import { isQueued } from "@/agents/queued"
 import { workHint } from "./work-hint.js"
 import { OVERDUE_REASON, WALL_CHANNEL, type RequestRecord, type RequestStore } from "./store"
 import type { RequestSettings } from "./tracker"
+import { dueWords, guessNote, isGuess } from "./due-words"
+import type { StepWait } from "./plan-store"
 import { checkLoops, waitsOn, waitsOnWords, when, type LoopChecker } from "./loops"
 import type { ChecksWakeDeps } from "./checks-wake"
 import { checkHomes, type HomeChecker, type PlanStepLeft } from "./home-check"
@@ -89,7 +91,7 @@ export interface RequestSweepDeps {
   /** The latest wait of its active plan's active steps that is still
    *  ahead (plan-store latestWait, retro:01M8FPNNPQ9M0QZ7FPCKZR5TVY), or
    *  null. Unset: no step waits. */
-  waitsUntil?: (requestId: string, now: number) => { idx: number; until: number } | null
+  waitsUntil?: (requestId: string, now: number) => StepWait | null
   /** A usage-limit hold is active (#1542): a request a limit stopped is
    *  not resent until it lifts. Unset: no hold. */
   limitHeld?: () => boolean
@@ -254,10 +256,12 @@ export function attentionText(r: RequestRecord, isAgent: (id: string) => boolean
   ].join("\n")
 }
 
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
+
 /** What the agent of an owner's request reads when it falls due. */
 export function overdueText(r: RequestRecord): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
-  return `[agentx:request-overdue id=${r.id}] It fell due (${when(r.dueAt!)}) and is not finished: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
+  return `[agentx:request-overdue id=${r.id}] It fell due (${when(r.dueAt!)}${guessNote(r)}) and is not finished: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
     `Finish it now and close it with agentx_request {action:"done", id:"${r.id}"${workHint(r)}, evidence:"<link>"}, or give a new due time with {action:"accept", id:"${r.id}"${workHint(r)}, due:"<ISO time>"} and the reason. The owner is told it is late and that it is yours.`
 }
 
@@ -314,7 +318,7 @@ export const NO_DUE_ASKS_PER_CHECK = 3
 export function noDueText(r: RequestRecord): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   return `[agentx:request-no-due id=${r.id}] It is open and has no due time, so nothing wakes you for it: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
-    `Give it your time now with agentx_request {action:"accept", id:"${r.id}"${workHint(r)}, estimateMinutes:<n>} and the daemon sets the due time from your queue, ` +
+    `Set your own due time now with agentx_request {action:"accept", id:"${r.id}"${workHint(r)}, estimateMinutes:<n>, due:"<ISO time>"}, ` +
     `or close it with {action:"done", id:"${r.id}", evidence:"<link>"} or {action:"decline", id:"${r.id}", reason:"<why>"}.`
 }
 
@@ -347,7 +351,7 @@ function notWoken(deps: RequestSweepDeps, r: RequestRecord): DueWakeResult {
 /** What an agent that waits on a promise reads when it falls due (#1908). */
 export function duePromiseText(r: RequestRecord, wake: DueWakeResult = "woken"): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
-  return `[Promise due] ${r.id}: ${r.agentId} promised you this by ${when(r.dueAt!)} and it is not kept yet: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}\n` +
+  return `[Promise due] ${r.id}: ${isGuess(r) ? `${r.agentId} promised you this with ${dueWords(r, when)}. That time has passed and it is not kept yet` : `${r.agentId} promised you this by ${when(r.dueAt!)} and it is not kept yet`}: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}\n` +
     `${wake === "woken" ? `${r.agentId} was woken to keep it now` : wake === "busy" ? `${r.agentId} is in a run on it now` : `${r.agentId} could not be woken`}; the owner is told if it stays open. Nothing is needed from you unless your own work waits on it.`
 }
 
@@ -356,7 +360,7 @@ export function duePromiseText(r: RequestRecord, wake: DueWakeResult = "woken"):
 export function leadText(r: RequestRecord, now: number): string {
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
   const left = Math.max(1, Math.round((r.dueAt! - now) / 60_000))
-  return `It is due in ${left} min (${when(r.dueAt!)}), owed to ${r.owedTo ?? "the owner"}: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
+  return `It is due in ${left} min (${when(r.dueAt!)}${guessNote(r)}), owed to ${r.owedTo ?? "the owner"}: ${words.length > 300 ? `${words.slice(0, 299)}…` : words}. ` +
     `Keep it and close it with agentx_request {action:"done", id:"${r.id}", evidence:"<link>"}, or give a new due time with {action:"accept", id:"${r.id}", due:"<ISO time>"} and the reason.`
 }
 
@@ -375,7 +379,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
   // enforce holds the wake and moves the request's due time to the wait,
   // so the request and its step show the same time.
   const enforceWait = settings.stepWaitHold === "enforce"
-  const waitOf = (r: RequestRecord): { idx: number; until: number } | null => {
+  const waitOf = (r: RequestRecord): StepWait | null => {
     try {
       return deps.waitsUntil?.(r.id, now) ?? null
     } catch (e: any) {
@@ -384,14 +388,14 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
     }
   }
   /** True when the wake is held (enforce). In warn mode it logs it only. */
-  const heldForWait = (r: RequestRecord, w: { idx: number; until: number } | null): boolean => {
+  const heldForWait = (r: RequestRecord, w: StepWait | null): boolean => {
     if (!w) return false
     const until = new Date(w.until).toISOString()
     if (!enforceWait) {
       log(`[requests] retro:01M8FPNNPQ9M0QZ7FPCKZR5TVY ${r.id} wake suppressed (warn mode): step ${w.idx} waits until ${until}`)
       return false
     }
-    if (r.dueAt === null || r.dueAt < w.until) store.setLoop(r.id, { dueAt: w.until }, now)
+    if (r.dueAt === null || r.dueAt < w.until) store.setDue(r.id, w.until, w.by ?? null, now)
     log(`[requests] retro:01M8FPNNPQ9M0QZ7FPCKZR5TVY ${r.id} wake held: step ${w.idx} waits until ${until}`)
     return true
   }
@@ -601,7 +605,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
       // when the job's wake cannot take it.
       const pr = missedPr(r, store.links(r.id)) ? wakePrDue(deps, r, leadOf(r)) : undefined
       const woken = pr !== undefined ? !!pr
-        : deps.wakeJob?.(r.id, `It fell due (${when(r.dueAt!)}) and is not kept, owed to ${r.owedTo ?? "the owner"}: ${words}`.slice(0, JOB_NOTE_MAX)) ?? false
+        : deps.wakeJob?.(r.id, `It fell due (${when(r.dueAt!)}${guessNote(r)}) and is not kept, owed to ${r.owedTo ?? "the owner"}: ${words}`.slice(0, JOB_NOTE_MAX)) ?? false
       const waiter = r.owedTo && r.owedTo !== r.agentId && deps.hasAgent?.(r.owedTo) ? r.owedTo : null
       const wake: DueWakeResult = woken ? "woken" : notWoken(deps, r)
       const told = waiter ? deps.tellRequester?.(waiter, duePromiseText(r, wake), r) ?? false : false
@@ -612,7 +616,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
       if (graceMinutes > 0) {
         result.duePushed++
         log(`${line}; needs attention after ${graceMinutes} min of grace`)
-      } else if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)})${woken ? `.${wokenTail(r.agentId)}` : ""}`, now)) {
+      } else if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)}${guessNote(r)})${woken ? `.${wokenTail(r.agentId)}` : ""}`, now)) {
         result.quiet++
         result.duePushed++
         log(line)
@@ -628,7 +632,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
   try {
     for (const r of duePush && graceMinutes > 0 ? store.graceDue(now - graceMinutes * 60_000) : []) {
       store.markGraceRaised(r.id)
-      if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)}), still open ${graceMinutes} min later`, now)) {
+      if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)}${guessNote(r)}), still open ${graceMinutes} min later`, now)) {
         result.quiet++
         log(`[requests] retro:01M7ZMDDWBC76VKP5NXF9CE9ZY ${r.id} still open ${graceMinutes} min past its due time: needs attention`)
       }
@@ -674,7 +678,7 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
       if (r.state === "waiting_owner") {
         try {
           if (r.dueAt === null) continue
-          const line = `Due ${when(r.dueAt)}, still waiting on the owner${r.question ? `: ${r.question}` : ""}`
+          const line = `${isGuess(r) ? capital(dueWords(r, when)) : `Due ${when(r.dueAt)}`}, still waiting on the owner${r.question ? `: ${r.question}` : ""}`
           if (!store.noteOwnerDue(r, line, now)) continue
           await deps.notify?.("Request due", line, r, "notice", `request:${r.id}:due:${r.dueAt}:${now}`)
         } catch (e: any) {
@@ -696,14 +700,14 @@ export async function runRequestsSweep(deps: RequestSweepDeps): Promise<RequestS
         if (duePush && graceMinutes > 0 && now < r.dueAt! + graceMinutes * 60_000) continue
         if (r.updatedAt > r.dueAt! && r.updatedAt >= now - hours * HOUR) continue
         if (heldForWait(r, waitOf(r))) continue
-        if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)})`, now)) result.quiet++
+        if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)}${guessNote(r)})`, now)) result.quiet++
         continue
       }
       if (heldForWait(r, waitOf(r))) continue
       const pushed = store.duePushedNow(r.id)
       const woken = !pushed && !deps.inPlan?.(r.id) ? wakeOverdue(deps, r) : null
       if (!pushed) store.markDuePushed(r.id, now)
-      if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)})${woken ? `.${wokenTail(r.agentId)}` : ""}`, now)) {
+      if (store.needsAttention(r.id, `${OVERDUE_REASON} (${when(r.dueAt!)}${guessNote(r)})${woken ? `.${wokenTail(r.agentId)}` : ""}`, now)) {
         result.quiet++
         if (woken) {
           result.duePushed++

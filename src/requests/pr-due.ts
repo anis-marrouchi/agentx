@@ -1,4 +1,5 @@
 import { parseRef } from "./checkers/issue"
+import { guessNote, isGuess } from "./due-words"
 import { when } from "./loops"
 import { workHint } from "./work-hint.js"
 import type { LinkKind, RequestRecord } from "./store"
@@ -89,7 +90,7 @@ const wordsOf = (r: RequestRecord) => clip((r.headline ?? r.text).replace(/\s+/g
 /** What the agent reads when its PR due time passed with no PR linked. */
 export function prDueText(r: RequestRecord, lead: string | null): string {
   const issue = issueOf(r)
-  return `[agentx:pr-due id=${r.id}] Your PR was due ${when(r.dueAt!)} and no PR is linked${issue ? `. Issue: ${issue}` : ""}. You promised: ${wordsOf(r)}. ` +
+  return `[agentx:pr-due id=${r.id}] Your PR was due ${when(r.dueAt!)}${guessNote(r) && `${guessNote(r)},`} and no PR is linked${issue ? `. Issue: ${issue}` : ""}. You promised: ${wordsOf(r)}. ` +
     `Open the PR now and close this with agentx_request {action:"done", id:"${r.id}"${workHint(r)}, evidence:"<PR link>"}, or give a new due time with {action:"accept", id:"${r.id}"${workHint(r)}, due:"<ISO time>"} and the reason.` +
     (lead ? ` If no PR is linked in ${PR_LEAD_AFTER_MS / 60_000} min, ${lead} is woken.` : "")
 }
@@ -98,7 +99,7 @@ export function prDueText(r: RequestRecord, lead: string | null): string {
  *  `woken` false: nothing could wake the agent then (#2291 C1). */
 export function prLeadText(r: RequestRecord, pushedAt: number, woken = true): string {
   const issue = issueOf(r)
-  return `[agentx:pr-due-lead id=${r.id}] ${r.agentId} set ${when(r.dueAt!)} for a PR and none is linked${issue ? `. Issue: ${issue}` : ""}. ` +
+  return `[agentx:pr-due-lead id=${r.id}] ${isGuess(r) ? `The PR of ${r.agentId} was due ${when(r.dueAt!)}${guessNote(r)},` : `${r.agentId} set ${when(r.dueAt!)} for a PR`} and none is linked${issue ? `. Issue: ${issue}` : ""}. ` +
     `${r.agentId} ${woken ? "was woken" : "could not be woken (a run was on it, or it is not on this node)"} at ${when(pushedAt)} and ${Math.round(PR_LEAD_AFTER_MS / 60_000)} min later there is still no PR. It promised: ${wordsOf(r)}. ` +
-    `Find out from ${r.agentId} what holds it, then hand it on, set a new due time with \`agentx requests due ${r.id} <ISO time>\`, or drop it.`
+    `Find out from ${r.agentId} what holds it, ask it to set its new due time with agentx_request {action:"accept", id:"${r.id}", due:"<ISO time>"}, hand it on, or drop it. A time you write yourself is kept as a guess.`
 }

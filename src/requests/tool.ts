@@ -9,6 +9,7 @@ import { describeFlow } from "./flow"
 import { describeThread } from "./thread-store"
 import { waitsText } from "./plan-store"
 import { describeDue } from "./due-times"
+import { doerOf, dueWords } from "./due-words"
 import { warnText } from "./before-close"
 
 // --- Agent-facing `agentx_request` tool (#356) ---
@@ -97,6 +98,9 @@ export function describeProofLinks(r: any): string {
   return ` Proof links kept for the close reviewer: ${proofs.map((p) => `${p.deliverable}: ${p.link}`).join("; ")}.`
 }
 
+const whenUtc = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
+
 /** One line per open request, oldest first. */
 export function describeOpen(items: any[]): string {
   if (!items.length) return "No open requests."
@@ -107,7 +111,7 @@ export function describeOpen(items: any[]): string {
     const words = String(r.text).replace(/\s+/g, " ").trim()
     const loop = [
       r.promise && r.owedTo ? ` Promised to ${r.owedTo}.` : "",
-      r.dueAt ? ` Due ${new Date(r.dueAt).toISOString().slice(0, 16).replace("T", " ")} UTC.` : "",
+      r.dueAt || r.promise ? ` ${capital(dueWords(r, whenUtc))}.` : "",
       r.closeWhen ? ` Closes on its check (${r.closeWhen.kind})${r.verifyState ? `: ${VERIFY_WORDS[r.verifyState] ?? r.verifyState}` : ""}.` : "",
       describeDeliverables(r),
       awaitingQa(r) ? " Awaiting QA." : r.qa ? ` QA: ${describeQa(r.qa)}.` : "",
@@ -263,7 +267,9 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     const r = data.request
     const serves = r.goal ? ` It serves the goal "${r.goal.title}" (${r.goal.id}).` : ""
     // The due time the daemon gave from the queue (#1909).
-    const due = data.due ? `\n${describeDue(data.due)} Tell the requester this time.` : ""
+    const due = (data.due ? `\n${describeDue(data.due)} Tell the requester this time.` : "") +
+      // Someone else's time never replaces the doer's (#3340).
+      (data.keptGuess ? `\nThe time you gave is kept in the history as a guess: ${doerOf(r)} owes this and has set their own, which stands.` : "")
     if (action === "accept" && data.plan) {
       return [
         `Request ${r.id} is open with a plan of ${data.steps.length} steps.${serves} The daemon hands each step to its agent once the steps it depends on are finished (in order, unless a step has depends_on), nudges a step that goes quiet, and tells the owner when it is finished or blocked.`,
@@ -285,12 +291,12 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     if (action === "wait") return `Request ${r.id} is waiting on the owner with your question. Ask them the question now, once.`
     if (action === "promise" && data.reused) {
       // This run follows an open loop (#2079): it was moved on, not doubled.
-      return `No new promise: this run follows ${r.id}, so ${r.id} was updated instead` +
-        `${r.dueAt ? ` and is now due ${new Date(r.dueAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}. ` +
+      return `No new promise: this run follows ${r.id}, so ${r.id} was updated instead: ` +
+        `${dueWords(r, whenUtc)}. ` +
         `Close it with {action:"done", id:"${r.id}"${workHint(r)}, evidence:"<link>"} when it is kept.` + due
     }
     if (action === "promise") {
-      return `Promise ${r.id} is open, owed to ${r.owedTo}${r.dueAt ? `, due ${new Date(r.dueAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}. ` +
+      return `Promise ${r.id} is open, owed to ${r.owedTo}, ${dueWords(r, whenUtc)}. ` +
         (r.closeWhen ? "The daemon checks its evidence and closes it once the check is met." : `Close it with {action:"done", id:"${r.id}"${workHint(r)}, evidence:"<link>"} when it is kept.`) + due
     }
     if (action === "done" && data.verify === "reading") {

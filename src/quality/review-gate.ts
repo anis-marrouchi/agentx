@@ -1,3 +1,4 @@
+import { recordNote } from "@/channels/note-author"
 import type { z } from "zod"
 import type { reviewGateConfigSchema } from "@/daemon/config"
 import { detectAgentxMarker } from "@/channels/outbound-marker"
@@ -524,7 +525,7 @@ export class ReviewGate {
         let description = reason
         if (state !== "success" && (outcome.unmet.length || outcome.defects.length || outcome.summary)) {
           try {
-            await gh.comment(repo, number, failureComment(sha, outcome), reviewer || "review-gate")
+            recordNote(await gh.comment(repo, number, failureComment(sha, outcome), reviewer || "review-gate"), reviewer || "review-gate")
           } catch (e: any) {
             description = `${reason} (review comment not posted)`
             record.reason = `${reason} (comment not posted: ${e?.message || e})`
@@ -689,7 +690,7 @@ export class ReviewGate {
     const result = await this.deps.runTests!({ checkout: tests.checkout, command: tests.command, sha, ref, timeoutMinutes: tests.timeoutMinutes })
     this.log(`${key}@${sha.slice(0, 7)}: tests ${result.passed ? "passed" : "failed"}: ${result.summary}`)
     if (post) {
-      if (!result.passed) await tryPost("the test comment", () => gh.comment(repo, number, testFailureComment(sha, tests.command, result), REVIEW_CHANNEL))
+      if (!result.passed) await tryPost("the test comment", () => gh.comment(repo, number, testFailureComment(sha, tests.command, result), REVIEW_CHANNEL).then((url) => recordNote(url, REVIEW_CHANNEL)))
       await tryPost(TESTS_STATUS_CONTEXT, () => gh.setStatus(repo, sha, result.passed ? "success" : "failure", statusText(result.summary), TESTS_STATUS_CONTEXT))
     }
     return result

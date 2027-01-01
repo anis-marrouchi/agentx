@@ -132,7 +132,7 @@ Turn it off with `agentx requests settings --auto-resend off`. Change the wait w
 - **You checked it yourself:** `agentx requests done <id> --reason "checked by hand"`. This also closes a request whose check cannot tell. The proof then reads `closed by owner: checked by hand`. On the Hub, write the reason in the comment box, then select **Done**.
 - **You no longer want it:** `agentx requests drop <id>`. Add `--reason "…"` to say why. When newer work or a later instruction replaced it, add `--superseded-by <link>` with the link to that.
 
-- **Give it a due time later:** `agentx requests due <id> 2030-01-31T17:00:00Z`. This works after the agent's run has ended. The agent is woken at that time, so the due time is checked.
+- **Give it a due time later:** `agentx requests due <id> 2030-01-31T17:00:00Z`. This works after the agent's run has ended. The agent is woken at that time, so the due time is checked. Your time is kept as a **guess** when an agent owes the work: see [One due time, set by the one who does the work](#one-due-time-set-by-the-one-who-does-the-work).
 
 Agents close their own requests as done or declined. A run that ends with the line `State: done — <proof>` closes the open request it worked on, with that proof. A promise closes this way only when the proof has a link. A standing order and a request with a check of its own stay open. An agent that tries to close or drop a standing order, with the tool or with `agentx requests drop` from its run, is told it is a standing order that only you end, and to report the period's number instead. You end one from the Hub's requests panel, or with `agentx requests drop <id>` in your own shell. A standing order's card in the Hub, and `agentx requests show <id>`, show its rhythm, the number that proves it, and the latest reading against the number's target, for example `Standing order, daily: number posts-per-day, latest 1 (period to 2030-03-01) against at least 2: missed`. When work an agent handed on comes back, it is reminded to close the request. Only you can drop one. An agent that runs `agentx requests drop` or `agentx requests done` from its own run is recorded as that agent, not as you, and its close is checked as described below.
 
@@ -312,6 +312,36 @@ agentx requests settings --catch on
 
 To see how well the model reads replies on your own data, label a set of real replies and run `pnpm bench:catch <labelled.jsonl>`. See [bench/README.md](https://github.com/anis-marrouchi/agentx/blob/main/bench/README.md).
 
+### One due time, set by the one who does the work
+
+A promise has one current due time. The agent that owes the work (the *doer*) sets it. The Hub, the phone and Mac apps, the `agentx requests` commands and the agents all read it from the same record, so they name the same time.
+
+| What you see | What it means |
+|---|---|
+| `due 2030-03-02 15:00` | The doer set this time. |
+| `no estimate yet (guess: 2030-03-02 15:00 by planner)` | Someone else wrote this time: another agent, you (`owner`), or AgentX from its queue (`daemon`). The doer has not confirmed it. |
+| `no estimate yet (guess: 2030-03-02 15:00, author not recorded)` | The time is from before AgentX kept who wrote it. |
+| `no estimate yet` | Nobody wrote a time. |
+
+- **The doer changes the time:** the new time replaces the old one. The old one stays in the history only.
+- **Someone else writes a time and the doer has set none:** it shows as a guess. The agent is still woken at that time.
+- **Someone else writes a time and the doer has set one:** the doer's time stays. The other one is kept in the history as a guess.
+- **The work is handed to another agent:** the time the first agent set becomes a guess, until the new agent sets its own.
+
+To see the earlier times:
+
+1. **Browser:** open the request's Task page in the Hub.
+2. **Browser:** under **Facts**, find **Due time history**. It shows only when more than one time was written.
+3. **Browser:** select it. Each line is one time and who wrote it, newest first.
+
+![The facts of a promise in the Hub: one due time, and the due time history opened under it](/screenshots/hub-task/due-history.png)
+
+![A promise whose agent gave no time: the line under the title says no estimate yet, with the guess and who made it](/screenshots/hub-task/due-guess.png)
+
+In the terminal, `agentx requests show <id>` prints the same times, one line each.
+
+To get a time from the doer, ask the agent when it will be done. It answers with `agentx_request` (`action: "accept"`, `id`, `due`), and the guess goes away.
+
 ### Due times an agent writes: the due-time check
 
 An agent can write a due time in a reply or in a note on an issue, for example "Due 12:00, set by me", and record nothing for it. Then nothing wakes the agent when the time comes, and you find out by asking. The due-time check closes that gap. It uses a *decision seat* named `due-time`: a small typed question that a separate decision service answers with yes or no (see [Jev](/architecture/jev#what-is-a-decision-seat)).
@@ -395,13 +425,15 @@ To turn it on again, set it to `true` or remove the line, then restart AgentX.
 
 ### Due times the daemon gives: the queue
 
-An agent that picks its own due time ("I deliver at noon") is guessing. It cannot see the other work waiting for it, the work other agents and you will hand it, how many runs this computer can hold at once, or how long its work really takes. With this setting, the agent no longer picks the time. It says how long the work takes and how urgent it is, and AgentX answers with the due time.
+An agent that picks its own due time ("I deliver at noon") cannot see the other work waiting for it, the work other agents and you will hand it, how many runs this computer can hold at once, or how long its work really takes. With this setting, the agent does not have to pick the time. It says how long the work takes and how urgent it is, and AgentX answers with the due time.
 
 Three words used below:
 
 - **The queue:** every piece of open work on this computer that an agent still has to do. It is the same list as [Jobs](/dashboard/jobs). Work that waits on someone else, or is blocked, is not in it.
 - **Priority:** `critical`, `high`, `normal` (the default) or `low`. Critical work goes first; then work you asked to make room for; then high, normal and low. Same priority: the older work first. Only your own requests can be critical: see [Who may set critical](#who-may-set-critical).
 - **Correction factor:** how long an agent's work really took against the minutes it said, read from its own finished work of the last 30 days. Only work whose runs AgentX kept counts, and the time is the time those runs took: the hours between asking and closing hold nights and waits, so they are not used. A factor of 1.5 means its work takes half again as long as it says. With fewer than 3 such pieces of work, the factor is 1.
+
+A time AgentX works out is shown as a guess by `daemon`. When the agent sets its own time, that one counts, and the queue never moves it.
 
 How the due time is worked out:
 
@@ -432,7 +464,7 @@ There are three modes. Start with `shadow`:
 |---|---|
 | `off` (the default) | Nothing changes. |
 | `shadow` | Nothing changes for the agents: they get the same replies as with `off`, and nothing is written but one row per promise or accept. That row holds the due time AgentX would have given next to the one the agent wrote, and whether `on` would have refused it, including fields the agent got wrong (an unknown `priority`, a `dueSource` that is not `{kind, text}`, an estimate over a week) and a `critical` it asked for on its own work. |
-| `on` | A promise or accept with no `due` gets the time from the queue. A `due` with no `dueSource` is refused with: `Not recorded: you wrote a due time with no source. Register the work instead…`. A time you named that does not fit is answered at once, as above. An agent's own `critical` is refused (see [Who may set critical](#who-may-set-critical)). |
+| `on` | A promise or accept with no `due` gets the time from the queue. A `due` the agent sets itself is kept as its own time. A time you named that does not fit is answered at once, as above. An agent's own `critical` is refused (see [Who may set critical](#who-may-set-critical)). |
 
 To turn it on:
 
@@ -453,7 +485,7 @@ To turn it on:
    ```bash
    agentx requests contract --since 3d
    ```
-   The **Due times** table has one line per agent: its correction factor, how many promises and accepts were recorded, the middle difference in minutes between the time the agent wrote and the time AgentX would have given (`agent − daemon`), and how many calls the refusal would have stopped (`no source`, `does not fit`, `wrong fields`, and `own critical`: calls that asked for critical on work you did not ask for).
+   The **Due times** table has one line per agent: its correction factor, how many promises and accepts were recorded, the middle difference in minutes between the time the agent wrote and the time AgentX would have given (`agent − daemon`), how many times the agent set its own time (`own time`), and how many calls the refusal would have stopped (`does not fit`, `wrong fields`, and `own critical`: calls that asked for critical on work you did not ask for).
 6. When the times AgentX gives look right, change `"mode": "shadow"` to `"mode": "on"` and restart AgentX again.
 
 **Browser:** while the mode is `shadow` or `on`, the Hub's **Jobs** page shows a **Queue** block above the list: one line per agent, with its open jobs, their minutes of work, when the next one ends, when its queue is clear, and its correction factor when it is not 1.
@@ -717,6 +749,12 @@ Day         asked  done  dropped  moving  waiting  stuck  rate
 …
 ```
 
+When you have open promises, a last line counts their due times. It says how many have a time from the one who does the work, how many have only a guess, how many have none, and how often a time changed in these days:
+
+```text
+Open promises: 40. Due time from the doer: 22 (55%), a guess: 12, no estimate yet: 6. Due times changed: 9 in 7 days, 0.032 per promise a day.
+```
+
 | Word | Meaning |
 |---|---|
 | asked | Requests made that day. |
@@ -870,6 +908,7 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 34. **Terminal:** with the mode set to `"on"`, ask an agent to accept a request with an estimate and no due time. Its reply gives a line starting `Due time given by the daemon:`, and `agentx requests show <id>` shows that due time.
 35. **Terminal:** with the mode set to `"on"`, ask an agent to promise something of its own with `priority: "critical"`. The call is refused with `Not recorded: priority critical is only for the owner's requests`, and `agentx requests list` shows no new promise.
 36. **Terminal:** with the owner-words check on and the request of step 22 reopened, ask the agent to decline it as superseded, with a link to a newer issue. Within two minutes, `agentx requests show <id>` shows it waiting on you with the question `Closed as superseded by <link>. Agree?` and the line `Superseded by: <link>`, you were told once, and the daemon log has a line ending `asked the owner, not judged again`. It is not reopened again.
+37. **Terminal:** ask an agent to promise you something and to say when it will be done. `agentx requests show <id>` shows `Due` and that time. Then run `agentx requests due <id>` with another time: the command says the promise `stays due` at the agent's time, and `show` lists yours as a guess.
 37. **Terminal:** ask an agent to promise you "Draft PR for issue 12" due in five minutes, and open no PR. Six minutes later, the daemon log has a line `fell due with no PR linked: <agent> woken`. With an agent set in `requests.promises.prLead`, about 15 minutes after that it has the line `still has no PR 15 min after <agent> was woken: <prLead agent> woken`, once.
 
 ## If something is wrong
@@ -894,7 +933,9 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 - **An agent accepted a due time and was not woken at that time:** check `requests.promises.acceptWake` in `agentx.json`. With `false`, the due time is only stored.
 - **A plan's close was reopened and its agent was not woken:** check `requests.ownerCheck.wakeOnPlanMismatch` in `agentx.json`. With `false`, only you are told.
 - **No `[due-times]` line in the daemon log, and no Due times rows:** check that `requests.dueTimes.mode` is `"shadow"` or `"on"` in `agentx.json`, that `requests.enabled` is `true`, and that AgentX was restarted. Only `promise` and `accept` are recorded.
-- **An agent's promise is refused with `Not recorded: you wrote a due time with no source`:** the mode is `"on"` and the agent wrote its own time. It sends `estimateMinutes` and `priority` instead, or your words as `dueSource`. To go back to recording only, set the mode to `"shadow"` and restart AgentX.
+- **A promise says `no estimate yet` and also names a time:** that time is a guess, written by the one it names. Ask the agent that owes the work for its own time.
+- **Your `agentx requests due` did not change the time:** the command says `stays due` and who set the time. Ask that agent to change it. Your time is kept in the history.
+- **Many promises say `author not recorded`:** their times are from before AgentX kept who wrote them. Each one changes when its agent sets a time.
 - **An agent's call is refused with `priority critical is only for the owner's requests`:** the mode is `"on"` and the agent asked for critical on its own promise. It sends `priority: "high"` instead. If you asked for the work, send it to the agent as a message: your request can be accepted as critical.
 - **The report counts `own critical` for an agent:** in shadow mode it asked for critical on its own work and was counted as high. Once the mode is `"on"`, those calls are refused.
 - **An accept is refused with `does not fit the queue`:** the time you named cannot be met with the work already waiting. The message gives the earliest time and what would have to move. Tell the agent which you want.

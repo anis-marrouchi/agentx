@@ -1,7 +1,8 @@
 import type Database from "better-sqlite3"
 import { MAX_OPEN_PROMISES } from "./daemon-api"
 import { HEADLINE_MAX } from "./headline"
-import { armPromiseWake, issueCloseWhen, openPromise } from "./promise"
+import { isGuess } from "./due-words"
+import { issueCloseWhen, openPromise, setDueTime } from "./promise"
 import { OPEN_STATES, OWED_TO_OWNER, OWNER_BY, type RequestRecord, type RequestStore } from "./store"
 
 // --- Catch "I'll do X" as a promise (#1138 step E) ---
@@ -344,10 +345,10 @@ export class PromiseCatcher {
       return "waiting_owner"
     }
     if (!candidate) {
-      // The request already follows this work: it gets the due time it lacked.
-      if (r.dueAt === null && v.dueAt !== null) {
-        store.setLoop(r.id, { dueAt: v.dueAt }, now)
-        armPromiseWake(store, r.id, v.dueAt, now)
+      // The request already follows this work: it gets the due time it
+      // lacked, in the agent's own words, also in place of a guess (#3340).
+      if (v.dueAt !== null && (r.dueAt === null || isGuess(r))) {
+        if (typeof setDueTime(store, r.id, v.dueAt, r.agentId, now) === "string") store.setDue(r.id, v.dueAt, r.agentId, now)
       }
       store.touch(r.id, now)
       log.settle(t.runId, "promise", `${v.what} (on open request ${r.id})`)
@@ -371,6 +372,7 @@ export class PromiseCatcher {
       channel: r.channel,
       chatId: r.chatId,
       dueAt: v.dueAt,
+      dueBy: r.agentId,
       // The run that made it, so its trace is one click away.
       link: { kind: "run", ref: t.runId },
       ...(v.what!.length <= HEADLINE_MAX ? { headline: v.what! } : {}),

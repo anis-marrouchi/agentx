@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, resolve } from "path"
 import type { NativePriority, NativeTasks } from "@/native"
 import { cardWords, summarize } from "@/requests/card-view"
+import { dueWords, isGuess } from "@/requests/due-words"
 import type { RequestRecord } from "@/requests/store"
 import { CARD_LIMITS, type DecisionCard } from "./cards"
 
@@ -144,7 +145,7 @@ export function cardItem(card: DecisionCard, settings: MirrorSettings, answerUrl
 }
 
 export function requestItem(r: RequestRecord, settings: MirrorSettings, answerUrl: string, now: number): MirrorItem {
-  const lines = [summarize(r.question || r.text, CARD_LIMITS.ask), `Asked of ${r.agentId}.`, `Answer: ${answerUrl}`, `agentx: request=${r.id}`]
+  const lines = [summarize(r.question || r.text, CARD_LIMITS.ask), `Asked of ${r.agentId}.`, ...(isGuess(r) ? [`${dueWords(r, (at) => new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC")}.`] : []), `Answer: ${answerUrl}`, `agentx: request=${r.id}`]
   const dueAt = r.dueAt ?? undefined
   return {
     key: `request:${r.id}`,

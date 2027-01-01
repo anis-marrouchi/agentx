@@ -36,6 +36,7 @@ import type { ResponseFormat } from "@/agent/providers/types"
 import { injectedContextOf } from "./injected-context"
 import { Classifier, GraphStore, type ClassifyResult } from "@/graph"
 import { HandoverStore } from "@/channels/handover-store"
+import { agentPosts } from "@/channels/note-author"
 import { MemoryStore } from "./memory-store"
 import { AgentMemory, agentMemoryStartBlock } from "./agent-memory"
 import { extractMemories } from "./memory-extract"
@@ -700,9 +701,15 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
   const bus = getEventBus()
   const phone = onPhone ? { onPhone: true as const } : {}
 
+  // A command that posts a note names its author (#3340).
+  if (t === "item.started" && event.item?.type === "command_execution") {
+    agentPosts.started(`${taskId}:${event.item.id}`, agentId, String(event.item.command ?? ""))
+    return
+  }
   if (t === "item.completed") {
     const step = codexToolStep(event.item)
     if (!step) return
+    if (event.item.type === "command_execution") agentPosts.finished(`${taskId}:${event.item.id}`, String(step.result ?? ""))
     bus.emit("task:step", {
       taskId, agentId, at, ...phone, name: "tool_use", action: step.tool,
       status: step.error || event.item.status === "failed" ? "error" : "ok",
@@ -717,6 +724,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
     for (const block of event.message.content) {
       if (block.type === "tool_use") {
         const inputJson = block.input != null ? JSON.stringify(block.input) : ""
+        if (typeof block.input?.command === "string") agentPosts.started(`${taskId}:${block.id}`, agentId, block.input.command)
         bus.emit("task:step", {
           taskId,
           agentId,
@@ -737,6 +745,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
         const content = Array.isArray(block.content)
           ? block.content.map((b: any) => (typeof b?.text === "string" ? b.text : "")).join("")
           : typeof block.content === "string" ? block.content : ""
+        agentPosts.finished(`${taskId}:${block.tool_use_id}`, content)
         bus.emit("task:step", {
           taskId,
           agentId,

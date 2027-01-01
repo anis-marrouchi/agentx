@@ -138,7 +138,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   const links = taskLinks(p)
   const wide = usePanelWide()
   const [sheet, setSheet] = useState(false)
-  const line = statusLine(p, nameOf(p.owner), now)
+  const line = statusLine(p, nameOf(p.owner), now, nameOf)
   const title = taskTitle(p, nameOf(p.owner))
   const next = nextStepLine(p, plan, nameOf)
   // The projects the Tasks pane names, for the picker that moves the

@@ -19,6 +19,8 @@ import { parseNeedsQa, parseVerdict, QA_FILTERS, type QaFilter } from "./qa"
 import { parseGoal } from "./goals"
 import { DONE_WHEN_MAX, GOAL_EVIDENCE_MAX, parseGoalCheck, type GoalStore } from "./goal-store"
 import { DEFAULT_FLOW, FLOW_DAYS_MAX, flowReport, type FlowSettings } from "./flow"
+import { DUE_BY_DAEMON } from "./due-record"
+import { isGuess } from "./due-words"
 import { ESTIMATE_TOO_LONG, planDue, readDueFields, type DueGiven, type DuePlan, type DueTimesCtx } from "./due-times"
 import { MAX_ESTIMATE_MINUTES } from "./slots"
 import { parseStanding, standingRefusal, type StandingNumbers } from "./standing"
@@ -271,6 +273,7 @@ function dueSlot(
     agentId: string; requestId: string | null; due: number | null; requester: string | null; words: string; createdAt?: number
     /** The due time the item already has. */
     keptDue?: number | null
+    keptOwn?: boolean
     kept?: { work: string | null; estimateMinutes: number | null }
     /** May be critical (#1919): see ownerSourced. */
     ownerSourced: boolean
@@ -322,6 +325,24 @@ export const ownerSourced = (r: Pick<RequestRecord, "promise">): boolean => !r.p
 
 /** Due times are on (#1909): the daemon refuses what it cannot place. */
 const dueTimesOn = (deps: RequestsApiDeps) => deps.dueTimes?.settings.mode === "on"
+
+/** Takes the slot's time into the call, and says who wrote it (#3340): the
+ *  daemon when it worked the time out, else the agent that is speaking. */
+function takeSlot(plan: DuePlan, loop: { dueAt?: number }, agentId: string): string {
+  if (plan.kind !== "set") return agentId
+  loop.dueAt = plan.dueAt
+  return plan.source === "daemon" ? DUE_BY_DAEMON : agentId
+}
+
+/** Writes the call's due time, and moves the wake behind it or stands one
+ *  up. True when the doer's own time stands and this one is only kept as a
+ *  guess. */
+function applyDue(store: RequestStore, id: string, dueAt: number | undefined, by: string, now: number, wake = true): boolean {
+  if (dueAt === undefined) return false
+  if (!wake || dueAt <= now) return !store.setDue(id, dueAt, by, now)
+  const out = setDueTime(store, id, dueAt, by, now)
+  return typeof out === "string" ? !store.setDue(id, dueAt, by, now) : !!out.kept
+}
 
 /** Keeps the slot once the request has its id. Never fails the call. */
 function finishSlot(plan: DuePlan, requestId: string, now: number): DueGiven | null {
@@ -385,12 +406,12 @@ function updateLoop(
   const { loop } = p
   const fromOwner = ownerSourced(r)
   const slot = dueSlot(deps, p.input, {
-    agentId: r.agentId, requestId: r.id, due: loop.dueAt ?? null, keptDue: r.dueAt, requester: r.owedTo ?? r.sender ?? "owner",
+    agentId: r.agentId, requestId: r.id, due: loop.dueAt ?? null, keptDue: r.dueAt, keptOwn: !isGuess(r), requester: r.owedTo ?? r.sender ?? "owner",
     words: p.described.headline ?? p.text,
     kept: { work: r.work, estimateMinutes: r.estimateMinutes }, ownerSourced: fromOwner,
   }, now)
   if ("refuse" in slot) return slot.refuse
-  if (slot.plan.kind === "set") loop.dueAt = slot.plan.dueAt
+  const dueBy = takeSlot(slot.plan, loop, r.agentId)
   if (r.promise) store.setText(r.id, p.text, now)
   // A headline is set only on a loop that has none yet: a follow-up never
   // overwrites it (review C1). The need still moves.
@@ -402,13 +423,12 @@ function updateLoop(
     if (cw) store.setLoop(r.id, { closeWhen: cw }, now)
   }
   // The new due time moves the wake behind it, or stands one up.
-  if (typeof loop.dueAt === "number" && loop.dueAt > now) setDueTime(store, r.id, loop.dueAt, now)
-  else if (loop.dueAt !== undefined) store.setLoop(r.id, { dueAt: loop.dueAt }, now)
+  const keptGuess = applyDue(store, r.id, loop.dueAt, dueBy, now)
   if (p.home) store.setHome(r.id, p.home, now)
   if (slot.work) store.setWork(r.id, slot.work)
   if (p.needsQa !== undefined) store.setNeedsQa(r.id, p.needsQa, now)
   const due = finishSlot(slot.plan, r.id, now)
-  return { status: 200, body: { request: store.get(r.id), reused: true, ...(due ? { due } : {}) } }
+  return { status: 200, body: { request: store.get(r.id), reused: true, ...(due ? { due } : {}), ...(keptGuess ? { keptGuess } : {}) } }
 }
 
 /** An agent's done on a request with no checker, read against what the
@@ -767,7 +787,7 @@ export function handleRequestsApi(
     const plan = deps.plans?.get(request.id)
     return {
       status: 200,
-      body: { request, links: store.links(request.id), verdicts: store.verdicts(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
+      body: { request, links: store.links(request.id), verdicts: store.verdicts(request.id), dueHistory: store.dueHistory(request.id), ...(plan ? { plan, steps: deps.plans!.steps(request.id), events: deps.plans!.events(request.id) } : {}) },
     }
   }
 
@@ -828,8 +848,8 @@ export function handleRequestsApi(
       // The daemon gives the due time (#1909): off by default.
       const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false }, now)
       if ("refuse" in slot) return slot.refuse
-      if (slot.plan.kind === "set") loop.dueAt = slot.plan.dueAt
-      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), now })
+      const dueBy = takeSlot(slot.plan, loop, agentId)
+      const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, dueBy, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), now })
       // Its words name an issue or merge request and it gave no check of
       // its own (step 5): it gets the same note checker as a
       // caught promise. Before, only caught promises had one.
@@ -1147,7 +1167,7 @@ export function handleRequestsApi(
     // behind by a refused accept. The slot itself is kept only by slotDone.
     const slot = action === "accept"
       ? dueSlot(deps, input, {
-        agentId, requestId: request.id, due: loop.dueAt ?? null, keptDue: request.dueAt, requester: request.owedTo ?? request.sender ?? "owner",
+        agentId, requestId: request.id, due: loop.dueAt ?? null, keptDue: request.dueAt, keptOwn: !isGuess(request), requester: request.owedTo ?? request.sender ?? "owner",
         // It queues from its accept, not from when it was asked: an old
         // request accepted now does not go ahead of work accepted before.
         words: described.headline ?? request.headline ?? request.text,
@@ -1156,7 +1176,7 @@ export function handleRequestsApi(
       }, now)
       : null
     if (slot && "refuse" in slot) return slot.refuse
-    if (slot?.plan.kind === "set") loop.dueAt = slot.plan.dueAt
+    const dueBy = slot ? takeSlot(slot.plan, loop, agentId) : agentId
     const slotDone = () => (slot && "plan" in slot ? finishSlot(slot.plan, request!.id, now) : null)
 
     if (action === "accept") {
@@ -1204,6 +1224,8 @@ export function handleRequestsApi(
       if (described.need) store.setHeadline(request.id, { need: described.need }, "agent")
       if (home) store.setHome(request.id, home, now)
       store.setLoop(request.id, loop, now)
+      // Its plan's steps wake it, not its due time.
+      const keptGuess = applyDue(store, request.id, loop.dueAt, dueBy, now, false)
       deps.plans.create(request.id, agentId, parsed.steps, now)
       const plannedDue = store.get(request.id)?.dueAt
       if (plannedDue != null && deps.promiseSettings?.acceptWake !== false) {
@@ -1212,7 +1234,7 @@ export function handleRequestsApi(
       if (needsQa !== undefined) store.setNeedsQa(request.id, needsQa, now)
       deps.onPlanChange?.()
       const due = slotDone()
-      return { status: 200, body: { request: store.get(request.id), plan: deps.plans.get(request.id), steps: deps.plans.steps(request.id), ...(due ? { due } : {}) } }
+      return { status: 200, body: { request: store.get(request.id), plan: deps.plans.get(request.id), steps: deps.plans.steps(request.id), ...(due ? { due } : {}), ...(keptGuess ? { keptGuess } : {}) } }
     }
 
     // The owner-words check before the close (#2047), after every gate.
@@ -1220,6 +1242,7 @@ export function handleRequestsApi(
     const owner = action === "done" ? ownerGate(deps, request.id, agentId, doneEvidence, now) : { verdict: null }
     if ("reply" in owner) return owner.reply
     let said: { ownerWords?: OwnerWordsNote } = {}
+    let keptGuess = false
     try {
       if (action === "accept") {
         store.progress(request.id, now)
@@ -1238,7 +1261,8 @@ export function handleRequestsApi(
       store.setLoop(request.id, loop, now)
       // A due time the agent accepts wakes it when it comes (#1908), like
       // a promise's: before, it only fed the overdue notice to the owner.
-      if (action === "accept" && typeof loop.dueAt === "number" && deps.promiseSettings?.acceptWake !== false) armPromiseWake(store, request.id, loop.dueAt, now)
+      // A time it changes takes the old one's wake along.
+      keptGuess = applyDue(store, request.id, loop.dueAt, dueBy, now, action === "accept" && deps.promiseSettings?.acceptWake !== false)
       if (needsQa !== undefined) store.setNeedsQa(request.id, needsQa, now)
     } catch (e: any) {
       return { status: 400, body: { error: e?.message ?? String(e) } }
@@ -1246,7 +1270,7 @@ export function handleRequestsApi(
     const due = slotDone()
     // Warn mode tells the closing agent what its links showed (#2122).
     const links = linkCheck ? { proofLinks: linkCheck.verify } : {}
-    return { status: 200, body: { request: store.get(request.id), ...(due ? { due } : {}), ...said, ...links } }
+    return { status: 200, body: { request: store.get(request.id), ...(due ? { due } : {}), ...(keptGuess ? { keptGuess } : {}), ...said, ...links } }
   }
 
   if (m !== "GET" && m !== "HEAD") return { status: 405, body: { error: "Method not allowed" } }
