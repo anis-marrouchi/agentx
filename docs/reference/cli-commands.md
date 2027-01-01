@@ -1144,6 +1144,16 @@ Count replies and talk lines that stated a figure with no source or guess label 
 | `--days <n>` | `7` | Days back, today included. |
 | `--json` | — | Emit JSON. |
 
+### `agentx guard retractions`
+
+Count the owner's corrections, and the replies that started with the retraction (rule `retract-out-loud`), per agent per UTC day.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--root <dir>` | — | AgentX install root (holds .agentx/db.sqlite). |
+| `--days <n>` | `7` | Days back, today included. |
+| `--json` | — | Emit JSON. |
+
 ### `agentx guard init`
 
 Scaffold .agentx/guardrails/ with a starter policy + protected-resource example.

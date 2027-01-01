@@ -96,9 +96,20 @@ export function callbackBrief(r: RequestRecord, state: CallbackState, notes = ""
   return notes ? `${line}\n${notes.split("\n").map((l) => `  ${l}`).join("\n")}` : line
 }
 
+/** What no check covered on a done request (#2467 item 12), so the call
+ *  says it with the result. Empty when nothing is known to be unchecked. */
+function notChecked(r: RequestRecord): string {
+  const open = [
+    r.verifyState && r.verifyState !== "verified" ? `the proof (${r.verifyDetail ?? r.verifyState})` : "",
+    r.ownerCheck === "pending" || r.ownerCheck === "unclear" || (r.ownerCheck === "skipped" && r.closedBy !== OWNER_BY)
+      ? `that it is what they asked for (${r.ownerCheckNote ?? r.ownerCheck})` : "",
+  ].filter(Boolean)
+  return open.length ? `. Not checked: ${open.join("; ")}` : ""
+}
+
 function briefLine(r: RequestRecord, state: CallbackState): string {
   const title = `"${headlineOf(r)}" (${r.id})`
-  if (state === "done") return `${title} is done. Proof: ${r.evidence ?? "none given"}`
+  if (state === "done") return `${title} is done. Proof: ${r.evidence ?? "none given"}${notChecked(r)}`
   if (state === "waiting_owner") return `${title} waits on them: ${r.question ?? r.need ?? "an answer"}`
   if (state === "reopened") return `${title} is not done after all, though they were called and told it was: ${r.attentionReason ?? "the close did not do what they asked"}`
   return `${title} is stuck: ${r.attentionReason ?? "no reason given"}`

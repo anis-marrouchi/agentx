@@ -19,6 +19,7 @@
 import { isNodeFact, NODE_FACT_STALE_TAG } from "./node-facts"
 import { surfaceRules, type SurfacesConfig } from "@/situations/surfaces"
 import { UNSOURCED_FIGURE_PROMPT } from "@/gates/unsourced-figure"
+import { RETRACTION_PROMPT } from "@/gates/retraction"
 
 /** A pinned memo written before #1531 may still carry a limit, reset or
  *  hold line; it is marked stale rather than shown as current. */
@@ -50,7 +51,7 @@ export interface ContextConfig {
 const DEFAULT_CONFIG: ContextConfig = {
   totalBudget: 6000,
   layerBudgets: {
-    channel: 200,
+    channel: 350, // its [Rules] come last and must not be cut (#2467 item 12)
     scope: 200,
     landscape: 800,
     identity: 200,
@@ -718,7 +719,7 @@ function buildChannelLayer(input: ContextInput, maxTokens: number): ContextLayer
   if (input.surfaceLine) lines.push(input.surfaceLine)
   // The channel's reply rules come from its surface profile (defaults =
   // the rules that were written here, word for word).
-  const rules: string[] = [...surfaceRules(input.channel, input.surfaceProfiles), UNSOURCED_FIGURE_PROMPT]
+  const rules: string[] = [...surfaceRules(input.channel, input.surfaceProfiles), UNSOURCED_FIGURE_PROMPT, RETRACTION_PROMPT]
   const tags = [input.channel]
 
   switch (input.channel) {
