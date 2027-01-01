@@ -68,3 +68,10 @@ test("no name of a curve covers another, wherever its point is", () => {
 test("a curve may use abs", () => {
   assert.ok(lay({ kind: "curve", x: [-2, 2], y: [0, 2], items: [{ t: "abs", f: "abs(x)" }] }).some((o) => o.P?.length > 100))
 })
+
+test("names stand in the order of their line ends, also when the lower line is sent first", () => {
+  for (let low = 1; low < 9; low += 0.5) for (const gap of [0.1, 0.2, 0.4, 0.8]) {
+    const B = curve([{ t: "Lower", f: `${low}+x*0` }, { t: "Upper", f: `${low + gap}+x*0` }]), y = (t) => B.find((b) => b.name === t).b
+    assert.ok(y("Upper") < y("Lower"), `${low} and ${low + gap}`)
+  }
+})

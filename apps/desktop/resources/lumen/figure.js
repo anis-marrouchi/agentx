@@ -40,7 +40,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
   const groups=[],half=o=>o.lh*o.T.length/2,axis=Y(Math.max(y0,Math.min(y1,0))),row=o=>Math.round(o.end/30);
   for(const o of names.filter(o=>o.end!=null).sort((a,b)=>a.tip-b.tip))o.tip-(groups.at(-1)?.at(-1).tip??-1e9)>200?groups.push([o]):groups.at(-1).push(o);
   const close=groups.filter(g=>g.some(o=>o.tight));
-  for(const g of close){g.sort((a,b)=>row(a)-row(b)||a.tip-b.tip);
+  for(const g of close){g.sort((a,b)=>row(a)-row(b)||a.tip-b.tip||a.end-b.end);
    const tip=Math.max(...g.map(o=>o.tip)),stack=left=>{let low=-300,high=250;for(const o of g){const k=Math.min(1,Math.min(204,790-left)/(2*o.hw));o.s*=k;o.lh*=k;o.hw*=k;o.x=left+o.hw;o.y=Math.max(o.end,low+half(o));low=o.y+half(o)+10}
     for(const o of [...g].reverse()){o.y=Math.min(o.y,high-half(o));high=o.y-half(o)-10}};
    // the arrow of the axis reaches a little past the last ends
