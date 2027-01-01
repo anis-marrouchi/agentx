@@ -83,7 +83,7 @@ function page(opts = {}) {
   for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid", "onPicturePull"]) bridge[k] = (cb) => (on[k] = cb)
   bridge.picture = () => Promise.resolve("")
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
   const audio = { procs: [], sources: [], contexts: [], gains: [] }
@@ -1888,6 +1888,160 @@ test("#3941: the picture: asked for, full screen, back, and put away by a tap on
   p.on.onPictureSaid("window")
   p.on.onPicture("")
   assert.equal(p.els.stage.dataset.size, "orb", "Lumen has gone: no picture, no empty frame")
+})
+
+/** A page on a large screen with the picture open, at the right side. */
+function withPicture(p) {
+  const big = { x: 0, y: 0, width: 1440, height: 900 }
+  const put = (more) => p.on.onPlace({ x: 1405, y: 800, side: "right", up: true, area: big, screen: big, win: big, screens: 2, held: false, ...more })
+  put()
+  const doc = p.ctx.document
+  let load
+  const make = doc.createElement
+  doc.createElement = (tag) => Object.assign(make(tag), { style: {}, isConnected: true, addEventListener: (k, fn) => (load = fn) })
+  p.els.pic = el()
+  Object.defineProperty(p.els.pic, "firstElementChild", { value: { style: {} } })
+  p.on.onPicture("http://127.0.0.1:1/")
+  load()
+  p.on.onPictureSaid("window")
+  doc.createElement = make
+  arrive(p)
+  const box = () => [p.els.shape.style.width, p.els.shape.style.height].map((v) => Math.round(parseFloat(v)))
+  return { put, box, moved: () => p.els.stage.style.transform }
+}
+
+test("#3941: pulling the picture moves the whole element; it stays open and keeps its size", () => {
+  const p = page({ search: "?room=1" })
+  const { put, box, moved } = withPicture(p)
+  assert.deepEqual(box(), [520, 351])
+  p.on.onPicturePull("start", 1200, 600)
+  const [, at, pull] = named(p, "dragStart")[0]
+  assert.deepEqual([at, pull].map((o) => ({ ...o })), [{ x: 1405, y: 800 }, { x: -205, y: -200, left: -491, right: 29, top: -321.5, bottom: 29 }])
+  // The pointer may run ahead of it: the window keeps the clicks until it is let go.
+  p.els.stage.listeners.mousemove({ buttons: 0 })
+  p.els.stage.listeners.mouseleave()
+  assert.deepEqual(named(p, "hold").at(-1), ["hold", true])
+  // To the upper left: another half of the screen, and too little room for it there.
+  p.on.onPicturePull("move", 500, 100)
+  assert.deepEqual(named(p, "dragMove").at(-1), ["dragMove", -700, -500])
+  put({ x: 705, y: 300, held: true })
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.deepEqual(box(), [520, 351])
+  assert.match(moved(), /705px, 300px/)
+  put({ x: 250, y: 300, held: true })
+  arrive(p)
+  assert.deepEqual(box(), [520, 351], "also half over the edge")
+  assert.equal(named(p, "hop").length, 0, "the hand is still on this screen")
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+  assert.deepEqual(named(p, "hold").at(-1), ["hold", false], "the pointer had left")
+  put({ x: 35, y: 300, side: "left", up: false })
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.deepEqual(box(), [520, 351])
+  p.on.onPicturePull("move", 1, 1)
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragMove").length, 1)
+  assert.equal(named(p, "dragEnd").length, 1)
+})
+
+test("#3941: the window takes the clicks as soon as the pointer is on the picture, and gives them back", () => {
+  const p = page({ search: "?room=1" })
+  withPicture(p)
+  const { stage } = p.els
+  const held = () => named(p, "hold").at(-1)?.[1] ?? false
+  // Straight onto it: this page hears nothing of the pointer, the frame does.
+  p.on.onPictureSaid("over")
+  assert.equal(held(), true)
+  p.on.onPictureSaid("out")
+  assert.equal(held(), false)
+  // From the picture to the buttons below it, in either order.
+  p.on.onPictureSaid("over")
+  stage.listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  p.on.onPictureSaid("out")
+  assert.equal(held(), true)
+  p.on.onPictureSaid("over")
+  stage.listeners.mouseleave()
+  assert.equal(held(), true, "still on the picture")
+  p.on.onPicture("")
+  assert.equal(held(), false, "the picture is gone")
+  p.on.onPictureSaid("over")
+  p.docListeners.mousemove({ target: { tagName: "HTML" }, buttons: 0 })
+  assert.equal(held(), false, "the pointer is elsewhere, whatever the frame said")
+})
+
+test("#3941: let go over this page and not over the picture, the pull ends too", () => {
+  const p = page({ search: "?room=1" })
+  withPicture(p)
+  p.docListeners.mouseup({})
+  assert.equal(named(p, "dragEnd").length, 0)
+  p.on.onPicturePull("start", 1200, 600)
+  p.docListeners.mouseup({})
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+})
+
+test("#3941: a live talk goes on while the picture is pulled, and its place is the person's until the talk ends", async () => {
+  const p = await openTalk({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPicturePull("start", 1200, 600)
+  put({ x: 1300, y: 700, held: true })
+  p.on.onLiveSaid("Here is the drawing.")
+  arrive(p)
+  p.on.onPicturePull("end")
+  put()
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.equal(named(p, "liveStop").length, 0)
+  assert.deepEqual([...p.ctx.window.agentxElement({ at: { side: "left" } }).changed], ["place kept: the person chose it"])
+})
+
+test("#3941: let go over the edge of its side, the picture glides back open", () => {
+  const p = page({ search: "?room=1" })
+  const { put, box } = withPicture(p)
+  p.on.onPicturePull("start", 1200, 600)
+  put({ x: 1600, y: 800, held: true })
+  arrive(p)
+  p.on.onPicturePull("end")
+  put()
+  for (let n = 0; p.frame(); n++) {
+    assert.ok(n < 600)
+    assert.ok(box()[0] > 500, "it never closes on the way")
+  }
+  assert.match(p.els.stage.style.transform, /1405px, 800px/)
+})
+
+test("#3941: pulled to another screen, the window follows the hand", () => {
+  const p = page({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPicturePull("start", 1000, 600) // the hand is 405 px left of the ball
+  put({ x: 1700, y: 800, held: true })
+  arrive(p)
+  assert.equal(named(p, "hop").length, 0, "the ball is over there, the hand is not")
+  put({ x: 1900, y: 800, held: true })
+  arrive(p)
+  assert.equal(named(p, "hop").length, 1)
+})
+
+test("#3941: full screen is not pulled, and a picture that goes away ends the pull", () => {
+  const p = page({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPictureSaid("full")
+  arrive(p)
+  p.on.onPicturePull("start", 700, 400)
+  p.on.onPicturePull("move", 800, 400)
+  assert.equal(named(p, "dragStart").length + named(p, "dragMove").length, 0)
+  p.on.onPictureSaid("window")
+  arrive(p)
+  p.on.onPicturePull("start", 1200, 600)
+  p.on.onPicture("")
+  assert.equal(named(p, "dragEnd").length, 1)
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+  put()
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "orb")
 })
 
 test("#3941: the words on what is pointed at show in the bar: at once while it is free, after a rest over other words", () => {

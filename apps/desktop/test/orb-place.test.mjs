@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import place from "../dist/orb-place.js"
 
-const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, placeIn, settle, speedOf, windowAt } = place
+const { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, parsePull, placeIn, settle, settlePicture, speedOf, windowAt } = place
 const main = { x: 0, y: 25, width: 1440, height: 875 }
 const second = { x: 1440, y: 0, width: 1920, height: 1080 }
 const still = { x: 0, y: 0 }
@@ -94,6 +94,40 @@ test("#3941: asked to go somewhere, what is left out stays as it is", () => {
   assert.deepEqual(placeIn(main, { height: 9 }, now), { x: RIGHT, y: BOTTOM }, "never off the screen")
   assert.deepEqual(placeIn(main, { height: NaN }, now), placeIn(main, {}, now))
   assert.deepEqual(placeIn(second, {}, now), { x: 1440 + 1920 - CELL, y: (1080 - CELL) / 2 }, "the same height on the other screen")
+})
+
+// The picture at the right side, opened upwards: 520 wide, the ball in its lower right corner.
+const pull = { x: -200, y: -200, left: -491, right: 29, top: -321.5, bottom: 29 }
+const H = 350.5
+/** The cell for a picture whose upper left corner is at x, y. */
+const cellOf = (x, y) => ({ x: x - pull.left - CELL / 2, y: y - pull.top - CELL / 2 })
+
+test("#3941: a picture let go stays at its height and goes to the side it is nearest to", () => {
+  const low = settlePicture(cellOf(700, 480), still, main, pull)
+  assert.deepEqual(low, { x: RIGHT, y: Math.round(480 + H - 29 - CELL / 2) }, "the ball in its lower corner")
+  assert.deepEqual(settlePicture(cellOf(400, 480), still, main, pull).x, 0, "the ball is right of the middle, the picture is not")
+  const high = settlePicture(cellOf(700, 100), still, main, pull)
+  assert.deepEqual(high, { x: RIGHT, y: 100 + 29 - CELL / 2 }, "the ball in its upper corner")
+  assert.equal(settlePicture(cellOf(400, 480), { x: 3000, y: 0 }, main, pull).x, RIGHT, "thrown")
+})
+
+test("#3941: a picture let go over any edge, on either screen, comes back whole", () => {
+  for (const area of [main, second]) {
+    for (const [x, y] of [[-400, 300], [area.width - 100, 300], [300, -300], [300, area.height - 40], [-400, -300], [area.width, area.height]]) {
+      const cell = settlePicture(cellOf(area.x + x, area.y + y), still, area, pull)
+      const { up } = dockOf(cell, area)
+      const ball = cell.y + CELL / 2
+      const [top, bottom] = up ? [ball + pull.top, ball + 29] : [ball - 29, ball - pull.top]
+      assert.ok(top >= area.y + 7 && bottom <= area.y + area.height - 7, `${x},${y}: ${top}..${bottom}`)
+      assert.ok(cell.x === area.x || cell.x === area.x + area.width - CELL)
+      assert.deepEqual(orbPlace(cell, [main, second], main), cell, "the saved place is the same place")
+    }
+  }
+})
+
+test("#3941: a pull is six numbers that make a box", () => {
+  assert.deepEqual(parsePull({ ...pull, more: 1 }), pull)
+  for (const bad of [null, 1, {}, { ...pull, x: NaN }, { ...pull, top: "1" }, { ...pull, left: 40 }]) assert.equal(parsePull(bad), null)
 })
 
 test("#3941: the page keeps the cell's half around the ball where the window is small", () => {
