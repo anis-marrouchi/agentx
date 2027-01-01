@@ -202,6 +202,7 @@ export function createOrbHost(deps: OrbHostDeps) {
     hold: nothing, // the scene cuts the frame to what is drawn (OrbSim.vue)
     dragStart, dragMove, dragEnd,
     onPlace: (cb: Handler) => { on("place")(cb); tell() },
+    onWriting: on("writing"), // never sent: no one types on the simulated desktop
     hop: nothing,
     full: (on: boolean) => deps.full(on),
     go: (to?: Place) => { if (to && !drag) { moved = true; goTo(placeIn(area(), to, { ...dock, cell, area: area() })) } },
