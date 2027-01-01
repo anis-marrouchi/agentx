@@ -61,6 +61,13 @@ export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): v
   }
 }
 
+/** True when a variable was set where AgentX is started, not by .env: that
+ *  value wins, so one saved to .env would change nothing. */
+export function setOutsideDotEnv(key: string, dotEnv: Record<string, string>, env: NodeJS.ProcessEnv = process.env): boolean {
+  const now = env[key]
+  return !!now && now !== dotEnv[key] && now !== fromDotEnv.get(key)
+}
+
 // --- Daemon configuration schema & loader ---
 
 /** A list of agentx MCP tool names (session.lean.agentxTools,

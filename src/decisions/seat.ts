@@ -1,4 +1,5 @@
 import { statSync } from "node:fs"
+import { resolve } from "node:path"
 import { getDecisionBackend, listDecisionBackends } from "./backend"
 import { DecisionStore, type DecisionAction, type SeatMode } from "./store"
 import { NO_SECOND } from "./catalogue"
@@ -79,17 +80,22 @@ const DEFAULT_RUNTIME: DecisionsRuntime = {
 
 let runtime: DecisionsRuntime = { ...DEFAULT_RUNTIME }
 let configured = false
-/** Set when this process configured itself from agentx.json: the file and its
- *  time, looked at again at most every 2 s, so a long-lived process (the
+/** Set when this process configured itself from agentx.json: the file and the
+ *  times, looked at again at most every 2 s, so a long-lived process (the
  *  dashboard, a tool server) follows a switch changed in Settings (#3962). */
-let fromFile: { path: string; mtimeMs: number; lookedAt: number } | null = null
+let fromFile: { path: string; stamp: string; lookedAt: number } | null = null
 const LOOK_AGAIN_MS = 2_000
+
+/** When agentx.json and .env were last written: a key saved in Settings
+ *  changes only .env (loadDaemonConfig reads the one in this folder). */
+const stampOf = (path: string): string =>
+  [path, resolve(process.cwd(), ".env")].map((p) => statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0).join(" ")
 
 function fileChanged(): boolean {
   if (!fromFile || Date.now() - fromFile.lookedAt < LOOK_AGAIN_MS) return false
   fromFile.lookedAt = Date.now()
   try {
-    return statSync(fromFile.path).mtimeMs !== fromFile.mtimeMs
+    return stampOf(fromFile.path) !== fromFile.stamp
   } catch {
     return false
   }
@@ -134,10 +140,10 @@ function ensureConfigured(): void {
     }
     const { findConfigPath } = require("@/daemon/config-mutator") as { findConfigPath: () => string }
     const path = findConfigPath()
-    fromFile = { path, mtimeMs: statSync(path).mtimeMs, lookedAt: Date.now() }
+    fromFile = { path, stamp: stampOf(path), lookedAt: Date.now() }
     const cfg = loadDaemonConfig()?.decisions
     if (!cfg?.enabled) {
-      runtime = { ...DEFAULT_RUNTIME, store: runtime.store }
+      runtime = { ...DEFAULT_RUNTIME, store: runtime.store, redactState: cfg?.redactState === true }
       return
     }
 

@@ -50,24 +50,24 @@ const watchOnly = true as const
 
 export const DECISIONS: readonly DecisionDef[] = [
   { seat: "orb-side", group: "talk", label: "Orb makes room for what you talk about", help: "Picks the orb's size and place during a talk.", sends: "the words of the talk and the answer. Not the screen.", first: "jev", second: "typesafe" },
-  { seat: "presence-mode", group: "talk", label: "Talk, act or watch", help: "Decides if the agent answers, works, teaches or stays quiet.", sends: "what you said, the agent's name, the app in front and its window name." },
+  { seat: "presence-mode", group: "talk", label: "Talk, act or watch", help: "Decides if the agent answers, works, teaches or stays quiet.", sends: "what you said, the agent's name, the app in front, its window name, if it may act, and how it behaved before." },
   { seat: "screen-done", group: "talk", label: "Know when a screen task is finished", help: "Stops a hands-free task as soon as the goal is reached.", sends: "the goal, the app and its window name, what was done, and control names.", first: "typesafe" },
   { seat: "voice-narration", group: "talk", label: "Short spoken updates", help: "Picks a ready phrase while an agent works, or silence.", sends: "the tool in use, up to 600 characters of its input, and for how long it runs." },
-  { seat: "ui-element", group: "talk", label: "Find the button you mean", help: "Matches your words to a control on the screen.", sends: "your request, the app, its window name, and the names and values of its controls." },
-  { seat: "screen-state", group: "talk", label: "Check what the screen shows", help: "Tests a claim about the screen before the agent says it.", sends: "the claim and a text description of the screen. Not the picture." },
+  { seat: "ui-element", group: "talk", label: "Find the button you mean", help: "Matches your words to a control on the screen.", sends: "your request, the app, its window name, and the names and values of its controls, and what was already tried." },
+  { seat: "screen-state", group: "talk", label: "Check what the screen shows", help: "Tests a claim about the screen before the agent says it.", sends: "the claim, a vision model's reading and text description of the screen, and what the system itself reports about it. Not the picture." },
   { seat: "screen-risk", group: "talk", label: "Stop before a risky click", help: "Asks you first if a step could send, delete or pay.", sends: "the app and its window name, the step, the control's name, and the goal.", first: "typesafe" },
   { seat: "paste-transform", group: "talk", label: "Shape a paste", help: "Picks the best form for what you paste.", sends: "the start of the clipboard, its size, and the app and field it goes to." },
 
   { seat: "task-tier", group: "models", label: "Use a cheaper model when it is enough", help: "Small jobs go to a cheaper model.", sends: "the task, up to 2,000 characters, with the agent and channel.", needs: { settings: ["decisions.routing.cheapModels", "decisions.routing.cheapModel"], text: "No cheaper model is chosen yet, so nothing changes." } },
   { seat: "task-edge", group: "models", label: "Use the strongest model when it is needed", help: "Hard jobs go to the strongest model.", sends: "the task, up to 2,000 characters, and a short part of the agent's instructions.", needs: { settings: ["decisions.routing.edgeModels"], text: "No strongest model is chosen yet, so nothing changes." } },
   { seat: "tool-set", group: "models", label: "Load only the tools a job needs", help: "Watch only for now: it measures, it changes nothing.", sends: "the task, up to 2,000 characters, and a short part of the agent's instructions.", watchOnly },
-  { seat: "session-continuity", group: "models", label: "Start fresh when the subject changes", help: "Opens a new session for a new subject.", sends: "the new message, the one before it and your recent requests." },
+  { seat: "session-continuity", group: "models", label: "Start fresh when the subject changes", help: "Opens a new session for a new subject.", sends: "the new message, the one before it, your recent requests, the agent and channel, and how long the session is." },
   { seat: "request-gate", group: "models", label: "Skip preparation for simple requests", help: "Answers a simple request straight away.", sends: "the request, up to 2,000 characters, with the agent and channel." },
   { seat: "request-context", group: "models", label: "Leave out context that does not help", help: "Drops parts of memory, wiki or chats that do not fit.", sends: "the request and the first 400 characters of each part." },
   { seat: "skill-select", group: "models", label: "Pick the right skill", help: "Chooses which skill fits the task.", sends: "the task, up to 1,200 characters, with skill names and descriptions." },
 
-  { seat: "due-time", group: "work", label: "Notice promised times", help: "Finds a time an agent promised, so it is kept.", sends: "the end of the agent's last reply and its latest notes." },
-  { seat: "turn-progress", group: "work", label: "Notice stuck work", help: "Sees if a long job moves, loops or is blocked. Watch only for now.", sends: "the request and the latest steps with short results.", watchOnly },
+  { seat: "due-time", group: "work", label: "Notice promised times", help: "Finds a time an agent promised, so it is kept.", sends: "the end of the agent's last reply, its latest notes, the agent and the channel." },
+  { seat: "turn-progress", group: "work", label: "Notice stuck work", help: "Sees if a long job moves, loops or is blocked. Watch only for now.", sends: "the request, the agent, and the latest steps: each tool, up to 300 characters of its input and of its result, and the call repeated most.", watchOnly },
   { seat: "turn-handoff", group: "work", label: "Catch a question left open", help: "Sees if a job ended on a question to you. Watch only for now.", sends: "the request and the end of the reply.", watchOnly },
   { seat: "approval-binding", group: "work", label: "Match your \u201cyes\u201d to the right proposal", help: "Checks what a short yes answers. Watch only for now.", sends: "your message and the end of the reply before it.", watchOnly },
   { seat: "monitor-prefilter", group: "work", label: "Pick runs worth a review", help: "Skips the review of runs that went well.", sends: "the request, the result, and which steps failed." },
@@ -76,12 +76,12 @@ export const DECISIONS: readonly DecisionDef[] = [
 
   { seat: "situation-phase", group: "messages", label: "Know if \u201cok\u201d needs an answer", help: "Decides if a short thanks or ok needs a reply.", sends: "the message, the kind of sender and the channel. No names.", needs: { settings: ["situations.seat.maxFalseNoReply"], text: "On acts only after a limit for wrong answers is set in agentx.json. Until then it watches." } },
   { seat: "intent-path", group: "messages", label: "File messages under the right work", help: "Links a message to the work it belongs to.", sends: "the message, its channel and sender, and the agent." },
-  { seat: "desk-triage", group: "messages", label: "Sort cards on the Desk", help: "Groups waiting cards by kind.", sends: "the card's title, question and choices, and who raised it." },
+  { seat: "desk-triage", group: "messages", label: "Sort cards on the Desk", help: "Groups waiting cards by kind.", sends: "the card's title, question and choices, who raised it, and where it came from." },
   { seat: "workflow-classify", group: "messages", label: "Sorting step in workflows", help: "Off: a workflow with this step stops there.", sends: "the text the workflow gives it." },
 
   { seat: "wiki-rerank", group: "wiki", label: "Best article first", help: "Orders the articles a search finds.", sends: "the question and parts of up to 30 found articles." },
   { seat: "article-quality", group: "wiki", label: "Check article quality", help: "Marks weak articles.", sends: "the article's title, type, tags and text." },
-  { seat: "article-fields", group: "wiki", label: "Check article details", help: "Checks type and tags of an article.", sends: "the article's title, type and text." },
+  { seat: "article-fields", group: "wiki", label: "Check article details", help: "Checks that an article has the facts its type needs.", sends: "the article's title, type and text." },
   { seat: "entry-triage", group: "wiki", label: "Keep or drop a new entry", help: "Measured and not good enough yet: watch only.", sends: "the entry's text, its date and where it came from.", watchOnly },
 ]
 

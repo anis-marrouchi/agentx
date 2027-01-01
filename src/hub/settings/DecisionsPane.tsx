@@ -38,11 +38,18 @@ function Groups({ view }: { view: DecisionsView }) {
     const seat = view.seats.find((s) => s.seat === def.seat)
     return seat && <SeatRow key={def.seat} def={def} seat={seat} services={view.services} />
   })
+  // The environment AgentX was started with wins over the main switch.
+  const pinnedOn = DECISIONS.filter((d) => view.seats.some((s) => s.seat === d.seat && s.pinned && s.mode !== "off"))
   const [open, ...folded] = DECISION_GROUPS.map((g) => ({ ...g, defs: DECISIONS.filter((d) => d.group === g.id) }))
   return (
     <div className="flex flex-col gap-8">
       <SettingsGroup pane={PANE} title="On or off" help={<><strong className="font-semibold text-foreground">Watch only</strong>, in the rows below: the service is asked so you can compare, but nothing changes. It still sends the words.</>}>
         <SettingsRow pane={PANE} row="dec-on" control={<Switch checked={view.enabled} disabled={w.busy} onCheckedChange={(enabled) => void w.write("POST", "decisions/settings", { enabled }, "Saved")} aria-label={rowDef(PANE, "dec-on").label} />} />
+        {!view.enabled && pinnedOn.length > 0 && (
+          <p data-slot="still-runs" className="py-2.5 text-xs text-warn-ink">
+            Still runs: {pinnedOn.map((d) => d.label).join(", ")}. This is set where AgentX is started, so it cannot be stopped here.
+          </p>
+        )}
         <WriteNote note={w.note} />
       </SettingsGroup>
       <SettingsGroup pane={PANE} title="Services" help="Who answers. A service without a key gets nothing.">

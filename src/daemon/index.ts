@@ -3132,7 +3132,7 @@ export class AgentXDaemon {
         maxChoiceOptions: cfg.backends.typesafe.maxChoiceOptions,
       })
       if (!cfg.enabled) {
-        configureDecisions({ enabled: false, seats: {} })
+        configureDecisions({ enabled: false, seats: {}, redactState: cfg.redactState })
         return
       }
       configureDecisions({

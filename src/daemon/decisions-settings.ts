@@ -165,10 +165,10 @@ export async function testDecisionService(id: unknown, timeoutMs = 15_000): Prom
   }
 }
 
-/** Plain words for the page. The service's own text may repeat part of the
- *  key, so it is never passed on. */
+/** Plain words for the page. Only the status is read: a service's own
+ *  text may repeat part of the key. */
 function whyItFailed(label: string, message: string): string {
-  const status = Number(/^\S+ (\d{3}): /.exec(message)?.[1])
+  const status = Number(/^\S+ answered with status (\d{3})$/.exec(message)?.[1])
   if (status === 401 || status === 403) return `${label} refused the key.`
   if (status === 402) return `${label} says the account has no credit.`
   if (status === 429) return `${label} says there are too many requests. Try again later.`

@@ -489,7 +489,7 @@ Each row says what the decision does, **what it sends and to whom**, and has thr
 4. Find the decision and read its **Sends to** line.
 5. Optional: pick another **Service**, and a **Second choice** that is asked when the first fails or is late. With a second choice, both may get the words.
 6. Select **Watch only** to try it, or **On** to use it.
-7. Turn on **Fast decisions** at the top. While it is off, nothing on this page runs, whatever the rows say.
+7. Turn on **Fast decisions** at the top. While it is off, nothing on this page runs, whatever the rows say. One exception: a decision switched on in the environment AgentX was started with. The page then names it under the switch.
 
 A change works at once, with no restart. The switches are saved in `agentx.json` ([all the settings](../reference/config-operations.md#decisions)). The keys are saved in `.env`, next to it, and are never shown again.
 

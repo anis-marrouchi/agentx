@@ -18,7 +18,7 @@ import { addWatchRule, deleteWatchRule, editWatchRule, updateWhatsappTriage, wha
 import { TokenStore } from "./token-store"
 import { providerFor } from "@/integrations/providers"
 import { integrationStatus } from "@/integrations/status"
-import { crossFieldProblems, daemonConfigSchema, expandEnvVars, loadDaemonConfig } from "./config"
+import { crossFieldProblems, daemonConfigSchema, expandEnvVars, loadDaemonConfig, setOutsideDotEnv } from "./config"
 import { localSettings, patchLocal } from "@/notify/local"
 import { patchScreen, screenSettings } from "@/computer-use/capture-settings"
 import { patchWikiNotes, wikiNotesSettings, type WikiNotesPatch } from "@/wiki/notes-settings"
@@ -203,7 +203,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "POST /api/admin/decisions/test":     () => proxyDaemonPostJson("/decisions/test", body),
       "POST /api/admin/decisions/key":      () => saveDecisionKey(body, {
         ...secretDeps(decisionKeyNames(readConfigRaw())),
-        setOutside: (name) => !!process.env[name] && !readDotenv(resolve(process.cwd(), ".env"))[name],
+        setOutside: (name) => setOutsideDotEnv(name, readDotenv(resolve(process.cwd(), ".env"))),
       }),
       // Voice providers (#2859): one key per provider, to .env like Qwen's;
       // a provider's models and voices for a job, read by the daemon,

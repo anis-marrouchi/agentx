@@ -14,6 +14,8 @@ import type { Menu, MenuPresetId } from "../../../../../src/daemon/hub-menu"
 import { hideConfigSecrets } from "../../../../../src/daemon/config-hidden"
 import type { BudgetView } from "../../../../../src/agents/agent-budget"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "../../../../../src/hub/layout"
+import { DECISIONS, DECISION_SERVICES, seatServices } from "../../../../../src/decisions/catalogue"
+import type { DecisionsView } from "../../../../../src/daemon/decisions-settings"
 import { parseSlackIds } from "../../../../../src/channels/slack-allow"
 import type { ApprovalSettings, RequestSettings } from "../../../../../src/hub/settings/work-data"
 import type { Token } from "../../../../../src/hub/settings/system-data"
@@ -36,11 +38,12 @@ interface Visit {
   paused: Set<string>
   wfState: Map<string, string>
   files: Map<string, string>
+  decisions: { enabled: boolean; keys: Set<string>; seats: Record<string, { mode?: DecisionsView["seats"][number]["mode"]; backend?: string; second?: string }> }
 }
 let visit: Visit | null = null
 
 function current(ctx: SeedCtx): Visit {
-  if (!visit) visit = { cfg: baseConfig(ctx), tokens: tokens(ctx), menu: baseMenu(), menuSaved: false, paused: new Set(), wfState: new Map(), files: new Map() }
+  if (!visit) visit = { cfg: baseConfig(ctx), tokens: tokens(ctx), menu: baseMenu(), menuSaved: false, paused: new Set(), wfState: new Map(), files: new Map(), decisions: { enabled: false, keys: new Set(["local"]), seats: {} } }
   return visit
 }
 
@@ -191,6 +194,25 @@ function rows<T extends { agent_id?: string }>(all: T[], q: URLSearchParams): { 
   return { rows: all.filter((r) => !agent || r.agent_id === agent).slice(0, Math.max(1, Number(q.get("limit")) || 50)) }
 }
 
+/** Settings › Decisions (daemon/decisions-settings.ts decisionsSettingsView):
+ *  all off at first, as on a new computer. */
+function decisionsReply({ decisions: d }: Visit): DecisionsView {
+  return {
+    enabled: d.enabled,
+    services: DECISION_SERVICES.map((s) => ({ id: s.id, label: s.label, needsKey: s.keyEnv !== null, keySet: d.keys.has(s.id) })),
+    seats: DECISIONS.map(({ seat }) => ({ seat, mode: d.seats[seat]?.mode ?? "off", pinned: false, ...seatServices(seat, d.seats[seat], "local"), lacks: false })),
+  }
+}
+
+/** Its saves: the main switch, one decision, a key. */
+function decisionsWrite({ decisions: d }: Visit, what: string, b: Record<string, any>) {
+  if (what === "test") return { ok: d.keys.has(b.service) }
+  if (what === "key") { d.keys.add(String(b.service)); return { ok: true } }
+  if (b.seat === undefined) d.enabled = b.enabled === true
+  else d.seats[b.seat] = { ...d.seats[b.seat], ...(b.mode && { mode: b.mode }), ...(b.service && { backend: b.service }), ...(b.second && { second: b.second }) }
+  return { ok: true }
+}
+
 // --- The reads ---
 
 export const settingsRead: SeedRead = (path, q, ctx) => {
@@ -214,6 +236,7 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   }
   // General and Business › the org chart (admin-panel.ts getOrg).
   if (path === "/api/admin/org") return orgReply(cfg, ctx, v.paused)
+  if (path === "/api/admin/decisions/settings") return decisionsReply(v)
   // General and Mesh › tokens (admin-panel.ts listTokens).
   if (path === "/api/admin/tokens") return v.tokens
   // Diagnostics › Doctor (commands/doctor.ts runDoctorChecks).
@@ -313,6 +336,7 @@ export const settingsWrite: SeedWrite = (method, path, body, ctx) => {
     v.menuSaved = true
     return { ok: true, menu: v.menu }
   }
+  if (method === "POST" && path.startsWith("/api/admin/decisions/")) return decisionsWrite(v, path.slice("/api/admin/decisions/".length), b)
   if (!path.startsWith(SETTINGS)) return undefined
   const rest = path.slice(SETTINGS.length)
   // Telegram's writes are #2664's.

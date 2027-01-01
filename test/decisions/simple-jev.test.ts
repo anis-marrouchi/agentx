@@ -130,14 +130,19 @@ describe("simple-jev backend", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1) // no correction round
   })
 
-  it("surfaces an HTTP error with the server's detail", async () => {
+  it("names the status of an HTTP error, never the server's own text", async () => {
     const backend = createSimpleJevBackend({
       baseUrl: "http://jev.test/v1", model: "m1",
       fetchImpl: mockFetch(() => new Response("model not available", { status: 404 })),
     })
-    await expect(backend.decide({ state: "x", questions })).rejects.toThrow(
-      /simple-jev 404: model not available/,
-    )
+    await expect(backend.decide({ state: "x", questions })).rejects.toThrow(/^simple-jev answered with status 404$/)
+  })
+
+  it("sends nothing when its key is missing", async () => {
+    const fetchImpl = vi.fn()
+    const backend = createSimpleJevBackend({ name: "jev", model: "m", apiKeyEnv: "NO_SUCH_KEY_FOR_TEST", fetchImpl })
+    await expect(backend.decide({ state: "x", questions })).rejects.toThrow("jev has no key, so nothing was sent")
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it("truncates an oversized state and says so", async () => {
@@ -262,7 +267,7 @@ describe("as a generic System One endpoint", () => {
       name: "jev", baseUrl: "https://openrouter.ai/api/alpha", path: "/decisions", model: "m",
       fetchImpl: mockFetch(() => new Response("nope", { status: 500 })),
     })
-    await expect(backend.decide({ state: "x", questions })).rejects.toThrow(/^jev 500: nope/)
+    await expect(backend.decide({ state: "x", questions })).rejects.toThrow(/^jev answered with status 500$/)
   })
 
   it("registers as a distinct backend with its own limits", async () => {

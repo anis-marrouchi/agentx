@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { daemonConfigSchema } from "../../src/daemon/config"
+import { daemonConfigSchema, loadDotEnv, setOutsideDotEnv } from "../../src/daemon/config"
 import { decisionKeyNames, decisionsSettingsView, saveDecisionKey, saveDecisionsSettings, testDecisionService } from "../../src/daemon/decisions-settings"
 import { _resetDecisionBackendsForTesting, registerDecisionBackend } from "../../src/decisions/backend"
 import { DECISIONS, DECISION_GROUPS, NOT_SHOWN, seatServices } from "../../src/decisions/catalogue"
@@ -155,9 +155,22 @@ describe("a service's key", () => {
     expect(d.writeSecret).not.toHaveBeenCalled()
   })
 
+  it("counts as set where AgentX starts when that value differs from .env, also when both have one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
+    try {
+      const env: NodeJS.ProcessEnv = { FROM_SHELL_3962: "a" }
+      writeFileSync(join(dir, ".env"), "FROM_SHELL_3962=b\nFROM_FILE_3962=c\n")
+      loadDotEnv(dir, env)
+      expect(setOutsideDotEnv("FROM_SHELL_3962", { FROM_SHELL_3962: "b" }, env)).toBe(true)
+      // Taken from .env: a newer value there is not "outside".
+      expect(setOutsideDotEnv("FROM_FILE_3962", { FROM_FILE_3962: "d" }, env)).toBe(false)
+      expect(setOutsideDotEnv("NOT_SET_3962", {}, env)).toBe(false)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it("is not in a failed test's answer", async () => {
     const failing = (message: string) => registerDecisionBackend("typesafe", () => ({ name: "typesafe", hasKey: () => true, decide: async () => { throw new Error(message) } }) as never)
-    failing(`typesafe 401: bad key ${KEY}`)
+    failing("typesafe answered with status 401")
     expect(await testDecisionService("typesafe")).toEqual({ ok: false, error: "TypeSafe refused the key." })
     _resetDecisionBackendsForTesting()
     failing(`fetch failed ${KEY}`)

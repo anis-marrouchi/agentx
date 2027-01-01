@@ -1,4 +1,5 @@
 import { choice } from "../questions"
+import { redactSecrets } from "@/agents/memory-trust"
 import { redactSourcesRead } from "@/situations/sources/redact"
 import type { AnswersFor, ChoiceAnswer, StateValue } from "../types"
 
@@ -58,6 +59,9 @@ export interface TurnProgressInput {
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
+/** A step's input can hold a command with a password in it. */
+const safe = (text: string) => clip(redactSecrets(redactSourcesRead(text)), 300)
+
 export function turnProgressState(input: TurnProgressInput): StateValue {
   return {
     agent: input.agent,
@@ -67,11 +71,11 @@ export function turnProgressState(input: TurnProgressInput): StateValue {
     trigger: input.trigger,
     recentSteps: input.steps.map(s => ({
       tool: s.tool,
-      input: clip(s.input, 300),
-      ...(s.result !== undefined ? { result: clip(redactSourcesRead(s.result), 300) } : {}),
+      input: safe(s.input),
+      ...(s.result !== undefined ? { result: safe(s.result) } : {}),
       ...(s.error ? { failed: true } : {}),
     })),
-    ...(input.repeated ? { mostRepeatedCall: input.repeated } : {}),
+    ...(input.repeated ? { mostRepeatedCall: { ...input.repeated, call: safe(input.repeated.call) } } : {}),
   }
 }
 
