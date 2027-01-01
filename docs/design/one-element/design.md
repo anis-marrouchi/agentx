@@ -65,9 +65,9 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 3. A picture with nothing to draw becomes words. Words with nothing to say become the ball.
 4. It never covers the text cursor: it takes the other side, or stays a ball. Beside something, the ball keeps its place and the words open another way.
 5. When you type, it becomes the ball, and comes back when you stop.
-6. A size or place you chose stays until the talk ends. That also ends following.
+6. A size or place you chose stays until the talk ends. That also ends following: the orb stays where it is, and does not follow again in that talk.
 7. The side model moves it at most once in 4 seconds (a first guess, to tune). Starting to follow is such a move. The small steps after it are free.
-8. Only the side model follows something, only during a talk, and never from full screen.
+8. Only the side model follows something, only during a talk, and never from full screen. In full screen the steps wait, and so does the way home, until you leave it.
 
 For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses, from the words of the talk, only the size and one of three: stay, follow the pointer, or go beside the thing. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
 
@@ -83,7 +83,9 @@ When something is shown or explained, the orb goes along (#3942). Vision, Anis b
 - **An agent that points** at something has its own highlight. The orb goes beside that, and nothing else is marked.
 - **Calm.** It keeps still while it is near enough (260 px). Otherwise it waits until the pointer rests, or takes one step in 0.7 seconds. It is never on the pointer, and when you reach for the orb it does not run away. These numbers are first guesses, to tune.
 - **Its own place is never changed by this.** The place beside something is not saved. When the talk ends it goes home.
-- **Press or drag it** while it follows, and it stays where you left it until the talk ends. A press that moves nothing saves nothing.
+- **Drag it, or choose a size,** while it follows, and it stays where you left it until the talk ends. A dragged place is saved; after a size it goes home.
+- **A press that moves nothing changes nothing**, on the ball or on the ring around it: it saves no place, and the orb goes on following.
+- **No sure answer** from the model: it goes on as it was. At the start of a talk that is its own place.
 
 ## Out of the way of typing
 

@@ -750,7 +750,7 @@
       })
       page.src = url
       pic.append(page)
-    }
+    } else control.call({}, "voice") // full screen went with it: a way home that waited for that goes on
     showPill()
     glow()
     fit()
@@ -1504,14 +1504,15 @@
   // A press there only moves the orb, in any state, and never talks.
   const grip = $("grip")
   let moving = null
-  /** It is a ball while it is dragged; the place it gets is the person's choice. */
-  function dragged(on) {
+  /** It is a ball while it is dragged; the place it gets is the person's choice.
+   *  `moved` false: a press that moved nothing chooses nothing. */
+  function dragged(on, moved = true) {
     if (dragging === on) return
     dragging = on
     if (on) stage.classList.add("moving")
     else {
       stage.classList.remove("moving")
-      control.call({ at: {} }, "person")
+      if (moved) control.call({ at: {} }, "person")
     }
     showPill()
     fit()
@@ -1569,18 +1570,21 @@
   }
   function moveStart(el, e) {
     el.setPointerCapture(e.pointerId)
-    moving = { x: e.screenX, y: e.screenY }
+    moving = { x: e.screenX, y: e.screenY, moved: false }
     dragged(true)
     bridge?.dragStart(caught())
   }
   function moveTo(e) {
-    if (moving) bridge?.dragMove(e.screenX - moving.x, e.screenY - moving.y)
+    if (!moving) return
+    moving.moved = true
+    bridge?.dragMove(e.screenX - moving.x, e.screenY - moving.y)
   }
   function moveEnd() {
     if (!moving) return
+    const { moved } = moving
     moving = null
     bridge?.dragEnd()
-    dragged(false)
+    dragged(false, moved)
   }
   grip.addEventListener("pointerdown", (e) => e.button === 0 && moveStart(grip, e))
   grip.addEventListener("pointermove", moveTo)

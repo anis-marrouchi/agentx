@@ -170,3 +170,50 @@ test("#3942: a broken bridge is logged once, not thrown", async (t) => {
   await b.pass(3000)
   assert.deepEqual(b.logs, ["orb: could not follow"])
 })
+
+test("#3942: in full screen it neither steps nor goes home; after it, it goes on", async (t) => {
+  const r = rig(t)
+  r.follow.start(null)
+  await r.pass(400)
+  assert.equal(r.went.length, 1)
+  r.control.call({ size: "full" }, "agent")
+  r.pointer = { x: 1300, y: 150 }
+  await r.pass(3000)
+  assert.equal(r.went.length, 1, "no step, and not home")
+  r.control.call({ size: "picture" }, "agent")
+  await r.pass(1000)
+  assert.equal(r.went.length, 2)
+  assert.ok(r.went[1].near, "after the pointer again")
+  assert.deepEqual(r.logs, [])
+})
+
+test("#3942: full screen the person opens: it stays there, and goes home once the talk is over and full screen is left", async (t) => {
+  const r = rig(t)
+  r.follow.start(null)
+  await r.pass(400)
+  r.control.call({ size: "full" }, "person")
+  r.pointer = { x: 1300, y: 150 }
+  await r.pass(3000)
+  r.control.call({ state: "idle" }, "voice")
+  r.follow.end()
+  await r.pass(1000)
+  assert.equal(r.went.length, 1, "not in full screen")
+  r.control.call({ size: "orb" }, "person")
+  assert.deepEqual(r.went.slice(1), [{ near: null }])
+})
+
+test("#3942: a size the person chooses stops it for this talk, where it is", async (t) => {
+  const r = rig(t)
+  r.follow.start(null)
+  await r.pass(400)
+  r.control.call({ size: "orb" }, "person")
+  r.pointer = { x: 1300, y: 800 }
+  await r.pass(6000)
+  r.follow.start(null) // the side model asks again
+  await r.pass(1000)
+  assert.equal(r.went.length, 1)
+  r.control.call({ state: "idle" }, "voice")
+  r.follow.end()
+  await r.pass(400)
+  assert.deepEqual(r.went.at(-1), { near: null })
+})

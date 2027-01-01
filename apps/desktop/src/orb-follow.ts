@@ -133,7 +133,7 @@ export class OrbFollow {
   private size: FollowSize = "words"
   private grown = false
   private away = false // a step was sent: the orb may be off its own place
-  private blocked = false // the person placed the orb in this talk
+  private blocked = false // the person chose its place or its size in this talk
   private busy = false
   private stepAt = -Infinity
   private last: Point | null = null
@@ -173,7 +173,8 @@ export class OrbFollow {
       this.grown = false
       if (!this.away) this.o.moved?.()
       this.away = true
-    } else if (!done.why.startsWith("too soon")) {
+    } else if (!done.why.startsWith("too soon") && !done.why.startsWith("full screen")) {
+      // Those two pass: it goes on once the 4 s are over, or full screen is left.
       this.o.log(`orb: it does not follow (${done.why})`)
       this.stop()
     }

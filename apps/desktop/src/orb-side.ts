@@ -263,6 +263,7 @@ export class OrbSide {
   private async act(change: Change, from: OrbRest): Promise<void> {
     const { where, thing, ...ask } = change
     if (ask.size === "orb" && this.o.keepWords()) delete ask.size
+    // Without a sure answer it goes on as it was: at its own place at the start of a talk.
     if (where && (where !== this.where || where === "follow" || thing)) {
       if (where !== this.where) this.o.log(`orb: the side model chose ${where}`)
       this.go(where, thing)

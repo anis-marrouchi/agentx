@@ -155,7 +155,8 @@
    *   { state, size, at: { screen, side, height }, content: { kind, title, text } }
    * height is 0 (top) to 1 (bottom). at: { near: { x, y } } instead puts the ball
    * at a point of the screens for now, beside the pointer or a thing (#3942);
-   * { near: null } takes it back to its own place, and so does the talk's end.
+   * { near: null } takes it back to its own place, and so does the talk's end;
+   * in full screen that waits until full screen is left.
    * Only the side model follows something, and only one call in 4 s starts it:
    * the steps after it are free. The rules check it, may correct it, and say
    * what they did: { ok: true, changed: [] } or { ok: false, why }.
@@ -168,28 +169,31 @@
     let held = {} // what the person chose in this talk: nobody else changes it until the talk is over
     let sideAt = -Infinity
     let following = false // it is beside something for now, not at its own place
+    let homeDue = false // it goes home as soon as full screen is left
+    const full = (size = want.size) => size === "full" && page.has("picture")
 
     /** Why it cannot go beside something, or null. */
     function nearNo(ask, by) {
       if (by !== "side") return "only the side model follows something"
       if (!ask.at.near) return null
       if (want.state === "idle") return "no talk to follow for"
-      if ((held.size ? want.size : (ask.size ?? want.size)) === "full") return "full screen stays where it is"
+      if (full(held.size ? want.size : (ask.size ?? want.size))) return "full screen stays where it is"
       return null
     }
 
     /** Passes the place on, and knows whether it still follows after it. */
     function move(at, by) {
       const near = at && "near" in at
-      if (near || (at && Object.keys(at).length)) {
-        following = !!(near && at.near)
+      if (near ? at.near : at && Object.keys(at).length) {
+        following = !!near
+        homeDue = false
         return page.go({ ...at, ...(at.height === undefined ? {} : { height: clamp(at.height) }) })
       }
-      // The talk is over, or the person took hold of it: back to its own place.
-      if (following && (want.state === "idle" || (at && by === "person"))) {
-        following = false
-        page.go({ near: null })
-      }
+      // Sent home, the talk is over, or the person took hold of it: back to its own place.
+      if (near || (following && (want.state === "idle" || (at && by === "person")))) homeDue = true
+      if (!homeDue || full()) return
+      homeDue = following = false
+      page.go({ near: null })
     }
 
     function call(ask, by = "agent") {
@@ -214,13 +218,15 @@
       const changed = []
       if (by === "person") {
         // At rest there is no talk to hold it for: kept, it would stop the next talk from showing its picture.
-        if (want.state !== "idle") held = { size: held.size || size !== undefined, at: held.at || at !== undefined }
+        // A size chosen while it follows holds the place too: it stays where it is until the talk is over.
+        if (want.state !== "idle") held = { size: held.size || size !== undefined, at: held.at || at !== undefined || (following && size !== undefined) }
       } else if (by !== "voice") {
         if (held.size && size !== undefined) {
           size = undefined
           changed.push("size kept: the person chose it")
         }
-        if (held.at && at !== undefined) {
+        // Nor does it start to follow something in a size the person chose.
+        if (at !== undefined && (held.at || (held.size && at.near))) {
           at = undefined
           changed.push("place kept: the person chose it")
         }
