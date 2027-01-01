@@ -132,6 +132,22 @@ describe("a spoken answer with a drawing", () => {
     }
   })
 
+  it("keeps the answer and its drawing when a tool runs after it", async () => {
+    const tool = { type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Write", input: {} }] } }
+    // A one-shot run returns all steps, another runtime only its last one.
+    for (const [end, only] of [["", false], ["\n\nDone.", false], ["\n\nDone.", true]] as const) {
+      const { ask } = await start(async (_task, onDelta, _think, onEvent) => {
+        let full = WORDS + block(DRAW)
+        onDelta(full, full)
+        onEvent(tool)
+        if (end) { full += end; onDelta(end, full) }
+        return { content: only ? end.trim() : full }
+      }, { voice: { firstLine: false } })
+      const last = await ask({ spoken: true, draws: true })
+      await vi.waitFor(async () => expect(await last()).toMatchObject({ status: "done", draw: [DRAW], content: WORDS + end }))
+    }
+  })
+
   it("does not read a drawing aloud that came without being asked for", async () => {
     const { ask } = await start(async () => ({ content: WORDS + block(DRAW) }))
     const last = await ask({ spoken: true })

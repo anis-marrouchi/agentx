@@ -84,6 +84,19 @@ describe("readDraw", () => {
   })
 })
 
+describe("figures that only name, and amounts in a time line (#3967)", () => {
+  const reasons = (d: object) => readDraw(d).refused
+  it.each(["Step 1", "COVID-19", "Étape 2"])("%s is not a figure", (t) => {
+    expect(reasons({ kind: "steps", items: [{ t, at: "a" }, { t: "Pour", at: "b" }] })).toEqual([])
+  })
+  it.each(["Step 1: 40", "COVID-19 20%", "Part 1.5"])("%s is one", (t) => {
+    expect(reasons({ kind: "steps", items: [{ t, at: "a" }, { t: "Pour", at: "b" }] })).toHaveLength(1)
+  })
+  it.each([["3 million", 1], ["2M", 1], ["40 km", 1], ["12,000", 1], ["3 March", 0], ["1 May 2026", 0], ["9 am", 0], ["5 min", 0]])("time line at %s", (when, n) => {
+    expect(reasons({ kind: "time", items: [{ t: "Start", when, at: "a" }, { t: "End", when: "2026", at: "b" }] })).toHaveLength(n as number)
+  })
+})
+
 describe("splitSpokenAnswer", () => {
   const draw = JSON.stringify({ draw: steps })
 
@@ -152,8 +165,27 @@ describe("watchWholeWords", () => {
     const all = "Let me look.Now the second file.It is open.\n```agentx:ui\n{}\n```"
     expect(r.answer(all)).toBe("It is open.\n```agentx:ui\n{}\n```")
     expect(r.answer("Something else.")).toBe("Something else.") // not what was streamed: kept
+  })
+
+  it("keeps an answer whose words are out when a tool runs after it", () => {
+    const r = run()
+    r.write("Let me look.")
     r.tool()
-    expect(r.answer(all)).toBe(all) // nothing after the last tool call
+    const answer = "It is open.\n```agentx:ui\n{}\n```"
+    r.write(answer)
+    r.tool()
+    expect(r.answer("Let me look." + answer)).toBe(answer)
+    expect(r.answer("")).toBe(answer)
+    r.write("\nDone.")
+    expect(r.answer("Let me look." + answer + "\nDone.")).toBe(answer + "\nDone.")
+    expect(r.answer("Done.")).toBe(answer + "\nDone.") // only the last step came back
+  })
+
+  it("returns everything when nothing was written after the last tool call", () => {
+    const r = run()
+    r.write("It is open.")
+    r.tool()
+    expect(r.answer("It is open.")).toBe("It is open.")
   })
 
   it("waits until a fence has its name: it may be ordinary code", () => {

@@ -34,10 +34,13 @@ export function watchWholeWords(whole: (words: string) => void): WholeWordsWatch
       whole(words.trim())
     },
     // What was written before a tool call is not the answer (first-line.ts).
-    onEvent: (event) => { if (startsToolCall(event)) from = text.length },
+    // Once the words are out they are the answer, also when a tool runs after them.
+    onEvent: (event) => { if (!over && startsToolCall(event)) from = text.length },
     answer: (content) => {
       const last = text.slice(from).trim()
-      return last && content.trimEnd().endsWith(last) ? last : content
+      const all = content.trim()
+      // A runtime that returns only its last step leaves out words already said.
+      return last && (all.endsWith(last) || (over && last.endsWith(all))) ? last : content
     },
   }
 }

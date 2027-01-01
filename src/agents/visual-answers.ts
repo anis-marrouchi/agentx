@@ -88,11 +88,13 @@ const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : typeo
 /** Names of substances hold digits that are no figures: H2O, CO₂. */
 const FORMULA = /(?<![\p{L}\p{N}])(?:(?:H|C|N|O|S|P|K|Na|Cl|Ca|Fe|Mg|Si|Al)[\d₀-₉]{0,2}){2,}(?![\p{L}\p{N}])/gu
 /** Any other digit is a figure, also one after a letter: USD40, x2. */
-const figureIn = (s: string): boolean => /\p{N}/u.test(s.replace(FORMULA, ""))
+const figureIn = (s: string): boolean => /\p{N}/u.test(s.replace(FORMULA, "").replace(NUMBERED, ""))
 /** A year alone is a date, not an amount. */
 const withoutYears = (s: string): string => s.replace(/(?<![\p{L}\p{N}.,])[12]\d{3}(?![\p{L}\p{N}%٪]|[.,]\d)/gu, "")
-/** An amount where a date belongs: 40%, $5, 400k. */
-const AMOUNT = /[%٪‰\p{Sc}]|\p{N}\s?(?:k|bn|x)(?!\p{L})|(?:USD|EUR|GBP|TND)/iu
+/** A number that only names or counts: "Step 1", COVID-19. */
+const NUMBERED = /(?<!\p{L})(?:step|stage|phase|part|étape|partie|الخطوة|المرحلة)\s\p{N}{1,2}(?![\p{L}\p{N}%٪.,])|(?<![\p{L}\p{N}])\p{Lu}{4,}-\p{N}{1,2}(?![\p{L}\p{N}%٪.,])/giu
+/** An amount where a date belongs: 40%, $5, 400k, 3 million, 40 km, 12,000. */
+const AMOUNT = /[%٪‰\p{Sc}]|\p{N}[,.]\p{N}{3}(?!\p{N})|\p{N}\s?(?:k|m|bn|x|km|kg|thousand|millions?|billions?|milliards?|مليون|مليار|ألف)(?!\p{L})|(?:USD|EUR|GBP|TND)/iu
 
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
   if (kind === "bars" || kind === "number") return true
