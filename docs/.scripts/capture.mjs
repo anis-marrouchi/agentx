@@ -176,6 +176,9 @@ const shots = [
   // #2101 T1: the one Task page per request (#page=task since T3, owner only).
   { name: "hub-task/task", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]" },
   { name: "hub-task/task-phone", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]", phone: true },
+  // One due time per promise, a guess with its author, and the earlier times (#3340).
+  { name: "hub-task/due-history", path: "/hub#page=task&id=req-docs-due-set", wait: "[data-slot=task-facts] details", steps: [{ click: "[data-slot=task-facts] details > summary" }] },
+  { name: "hub-task/due-guess", path: "/hub#page=task&id=req-docs-due-guess", wait: "[data-slot=task-status]" },
   // Captions only shows the talk model (#3833). The last step puts the engine back; the page still shows Captions only.
   { name: "voice/settings-captions-only-light", path: "/hub#page=settings-preview&section=voice", wait: "[data-row=vo-engine]", steps: [{ post: { path: "/api/admin/voice/settings", body: { general: { engine: "caption" } } } }, { reload: true }, { wait: "[data-row=vo-talk-model]" }, { post: { path: "/api/admin/voice/settings", body: { general: { engine: "classic" } } } }] },
   { name: "voice/settings-captions-only-dark", path: "/hub#page=settings-preview&section=voice", wait: "[data-row=vo-engine]", steps: [{ post: { path: "/api/admin/voice/settings", body: { general: { engine: "caption" } } } }, { reload: true }, { wait: "[data-row=vo-talk-model]" }, { post: { path: "/api/admin/voice/settings", body: { general: { engine: "classic" } } } }], dark: true },

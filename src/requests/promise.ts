@@ -1,3 +1,4 @@
+import type { RootInitiator } from "@/a2a/initiator"
 import { randomBytes } from "crypto"
 import { parseEvidence, type Evidence } from "@/requests/evidence"
 import type { FactInput, WriteResult } from "@/wiki/facts/ledger"
@@ -169,6 +170,8 @@ export interface OpenPromiseInput {
   channel: string
   chatId: string
   dueAt?: number | null
+  /** Who wrote `dueAt` (#3340). Not the doer: it is kept as a guess. */
+  dueBy?: string | null
   closeWhen?: CloseWhen | null
   home?: RequestHome | null
   /** What it follows (a card), so its end finds it. */
@@ -178,6 +181,8 @@ export interface OpenPromiseInput {
   wake?: boolean
   /** The job or request of the turn that made it: where "asked first" is read from (#3331). */
   parentId?: string | null
+  /** Who started the chain (#3341); unset: its parent's. */
+  origin?: RootInitiator | null
   now: number
 }
 
@@ -260,7 +265,7 @@ export function openPromise(store: RequestStore, input: OpenPromiseInput): Reque
   const byOwner = input.owedBy === OWED_TO_OWNER
   store.addPromise({
     id, channel: input.channel, chatId: input.chatId, agentId: input.agentId, text: input.text, owedTo: input.owedTo,
-    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, parentId: input.parentId ?? null, now: input.now,
+    owedBy: input.owedBy ?? null, dueAt: input.dueAt ?? null, dueBy: input.dueBy ?? null, closeWhen: input.closeWhen ?? null, home: input.home ?? null, parentId: input.parentId ?? null, origin: input.origin ?? null, now: input.now,
   })
   if (input.link) store.link(id, input.link.kind, input.link.ref, input.now)
   if (byOwner) store.waitOnOwner(id, input.text, input.now)
@@ -288,14 +293,16 @@ export type DueWake = "armed" | "moved" | "kept" | "none"
  *  `agentx requests due`), and stand a wake behind it (R4): a new wake
  *  when none is armed, the old due time's wake moved, an earlier wake
  *  kept. "none": nothing wakes at it (the owner owes it, or no wake can
- *  be armed on this request). Errors in plain words. */
-export function setDueTime(store: RequestStore, id: string, dueAt: number, now: number): { wake: DueWake } | string {
+ *  be armed on this request). `by` is who gives the time: the doer's is
+ *  the due time, anyone else's a guess, and `kept` says the doer's own time
+ *  stood (#3340). Errors in plain words. */
+export function setDueTime(store: RequestStore, id: string, dueAt: number, by: string | null, now: number): { wake: DueWake; kept?: true } | string {
   const r = store.get(id)
   if (!r || r.state === "candidate") return `no request "${id}"`
   if (!(OPEN_STATES as readonly string[]).includes(r.state)) return `${id} is closed (${r.state})`
   if (dueAt <= now) return "the due time must be ahead"
   const oldDue = r.dueAt ?? null
-  store.setLoop(id, { dueAt }, now)
+  if (!store.setDue(id, dueAt, by, now)) return { wake: "kept", kept: true }
   if (r.owedBy === OWED_TO_OWNER) return { wake: "none" }
   if (armPromiseWake(store, id, dueAt, now)) return { wake: "armed" }
   const words = (r.headline ?? r.text).replace(/\s+/g, " ").trim()
@@ -331,14 +338,14 @@ export function raiseLoop(
  *  out wakes its agent at the due time or is picked up by the overdue
  *  sweep. A due time the request already has is kept. Null when there
  *  is no open request. */
-export function waitOnLoop(store: RequestStore, requestId: string | null, wait: { dueAt?: number | null; wake?: boolean }, now: number): RequestRecord | null {
+export function waitOnLoop(store: RequestStore, requestId: string | null, wait: { dueAt?: number | null; dueBy?: string | null; wake?: boolean }, now: number): RequestRecord | null {
   if (!requestId) return null
   const r = store.get(requestId)
   if (!r || !(OPEN_STATES as readonly string[]).includes(r.state)) return null
   if (r.state === "waiting_owner") return r
   store.progress(r.id, now, "waiting_other")
   if (wait.dueAt != null && r.dueAt === null) {
-    store.setLoop(r.id, { dueAt: wait.dueAt }, now)
+    store.setDue(r.id, wait.dueAt, wait.dueBy ?? null, now)
     if (wait.wake !== false) {
       const armed = armPromiseWake(store, r.id, wait.dueAt, now)
       store.recordDueGate(r.id, wait.dueAt, armed ? "fixed" : "not-fixed", now)

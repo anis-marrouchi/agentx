@@ -122,7 +122,8 @@ export function forgeSender(
   person: { id: string; name: string; username?: string },
   trusted: boolean,
 ): { id: string; name: string; username?: string; isBot?: boolean } {
-  const agent = agentAuthorOf(body, trusted)
+  // Signed, but nothing says which agent: still never the person (#3340).
+  const agent = agentAuthorOf(body, trusted) ?? (isUnattributedEcho(body, trusted) ? UNKNOWN_AGENT : null)
   if (!agent) return person
   return { id: person.id, name: `agent:${agent}`, isBot: true }
 }
@@ -130,6 +131,7 @@ export function forgeSender(
 /** How a comment's author is named in the text the agent reads. */
 export function forgeAuthorLabel(body: string | undefined | null, account: string, trusted: boolean): string {
   const agent = agentAuthorOf(body, trusted)
+  if (isUnattributedEcho(body, trusted)) return `An AgentX agent (not recorded which, posted with ${account}'s account)`
   return agent ? `${agent} (an AgentX agent, posted with ${account}'s account)` : account
 }
 

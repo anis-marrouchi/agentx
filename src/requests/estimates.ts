@@ -131,19 +131,3 @@ export function factorsOf(rows: EstimateRow[], opts: Pick<EstimateOptions, "minR
 export function correctionFor(db: Database.Database, agentId: string, opts: EstimateOptions): AgentFactor {
   return factorOf(agentId, estimateRows(db, { ...opts, agentId }), opts)
 }
-
-/** The usual real minutes of work of this kind in one agent's rows, or
- *  null when there are fewer rows than `minRows`. */
-export function usualOf(rows: EstimateRow[], work: string | null, opts: Pick<EstimateOptions, "minRows" | "maxRows">): number | null {
-  if (!work) return null
-  const mine = rows.filter((r) => r.work === work).slice(0, opts.maxRows ?? DEFAULT_ESTIMATE_OPTIONS.maxRows)
-  if (mine.length < Math.max(1, opts.minRows)) return null
-  return Math.max(1, Math.round(median(mine.map((r) => r.realMinutes))))
-}
-
-/** The usual real minutes of this agent's work of this kind, or null
- *  when there are fewer rows than `minRows`. */
-export function usualMinutes(db: Database.Database, agentId: string, work: string | null, opts: EstimateOptions): number | null {
-  if (!work) return null
-  return usualOf(estimateRows(db, { ...opts, agentId }), work, opts)
-}

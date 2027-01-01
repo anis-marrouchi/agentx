@@ -1,6 +1,7 @@
 import type { MeshPeer, DaemonConfig } from "@/daemon/config"
 import type { AgentCard, AgentSkill } from "./types"
 import { A2AClient } from "./client"
+import { carriedOriginOf, sentOrigin, withOriginId, type RootInitiator } from "./initiator"
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici"
 import { getEventBus } from "@/events/bus"
 import { newEventId, type RootContext } from "@/events/envelope"
@@ -336,6 +337,9 @@ export class A2AMesh {
       /** "critical" (#1807): the peer's admission gate does not hold the
        *  run on swap or load. Top level, like taskType. */
       priority?: "critical"
+      /** Who started the chain (#3341). Unset: the record the context
+       *  carries. Top level, like taskType; an older peer ignores it. */
+      origin?: RootInitiator | null
     } = {},
   ): Promise<string> {
     const state = this.peers.get(peerName)
@@ -347,6 +351,7 @@ export class A2AMesh {
     if (!agent) throw new Error(`Peer "${peerName}" has no agents`)
 
     const root = publishForward(peerName, agent)
+    const origin = opts.origin ?? carriedOriginOf(opts.context)
     const url = `${state.peer.url}/task`
     const headers: Record<string, string> = { "Content-Type": "application/json" }
     if (state.peer.token) {
@@ -399,6 +404,7 @@ export class A2AMesh {
           ...(opts.taskType ? { taskType: opts.taskType } : {}),
           ...(opts.sendDepth ? { sendDepth: opts.sendDepth } : {}),
           ...(opts.priority ? { priority: opts.priority } : {}),
+          ...(origin ? { origin: sentOrigin(withOriginId(origin)) } : {}),
           ...(opts.replyVia ? { replyVia: { node: this.config.node.name, ...opts.replyVia } } : {}),
           ...root,
         }),

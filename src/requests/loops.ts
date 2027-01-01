@@ -1,4 +1,5 @@
 import { OPEN_STATES, OWED_TO_OWNER, type ChecksArrived, type RequestRecord, type RequestStore } from "./store"
+import { guessNote } from "./due-words"
 import { runCheck, type CheckContext, type CheckResult, type CloseWhen } from "./checkers"
 import { closeByCheck, PROOF_OFF, type CloseProofCtx } from "./close-proof"
 import { checksFinished, type ChecksWakeDeps } from "./checks-wake"
@@ -69,7 +70,7 @@ export function stalledWhy(r: RequestRecord, staleAfterHours: number, now: numbe
   if (!isOpen(r)) return null
   if (r.state === "needs_attention") return r.attentionReason ?? "needs attention"
   if (r.state === "waiting_owner" && r.attentionReason) return r.attentionReason
-  if (r.dueAt !== null) return now > r.dueAt ? `past its due time (${when(r.dueAt)})` : null
+  if (r.dueAt !== null) return now > r.dueAt ? `past its due time (${when(r.dueAt)}${guessNote(r)})` : null
   return now - r.updatedAt > staleAfterHours * HOUR ? `no activity for ${staleAfterHours} h or more` : null
 }
 

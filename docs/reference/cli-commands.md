@@ -875,7 +875,7 @@ No flags.
 
 ### `agentx requests show <id>`
 
-One request and the runs, delegations and cards linked to it.
+One request or job: who asked first, the chain, and the runs, delegations and cards linked to it.
 
 No flags.
 
@@ -912,6 +912,8 @@ Close a job whose chat is gone, so no run can state it (#2318). Only the job's r
 
 Set or change the due time of an open request after the run that made it has ended. `<time>` is an ISO date such as `2030-01-31T17:00:00Z`, ahead of now. A wake stands behind it: the agent that owes it is woken at that time. When the request already had a wake for its old due time, that wake moves. An earlier wake stays. The command says which one happened. Nothing wakes at a due time you owe yourself.
 
+A time from anyone but the one who owes the work is a guess. In your own terminal the time is yours (`owner`); inside an agent's run it is that agent's. When the one who owes the work has set a time, that time stays and the command says so. See [One due time, set by the one who does the work](../jobs/open-requests.md#one-due-time-set-by-the-one-who-does-the-work).
+
 No flags.
 
 ### `agentx requests contract`
@@ -929,9 +931,29 @@ Measure what agents owe you when they deliver or go quiet: five numbers per agen
 | `--limit <n>` | `20` | Rows in each dry-run list. |
 | `--json` | — | Machine-readable output. |
 
+### `agentx requests learn`
+
+Learn from finished work how long work takes: label work that has no labels, record finished work, measure which label says least about the time, and propose labels to merge or split. Nothing is merged or split until you accept it. See [How long work takes](../jobs/open-requests.md#how-long-work-takes-labels-and-estimates).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--accept <key,...>` | — | Apply these proposals. The keys are in the list the command prints. |
+| `--undo <agent>` | — | Take back the last merges and splits of this agent. |
+| `--json` | — | Machine-readable output. |
+
+### `agentx requests estimates`
+
+How good the estimates are, per agent: the label combinations used, typical and slow times, the on-time rate, and how far off the estimates were against the same days before. Read only.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--days <n>` | `7` | Days of finished work, 1 to 365. |
+| `--agent <id>` | — | Only this agent. |
+| `--json` | — | Machine-readable output. |
+
 ### `agentx requests flow`
 
-The daily flow rate: how many of the requests asked each day are closed (done, declined or dropped), today first, then one line per day. Read only. See [How many requests get closed](../jobs/open-requests.md#how-many-requests-get-closed-the-flow-rate).
+The daily flow rate: how many of the requests asked each day are closed (done, declined or dropped), today first, then one line per day. A last line counts the open promises with a due time from the one who does the work, a guess, or none. Read only. See [How many requests get closed](../jobs/open-requests.md#how-many-requests-get-closed-the-flow-rate).
 
 | Flag | Default | What it does |
 |---|---|---|

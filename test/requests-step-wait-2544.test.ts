@@ -38,7 +38,7 @@ beforeEach(() => {
   const start = DUE - 2 * HOUR
   store.addCandidate({ id: ID, runId: "run-1", channel: "telegram", chatId: "chat-1", sender: "4242", agentId: "coder", text: "Ship the fix", now: start })
   store.progress(ID, start)
-  store.setLoop(ID, { dueAt: DUE }, start)
+  store.setDue(ID, DUE, store.get(ID)!.agentId, start)
   plans.create(ID, "coder", [{ name: "Wait for review", kind: "agent", agentId: "coder", doneWhen: "review in", needsApproval: false }], start)
   plans.updateStep(ID, 1, { state: "active", waitUntil: WAIT, updatedAt: start })
 })
@@ -71,7 +71,7 @@ describe("latestWait", () => {
       { idx: 3, state: "pending", waitUntil: now + 9000 },
       { idx: 4, state: "active", waitUntil: now - 1 },
       { idx: 5, state: "active", waitUntil: null },
-    ], now)).toEqual({ idx: 2, until: now + 5000 })
+    ], now)).toEqual({ idx: 2, until: now + 5000, by: null })
     expect(latestWait([{ idx: 1, state: "active", waitUntil: now }], now)).toBeNull()
     expect(latestWait([], now)).toBeNull()
   })
@@ -105,7 +105,7 @@ describe("overdue request with an active step waiting", () => {
 })
 
 describe("quiet request with an active step waiting", () => {
-  beforeEach(() => { store.setLoop(ID, { dueAt: null }, DUE - 2 * HOUR) })
+  beforeEach(() => { store.setDue(ID, null, store.get(ID)!.agentId, DUE - 2 * HOUR) })
 
   it("enforce: not raised as quiet, its due set to the wait", async () => {
     const r = await sweep("enforce", DUE + 25 * HOUR)

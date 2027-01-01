@@ -814,6 +814,7 @@ Each request has one **Task page**, in the new look: the request, its plan, its 
     - **Facts**: who asked, the chat, the project, the goal, the times, the run time against the estimate, the machine and the request id. The chat and the request id are in a fixed-width font with a **Copy** button beside them;
     - **Links**: its issue or pull request, its proof, and the comments agents posted there;
     - **Thread**: every step of its history, then the comment box.
+    - On a promise, the line under the title names its one due time, or says `no estimate yet`. **Facts** has **Due time history** when more than one time was written: select it to open it. See [One due time](../jobs/open-requests.md#one-due-time-set-by-the-one-who-does-the-work).
 4. **Browser:** select a section's title (**Plan**, **Facts**, **Thread** and so on) to fold it or open it again.
 5. **Browser:** to act on it, use the comment box at the bottom. It does what the old page's box does (see [Act on a post](#act-on-a-post)): **Comment** with the arrow or **Enter**, `@` another agent to bring it in, **Call** the agent, **Hand to…**, **Done** and **Drop**. Hand to, Done and Drop open a line that says what will happen; select **Confirm**, or **Back**. **Start a Space** stays on the old post page for now: open `/hub?legacy=1#post=` followed by the request id.
 6. **Browser:** to go back, select the arrow at the top left, press **Escape**, or use the browser's Back button.

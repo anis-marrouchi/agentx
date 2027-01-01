@@ -21,8 +21,9 @@ export interface AgentDueReport {
   written: number
   /** Median of (agent's time − daemon's time), minutes; null with none written. */
   medianGapMinutes: number | null
-  /** Rows the refusal would have stopped: no source, does not fit. */
-  noSource: number
+  /** Rows where the agent set its own time, citing nobody (#3340). */
+  ownTime: number
+  /** Rows the refusal would have stopped. */
   doesNotFit: number
   /** Rows whose fields "on" would refuse as wrong (bad priority, dueSource,
    *  work or estimate). */
@@ -106,8 +107,8 @@ export function dueReport(db: Database.Database, opts: { since: number; now: num
       rows: mine.length,
       written: gaps.length,
       medianGapMinutes: m === null ? null : Math.round(m),
-      // A lowered critical is noted after the refusal: "no source; critical ...".
-      noSource: mine.filter((r) => r.wouldRefuse?.split("; ")[0] === "no source").length,
+      ownTime: mine.filter((r) => r.source === "agent").length,
+      // A lowered critical is noted after the refusal: "does not fit; critical ...".
       doesNotFit: mine.filter((r) => r.wouldRefuse?.split("; ")[0] === "does not fit").length,
       invalid: mine.filter((r) => r.wouldRefuse?.startsWith("invalid") ?? false).length,
       criticalLowered: mine.filter((r) => r.wouldRefuse?.includes(CRITICAL_LOWERED) ?? false).length,

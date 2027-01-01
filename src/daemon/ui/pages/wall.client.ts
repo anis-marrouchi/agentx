@@ -679,7 +679,7 @@ ${HUB_NAV_SCRIPT}
       ['Project', p.project ? esc(p.project) : ''],
       ['Goal', p.goal ? '<a href="#" data-goal="' + esc(p.goal.id) + '">' + esc(p.goal.title) + '</a>' : ''],
       ['Promised to', p.loop && p.loop.promise && p.loop.owedTo ? esc(p.loop.owedTo === 'owner' ? 'you' : nameOf(p.loop.owedTo)) : ''],
-      ['Due', p.loop && p.loop.dueAt ? when(p.loop.dueAt) : ''],
+      ['Due', p.loop && p.loop.dueAt ? (p.loop.guess ? 'no estimate yet (guess: ' + when(p.loop.dueAt) + (p.loop.dueBy ? ' by ' + esc(nameOf(p.loop.dueBy)) : ', author not recorded') + ')' : when(p.loop.dueAt)) : p.loop && p.loop.promise ? 'no estimate yet' : ''],
       ['Closes when', p.loop && p.loop.check ? esc(p.loop.check) + (p.loop.verifyState ? ' <span' + (p.loop.verifyState === 'verified' ? '' : ' class="is-warn"') + '>(' + esc(LOOP_CHECK[p.loop.verifyState] || p.loop.verifyState) + (p.loop.verifyDetail ? ': ' + esc(p.loop.verifyDetail) : '') + ')</span>' : '') : ''],
       ['Standing order', p.standing ? esc(p.standing) : ''],
       ['Opened', when(p.createdAt)],

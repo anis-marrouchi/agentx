@@ -298,6 +298,28 @@ db.transaction(() => {
     .run(ago(20), "The export fails when a customer has no orders.")
 })()
 
+// Due times (#3340): one promise whose agent set a time and changed it, one
+// with only a guess from somebody else. The times are days away, so nothing
+// wakes at them while the demo runs.
+db.transaction(() => {
+  const ahead = (hours) => Date.now() + hours * 3600000
+  const promise = db.prepare(`INSERT INTO requests (id, state, channel, chat_id, sender, agent_id, text, created_at, updated_at, headline, need, headline_by,
+    promise, owed_to, owed_by, close_when, due_at, due_by) VALUES (?, 'in_progress', 'dashboard', 'demo', 'Demo operator', 'cx', ?, ?, ?, ?, ?, 'agent', 1, 'Demo operator', 'cx', ?, ?, ?)`)
+  const time = db.prepare("INSERT INTO due_times (request_id, set_at, due_at, due_by, guess, applied) VALUES (?, ?, ?, ?, ?, ?)")
+  for (const id of ["req-docs-due-set", "req-docs-due-guess"]) {
+    db.prepare("DELETE FROM due_times WHERE request_id = ?").run(id)
+    db.prepare("DELETE FROM requests WHERE id = ?").run(id)
+  }
+  promise.run("req-docs-due-set", "please write the returns page for the demo shop, and tell me when it will be ready", ago(180), ago(20),
+    "Write the returns page for the demo shop", "Nothing, just so you know.", "the returns page is live", ahead(54), "cx")
+  time.run("req-docs-due-set", ago(175), ahead(24), "owner", 1, 1)
+  time.run("req-docs-due-set", ago(160), ahead(30), "cx", 0, 1)
+  time.run("req-docs-due-set", ago(20), ahead(54), "cx", 0, 1)
+  promise.run("req-docs-due-guess", "please add gift cards to the demo shop", ago(120), ago(15),
+    "Add gift cards to the demo shop", "Nothing, just so you know.", "a customer can buy a gift card", ahead(48), "owner")
+  time.run("req-docs-due-guess", ago(118), ahead(48), "owner", 1, 1)
+})()
+
 // The Wall (#1180): a few more fictional requests, so the home page shows a
 // hand-off with its thread, a question for the owner (with a concurrent run
 // on its chat, #1187) and a closed task.

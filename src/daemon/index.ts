@@ -40,6 +40,7 @@ import { stopAllLogins } from "@/agents/cli-account-login"
 import { setPlanPriority } from "@/agents/plan-priority"
 import { budgetConfigFrom, budgetProjectOf, getBudgetView, monthStart, recordAgentSpend, seedMonthSpend, setAgentBudgets, setBudgetProjectResolver } from "@/agents/agent-budget"
 import { budgetProjectResolver, spendByProject } from "@/agents/budget-projects"
+import { noteAuthorResolver } from "@/channels/note-author"
 import { mappedForgeUsernames, markBody, UNKNOWN_AGENT } from "@/channels/outbound-marker"
 import { resolvePermission, warmProcessChat, type AgentTask } from "@/agents/runtime"
 import { isRestricted } from "@/guard/autonomy"
@@ -192,6 +193,7 @@ import { checkCount, forgeCounter } from "@/requests/checkers/count"
 import { checkGoals, goalBrief } from "@/requests/goal-store"
 import { checkNumber } from "@/numbers/goal-check"
 import { DEFAULT_NUMBER_SETTINGS, readDueNumbers, syncConfigNumbers } from "@/numbers/sweep"
+import { recordDurations } from "@/requests/label-store"
 import { shellRunner } from "@/numbers/sources"
 import { handleNumbersApi } from "@/numbers/daemon-api"
 import { parsePeriod } from "@/numbers/model"
@@ -221,6 +223,8 @@ import { GuestHostStore, askHost } from "@/guests/hosts"
 import { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { handleRequestsCall, type CallerProof as RequestCallerProof } from "@/requests/daemon-api"
 import { capacityOf, dueTimeSettingsOf, dueTimesCtx, type DueTimesCtx } from "@/requests/due-times"
+import { calendarOf, calendarText, type Calendar } from "@/requests/calendar"
+import { giveFreedSlots, replanSlips } from "@/requests/replan"
 import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
@@ -447,7 +451,7 @@ import { MeshFeedFollower } from "@/events/peer-feed"
 import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
-import { rootInitiatorOf } from "@/a2a/initiator"
+import { carryOrigin, originOfTurn, peerOrigin, rootInitiatorOf, sentOrigin, withOriginId } from "@/a2a/initiator"
 import { alertKeyOf } from "@/agents/machine-alert"
 import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
@@ -1203,6 +1207,8 @@ export class AgentXDaemon {
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
               const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
+              // The wake goes on with the chain the job belongs to (#3341).
+              carryOrigin(context, job.origin)
               // The wake message is the daemon's own: the Queue page names
               // the run by the job it goes on with (#3267).
               Object.assign(context, { queueCard: {
@@ -1490,6 +1496,18 @@ export class AgentXDaemon {
             // A schedule the agent made in the run has its own firing.
             alsoRecorded: (run) => madeSchedule(run.runIds.flatMap((id) => traceToolCalls(db, id))),
             log: this.log,
+          })
+          const turnRequests = this.requests
+          this.registry.setTurnCalendar((agentId) => {
+            try {
+              const ctx = this.dueTimes(turnRequests)
+              if (ctx?.settings.mode !== "on") return ""
+              const now = Date.now()
+              return calendarText(calendarOf(ctx, db, now, { agentId }), now)
+            } catch (e: any) {
+              this.log(`[due-times] calendar of ${agentId} not read: ${e?.message ?? e}`)
+              return ""
+            }
           })
           this.registry.setDueTimeGate((run, askAgent) => dueGate.runEnded(run, askAgent))
           // retro:01M8AG6YTMQG790EQXF01DFG00: a run ending "waiting until
@@ -2491,6 +2509,7 @@ export class AgentXDaemon {
         return openPromise(store, {
           agentId, owedTo: "owner", text, channel: "gitlab", chatId: home, now: Date.now(),
           home: { kind: "issue", link: home }, headline: text.slice(0, 80), wake: false,
+          origin: withOriginId({ kind: "agent", channel: "gitlab", chatId: home, sender: `${SCRIPT_PREFIX}gitlab-mr-flow` }),
         }).id
       },
       closeItem: (id, evidence) => { this.requests?.store.closeVerified(id, evidence, Date.now()) },
@@ -4291,7 +4310,7 @@ export class AgentXDaemon {
       if (cur?.state === "active") blockStep(requests.store, requests.plans, cur, `could not hand it to ${agentId}: ${error}`, Date.now())
       this.log(`[plans] ${r.id} step ${step.idx}: turn on ${agentId} failed: ${error}`)
     }
-    void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), kind) })
+    void this.registry.execute({ agentId, message: text, context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), kind) })
       .then((res) => {
         if (!res?.error || isQueued(res.error)) return
         // Cut by a daemon restart: the step goes back to its agent when the
@@ -4419,7 +4438,7 @@ export class AgentXDaemon {
         tellNotice: async (agentId, text, r) => {
           if (!this.registry.getAgent(agentId)) return
           if (!this.requestGate().decide(agentId, "plan-reassign", r.id, text).run) return
-          void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), "plan-reassign") })
+          void this.registry.execute({ agentId, message: text, context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), "plan-reassign") })
             .then((res) => { if (res?.error && !isQueued(res.error)) this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${res.error}`) })
             .catch((e: any) => this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${e?.message ?? e}`))
         },
@@ -4726,6 +4745,23 @@ export class AgentXDaemon {
     // Only when the mode is not off do the owner's words go to the model
     // before a close (#692 S8). One run at a time per request.
     if ((this.config.requests.closeProof?.mode ?? "off") !== "off") void this.deliverablesReader(requests).run()
+    // What finished work took, kept before the work itself ages out (#3342).
+    try {
+      if (this.db) recordDurations(this.db, Date.now())
+    } catch (e: any) {
+      this.log(`[labels] durations not recorded: ${e?.message ?? e}`)
+    }
+    // Late work moves what stands behind it, and a promise that closed
+    // frees a slot for one that waits (#3342).
+    try {
+      const dueTimes = this.dueTimes(requests)
+      if (dueTimes) {
+        replanSlips(dueTimes, Date.now())
+        giveFreedSlots(dueTimes, requests.store, Date.now())
+      }
+    } catch (e: any) {
+      this.log(`[due-times] queue not planned again: ${e?.message ?? e}`)
+    }
     // Finished jobs age out like closed requests (#1861).
     try {
       requests.jobs.pruneDone(Date.now() - this.config.requests.retentionDays * 86_400_000)
@@ -4798,6 +4834,16 @@ export class AgentXDaemon {
     })
   }
 
+  /** Every agent's open work with its slot, for the Queue page (#3342). */
+  private queueCalendar(): Calendar | undefined {
+    const ctx = this.requests && this.dueTimes(this.requests)
+    if (!ctx || !this.db) return undefined
+    try { return calendarOf(ctx, this.db, Date.now()) } catch (e: any) {
+      this.log(`[due-times] calendar not read: ${e?.message ?? e}`)
+      return undefined
+    }
+  }
+
   /** Due times from the queue (#1909). Undefined while the mode is off. A
    *  requester whose work moved is told once: an agent of this node at the
    *  head of its next run, the owner or a person through the owner notice. */
@@ -4812,8 +4858,12 @@ export class AgentXDaemon {
       lanes: (id) => this.registry.getAgent(id)?.maxConcurrent ?? 1,
       staleAfterHours: this.config.requests?.staleAfterHours,
       tell: (to, text, id) => {
-        if (this.registry.getAgent(to)) {
-          if (this.registry.notices.count(to) < MAX_NOTICES) this.registry.notices.add(to, "the queue", text)
+        // An agent hears it itself. Else the agent the work first came from
+        // does (#3341), when it is one of this node; else the owner.
+        const origin = requests.store.originOf(id)?.agentId
+        const agent = [to, to === "owner" ? undefined : origin].find((a) => a && this.registry.getAgent(a))
+        if (agent) {
+          if (this.registry.notices.count(agent) < MAX_NOTICES) this.registry.notices.add(agent, "the queue", text)
           return
         }
         const r = requests.store.get(id)
@@ -4833,7 +4883,7 @@ export class AgentXDaemon {
     void this.registry.execute({
       agentId,
       message: text,
-      context: markWakeKind(pickupContext(r.id), kind),
+      context: markWakeKind(carryOrigin(pickupContext(r.id), this.requests?.store.originOf(r.id)), kind),
     }).then((res) => {
       if (pickupEnded(requests.store, r, res, Date.now(), agentId)) this.log(`[requests] ${r.id}: could not hand it back to ${agentId}: ${res.error}`)
       // A lean request wake handed the work over (#2891 cut 2b): the same
@@ -5407,6 +5457,7 @@ export class AgentXDaemon {
     // scripts write as that agent, not the shared account. Live config.
     setAgentGitlabTokenResolver((agentId) =>
       this.config.channels.gitlab?.ownTokenInAgentEnv === false ? undefined : ownGitlabToken(this.config, agentId))
+    const noteAuthor = noteAuthorResolver({ db: () => this.db ?? null, isLocalAgent: (id) => !!this.config.agents[id] })
     if (this.config.channels.gitlab?.enabled && this.config.channels.gitlab.token) {
       const gitlab = new GitLabAdapter(
         {
@@ -5421,6 +5472,7 @@ export class AgentXDaemon {
           // custom usernames); anything else gets a default derivation on
           // (re)start. Add/remove an agent → no GitLab config change needed.
           knownAgentIds: Object.keys(this.config.agents),
+          noteAuthor,
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
           agentUsernamePrefixes: this.config.channels.gitlab.agentUsernamePrefixes,
           // Read live, so a config reload applies (#3122 AC4).
@@ -5560,6 +5612,7 @@ export class AgentXDaemon {
           reviewWaitFile: resolve(process.cwd(), ".agentx/state/review-wait-github.json"),
           onCiStillRed: (r: CiStillRed) => this.ciStillRedStep(r),
           knownAgentIds: Object.keys(this.config.agents),
+          noteAuthor,
           // The webhook lands on one node; a marked PR's agent may live on
           // a peer. The router forwards the wake there (#2227).
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
@@ -8158,6 +8211,7 @@ export class AgentXDaemon {
           store: requests.store,
           tracker: requests.tracker,
           enabled: this.config.requests.enabled,
+          originView: (id) => requests.jobs.originView(id),
           hasAgent: (id) => !!this.registry.getAgent(id),
           runningTurn: (id, p) => this.provenTurn(id, p),
           ownerPeople: () => (this.config.people ?? []).filter((x) => x.role === "owner").map((x) => x.id),
@@ -10174,7 +10228,7 @@ export class AgentXDaemon {
       // order and next in line. Read-only; `agentx queue` prints it.
       if (req.method === "GET" && path === "/api/queue") {
         await this.registry.admission.refresh()
-        this.json(res, 200, this.registry.queueSnapshot())
+        this.json(res, 200, { ...this.registry.queueSnapshot(), calendar: this.queueCalendar() })
         return
       }
 
@@ -10758,6 +10812,7 @@ export class AgentXDaemon {
             const respBody = await glRes.text().catch(() => "")
             let noteId = ""
             try { noteId = String((JSON.parse(respBody) as any).id || "") } catch { /* ignore */ }
+            if (noteId && agentId) getAgentEventBus().emit("forge:commented", { channel: "gitlab", chatId: `${project}:${noteableType}:${noteableIid}`, commentId: noteId, agentId, at: new Date().toISOString() })
             this.log(`[gitlab/send-note] agent="${agentId}" -> POST ${ep} : ${glRes.status} noteId=${noteId || "?"}`)
             // GitLab's own message travels back, so the sending node can
             // tell its agent why the note did not land (#984).
@@ -10847,6 +10902,7 @@ export class AgentXDaemon {
             const respBody = await ghRes.text().catch(() => "")
             let commentId = ""
             try { commentId = String((JSON.parse(respBody) as any).id || "") } catch { /* */ }
+            if (commentId && agentId) getAgentEventBus().emit("forge:commented", { channel: "github", chatId: `${repo}:issue:${issueNumber}`, commentId, agentId, at: new Date().toISOString() })
             this.log(`[github/send-comment] agent="${agentId}" -> POST ${ep} : ${ghRes.status} commentId=${commentId || "?"}`)
             this.json(res, 200, { ok: ghRes.ok, status: ghRes.status, commentId })
           } catch (e: any) {
@@ -11612,6 +11668,10 @@ export class AgentXDaemon {
           }, { identity: true, callback: body.stream !== true && !String(req.headers["accept"] || "").includes("text/event-stream") })
           if (!("track" in gate)) { const a = gateAnswer(gate); this.json(res, a.status, a.body); break }
           const track = gate.track
+          // Who asked first crosses a waiting hop too (#3341): the calling
+          // turn's record here, or the one a peer sent with the task.
+          const hopOrigin = track.root ?? peerOrigin(body)
+          if (hopOrigin) body.context = carryOrigin({ ...((body.context as Record<string, unknown>) ?? {}) }, hopOrigin)
           // Per-task context strategy override. When absent, registry falls
           // back to config.session.contextStrategy. Used by the bench
           // harness to A/B the same request under "layered" vs "planner"
@@ -12396,7 +12456,7 @@ export class AgentXDaemon {
               callee: targetAgent ?? "default",
               peer: peerName,
               message,
-              run: () => mesh.sendTask(peerName, message, targetAgent, { context: meshContext, senderAgentId: sender, vouchOwner }),
+              run: () => mesh.sendTask(peerName, message, targetAgent, { context: meshContext, senderAgentId: sender, vouchOwner, origin: originOfTurn(meshCaller) }),
             }, { identity: true })
             // A refusal is final here too, as on /task and /send/agent (#282).
             if (!("track" in gate)) {
@@ -12526,6 +12586,7 @@ export class AgentXDaemon {
                 vouchOwner,
                 context: meshContext,
                 senderAgentId: meshSender,
+                origin: originOfTurn(meshCaller),
               }),
             })
             this.json(res, accepted.status, accepted.body)
@@ -12536,7 +12597,7 @@ export class AgentXDaemon {
             body.peer as string,
             body.message as string,
             body.agent as string | undefined,
-            { context: meshContext, senderAgentId: meshSender, vouchOwner },
+            { context: meshContext, senderAgentId: meshSender, vouchOwner, origin: originOfTurn(meshCaller) },
           )
           this.json(res, 200, { response: result })
           break

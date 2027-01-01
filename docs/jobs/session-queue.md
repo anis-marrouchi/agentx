@@ -48,7 +48,7 @@ A chat message that comes while its chat is being answered does not become a run
 
 The queue is ordered by priority, then by age:
 
-1. **owner**: you, on voice or the phone app, or anyone with the owner role in `people`. Owner work may go one session over the limit (`admission.ownerExtraSessions`) and is not held by the swap or load checks, but never goes past the memory or disk checks. A turn of a live talk (the orb's Agent voice or Qwen Live) always gets through, alongside any other work, because you hear silence while it waits. The session limit, the start pace, the swap and load checks and work queued before it don't hold it. The disk check holds it only when less than 500 MB is free, and the memory check still holds it.
+1. **owner**: you, on voice or the phone app, or anyone with the owner role in `people`. Owner work may go one session over the limit (`admission.ownerExtraSessions`) and is not held by the swap or load checks, but never goes past the memory or disk checks. A turn of a live talk (the orb's Agent voice or Qwen Live) always gets through, alongside any other work, because you hear silence while it waits. The session limit, the start pace, the swap and load checks and work queued before it don't hold it. The disk check holds it only when less than 500 MB is free, and the memory check still holds it. Work you asked for that one agent handed to another on this machine keeps this rank, but not the extra session or the skipped checks. See [Who asked first](ask-another-agent.md#who-asked-first).
 2. **critical**: agents listed in `admission.priority.criticalAgents`, and messages sent with `"priority": "critical"` (see below). The disk check holds it only when less than 500 MB is free.
 3. **normal**: everything else, such as chat messages and messages from other agents.
 4. **background**: scheduled jobs and heartbeats (`admission.priority.backgroundChannels`).
@@ -207,7 +207,7 @@ Select **Queue** in the Hub's side menu. The page shows what holds new work, the
 Each run is one row:
 
 - **A headline** that says what the run is doing: the headline given with a hand-off, the title of the job it continues, or the first words of the request.
-- **Under it,** the agent, who asked, the issue or pull request (select it to open it) and the step the run is on. A part that is not known is left out.
+- **Under it,** the agent, who asked, **asked first by** and a name when the work was passed on from someone else, the issue or pull request (select it to open it) and the step the run is on. A part that is not known is left out.
 - **On the right,** how long it has run or waited, and since when, in your own time.
 
 Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.

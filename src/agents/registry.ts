@@ -36,6 +36,7 @@ import type { ResponseFormat } from "@/agent/providers/types"
 import { injectedContextOf } from "./injected-context"
 import { Classifier, GraphStore, type ClassifyResult } from "@/graph"
 import { HandoverStore } from "@/channels/handover-store"
+import { agentPosts } from "@/channels/note-author"
 import { MemoryStore } from "./memory-store"
 import { AgentMemory, agentMemoryStartBlock } from "./agent-memory"
 import { extractMemories } from "./memory-extract"
@@ -121,7 +122,7 @@ import { randomUUID } from "crypto"
 import { ProcedureStore } from "@/procedures"
 import { matchProcedures, renderProcedureContext } from "@/procedures/match"
 import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
-import { isAgentSender, isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
+import { carriedOriginOf, isAgentSender, isHumanFacingTurn, isInsideDelegation, ownerAskedFirst, stampOrigin } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
 import { leanWakeNoteFor } from "@/jobs/lean-wake"
@@ -700,9 +701,15 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
   const bus = getEventBus()
   const phone = onPhone ? { onPhone: true as const } : {}
 
+  // A command that posts a note names its author (#3340).
+  if (t === "item.started" && event.item?.type === "command_execution") {
+    agentPosts.started(`${taskId}:${event.item.id}`, agentId, String(event.item.command ?? ""))
+    return
+  }
   if (t === "item.completed") {
     const step = codexToolStep(event.item)
     if (!step) return
+    if (event.item.type === "command_execution") agentPosts.finished(`${taskId}:${event.item.id}`, String(step.result ?? ""))
     bus.emit("task:step", {
       taskId, agentId, at, ...phone, name: "tool_use", action: step.tool,
       status: step.error || event.item.status === "failed" ? "error" : "ok",
@@ -717,6 +724,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
     for (const block of event.message.content) {
       if (block.type === "tool_use") {
         const inputJson = block.input != null ? JSON.stringify(block.input) : ""
+        if (typeof block.input?.command === "string") agentPosts.started(`${taskId}:${block.id}`, agentId, block.input.command)
         bus.emit("task:step", {
           taskId,
           agentId,
@@ -737,6 +745,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
         const content = Array.isArray(block.content)
           ? block.content.map((b: any) => (typeof b?.text === "string" ? b.text : "")).join("")
           : typeof block.content === "string" ? block.content : ""
+        agentPosts.finished(`${taskId}:${block.tool_use_id}`, content)
         bus.emit("task:step", {
           taskId,
           agentId,
@@ -1091,6 +1100,8 @@ export class AgentRegistry {
     run: { agentId: string; channel: string; chatId: string; runIds: string[]; startedAt: number; reply: string },
     askAgent: (text: string) => Promise<{ reply?: string; error?: string }>,
   ) => Promise<unknown>
+  /** See setTurnCalendar. */
+  private turnCalendar?: (agentId: string) => string
   /** See setPlanHoldAlert. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 */
   private planHoldHook?: (hold: QuotaGateAbort, account: string) => void
   /** See setWaitingStepHook. retro:01M8AG6YTMQG790EQXF01DFG00 */
@@ -1387,6 +1398,13 @@ export class AgentRegistry {
    *  that continues it, or null when none does. Unset, none does. */
   setTimeLimitHandoff(fn: AgentRegistry["timeLimitHandoff"]): void {
     this.timeLimitHandoff = fn
+  }
+
+  /** Wire the agent's calendar and the time now, read at the head of its
+   *  turns so it knows its slots before it promises a time (#3342). An
+   *  empty text adds nothing. */
+  setTurnCalendar(fn: AgentRegistry["turnCalendar"]): void {
+    this.turnCalendar = fn
   }
 
   /** Wire the check a run's end goes through when its reply may set a
@@ -3749,6 +3767,11 @@ export class AgentRegistry {
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
+    // Who asked first, and the chain's root id (#3341): stamped here, before
+    // anything ranks the run, and read by all it hands on. A caller that sent
+    // no context still starts a chain; its prompt stays as it was.
+    const runContext: NonNullable<AgentTask["context"]> = task.context ?? {}
+    const origin = stampOrigin(runContext as any, task.agentId, personOfTurn(this.config.people, runContext as any))
     const runClass = priorityOfTask(task)
     const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
     const rateDropAt = Date.now() + rateWaitMs
@@ -3818,6 +3841,7 @@ export class AgentRegistry {
         chatId: qChatId,
         person: person?.id ?? null,
         owner: person?.role === "owner",
+        ownerAskedFirst: ownerAskedFirst(task.context),
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
         live: !!task.extraSlot || ownLane(task),
@@ -3984,6 +4008,10 @@ export class AgentRegistry {
     if (!task.preSpawnRetry) {
       const notes = takesNotices(task.context?.channel) ? this.notices.take(task.agentId) : ""
       if (notes) task.message = notes + task.message
+      // Agent work and the owner's chats: where promises are made. Never a
+      // visitor's or a client's chat, nor a run whose output is parsed.
+      const calendar = takesNotices(task.context?.channel) || this.isOwnerTurn(task.context) ? this.turnCalendar?.(task.agentId) : ""
+      if (calendar) task.message = calendar + task.message
     }
 
     state.totalTasks++
@@ -4014,7 +4042,7 @@ export class AgentRegistry {
       if (person) task.context.person = person.id
       else delete task.context.person
     }
-    this.runningContexts.set(runningTask.id, task.context ?? {})
+    this.runningContexts.set(runningTask.id, runContext)
     this.startRunSnapshot(runningTask.id, task.agentId, state.def.workspace)
     if (task.onStart) { try { task.onStart(runningTask.id) } catch { /* caller bug must not break the run */ } }
 
@@ -4568,6 +4596,7 @@ export class AgentRegistry {
       sender: senderOf(task.context),
       ...(person ? { person } : {}),
       humanRoot: isHumanFacingTurn(task.context as any),
+      origin,
       pickup: isPickup(task.context),
       operator: isOperatorTurn(task.context),
       dueAt: dueAtOf(task.context as Record<string, unknown> | undefined),
