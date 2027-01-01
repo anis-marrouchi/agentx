@@ -3,21 +3,29 @@
 // how it comes.
 
 export interface SideSeat {
-  /** Who answers: the name of the decision backend on the node. */
-  backend: string
+  /** Everyone who may get the talk's words, in the order they are asked: names
+   *  of decision backends on the node. Empty: nobody, the rules decide alone. */
+  backends: string[]
 }
 
 /** What GET /voice/side says; null: the seat is off, or the node is older. */
 export function seatOf(raw: unknown): SideSeat | null {
-  const o = raw && typeof raw === "object" ? (raw as { mode?: unknown; backend?: unknown }) : {}
-  return (o.mode === "active" || o.mode === "shadow") && typeof o.backend === "string" ? { backend: o.backend } : null
+  const o = raw && typeof raw === "object" ? (raw as { mode?: unknown; backend?: unknown; backends?: unknown }) : {}
+  if (o.mode !== "active" && o.mode !== "shadow") return null
+  if (Array.isArray(o.backends)) return { backends: o.backends.filter((b): b is string => typeof b === "string") }
+  return typeof o.backend === "string" ? { backends: [o.backend] } : null // a node from before the fallback
 }
 
 const SERVICES: Record<string, string> = { typesafe: "TypeSafe", jev: "OpenRouter", local: "the AI model of your node" }
 
 /** The menu row's note: what is read, and where it goes. */
 export function sideNote(seat: SideSeat): string {
-  return `During a talk it looks at where your windows and the pointer are, and moves off them. That stays on this Mac. The words of the talk go to ${SERVICES[seat.backend] ?? seat.backend}, to choose the size and whether it goes with the pointer or beside what is explained. To mark that, your Mac looks for its name in the front window; what it reads there stays on this Mac. It takes no picture of the screen.`
+  const [first, ...rest] = seat.backends.map((b) => SERVICES[b] ?? b)
+  const words = first
+    ? `The words of the talk go to ${first}${rest.length ? ` (to ${rest.join(" or ")} if that fails or is late)` : ""}, to choose`
+    : "Your AgentX has no key for a service that could choose"
+  const after = first ? "" : ", so the words of the talk go nowhere"
+  return `During a talk it looks at where your windows and the pointer are, and moves off them. That stays on this Mac. ${words} the size and whether it goes with the pointer or beside what is explained${after}. To mark that, your Mac looks for its name in the front window; what it reads there stays on this Mac. It takes no picture of the screen.`
 }
 
 export async function readSeat(daemon: string): Promise<SideSeat | null> {

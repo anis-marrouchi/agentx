@@ -97,6 +97,9 @@ export interface DecisionBackendCapabilities {
 export interface DecisionBackend {
   readonly name: string
   readonly capabilities: DecisionBackendCapabilities
+  /** False when it needs a key and has none: asking it would send the state
+   *  only to be refused. Left out means it can be asked. */
+  hasKey?(): boolean
   decide<Q extends Questions>(request: DecisionRequest<Q>): Promise<DecisionResponse<Q>>
 }
 

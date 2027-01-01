@@ -173,15 +173,23 @@ On a Mac, the orb can look for a free place during a talk, choose its size, and 
 - **Size**: a small, fast AI model chooses it from the words of the talk: the ball, the words, or the drawing.
 - **Goes along**: the same model chooses one of three. The orb stays at its place (the normal case), follows your pointer while you are shown something, or goes beside the thing that is explained. That thing gets a blue frame while the voice names it.
 - **You win**: move or resize the orb yourself, and it stays as you left it until the talk ends. After the talk, the orb goes back to where it was.
-- It moves at most once in 4 seconds. While it follows your pointer it takes small steps, and stops near it, never on it. While you type it does nothing. The talk never waits for it. If the model is late (2 seconds) or fails, the rules still choose the place and the size stays as it is.
+- It moves at most once in 4 seconds. While it follows your pointer it takes small steps, and stops near it, never on it. While you type it does nothing. The talk never waits for it. If the first service fails or is late, a second one is asked, both inside 2 seconds. If that fails too, the rules still choose the place and the size stays as it is.
 
 ![The orb over the window in use, then on the free side with the answer's words, then small again after a thank you, and left alone where the person put it](/screenshots/desktop-app/orb-makes-room.png)
 
 ![The orb at its own place, then beside the pointer during a tour, then beside the Save button, which has a blue frame while the voice names it](/screenshots/desktop-app/orb-goes-along.png)
 
-What it reads: where your windows are, which one is in front, and where the pointer is. When it explains something on your screen, it also reads the names of the buttons and texts in the front window, to find the one the voice names. Private browser windows and the apps in `voice.excludedApps` are not read. All of that stays on your Mac and is not kept. It takes no picture of the screen. **The words of the talk do leave your Mac**: they go to the decision service your AgentX uses (TypeSafe unless you choose another), and only to choose the size and whether the orb stays, follows or goes beside something.
+What it reads: where your windows are, which one is in front, and where the pointer is. When it explains something on your screen, it also reads the names of the buttons and texts in the front window, to find the one the voice names. Private browser windows and the apps in `voice.excludedApps` are not read. All of that stays on your Mac and is not kept. It takes no picture of the screen. **The words of the talk do leave your Mac**: they go to OpenRouter, and to TypeSafe when OpenRouter fails or is late, and only to choose the size and whether the orb stays, follows or goes beside something.
 
-To turn it on, add the seat to `agentx.json`, next to the service's key in `.env` (see [Jev decisions](/architecture/jev)), and restart AgentX:
+Which services are asked depends on your keys and your settings:
+
+- With both keys, OpenRouter goes first and TypeSafe stands in. To swap them, add `"backend": "typesafe"` to the seat.
+- A service without a key gets nothing. To use only one of the two, set up only its key.
+- Another backend, such as `local` or a server of your own, is asked alone. The words then go to neither service.
+
+The note on the **Orb makes room by itself** row in the icon's menu names every service that may get the words.
+
+To turn it on, add the seat to `agentx.json`, put the keys (`OPENROUTER_API_KEY`, `TYPESAFE_API_KEY`) in `.env` (see [Jev decisions](/architecture/jev)), and restart AgentX:
 
 ```json
 { "decisions": { "enabled": true, "seats": { "orb-side": { "mode": "active" } } } }

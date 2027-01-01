@@ -152,6 +152,14 @@ async function registerDefaultBackends(): Promise<void> {
   registerBuiltinDecisionBackends()
 }
 
+/** Those of `names` that are registered and have the key they need. */
+export async function usableBackends(names: readonly string[]): Promise<string[]> {
+  ensureConfigured()
+  await registerDefaultBackends()
+  const known = listDecisionBackends()
+  return names.filter((name) => known.includes(name) && getDecisionBackend(name).hasKey?.() !== false)
+}
+
 export function decisionsRuntime(): DecisionsRuntime {
   return runtime
 }
@@ -215,7 +223,8 @@ export interface AskSeatOptions<Q extends Questions> {
   timeoutMs?: number
   backend?: string
   /** The backend when neither the caller nor the config names one: a seat
-   *  with a short budget cannot wait for the default "local" model. */
+   *  with a short budget cannot wait for the default "local" model. It is a
+   *  default, not a second try: a failed call is not asked again elsewhere. */
   fallbackBackend?: string
   model?: string
   /** This call's state is never written down, whatever the config says: a
