@@ -17,7 +17,7 @@ One dark glass shape. It grows out of the ball and goes back into it.
 
 - **The ball stays where it is** when the size changes. The shape opens inwards: up from the lower half of the screen, down from the upper half.
 - **To change side or screen** the shape closes into the ball, the ball travels, and it opens there. It is never half on two screens.
-- **A hand on the picture** moves the whole shape as it is, open and at its size, and the talk goes on. Let go, it glides to the nearest side at that height. It crosses to another screen when the hand does.
+- **A hand on the picture, or on the bar under it,** moves the whole shape as it is, open and at its size, and the talk goes on. Let go, it glides to the nearest side at that height. It crosses to another screen when the hand does.
 - **Every move can be cut in on.** A new order starts from the present place and speed. With Reduce motion on, it changes at once, without movement.
 - **The glass is dark in the light and the dark theme**, because the drawings are made for a dark ground. Its colour is set in one place: the `--glass` lines at the top of `orb.css`.
 
@@ -25,7 +25,8 @@ One dark glass shape. It grows out of the ball and goes back into it.
 
 - **One microphone button and one speaker button**, always beside the ball, at the same distance in every size. Off is red and stays in view.
 - **One way to talk and end:** press the ball to talk, press it again to end, in every size.
-- **One size button**, in the far corner, only under the pointer.
+- **Three window buttons**, in the far corner, in sight for as long as a drawing is open: close, shrink to the ball, full screen. Beside plain words only the size button shows, under the pointer.
+- **Shrink and close never end a live talk.** Only the ball does: a press on it, or Escape on it with no drawing open.
 - **Gone:** the Mute and End buttons beside the words. The `M` key stays.
 - Play, back and seek belong to the drawing. They show inside it, under the pointer.
 

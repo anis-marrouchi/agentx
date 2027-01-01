@@ -113,10 +113,11 @@
   let hasWords = false // the pill has something to show
   let mustShow = false // a call or its ring: shown without the pointer
   let offered = false // there is a picture to show (#3941), see offer()
+  let closed = false // the person closed it: not offered again until there is a new one
 
   // --- The one control (#3941) ---
   const control = shape.element({
-    has: (kind) => (kind === "picture" ? offered : hasWords || !!live),
+    has: (kind) => (kind === "picture" ? offered && !closed : hasWords || !!live),
     put: (c) => {
       if (c.kind === "none") render({ state: shown.state })
       else if (c.title || c.text) render({ ...shown, phrases: undefined, spans: undefined, full: "", agent: false, title: c.title || "", text: c.text || "" })
@@ -641,19 +642,21 @@
     const shows = (at) => clamp((v.fx - at) / 12)
     for (const [id, at] of [["mic-mark", 53], ["speaker-mark", 88]]) css($(id), { opacity: shows(at), pointerEvents: shows(at) > 0.5 ? "auto" : "none" })
     // The edge of the shape uncovers the line, so its words are never outside.
-    const grow = offered && (size !== "orb" || v.fy > 90)
+    const wide = size === "picture" || size === "full"
+    const frame = offered && !closed && size !== "orb"
     const room = Math.min(size === "full" ? 150 : 560, to.fx - LINE - 14)
     $("line").style.width = size === "orb" && v.fy < 40 ? "" : `${Math.max(0, room)}px`
     $("line").style.maxWidth = size === "orb" ? "" : "none"
-    const see = grow && (pointed || focused) ? clamp((v.fx - 150) / 40) : 0
-    const hidden = Math.max(0, $("line").offsetWidth - (v.fx - LINE - 8 - 38 * see))
+    // The window buttons stay in sight with the picture; by the words the one that opens it waits for the pointer.
+    const see = frame && (wide || pointed || focused) ? clamp((v.fx - 150) / 40) : 0
+    const buttons = wide ? 98 : 28
+    stage.style.setProperty("--frame", size !== "full" && see ? `${buttons + 10}px` : "0px")
+    const hidden = Math.max(0, $("line").offsetWidth - (v.fx - LINE - 8 - (buttons + 10) * see))
     $("line").style.clipPath = `inset(0 ${left ? hidden : 0}px 0 ${left ? 0 : hidden}px)`
     const says = !tip.hidden || [...$("head").children].some((n) => !n.hidden && n.textContent.trim())
     css($("chip"), { [dock.side]: `${-BAR}px`, [left ? "right" : "left"]: "", width: `${BAR + LINE + (says ? room + 14 : 0)}px`, opacity: clamp(v.full * 2 - 1) })
-    $("grow").hidden = !grow
-    if (see) stage.dataset.grow = ""
-    else delete stage.dataset.grow
-    css($("grow"), { [dock.side]: `${v.fx - 42}px`, [left ? "right" : "left"]: "", opacity: see, pointerEvents: see > 0.5 ? "auto" : "none" })
+    $("frame").hidden = !frame
+    css($("frame"), { [dock.side]: `${v.fx - 14 - buttons}px`, [left ? "right" : "left"]: "", opacity: see, pointerEvents: see > 0.5 ? "auto" : "none" })
     if (v.fx < 53) stage.dataset.shut = ""
     else delete stage.dataset.shut
   }
@@ -682,6 +685,7 @@
   function offer(url) {
     const pic = $("pic")
     offered = false
+    closed = false
     drawn = false
     pic.replaceChildren()
     if (overPicture) pointPicture(false)
@@ -701,12 +705,20 @@
     glow()
     fit()
   }
+  /** Back to the ball, also with the pointer still where the picture was. A live talk goes on. */
+  function shrink() {
+    over = false
+    overPicture = false
+    leftIt()
+    ask({ size: "orb" }, "person")
+  }
   function pictureSaid(what) {
     const open = size === "picture" || size === "full"
+    if (what === "new" || what === "window") closed = false
     if (what === "playing" || what === "quiet") {
       drawn = what === "playing"
       glow()
-    } else if (what === "small") ask({ size: "orb" }, "person")
+    } else if (what === "small") shrink()
     else if (what === "esc" && open) ask({ size: size === "full" ? "picture" : "orb" }, "person")
     else if (what === "full") ask({ size: size === "full" ? "picture" : "full" }, "person")
     else if (what === "window") ask({ size: "picture" }, "person")
@@ -1469,6 +1481,26 @@
     left()
   }
   bridge?.onPicturePull?.(pulled)
+  // The bar under the picture is a handle too: it moves the same way.
+  let grabbed = null
+  for (const bar of [$("shape"), $("line")]) {
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || size !== "picture" || e.target.closest("button")) return
+      grabbed = { x: e.screenX, y: e.screenY }
+      bar.setPointerCapture(e.pointerId)
+    })
+    bar.addEventListener("pointermove", (e) => {
+      if (!grabbed) return
+      if (!pull && Math.hypot(e.screenX - grabbed.x, e.screenY - grabbed.y) > 4) pulled("start", grabbed.x, grabbed.y)
+      pulled("move", e.screenX, e.screenY)
+    })
+    const ungrab = () => {
+      if (grabbed) pulled("end")
+      grabbed = null
+    }
+    bar.addEventListener("pointerup", ungrab)
+    bar.addEventListener("pointercancel", ungrab)
+  }
   /** macOS: a ball still on its way is caught where it is. */
   const caught = () => (roomy && now && raf && Math.hypot(now.x.v - place.x, now.y.v - place.y) > 1 ? { x: now.x.v, y: now.y.v } : undefined)
   function moveStart(el, e) {
@@ -1579,7 +1611,10 @@
   orb.addEventListener("pointercancel", release)
 
   // Space or Enter on the focused orb: hold to talk, the keyboard way; Escape stops.
+  // In a live talk, Escape with the picture open only makes the picture smaller
+  // (the listener below), and a key held down does not go on to end the talk.
   orb.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && live && (e.repeat || size === "picture" || size === "full")) return
     if ((e.key === " " || e.key === "Enter" || e.key === "Escape") && live) {
       e.preventDefault()
       closeLive(true)
@@ -1604,9 +1639,9 @@
     if ((e.key === " " || e.key === "Enter") && (rec || wanted || liveOpening)) stopTalk()
   })
 
-  // Escape also makes the picture smaller, then puts it away.
+  // Escape also makes the picture smaller, then puts it away; a live talk goes on.
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !e.defaultPrevented && !live && stage.dataset.state === "idle") pictureSaid("esc")
+    if (e.key === "Escape" && !e.repeat && !e.defaultPrevented && (live || stage.dataset.state === "idle")) pictureSaid("esc")
   })
 
   // The talk key from the app (global-key.ts): hold mode gives start then
@@ -1631,6 +1666,13 @@
   $("mic-mark").addEventListener("click", () => mute("mic", !micOff))
   $("speaker-mark").addEventListener("click", () => mute("speaker", !speakerOff))
   $("grow").addEventListener("click", () => ask({ size: size === "picture" ? "full" : "picture" }, "person"))
+  $("shrink").addEventListener("click", shrink)
+  // Closed: gone until there is a new one. What it says stops too, but a live talk goes on.
+  $("shut").addEventListener("click", () => {
+    closed = true
+    shrink()
+    if (!live && busy() === "speaking") stopPlaying(true)
+  })
   // The ring tone, where the app plays no system sound itself.
   bridge?.onRing?.((on) => (on ? ringTone?.start() : ringTone?.stop()))
   // The agent finished speaking on the call: listen for the answer, no key held.

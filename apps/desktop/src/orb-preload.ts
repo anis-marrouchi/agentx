@@ -146,7 +146,7 @@ if (!process.isMainFrame) {
     messageHandlers: { win: { joined: true, postMessage: (what: unknown) => says(String(what)) } },
   })
   // The orb has the buttons for its size, and in full screen the ball keeps its corner.
-  window.addEventListener("DOMContentLoaded", () => webFrame.insertCSS("#top { display: none !important; } @media (min-width: 900px) { #bar { width: min(calc(100% - 640px), 760px) !important; } }"))
+  window.addEventListener("DOMContentLoaded", () => webFrame.insertCSS("#top { display: none !important; } @media (max-width: 899px) { canvas { cursor: grab; } } @media (min-width: 900px) { #bar { width: min(calc(100% - 640px), 760px) !important; } }"))
 } else contextBridge.exposeInMainWorld("agentxOrb", {
   resize: (width: number, height: number) => ipcRenderer.send("orb:resize", width, height),
   /** Over what the page draws: take the clicks; elsewhere they go to the app beneath (macOS). */

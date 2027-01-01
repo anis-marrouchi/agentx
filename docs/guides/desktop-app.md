@@ -231,11 +231,15 @@ The drawing can show **inside the orb's own shape** instead of a window of its o
 2. In a terminal, run `defaults write tn.noqta.lumen joined -bool true`.
 3. Open Lumen, and ask the orb something that has a drawing.
 
-![A drawing inside the orb's shape, with the size button at the left and the two buttons and the ball at the right](/screenshots/desktop-app/orb-picture.png)
+![A drawing inside the orb's shape, with the close, shrink and full screen buttons at the left, and the two sound buttons and the ball at the right](/screenshots/desktop-app/orb-picture.png)
 
 - The shape grows out of the ball and shows the drawing.
-- **Size**: point at it and press the button in the far corner for the full screen. Press it again, or press Escape, to go back.
-- **Put it away**: press the ball once to stop the voice, and again to put the drawing away.
+- **Move**: pull the drawing, or the dark bar under it, and let go. It glides to the nearest side and stays open.
+- **Shrink** (the minus button): only the ball is left. The voice or the live talk goes on. To see the drawing again in a live talk, point at the ball and press **Show the picture**. Outside a talk, right-click the ball and choose **Open Lumen**.
+- **Close** (the X button): the drawing goes away. An answer being read out stops; a live talk goes on. To see it again, right-click the ball and choose **Open Lumen**.
+- **Full screen** (the arrows button): press it again to go back.
+- **Escape** makes it one step smaller: from full screen to the drawing, then to the ball. A live talk goes on.
+- To end a live talk, press the ball. With no drawing open, **Escape** on the ball ends it too.
 - Play, back and seek show inside the drawing while you point at it.
 
 To go back to the separate window, run the same command with `false` and open Lumen again. With an older Lumen nothing changes: its own window shows, as described above.
@@ -338,7 +342,8 @@ To read it on a Mac:
 - Point at the orb, then move away and back quickly: the shape turns round from where it is, and the ball never moves.
 - Drag the orb to each side and near the top and the bottom, and point at it: the shape opens towards the middle and nothing goes off the screen.
 - Where Lumen joins the orb, ask something that has a drawing: the drawing grows out of the ball, and no separate window opens.
-- Pull that drawing by its picture to the other side and let go: it stays open and glides to that side.
+- Pull that drawing by its picture, or by the bar under it, to the other side and let go: it stays open and glides to that side.
+- With that drawing open, three buttons show in the bar, also when you do not point at it: close, shrink and full screen. Press shrink in a live talk: only the ball is left, and the talk goes on.
 - Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
 - Make the Hub window fill the screen: the orb stays on top of it, at its side. Drag the orb over it to the other side: the Hub keeps the size you gave it, also after you quit the app and start it again.
 - After you ask the orb something, the shape names the agent next to the buttons. Click the name, pick another agent, and ask again: the shape now shows the new name.
@@ -376,7 +381,9 @@ To read it on a Mac:
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
 - **An agent talks, but Lumen does not show its words**: Lumen follows the talk, but it is put away. Choose **Open Lumen** to see it now, or tick **Open when an agent speaks** to have it open at each talk.
 - **The drawing opens in its own window, not in the orb**: Lumen is not joined, or it is an older one. Do the steps in [Answers in Lumen](#answers-in-lumen), then quit Lumen and open it again.
-- **The open drawing does not move when you pull it**: pull on the picture itself, beside any photo in it, and not in full screen. If it still stays where it is, the app is version 0.503.0: update it.
+- **The open drawing has no close and shrink buttons**: the app is version 0.503.0 or older: update it. If the drawing is in a window of its own, Lumen is not joined: see [Answers in Lumen](#answers-in-lumen).
+- **The drawing stays away after you shrink or close it in a live talk**: that is your choice, kept until the talk ends. After shrink, or when a new drawing has come, point at the ball and press **Show the picture**. At any time, right-click the ball and choose **Open Lumen**.
+- **The open drawing does not move when you pull it**: pull on the bar under it, or on the picture beside any photo in it, and not in full screen. If it still stays where it is, the app is version 0.503.0: update it.
 - **The orb's shape changes with no movement**: **Reduce motion** is on in your system's settings. That is how it should be.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
 - **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted gave no answer` or a failed `open` line when the helper did not answer.
