@@ -399,6 +399,9 @@ export const agentConfigSchema = z.object({
    *  (buttons/polls/media) on chat channels. Default true — set false to make
    *  the render layer strip any directive and send plain text only. */
   richMessages: z.boolean().default(true),
+  /** Whether this agent's answers come with a visual when one helps (#3967).
+   *  Left out, the top-level `visualAnswers` decides. */
+  visualAnswers: z.boolean().optional(),
   /** The start prompt of a fresh Claude Code session. "full"
    *  (default) sends every instruction file, the MEMORY.md tail and the wiki
    *  catalog. "thin" sends each instruction section once, only the MEMORY.md
@@ -2728,6 +2731,11 @@ export const daemonConfigSchema = z.object({
   }),
   providers: z.record(z.string(), providerConfigSchema).default({}),
   agents: z.record(z.string(), agentConfigSchema).default({}),
+  /** Answers come with a visual when one helps to understand them (#3967,
+   *  src/agents/visual-answers.ts): drawings on spoken answers where Lumen
+   *  shows them, charts and tables in explanations in Hub chat. False turns
+   *  it off for every agent that does not set its own. */
+  visualAnswers: z.boolean().default(true),
   /** Monthly money budget for the whole fleet (#1162). Reaching it pauses
    *  every agent until the month ends or the cap is raised. */
   budget: monthlyBudgetSchema.optional(),

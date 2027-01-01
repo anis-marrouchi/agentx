@@ -214,6 +214,11 @@ export interface ThreadMessage {
   doing?: string
   /** A question's one-line recap, made once by the daemon (#2724). */
   recap?: string
+  /** A pending spoken answer whose words are whole: only its drawing is still
+   *  being written (#3967). */
+  whole?: boolean
+  /** The drawings of a finished spoken answer, checked by the daemon (#3967). */
+  draw?: unknown
 }
 
 // --- "What I asked" (#2724 PR 2) ---
@@ -253,7 +258,8 @@ export function askedOf(messages: readonly ThreadMessage[], after: number, words
 
 export type AnswerState =
   | { kind: "working"; partial: string; notice?: string; doing?: string }
-  | { kind: "done"; text: string }
+  /** `more`: its drawing is still being written (#3967). */
+  | { kind: "done"; text: string; draw?: unknown; more?: boolean }
   /** A calm answer that is not the agent's words: still on the last request (#2598). */
   | { kind: "notice"; text: string }
   | { kind: "failed"; why: string }
@@ -270,9 +276,10 @@ export function answerOf(messages: readonly ThreadMessage[], after: number): Ans
   const s = last.status || "done"
   if (s === "done") {
     if (last.notice) return { kind: "notice", text: last.notice }
-    return last.content ? { kind: "done", text: last.content } : { kind: "failed", why: "The agent gave no answer." }
+    return last.content ? { kind: "done", text: last.content, ...(last.draw ? { draw: last.draw } : {}) } : { kind: "failed", why: "The agent gave no answer." }
   }
   if (s === "failed" || s === "error" || s === "cancelled" || s === "stopped") return { kind: "failed", why: last.content || `The run ${s}.` }
+  if (last.whole && last.content) return { kind: "done", text: last.content, more: true }
   const working: AnswerState = { kind: "working", partial: last.content || "" }
   if (last.notice) working.notice = last.notice
   if (last.doing) working.doing = last.doing

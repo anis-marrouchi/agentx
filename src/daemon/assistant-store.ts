@@ -11,6 +11,7 @@
 // another tab.
 
 import type Database from "better-sqlite3"
+import type { Drawing } from "@/agents/visual-answers"
 import { quickRecap } from "./assistant-recap"
 
 /** Makes the recap of a long request (assistant-recap.ts makeRecap); never throws. */
@@ -38,6 +39,12 @@ export interface AssistantMessage {
    *  the question is stored; absent until a long request's summary is back,
    *  and on turns stored before the column. */
   recap?: string
+  /** pending assistant rows only: `content` is the whole spoken answer, and
+   *  only its drawing is still being written (#3967). In memory. */
+  whole?: true
+  /** done assistant rows only: the drawings shown while a spoken answer is
+   *  heard (#3967), checked by src/agents/visual-answers.ts. */
+  draw?: Drawing[]
 }
 export interface AssistantThread {
   id: string
@@ -55,6 +62,8 @@ export interface AssistantThread {
 export class AssistantStore {
   /** `${threadId}:${seq}` → the newest step line of a pending run (#2838). */
   private doingNow = new Map<string, string>()
+  /** `${threadId}:${seq}` of pending rows whose words are whole (#3967). */
+  private wholeNow = new Set<string>()
   private recapper: Recapper | null = null
   private recapFailed: (err: unknown) => void = () => {}
 
@@ -73,6 +82,7 @@ export class AssistantStore {
     if (!cols.some(c => c.name === "task_id")) db.exec("ALTER TABLE assistant_messages ADD COLUMN task_id TEXT")
     if (!cols.some(c => c.name === "notice")) db.exec("ALTER TABLE assistant_messages ADD COLUMN notice TEXT")
     if (!cols.some(c => c.name === "recap")) db.exec("ALTER TABLE assistant_messages ADD COLUMN recap TEXT")
+    if (!cols.some(c => c.name === "draw")) db.exec("ALTER TABLE assistant_messages ADD COLUMN draw TEXT")
     const tcols = db.prepare("PRAGMA table_info(assistant_threads)").all() as Array<{ name: string }>
     if (!tcols.some(c => c.name === "about")) db.exec("ALTER TABLE assistant_threads ADD COLUMN about TEXT")
     // A turn in flight when the daemon stopped is never coming back; leaving
@@ -119,14 +129,20 @@ export class AssistantStore {
   }
 
   messages(threadId: string): AssistantMessage[] {
-    const rows = (this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice, recap
-      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as Array<AssistantMessage & { recap: string | null }>)
+    const rows = (this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice, recap, draw
+      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as Array<Omit<AssistantMessage, "recap" | "draw"> & { recap: string | null; draw: string | null }>)
       // Only a user row with a recap carries the field.
-      .map(({ recap, ...m }) => (recap != null && m.role === "user" ? { ...m, recap } : m))
-    if (!this.doingNow.size) return rows
+      .map(({ recap, draw, ...m }): AssistantMessage => ({
+        ...m,
+        ...(recap != null && m.role === "user" ? { recap } : {}),
+        ...(draw != null ? { draw: JSON.parse(draw) as Drawing[] } : {}),
+      }))
+    if (!this.doingNow.size && !this.wholeNow.size) return rows
     return rows.map((m) => {
-      const doing = m.status === "pending" ? this.doingNow.get(`${threadId}:${m.seq}`) : undefined
-      return doing ? { ...m, doing } : m
+      if (m.status !== "pending") return m
+      const key = `${threadId}:${m.seq}`
+      const doing = this.doingNow.get(key)
+      return { ...m, ...(doing ? { doing } : {}), ...(this.wholeNow.has(key) ? { whole: true as const } : {}) }
     })
   }
 
@@ -204,16 +220,26 @@ export class AssistantStore {
       .run(content, threadId, seq)
   }
 
-  /** `notice`: the answer is a calm line, not an error (queued, #2598). */
-  resolve(threadId: string, seq: number, content: string, status: "done" | "error", notice: string | null = null): void {
-    this.db.prepare("UPDATE assistant_messages SET content=?, status=?, notice=? WHERE thread_id=? AND seq=?")
-      .run(content, status, notice, threadId, seq)
+  /** All the words of a pending spoken answer, before its drawing is
+   *  written (#3967): they can be said at once. */
+  setWhole(threadId: string, seq: number, content: string): void {
+    this.setPartial(threadId, seq, content)
+    this.wholeNow.add(`${threadId}:${seq}`)
+  }
+
+  /** `notice`: the answer is a calm line, not an error (queued, #2598).
+   *  `draw`: the drawings of a spoken answer (#3967). */
+  resolve(threadId: string, seq: number, content: string, status: "done" | "error", notice: string | null = null, draw?: Drawing[]): void {
+    this.db.prepare("UPDATE assistant_messages SET content=?, status=?, notice=?, draw=? WHERE thread_id=? AND seq=?")
+      .run(content, status, notice, draw?.length ? JSON.stringify(draw) : null, threadId, seq)
     this.doingNow.delete(`${threadId}:${seq}`)
+    this.wholeNow.delete(`${threadId}:${seq}`)
     this.db.prepare("UPDATE assistant_threads SET updated_at=? WHERE id=?").run(Date.now(), threadId)
   }
 
   deleteThread(id: string): void {
     for (const key of this.doingNow.keys()) if (key.startsWith(`${id}:`)) this.doingNow.delete(key)
+    for (const key of this.wholeNow) if (key.startsWith(`${id}:`)) this.wholeNow.delete(key)
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM assistant_messages WHERE thread_id=?").run(id)
       this.db.prepare("DELETE FROM assistant_threads WHERE id=?").run(id)

@@ -269,6 +269,20 @@ Lumen shows an answer's words and drawings in a window while you hear it. When i
 
 An answer can bring a drawing with it: bars, a curve, steps, a comparison and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
 
+The agent decides for each answer, short or long, whether a drawing helps you understand it. It is asked to do so only when Lumen is on and can show it. Live talks show words only for now.
+
+![Four drawings an agent sent with its spoken answers: a snowball for compound interest, a half-lit ball for the moon, a pot with steam for rain in Arabic, and the first step of a sum marked Example](/screenshots/desktop-app/lumen-agent-drawings.png)
+
+To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
+
+**Check it worked:** press the orb and ask "Explain how a bicycle stays up". You hear the answer, and a drawing appears in Lumen in step with the words.
+
+**If something is wrong:**
+
+- **Only words show:** not every answer gets a drawing. Ask for one: "Show me with a drawing how tea is made". If there is still none, check that **Answers in Lumen** is ticked and that `visualAnswers` and `richMessages` are not `false` for the agent.
+- **A drawing was left out:** the AgentX log has a line starting with `[voice] drawing of`, with the reason. Usual ones: figures without a source, or a kind of drawing Lumen does not know.
+- **The drawing comes late:** the words start before it is written. On a very short answer it can come after the last word, and is then left out.
+
 ![Six drawings on spoken lines: steps, a curve, two sides, bars, a number and steps in Arabic](/screenshots/desktop-app/lumen-spoken-drawings.png)
 
 The page Lumen shows and its small server are part of the app, in `resources/lumen`. What is your own stays outside it, in a data folder. All of it is optional:

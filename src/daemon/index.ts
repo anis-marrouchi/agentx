@@ -359,7 +359,7 @@ import { setupAllWorkspaces } from "@/agents/workspace-setup"
 import { attachWorkspaceHistory } from "@/agents/workspace-history"
 import { resolveWorkspaceFile, WORKSPACE_FILE_ROUTE_MAX } from "@/daemon/workspace-path-guard"
 import { checkPayloadWithConfirmation, checkAutonomyPayload, checkPersonLimitPayload, setAutonomyHookPort, type PreToolUsePayload } from "@/guard"
-import { extractUiDirective, type UiDirective } from "@/channels/ui-directive"
+import { extractUiDirective, splitSpokenAnswer, type UiDirective } from "@/channels/ui-directive"
 import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/system-voices"
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
@@ -408,6 +408,8 @@ import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath, voiceWorkO
 import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } from "@/daemon/voice-phone-thread"
 import { safeUi } from "@/daemon/app-chat-relay"
 import { toSpeakable } from "@/voice/speakable"
+import { SPOKEN_VISUAL_PROMPT, visualsOn } from "@/agents/visual-answers"
+import { watchWholeWords } from "@/voice/whole-words"
 import { FIRST_LINE_INSTRUCTION, watchFirstLine, withFirstLine, withoutFirstLine } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
 import { asWritten, pronouncer } from "@/voice/pronounce"
@@ -9250,6 +9252,16 @@ export class AgentXDaemon {
               this.log(`[voice] first line ${agentId} after ${Date.now() - askedAt}ms (assistant)`)
             })
             : null
+          // The asker sees drawings while they listen (Lumen beside the orb,
+          // `draws`, #3967): the agent may send one after its words, and the
+          // words go out as soon as they are whole.
+          const draws = body?.spoken === true && body?.draws === true && visualsOn(this.config.visualAnswers, this.registry.getAgent(agentId))
+          const wholeWords = draws
+            ? watchWholeWords((words) => {
+              store.setWhole(thread!.id, seq, withFirstLine(words, firstLine?.said()))
+              this.log(`[voice] words whole ${agentId} after ${Date.now() - askedAt}ms, drawing follows (assistant)`)
+            })
+            : null
           const history = store.messages(thread.id).filter(m => m.status === "done" && m.content)
             .slice(-8).map(m => `${m.role === "user" ? "OPERATOR" : "YOU"}: ${m.content}`).join("\n\n")
           const prompt =
@@ -9262,6 +9274,7 @@ export class AgentXDaemon {
               files.map(f => `- ${f.name}: ${f.path}`).join("\n") + "\n\n" : "") +
             (body?.spoken === true ? "They said this aloud and your answer will be read out to them: keep it short and plain, no tables or code blocks.\n\n" : "") +
             (firstLine ? FIRST_LINE_INSTRUCTION + "\n\n" : "") +
+            (draws ? SPOKEN_VISUAL_PROMPT + "\n\n" : "") +
             "THEIR QUESTION:\n" + message.slice(0, 4000)
 
           // An upgrade holds new starts (#2360): the turn waits behind it, so
@@ -9296,8 +9309,12 @@ export class AgentXDaemon {
               // feeds the run's live output, which /api/task/stream relays to
               // the panel as it is written (#2101 R13). The text itself
               // reaches the thread from resp below, so nothing is kept here.
-              firstLine?.onDelta ?? (() => {}), undefined, (event: unknown) => {
+              (delta: string, full: string) => {
+                firstLine?.onDelta(delta, full)
+                wholeWords?.onDelta(delta, full)
+              }, undefined, (event: unknown) => {
                 firstLine?.onEvent(event)
+                wholeWords?.onEvent(event)
                 // The step it is on, in plain words, for the orb and the
                 // drawer while the agent is silent (#2838).
                 const doing = stepLabelOf(event)
@@ -9307,7 +9324,10 @@ export class AgentXDaemon {
               // Queued, restarting or a raw model error: the plain line (#2598).
               const out = assistantOutcome(resp)
               const said = out.status === "done" && !out.notice ? firstLine?.said() : null
-              store.resolve(thread!.id, seq, withFirstLine(out.content, said), out.status, out.notice)
+              const answer = draws && out.status === "done" ? splitSpokenAnswer(out.content) : { text: out.content, refused: [] }
+              if (answer.draw) this.log(`[voice] drawing ${agentId} after ${Date.now() - askedAt}ms: ${answer.draw.map((d) => d.kind).join(", ")} (assistant)`)
+              for (const why of answer.refused) this.log(`[voice] drawing of ${agentId} left out: ${why} (assistant)`)
+              store.resolve(thread!.id, seq, withFirstLine(answer.text, said), out.status, out.notice, answer.draw)
             } catch (e: any) {
               const out = assistantThrown(e)
               store.resolve(thread!.id, seq, out.content, out.status, out.notice)

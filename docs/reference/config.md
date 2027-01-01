@@ -11,6 +11,7 @@ Changing a setting does not install a missing provider CLI or sign it in. Restar
 | `node` | Machine identity, API bind address, default agent |
 | `agents` | Workspace, engine (`tier`), model, mentions and concurrency per agent |
 | `providers` | API credentials and provider defaults |
+| `visualAnswers` | `true` (default): agents explain with a drawing, chart or table when one helps. `false` turns it off for every agent that does not set its own ([Answers in Lumen](../guides/desktop-app.md#answers-in-lumen)) |
 | `channels` | Enabled adapters and their routing rules ([channels](./channels.md)) |
 | `crons` | Timed prompts or commands, timezone, failure behavior and an optional `fireToken` ([fire a routine](/jobs/fire-a-routine)) |
 | `services` | Named services with trigger patterns and allowed contacts |

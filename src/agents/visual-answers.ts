@@ -1,0 +1,137 @@
+// --- Answers that come with a visual (#3967) ---
+//
+// The one place that holds the rule ("would a visual help them understand
+// this?"), the guide from content to visual, and the check of each drawing an
+// agent sends. Spoken answers, the Hub chat and live talks read it from here;
+// nothing is copied into workspaces.
+//
+// A spoken answer carries its drawing in the `draw` field of the `agentx:ui`
+// block at its end (src/channels/ui-directive.ts). The voice never waits for
+// it: the words go out as soon as the block starts, the drawing follows, and
+// one that is late or refused is left out.
+//
+// Pure, without imports: src/hub/shell/answer-parts.tsx may read it too.
+
+/** What can be drawn on spoken words, with how many parts. Lumen's own list is
+ *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
+export const DRAW_KINDS = {
+  steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
+  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16],
+} as const satisfies Record<string, readonly [number, number]>
+
+export type DrawKind = keyof typeof DRAW_KINDS
+export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
+export interface Drawing { kind: DrawKind; items: DrawItem[]; source?: string; example?: true; [key: string]: unknown }
+
+/** Drawings in one answer, and the size of all of them together. */
+export const DRAWINGS_MAX = 6
+export const DRAW_CHARS_MAX = 24_000
+
+/** When to show something. The same question on every surface. */
+export const VISUAL_RULE =
+  "For every answer, short or long, ask yourself: would a visual help them understand this? Judge by what the answer is about, " +
+  "not by its length. When you explain something, start with one concrete example from daily life, and show the visual that fits. " +
+  "When a visual adds nothing (a yes, a time, a name, a confirmation, small talk), use words only."
+
+/** Numbers are never made up in silence. */
+export const FIGURES_RULE =
+  "Every figure needs a source you really have, or it is marked as an example. Never present a made-up figure as real."
+
+const SPOKEN_GUIDE = [
+  "Which visual fits:",
+  "- amounts to compare: bars; one or a few key figures: number",
+  "- how one thing changes with another, a trend: curve",
+  "- a process: steps or flow; something that repeats: ring; parts of a whole: tree",
+  "- two options, before and after, a small table: versus; what is done or true and what is not: check",
+  "- dates and order in time: time",
+  "- a shape, a place or a simple map, a scene, a comparison from daily life, a thing that moves, notes on a drawing: sketch",
+  "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
+]
+
+const SPOKEN_FORMAT = [
+  "How: say the whole answer first in plain words, as if there were no drawing, and never mention the block. Then end the message with ONE block, the last thing you write:",
+  "```agentx:ui",
+  '{"draw": [{"kind": "bars", "example": true, "items": [{"t": "By bus", "v": 40, "say": "40 min", "at": "bus"}, {"t": "By bike", "v": 25, "say": "25 min", "at": "bike"}]}, {"kind": "ring", "items": [{"t": "Rain", "at": "rain"}, {"t": "River", "at": "river"}, {"t": "Cloud", "at": "cloud", "key": true}]}]}',
+  "```",
+  'Every drawing has "kind" and "items", the list of its parts. Each part has "t", a label of at most 30 characters in the language of the answer, and "at", the word of your spoken answer it appears with: copied exactly, in the order they are said ("word#2" for the second time it is said). Parts of one drawing belong to words said close together; up to 6 drawings, one after the other. One part may have "key": true.',
+  "The items of each kind:",
+  "- steps, flow, time: 2 to 5 (time: also \"when\"); ring, tree: 3 to 6, for tree the first part is the whole",
+  '- versus: 2 to 8, "side": 0 or 1, both sides used; check: 2 to 6, "ok": true or false',
+  '- bars: 2 to 6, "v" the amount, "say" how it is written; number: 1 to 3, "v" the figure, "pre" and "post" up to 6 characters',
+  '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" or "p": [x, y]',
+  '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
+  'A drawing with figures, also a number in a label, needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown.',
+]
+
+/** Added to a spoken turn whose asker can see drawings. */
+export const SPOKEN_VISUAL_PROMPT = ["[Show it while you say it]", VISUAL_RULE, ...SPOKEN_GUIDE, FIGURES_RULE, ...SPOKEN_FORMAT].join("\n")
+
+/** Added to a written Hub chat turn, after the list of its parts. */
+export const HUB_VISUAL_PROMPT = [
+  "[Explanations on the Hub]",
+  VISUAL_RULE,
+  "An explanation may use the same ```openui blocks, beside your text: amounts or a trend as a Chart, key figures as MetricsRow, options or before and after as a Table or cards, dates as a Table in order. " +
+    "A process or the parts of a whole stays a short numbered or bulleted list.",
+  FIGURES_RULE,
+].join("\n")
+
+/** One setting for all agents (`visualAnswers`), one per agent, and an agent without rich replies has none. */
+export function visualsOn(all: boolean | undefined, agent?: { visualAnswers?: boolean; richMessages?: boolean }): boolean {
+  if (agent?.richMessages === false) return false
+  return agent?.visualAnswers ?? all ?? true
+}
+
+// --- The check ---
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "")
+/** A number standing by itself ("40 %", "3.5"), not one inside a name ("H2O"). */
+const FIGURE = /(?:^|[^\p{L}\p{N}])\p{N}/u
+
+function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
+  if (kind === "bars" || kind === "number") return true
+  if (kind === "curve" && items.some((i) => i.p != null)) return true
+  // Dates are what a time line is made of.
+  if (kind === "time") return false
+  return items.some((i) => FIGURE.test(textOf(i.t)))
+}
+
+function readOne(raw: unknown): Drawing {
+  if (!isObject(raw)) throw new Error("not a drawing")
+  const kind = raw.kind as DrawKind
+  if (typeof raw.kind !== "string" || !Object.hasOwn(DRAW_KINDS, raw.kind)) throw new Error(`no such kind: ${String(raw.kind).slice(0, 20)}`)
+  const [least, most] = DRAW_KINDS[kind]
+  const { items: listed, parts, source: _source, example: _example, ...rest } = raw
+  const list = listed ?? parts // agents write either name
+  if (!Array.isArray(list) || !list.every(isObject)) throw new Error(`${kind}: no list of parts`)
+  if (list.length < least || list.length > most) throw new Error(`${kind}: ${list.length} parts, not ${least} to ${most}`)
+  const items = list as DrawItem[]
+  if (!items.some((i) => textOf(i.at))) throw new Error(`${kind}: no part names its spoken word`)
+  if (kind !== "sketch" && kind !== "curve" && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
+  const source = textOf(raw.source)
+  if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
+  return { ...rest, kind, items, ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
+}
+
+export interface DrawResult {
+  /** The drawings that passed, in order. */
+  draw: Drawing[]
+  /** Why each of the others was left out. */
+  refused: string[]
+}
+
+/** The `draw` field as an agent wrote it: one drawing or a list. Never throws. */
+export function readDraw(raw: unknown): DrawResult {
+  const list = Array.isArray(raw) ? raw : [raw]
+  const out: DrawResult = { draw: [], refused: [] }
+  if (JSON.stringify(raw ?? null).length > DRAW_CHARS_MAX) return { draw: [], refused: ["the drawings are too long"] }
+  for (const one of list.slice(0, DRAWINGS_MAX)) {
+    try {
+      out.draw.push(readOne(one))
+    } catch (e) {
+      out.refused.push(e instanceof Error ? e.message : String(e))
+    }
+  }
+  if (list.length > DRAWINGS_MAX) out.refused.push(`${list.length - DRAWINGS_MAX} more than ${DRAWINGS_MAX} drawings`)
+  return out
+}

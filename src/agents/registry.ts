@@ -66,6 +66,7 @@ import { loadRecipes, resolveRecipes, type RecipeIndex } from "./references/reci
 import type { ReferenceIndex } from "./references/types"
 import { getEventBus, type AgentXEvents } from "@/events/bus"
 import { HUB_UI_PROMPT } from "./openui-prompt.generated"
+import { HUB_VISUAL_PROMPT, visualsOn } from "./visual-answers"
 
 /** How long the pipeline waits for the intent classification before
  *  workflow matching (cache hits only) and before the wiki entry stamp. */
@@ -1874,7 +1875,7 @@ export class AgentRegistry {
       // buttons on every reply.
       richReplyPrompt(def.richMessages, surface),
       // OpenUI answer-block rule — written Hub/desktop chat turns only (#3081 PR 2).
-      hubUiReplyPrompt(def.richMessages, surface, chatId),
+      hubUiReplyPrompt(def.richMessages, surface, chatId, visualsOn(this.config.visualAnswers, def)),
       // Every agent, in a worktree or not: the CI fix loop finds a
       // change's agent by this marker (#2102 review).
       requestMarkerInstruction(task.agentId),
@@ -7335,13 +7336,15 @@ export function richReplyPrompt(richMessages: boolean | undefined, channel: stri
 /** The OpenUI answer-block rule for an agent's system prompt (#3081 PR 2):
  *  only for written Hub/desktop chat turns (`dashboard` + `assistant`), and
  *  only when the agent hasn't opted out with `richMessages: false`. Spoken
- *  turns (Hub mic, desktop orb, /ask) pass `channel: "voice"` and get nothing. */
+ *  turns (Hub mic, desktop orb, /ask) pass `channel: "voice"` and get nothing.
+ *  `visuals`: explanations come with a visual too (#3967, visual-answers.ts). */
 export function hubUiReplyPrompt(
   richMessages: boolean | undefined,
   channel: string | undefined,
   chatId?: string,
+  visuals = true,
 ): string {
   if (richMessages === false) return ""
   if (channel !== "dashboard" || chatId !== "assistant") return ""
-  return HUB_UI_PROMPT
+  return visuals ? `${HUB_UI_PROMPT}\n\n${HUB_VISUAL_PROMPT}` : HUB_UI_PROMPT
 }

@@ -82,7 +82,7 @@ When you write to an agent in Hub chat (in the browser or in the desktop app, wh
 - **Usage meters** showing how much of a quota window is used and when it resets.
 - **Forms** with fields to fill in; the form's button sends your answers to the agent (see [Answer a form in a reply](#answer-a-form-in-a-reply)).
 
-A data-shaped answer is drawn by default. When the answer has key numbers, a comparison, a chart, a dashboard, a few options to pick from or a form, the agent puts it in a visual block without being asked. Normal questions, explanations, code and short replies stay ordinary formatted text. A dashboard comes as one block: key numbers on top, then a chart and a table side by side on a wide screen, one under the other on a phone. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
+A data-shaped answer is drawn by default. When the answer has key numbers, a comparison, a chart, a dashboard, a few options to pick from or a form, the agent puts it in a visual block without being asked. An explanation can bring a chart or a table too when a visual helps you understand it, whether the answer is short or long. Simple questions, code and short replies stay ordinary formatted text. A dashboard comes as one block: key numbers on top, then a chart and a table side by side on a wide screen, one under the other on a phone. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
 
 The agent draws only numbers it got from you, from the conversation or from its tools. When you ask for an example, a demo or a mock-up, it may make the numbers up, and the answer then says they are made up.
 
@@ -92,7 +92,7 @@ Only written Hub and desktop chat turns receive the UI answer rule:
 - **Task pages** show an agent's replies as plain text, so a task thread started from another channel does not get the rule.
 - **Other channels** (the phone app, Telegram, WhatsApp, GitLab and GitHub) keep their own format and do not receive UI blocks.
 
-To turn UI answers off for one agent, set `richMessages` to `false` in [Settings: agents and runtime](../reference/config-agents.md). The agent is then not told about UI blocks and replies in plain text.
+To turn UI answers off for one agent, set `richMessages` to `false` in [Settings: agents and runtime](../reference/config-agents.md). The agent is then not told about UI blocks and replies in plain text. To keep the blocks but not ask for a visual with explanations, set `visualAnswers` to `false` instead.
 
 ![An agent's UI answer in Hub chat: key numbers, a bar chart with its chart-or-table switch, and comparison cards](/screenshots/chat/ui-answers.png)
 
@@ -148,5 +148,5 @@ A card picture is shown only when its address starts with `https://`; otherwise 
 - **An answer has no Worked for line:** the agent used no tools for it, or its run is older than 90 days, so its steps are no longer kept.
 - **The ↓ button does not show when you scroll up:** the conversation is shorter than the panel, so there is nothing below to jump to. On a phone's Task page the whole page scrolls instead of the conversation pane, so the button does not show there.
 - **An answer shows a raw `openui` code block instead of a chart or cards:** the agent wrote a block that did not match the Hub's parts (for example an unknown part name or missing argument), so the Hub fell back to showing the code. Ask the agent to try again, or read the values from the code block.
-- **An agent never answers with charts or cards in Hub chat:** the agent draws a block only for data-shaped answers, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
+- **An agent never answers with charts or cards in Hub chat:** the agent draws a block for data-shaped answers and for explanations a visual helps with, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
 - **Costs:** every question uses the chosen agent's normal model and billing.

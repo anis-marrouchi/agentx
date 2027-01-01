@@ -28,13 +28,15 @@ export interface OrbVoiceOptions {
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
   /** Lumen, the answer window (lumen.ts), where there is one. */
-  lumen?: { turn: (text: string, live: () => boolean) => Promise<boolean>; started: (text: string) => void; ended: () => void; hush: () => void }
+  lumen?: { draws: () => boolean; turn: (text: string, live: () => boolean) => Promise<boolean>; started: (text: string, draw?: unknown) => void; drawing: (draw: unknown) => boolean; ended: () => void; hush: () => void }
   /** The wait between tries while AgentX restarts (#2731); tests swap it. */
   sleep?: (ms: number) => Promise<void>
 }
 
 const POLL_MS = 1_500
 const ANSWER_LIMIT_MS = 10 * 60_000
+/** How often the drawing of an answer already being said is looked for (#3967). */
+const DRAW_POLL_MS = 500
 /** After the last phrase of a note, the pill stays this long before it rests (#2597). */
 const NOTE_LINGER_MS = 1_500
 
@@ -64,6 +66,8 @@ let restTimer: NodeJS.Timeout | null = null
 let playTurn = -1
 /** The answer handed to the page, until its sound starts (for Lumen). */
 let saying = ""
+/** Its drawing, when that came before the sound (#3967). */
+let sayingDraw: unknown = null
 
 /** How orb-calls.ts joins the talk loop while a call is on. */
 export interface CallHooks {
@@ -94,6 +98,7 @@ export function voiceBusy(): boolean {
 /** The answer being said is dropped, in Lumen too. */
 function dropSaid(): void {
   saying = ""
+  sayingDraw = null
   o.lumen?.hush()
 }
 
@@ -348,7 +353,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
       const r = await call("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true }),
+        body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true, ...(o.lumen?.draws() ? { draws: true } : {}) }),
       })
       if (!r.ok) throw await errorOf(r)
       const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
@@ -409,12 +414,50 @@ async function answer(name: string, before: number, words: string, live: () => b
       continue
     }
     // "What I asked" (#2724): the recap the daemon kept with the question.
-    return speak(name, a.text, live, askedOf(read.value, before, words))
+    const asked = askedOf(read.value, before, words)
+    await speak(name, a.text, live, asked, a.draw)
+    if (a.more && live()) await followDraw(name, a.text, before, live, asked)
+    return
   }
   if (live()) note(`${name} is still working`, "The answer will be in the Hub.")
 }
 
-async function speak(name: string, text: string, live: () => boolean, asked: OrbAsked | null = null): Promise<void> {
+/** The answer is being said while its drawing is still written (#3967): the
+ *  drawing goes to Lumen when it comes. The voice never waits for it. */
+async function followDraw(name: string, said: string, before: number, live: () => boolean, asked: OrbAsked | null): Promise<void> {
+  const t0 = Date.now()
+  while (live() && Date.now() - t0 < ANSWER_LIMIT_MS) {
+    await new Promise((r) => setTimeout(r, DRAW_POLL_MS))
+    if (!live()) return
+    let messages: ThreadMessage[]
+    try {
+      messages = await readThread()
+    } catch (err) {
+      o.log("orb: the answer's drawing could not be read; its words stay", err)
+      return
+    }
+    const a = answerOf(messages, before + 1)
+    if (a.kind === "done" && a.more) continue
+    if (!live()) return
+    if (a.kind !== "done") return o.log(`orb: no drawing came with the answer (${a.kind})`)
+    // The agent went on after all: what it wrote last is the answer, said next.
+    if (a.text.trim() !== said.trim()) {
+      while (live() && playTurn === turn) await new Promise((r) => setTimeout(r, DRAW_POLL_MS))
+      if (live()) await speak(name, a.text, live, asked, a.draw)
+      return
+    }
+    if (a.draw) giveDraw(a.draw)
+    return
+  }
+}
+
+/** To Lumen now when the words are heard, else with their start. */
+function giveDraw(draw: unknown): void {
+  if (saying) sayingDraw = draw
+  else if (!o.lumen?.drawing(draw)) o.log("orb: the drawing came after the answer was said")
+}
+
+async function speak(name: string, text: string, live: () => boolean, asked: OrbAsked | null = null, draw: unknown = null): Promise<void> {
   // Heard once: Lumen may have just said this very answer itself.
   if (o.lumen && !(await o.lumen.turn(text, live))) {
     if (live()) o.show({ state: "idle" })
@@ -441,6 +484,7 @@ async function speak(name: string, text: string, live: () => boolean, asked: Orb
     if (!live()) return
     playTurn = turn
     saying = text
+    sayingDraw = draw
     o.send("orb:play", { audio, type, text })
     return
   }
@@ -449,6 +493,7 @@ async function speak(name: string, text: string, live: () => boolean, asked: Orb
   // No voice on the node: the system's own voice says it (orb page).
   playTurn = turn
   saying = text
+  sayingDraw = draw
   o.send("orb:play", { text: d.text || text, system: true })
 }
 
@@ -509,8 +554,9 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   // voice is not an answer, so `saying` is empty then.
   ipcMain.on("orb:playing", (e) => {
     if (!o.isOrb(e) || !saying || playTurn !== turn) return
-    o.lumen?.started(saying)
+    o.lumen?.started(saying, sayingDraw ?? undefined)
     saying = ""
+    sayingDraw = null
   })
   // The voice ended. The pill followed it (#2708), so its last phrase is up:
   // the pill rests now.
@@ -521,6 +567,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     if (playTurn !== turn) return
     playTurn = -1
     saying = ""
+    sayingDraw = null
     o.lumen?.ended()
     // On a call the pill rests on the call and the orb listens again (#2523).
     if (hooks?.active()) {
