@@ -242,7 +242,7 @@ To go back to the separate window, run the same command with `false` and open Lu
 
 Only talks on this Mac show here. A talk on your phone shows on the phone.
 
-The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
+The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. It then opens once for each live talk, at the first words. If you put it away during a talk, it stays away until the next one. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
 
 On macOS, the AgentX Voice app keeps its floating pill and the ⌥Space shortcut until you switch. See the [AgentX Voice guide](/guides/agentx-voice).
 
@@ -373,6 +373,7 @@ To read it on a Mac:
 - **Agents are still silent after the app crashed**: start the app again; it turns the speaker on. Restarting the daemon does it too.
 - **Mute speaker silences the orb but not the agents' other voices**: the daemon is older than the app, or runs on another computer. Run `agentx daemon upgrade`. The log file has a line about it.
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
+- **An agent talks, but Lumen does not show its words**: Lumen follows the talk, but it is put away. Choose **Open Lumen** to see it now, or tick **Open when an agent speaks** to have it open at each talk.
 - **The drawing opens in its own window, not in the orb**: Lumen is not joined, or it is an older one. Do the steps in [Answers in Lumen](#answers-in-lumen), then quit Lumen and open it again.
 - **The orb's shape changes with no movement**: **Reduce motion** is on in your system's settings. That is how it should be.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.

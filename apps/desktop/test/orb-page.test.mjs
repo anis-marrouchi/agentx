@@ -1831,6 +1831,33 @@ test("#3941: the two buttons are in the same place in every state, and never dou
   }
 })
 
+test("#3941: a picture put away after one talk opens again in the next live talk, and stays away once put away in it", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.on.onPlace(spot("right", true))
+  const doc = p.ctx.document
+  let load
+  const make = doc.createElement
+  doc.createElement = (tag) => Object.assign(make(tag), { style: {}, isConnected: true, addEventListener: (k, fn) => (load = fn) })
+  p.els.pic = el()
+  Object.defineProperty(p.els.pic, "firstElementChild", { value: { style: {} } })
+  await settle() // the page has asked once if there is a picture
+  p.on.onPicture("http://127.0.0.1:1/")
+  load()
+  p.on.onPictureSaid("new")
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  assert.equal(p.els.stage.dataset.size, "orb", "put away at rest")
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[0].grant()
+  await settle()
+  p.on.onPictureSaid("new")
+  assert.equal(p.els.stage.dataset.size, "picture", "the next talk shows its words")
+  p.on.onPictureSaid("small")
+  p.on.onPictureSaid("new")
+  assert.notEqual(p.els.stage.dataset.size, "picture", "put away in this talk: it stays away")
+})
+
 test("#3941: the picture: asked for, full screen, back, and put away by a tap on the ball", async () => {
   const p = page()
   p.on.onPlace(spot("right", true))

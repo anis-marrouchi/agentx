@@ -161,6 +161,15 @@ test("#3941: what the person chose stays until the talk is over", () => {
   assert.equal(e.want.size, "orb")
 })
 
+test("#3941: what the person chose between talks does not hold in the next one", () => {
+  const e = make()
+  e.call({ size: "picture" }, "agent")
+  e.call({ size: "orb", at: { side: "left" } }, "person")
+  e.call({ state: "listening" }, "voice")
+  assert.deepEqual(e.call({ size: "picture", at: { side: "right" } }, "agent").changed, [])
+  assert.equal(e.want.size, "picture")
+})
+
 test("#3941: no picture to show: words; no words either: the ball", () => {
   const words = make(["words"])
   assert.deepEqual(words.call({ size: "full" }), { ok: true, changed: ["no picture: words"] })
