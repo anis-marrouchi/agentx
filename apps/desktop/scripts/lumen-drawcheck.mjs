@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder>   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -6,7 +6,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 
-const out = path.resolve(process.argv[2] || "lumen-drawcheck")
+const out = path.resolve(process.argv[2] || "lumen-drawcheck"), only = process.argv[3]
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)) }) })
@@ -26,9 +26,9 @@ const SAMPLES = {
 const port = await freePort(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-check-"))
 fs.mkdirSync(out, { recursive: true })
 const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
-const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
+const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
 const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
-setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 90000)
+setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 150000)
 
 const debug = await new Promise((ok) => { let s = ""; chrome.stderr.on("data", (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)/); if (m) ok(m[1]) }) })
 let page
@@ -49,6 +49,7 @@ await cmd("Page.navigate", { url: `http://127.0.0.1:${port}/` })
 for (let i = 0; i < 80 && !(await ev("window.ST?.ready")); i++) await sleep(100)
 
 const report = {}
+if (only !== "counts") {
 for (const [name, s] of Object.entries(SAMPLES)) {
   const ms = s.text.length * 20 // about three times as fast as speech
   await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
@@ -89,5 +90,90 @@ await line({ talk: "timer", state: "cut" })
 await sleep(200)
 const left = await waits()
 if (!open.some((ms) => ms > 10000) || left.some((ms) => ms > 10000)) errors.push(`timer: ${open} then ${left}`)
+}
+if (only !== "pictures") {
+// what happened to a drawing is kept: seen once, put away while it still has words to come, nothing when it is put away after them
+const counted = async () => (await (await fetch(`http://127.0.0.1:${port}/drawn`)).json()).kinds.ring ?? { shown: 0, closed: 0 }
+const putAway = async (talk, ms, wait) => {
+  await line({ talk, state: "start", text: "Rain fills the river and the river makes a cloud.", startsAt: Date.now(), draw: { kind: "ring", items: [{ t: "Rain", at: "rain" }, { t: "River", at: "river" }, { t: "Cloud", at: "cloud" }] } })
+  await line({ talk, state: "end", ms })
+  await sleep(wait)
+  await ev("looks('orb'); looks('window'); 0")
+  await sleep(150)
+  return counted()
+}
+const before = await counted(), early = await putAway("away-early", 3000, 1500), late = await putAway("away-late", 800, 2200)
+const kept = [early.shown - before.shown, early.closed - before.closed, late.shown - early.shown, late.closed - early.closed].join()
+if (kept !== "1,1,1,0") errors.push(`kept: ${kept}`)
+// two drawings of one talk, the second one's words said first: when the other one opens, it still counts
+const log = () => fs.readFileSync(`${tmp}/data/drawn.jsonl`, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((o) => `${o.did} ${o.kind}`)
+let from = log().length
+/** What was counted since the last look. */
+const counts = async (name, want) => { await sleep(150); const got = log().slice(from).sort().join(); from = log().length; if (got !== want) errors.push(`count, ${name}: ${got || "nothing"}, not ${want || "nothing"}`) }
+await line({ talk: "swapped", state: "start", text: "Rain fills the river.", startsAt: Date.now(), draw: [{ kind: "steps", items: [{ t: "Plant", at: "plant" }, { t: "Water", at: "water" }] }, { kind: "ring", items: [{ t: "Rain", at: "rain" }, { t: "Fills", at: "fills" }, { t: "River", at: "river" }] }] })
+await sleep(300)
+await line({ talk: "swapped", state: "end", ms: 1500 })
+await sleep(900)
+await line({ talk: "swapped", line: 1, state: "start", text: "Plant the seed. Then water it every day.", startsAt: Date.now() + 700 })
+await line({ talk: "swapped", line: 1, state: "end", ms: 1500 })
+await sleep(2600)
+await counts("a live talk", "shown ring,shown steps")
+
+// a recorded answer: six silent seconds, steps in the first half, a cycle in the second, and the same with a photo at its end
+const rate = 8000, wav = Buffer.alloc(44 + rate * 6, 128)
+wav.write("RIFF", 0); wav.writeUInt32LE(36 + rate * 6, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(rate * 6, 40)
+const set = await ev("run.places[0].set"), ID = "rplcount001", OTHER = "rplcount002", PHOTO = "rplcount003"
+const place = (kind, names, at, to, more = {}) => ({ move: "plain", set, lines: [names.map((t, i) => ({ t, at: at + i * 0.5, to: i === names.length - 1 ? to : at + i * 0.5 + 0.4 }))], draw: { kind, items: names.map((t, i) => ({ t, at: at + i * 0.5, ...more })) } })
+const first = () => place("steps", ["Plant", "Water", "Wait"], 0.2, 2.8), second = () => place("ring", ["Rain", "River", "Cloud"], 3, 5.6)
+for (const dir of ["runs", "audio", "media"]) fs.mkdirSync(`${tmp}/data/${dir}`, { recursive: true })
+fs.writeFileSync(`${tmp}/data/media/${PHOTO}-0.png`, Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+const keep = (id, places) => { fs.writeFileSync(`${tmp}/data/runs/${id}.json`, JSON.stringify({ id, agent: "a", question: "q", places })); fs.writeFileSync(`${tmp}/data/audio/${id}.m4a`, wav) }
+keep(ID, [first(), second()])
+keep(OTHER, [place("tree", ["Trunk", "Branch", "Leaf"], 0.2, 5.6)])
+keep(PHOTO, [first(), place("gallery", ["Garden"], 3, 5.6, { url: `/media/${PHOTO}-0.png`, ratio: 1.78 })])
+// played one and a half times as fast, to its end
+const play = (id) => ev(`load("${id}", false).then(() => { a.defaultPlaybackRate = a.playbackRate = 1.5; return start() }).then(() => 0)`)
+const ended = async (and = "") => { for (let i = 0; i < 120 && !(await ev(`a.ended${and}`)); i++) await sleep(100) }
+const at = (t) => ev(`$('seek').value = ${t}; $('seek').oninput({ target: { value: ${t} } }); $('seek').onchange({ target: { value: ${t} } }); 0`)
+await play(ID)
+await ended()
+await counts("played to its end", "shown ring,shown steps")
+await ev("$('play').click(); 0")
+await sleep(300)
+await ended()
+await counts("Play again", "replayed ring,replayed steps")
+for (const t of [5.9, 5.7, 5.5, 5.3, 5.1]) await at(t)
+await counts("five key presses on the track", "")
+await at(3.1)
+await ev("$('play').click(); 0")
+await ended()
+await counts("played from there", "replayed ring")
+await play(ID)
+await sleep(700)
+await ev("a.pause(); looks('orb'); looks('window'); 0")
+await counts("closed while paused", "closed steps,shown steps")
+await ev("change({ place: 0, item: 0, t: 'Sow' })")
+await counts("a corrected word", "")
+await ev("change({ place: 0, kind: 'flow' })")
+await counts("another kind of drawing", "changed steps")
+// the next answer opens before the question is answered
+await ev(`{ const real = window.fetch; window.fetch = async (u, o) => { if (u !== '/ask') return real(u, o); await load("${OTHER}", false); return new Response('{"ok":true}') } } 0`)
+await play(ID)
+await ended()
+await ev("tell({ again: true, place: 1 })")
+await counts("another explanation of one part", "changed ring,shown flow,shown ring")
+await play(ID)
+await ended()
+await ev("tell({ again: true })")
+await counts("another explanation of it all", "changed flow,changed ring,shown flow,shown ring")
+await play(PHOTO)
+await ended(" && poster")
+await ev("start().then(() => 0)")
+await sleep(300)
+await ended()
+await counts("Play again with a photo", "replayed gallery,replayed steps,shown gallery,shown steps")
+errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
+}
+
 console.log(JSON.stringify({ report, errors }, null, 1))
 stop(errors.length ? 1 : 0)

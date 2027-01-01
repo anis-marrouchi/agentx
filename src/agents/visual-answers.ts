@@ -49,6 +49,7 @@ const SPOKEN_GUIDE = [
 ]
 
 const SPOKEN_FORMAT = [
+  "Start speaking at once: write the first spoken sentence straight away, and work out the drawing only when you get to the block. The listener never waits for a drawing.",
   "How: say the whole answer first in plain words, as if there were no drawing, and never mention the block. Then end the message with ONE block, the last thing you write:",
   "```agentx:ui",
   '{"draw": [{"kind": "bars", "example": true, "items": [{"t": "By bus", "v": 40, "say": "40 min", "at": "bus"}, {"t": "By bike", "v": 25, "say": "25 min", "at": "bike"}]}, {"kind": "ring", "items": [{"t": "Rain", "at": "rain"}, {"t": "River", "at": "river"}, {"t": "Cloud", "at": "cloud", "key": true}]}]}',
@@ -58,7 +59,7 @@ const SPOKEN_FORMAT = [
   "- steps, flow, time: 2 to 5 (time: also \"when\"); ring, tree: 3 to 6, for tree the first part is the whole",
   '- versus: 2 to 8, "side": 0 or 1, both sides used; check: 2 to 6, "ok": true or false',
   '- bars: 2 to 6, "v" the amount, "say" how it is written; number: 1 to 3, "v" the figure, "pre" and "post" up to 6 characters',
-  '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" or "p": [x, y]',
+  '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" (also sin, cos, exp, log, sqrt, abs, pi) or "p": [x, y]',
   '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]

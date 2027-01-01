@@ -61,7 +61,7 @@ function build({D, words, at, p, lastSaid}, end, places, all, now, over) {
     if (o.at <= now) D.seen[i] = o.at;
   });
   D.start ??= W[a];
-  return {p, q, place: {move: 'plain', set: places[p].set, draw, lines: places.slice(p, q + 1).flatMap(rows)}};
+  return {p, q, place: {move: 'plain', set: places[p].set, draw, drawn: D.n, lines: places.slice(p, q + 1).flatMap(rows)}};
 }
 
 /** A drawing as it came, kept with the talk. from: the first line it belongs to. since: when it came, in the talk's seconds (0: with its line). */
@@ -73,6 +73,7 @@ export const keep = (raw, from = 0, since = 0) => (Array.isArray(raw) ? raw : [r
  */
 export function withDrawings(places, draws, now = 0, over = false) {
   const all = places.flatMap((p, i) => p.lines.flat().map(w => ({w, p: i}))), spans = [], safe = (D, f) => { try { return f(); } catch (e) { D.failed = e.message; return null; } };
+  draws.forEach((D, i) => { D.n = i; });
   for (const D of draws) if (!D.failed) { const s = safe(D, () => open(D, places, all, spans.at(-1)?.p ?? -1, over)); if (s) spans.push(s); }
   const drawn = spans.map((s, i) => safe(s.D, () => build(s, (spans[i + 1]?.p ?? places.length) - 1, places, all, now, over))).filter(Boolean);
   const out = [];

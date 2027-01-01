@@ -52,6 +52,21 @@ async function body(q) {
   try { return JSON.parse(s || '{}'); } catch { throw fail(400, 'not JSON'); }
 }
 
+// What happened to the drawings, one line each: when, what, which kind. Nothing else is taken, so no words of an answer can end up here.
+const DRAWN = DATA + '/drawn.jsonl', DID = ['shown', 'replayed', 'closed', 'changed'];
+const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'picture', 'clip', 'gallery'];
+function keepDrawn({did, kind}) {
+  if (!DID.includes(did) || !KINDS.includes(kind)) throw fail(400, 'not a drawing');
+  fs.mkdirSync(DATA, {recursive: true});
+  fs.appendFileSync(DRAWN, JSON.stringify({at: new Date().toISOString(), did, kind}) + '\n');
+}
+/** The counts for each kind: {since, kinds: {bars: {shown, replayed, closed, changed}}}. A line cut short by a crash is left out. */
+function drawnCounts() {
+  const rows = (fs.existsSync(DRAWN) ? fs.readFileSync(DRAWN, 'utf8') : '').split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }), kinds = {};
+  for (const {did, kind} of rows) if (DID.includes(did) && KINDS.includes(kind)) (kinds[kind] ??= Object.fromEntries(DID.map(d => [d, 0])))[did]++;
+  return {since: rows[0]?.at ?? null, kinds};
+}
+
 function edit(o) {
   if (!isId(o.id) || !fs.existsSync(runFile(o.id))) throw fail(404, 'no such answer');
   const run = read(o.id), draw = run.places[o.place]?.draw;
@@ -181,6 +196,7 @@ http.createServer(async (q, s) => {
     if (q.method === 'POST') {
       const o = await body(q);
       if (p === '/new') { if (!isId(o.id)) throw fail(400, 'no id'); push({play: o.id, after: o.after === true}); return send(200, {windows: windows.size}); }
+      if (p === '/drawn') { keepDrawn(o); return send(200, {ok: true}); }
       if (p === '/edit') return send(200, edit(o));
       if (p === '/settings') { const v = settings(); for (const k of ['on', 'opens']) if (typeof o[k] === 'boolean') v[k] = o[k]; fs.mkdirSync(DATA, {recursive: true}); fs.writeFileSync(SETTINGS, JSON.stringify(v)); push({settings: v}); tellButtons(); return send(200, v); }
       // an agent moves the screen when the owner says so: node reply.mjs --do full
@@ -199,6 +215,7 @@ http.createServer(async (q, s) => {
     if (FILES[p]) return send(200, fs.readFileSync(path.join(here, FILES[p])), TYPE[path.extname(FILES[p])]);
     if (OWN[p]) { const [own, or] = OWN[p], f = fs.existsSync(path.join(DATA, own)) ? path.join(DATA, own) : or; return typeof f === 'string' ? send(200, fs.readFileSync(path.resolve(here, f)), TYPE[path.extname(f)]) : send(200, f); }
     if (/^\/bg\/[a-z]+-\d\.jpg$/.test(p) && fs.existsSync(DATA + p)) return send(200, fs.readFileSync(DATA + p), TYPE['.jpg']);
+    if (p === '/drawn') return send(200, drawnCounts());
     if (p === '/state') return send(200, {...settings(), list: list(), windows: windows.size});
     if (p === '/run') { const id = u.searchParams.get('id'); if (!isId(id) || !fs.existsSync(runFile(id))) throw fail(404, 'no such answer'); return send(200, read(id)); }
     if (p.startsWith('/audio/')) { const id = p.slice(7); if (!isId(id)) throw fail(404, 'no sound'); return sendFile(q, s, `${AUDIO}/${id}.m4a`, TYPE['.m4a']); }
