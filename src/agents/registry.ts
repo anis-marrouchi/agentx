@@ -37,6 +37,7 @@ import { injectedContextOf } from "./injected-context"
 import { Classifier, GraphStore, type ClassifyResult } from "@/graph"
 import { HandoverStore } from "@/channels/handover-store"
 import { MemoryStore } from "./memory-store"
+import { projectOfWork } from "./memory-project"
 import { AgentMemory, agentMemoryStartBlock } from "./agent-memory"
 import { extractMemories } from "./memory-extract"
 import { redactSecrets } from "./memory-trust"
@@ -602,6 +603,11 @@ function withOutbox(workspace: string | undefined, hint: string): string {
     try { prepareOutbox(workspace) } catch { /* the refusal still explains */ }
   }
   return hint
+}
+
+/** The project a run's work belongs to, as the past-decisions block reads it. */
+function projectOfTask(task: { message?: string; requestText?: string; context?: { home?: unknown } }, channel: string, chatId: string): string | null {
+  return projectOfWork({ channel, chatId, text: task.requestText?.trim() || task.message || "", home: task.context?.home })
 }
 
 /** A run's short preview for lists (the Hub's tree, Running now, a trace
@@ -2253,7 +2259,7 @@ export class AgentRegistry {
 
     this.log(`[${task.agentId}] continuity rotation for ${channel}:${chatId} (new subject)`)
     void this.captureRotationMemoAsync(
-      task.agentId, state.def, resumeSessionId, channel, chatId, "continuity",
+      task.agentId, state.def, resumeSessionId, channel, chatId, "continuity", projectOfTask(task, channel, chatId),
     )
     this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
     getEventBus().emit("session:rotated", {
@@ -2271,6 +2277,7 @@ export class AgentRegistry {
     channel: string,
     chatId: string,
     reason: string,
+    project: string | null,
   ): Promise<void> {
     try {
       const { extractRotationMemo } = await import("./rotation-memo")
@@ -2284,7 +2291,7 @@ export class AgentRegistry {
       // Claims go to wiki proposals, work state to memory (#273).
       const { storeRotationMemo } = await import("./rotation-memo-store")
       const stored = storeRotationMemo(this.memoryStore, this.sessions, {
-        wikiDir: this.wikiHub.getBaseDir(), agentId, channel, chatId, reason, memo: result.memo,
+        wikiDir: this.wikiHub.getBaseDir(), agentId, channel, chatId, reason, memo: result.memo, project,
       })
       if (stored.error) this.log(`[${agentId}] rotation memo: ${stored.error}`)
       this.log(
@@ -4707,8 +4714,10 @@ export class AgentRegistry {
     // do not need it.
     const agentWiki = this.wikiHub.getAgentWiki(task.agentId)
 
-    // Load persistent agent memory (cross-session facts)
-    const relevantMemories = this.memoryStore.findRelevant(task.message, task.agentId, isCodexCli ? 3 : 8)
+    // Load persistent agent memory (cross-session facts). The project in
+    // hand is a cue: its major facts are offered whoever holds them (#3728).
+    const workProject = projectOfTask(task, channel, chatId)
+    const relevantMemories = this.memoryStore.findRelevant(task.message, task.agentId, isCodexCli ? 3 : 8, { project: workProject, channel })
     // `let`, not `const`, because the planner strategy (below) may overwrite
     // this with its own curated memory bundle when enabled.
     let memoryContext = this.memoryStore.buildContext(relevantMemories)
@@ -4763,7 +4772,7 @@ export class AgentRegistry {
     if (resumeSessionId && this.sessions.isSessionStale(task.agentId, channel, chatId, priorIdleMs)) {
       this.log(`[${task.agentId}] session stale for ${channel}:${chatId}, starting fresh`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "stale")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "stale", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -4783,7 +4792,7 @@ export class AgentRegistry {
       const lastTokens = this.sessions.getLastTurnContextTokens(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] tier-2 rotation for ${channel}:${chatId} (last turn context: ${lastTokens} tokens ≥ ${this.sessions.getTierTwoThresholdTokens(channel)})`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "tier-2")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "tier-2", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -4822,7 +4831,7 @@ export class AgentRegistry {
       const turns = this.sessions.getTurnCount(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] max-turns rotation for ${channel}:${chatId} (${turns} turns ≥ ${this.sessions.getMaxTurnsPerSession()})`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "max-turns")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "max-turns", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -5004,7 +5013,7 @@ export class AgentRegistry {
       if (target || wrongRuntime) {
         this.log(`[${task.agentId}] model changed for ${channel}:${chatId} (${storedModel} → ${target ?? `${runDef.tier} default`}${wrongRuntime ? `, not a ${runDef.tier} model` : ""}): new session`)
         if (runDef.tier === "claude-code") {
-          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "model")
+          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "model", projectOfTask(task, channel, chatId))
         }
         this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
         getEventBus().emit("session:rotated", {
@@ -5034,7 +5043,7 @@ export class AgentRegistry {
         }, gate)
         if (r.rotate && gate.mode === "active") {
           this.log(`[${task.agentId}] cost rotation for ${channel}:${chatId}: ${describeResume(r)}`)
-          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "cost")
+          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "cost", projectOfTask(task, channel, chatId))
           // Read before clearing: clearClaudeSessionId resets the counters.
           const lastTokens = this.sessions.getLastTurnInputTokens(task.agentId, channel, chatId)
           this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -5361,6 +5370,7 @@ export class AgentRegistry {
           message: task.message,
           sessions: this.sessions,
           memoryStore: this.memoryStore,
+          project: workProject,
         }))
         if (plan) {
           plannerSucceeded = true
@@ -6361,6 +6371,7 @@ export class AgentRegistry {
             response.content,
             { channel, chatId, sender: senderName },
             this.memoryStore,
+            workProject,
           ).catch(() => {})
 
           // Patterns: extract behavioral patterns (fire-and-forget)

@@ -9,6 +9,7 @@ import { improvePass } from "@/improve/nightly"
 import { AgentMemory } from "@/agents/agent-memory"
 import { MemoryStore } from "@/agents/memory-store"
 import { printRanking } from "@/commands/improve"
+import { useProjectRules } from "@/projects/rules"
 import { prepareRetro, raiseRetroCard, RETRO_PROMPT } from "@/retro/retro"
 import { DEFAULT_RETRO_PER_DAY, DEFAULT_SWEEP_HOURS, sweepRetros } from "@/retro/sweep"
 import { beforeAfter, CHECK_WINDOW_DAYS, DEFAULT_CHECK_REVIEWS, DEFAULT_MIN_GOOD_FIRES, reviewChecksPass } from "@/retro/checks"
@@ -122,6 +123,8 @@ retro
     if (!db) return
     const model = reviewerModel(opts.model)
     const since = Date.now() - windowMs
+
+    useProjectRules(root)
 
     // Self-improvement (#1783): rank the day's recurring failure signals
     // (stage 2) and hand the worst to a retro (stage 3). No model call

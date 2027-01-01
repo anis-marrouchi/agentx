@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "fs"
 import { dirname, resolve } from "path"
+import { levelText } from "@/agents/memory-level"
 import { MemoryStore } from "@/agents/memory-store"
 import { approveSchedule, formatFireTime, humanizeCron, nextFireTime, rejectSchedule } from "@/crons/schedule-ops"
 import { jobBrief, jobCadence, jobGoal, jobPassed, jobWhen } from "@/crons/schedule-words"
@@ -269,7 +270,7 @@ function memoryItems(ctx: InboxContext): InboxItem[] {
         no: "keep it out for good",
         raised_by: agent,
         created_at: f.createdAt,
-        detail: clip(f.content),
+        detail: `${clip(f.content)} (Level: ${levelText(f)})`,
         more: `agentx memory facts held --agent ${agent}`,
       })
     }
