@@ -432,7 +432,7 @@ describe("the correction factor", () => {
     const ctx = dueTimesCtx(db, { ...DEFAULT_DUE_TIME_SETTINGS, mode: "on" }, { capacity: 4, lanes: () => 1, now: () => T0 }, slots)
     expect(ctx.factor("writer")).toEqual({ agentId: "writer", factor: 1, rows: 1, measured: false })
     // Nor do they make the usual minutes of the work.
-    expect(ctx.usual("writer", "writing")).toBeNull()
+    expect(ctx.history({ agentId: "writer", requestId: null, words: "a text", work: "writing" } as never, T0)).toBeNull()
     expect((promise("on", { estimateMinutes: 20 }).body as any).due.dueAt).toBe(T0 + 20 * MIN)
   })
 

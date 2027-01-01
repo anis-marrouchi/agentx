@@ -1,5 +1,8 @@
 import type Database from "better-sqlite3"
-import { EstimateCache, factorOf, usualOf, type AgentFactor, type EstimateRow } from "./estimates"
+import { busyHoursOf, shareAt } from "./busy"
+import { EstimateCache, factorOf, type AgentFactor, type EstimateRow } from "./estimates"
+import { combinationInWords, type LabelEstimate } from "./label-estimates"
+import { estimateForAsk } from "./label-store"
 import { SlotStore, type DueSource } from "./slot-store"
 import { describeMoves, fit, isoOf, MAX_ESTIMATE_MINUTES, movesBy, place, PRIORITIES, utc, type Move, type Priority, type QueueItem, type SlotAnswer, type SlotInputs, type SlotOptions } from "./slots"
 
@@ -25,6 +28,12 @@ import { describeMoves, fit, isoOf, MAX_ESTIMATE_MINUTES, movesBy, place, PRIORI
 //            work that goes ahead moves the daemon's due times behind it,
 //            and each requester is told once
 //
+// Without an estimate from the agent, the minutes are those of its finished
+// work with the same labels (#3342): the work itself for its lane, and the
+// time from the ask to done for the due time. An agent with
+// `maxOpenPromises` open promises that have a due time gets no more slots:
+// the next one is queued, with no due time, until one is free (replan.ts).
+//
 // Critical is the owner's word (#1919): it goes ahead of every agent's
 // queue and moves their due times, so an agent may not give it to its own
 // work. It is kept only on an accept of a request the owner made (the
@@ -39,7 +48,7 @@ export interface DueTimeSettings {
   /** Items the node runs at once. 0: the admission queue's maxSessions,
    *  else 2. */
   capacity: number
-  /** Minutes counted for work with no estimate and no usual length. */
+  /** Minutes counted for work with no estimate and no finished work like it. */
   defaultEstimateMinutes: number
   /** Days of closed rows the correction factor is read from. */
   factorDays: number
@@ -51,6 +60,12 @@ export interface DueTimeSettings {
    *  given the default minutes. The requests check also asks each open
    *  item with no due time, once, for its own (sweep.ts). */
   fillMissing: boolean
+  /** Open promises with a due time one agent may have (#3342); the next
+   *  one is queued without a slot. 0 or unset: no cap. */
+  maxOpenPromises?: number
+  /** The part of an hour kept free for the owner's asks (busy.ts), 0 to
+   *  0.8. Unset: none. */
+  ownerBuffer?: number
 }
 
 export const DEFAULT_DUE_TIME_SETTINGS: DueTimeSettings = { mode: "off", capacity: 0, defaultEstimateMinutes: 30, factorDays: 30, factorMinRows: 3, fillMissing: false }
@@ -73,16 +88,18 @@ export interface DueTimesCtx {
   /** Items one agent runs at once (its maxConcurrent). */
   lanes: (agentId: string) => number
   factor: (agentId: string) => AgentFactor
-  /** The usual real minutes of this agent's work of this kind. */
-  usual: (agentId: string, work: string | null) => number | null
+  /** What finished work with the same labels took (#3342). */
+  history: (ask: DueAsk, now: number) => LabelEstimate | null
+  /** The part of an hour the agent has for queued work (#3342). */
+  share?: (agentId: string, at: number) => number
   /** Tells whoever waits on a request that its due time moved. */
   tell?: (requester: string, text: string, requestId: string) => void
   log?: (msg: string) => void
 }
 
 /** The context the daemon passes, read from its database. An agent's
- *  past rows are read once and kept for a minute: its factor and its
- *  usual minutes both come from that one bounded read. Pass `estimates`
+ *  past rows are read once and kept for a minute: its factor comes
+ *  from that one bounded read. Pass `estimates`
  *  from something that outlives the call, or the minute starts over with
  *  every context (#1920). */
 export function dueTimesCtx(
@@ -104,7 +121,34 @@ export function dueTimesCtx(
     settings, slots, capacity: deps.capacity, lanes: deps.lanes, tell: deps.tell, log: deps.log,
     staleAfterMs: (deps.staleAfterHours ?? 24) * 60 * 60_000,
     factor: (agentId) => factorOf(agentId, rowsOf(agentId), opts()),
-    usual: (agentId, work) => usualOf(rowsOf(agentId), work, opts()),
+    history: (ask, now) => historyFor(db, ask, now),
+    ...(settings.ownerBuffer ? { share: (agentId: string, at: number) => shareAt(busyHoursOf(db, agentId, opts().now), settings.ownerBuffer!, at) } : {}),
+  }
+}
+
+/** The estimate for an ask: of the request it is about, else of its words. */
+function historyFor(db: Database.Database, ask: DueAsk, now: number): LabelEstimate | null {
+  const r = ask.requestId
+    ? db.prepare("SELECT text, channel, chat_id, home_link FROM requests WHERE id = ?").get(ask.requestId) as { text: string; channel: string; chat_id: string; home_link: string | null } | undefined
+    : undefined
+  return estimateForAsk(db, {
+    agentId: ask.agentId, text: r?.text ?? ask.text ?? ask.words, work: ask.work, requester: ask.requester,
+    channel: r?.channel ?? ask.channel ?? "", chatId: r?.chat_id ?? ask.chatId ?? "", homeLink: r?.home_link ?? null,
+  }, now)
+}
+
+/** How the queue is placed at `now`, each agent's settings read once. */
+export function slotOptions(ctx: DueTimesCtx, now: number): SlotOptions {
+  const once = <T>(read: (agentId: string) => T) => {
+    const seen = new Map<string, T>()
+    return (a: string): T => seen.get(a) ?? (seen.set(a, read(a)), seen.get(a)!)
+  }
+  return {
+    now, capacity: ctx.capacity,
+    lanes: once((a) => ctx.lanes(a)),
+    factor: once((a) => ctx.factor(a).factor),
+    defaultMinutes: () => ctx.settings.defaultEstimateMinutes,
+    ...(ctx.share ? { share: ctx.share } : {}),
   }
 }
 
@@ -170,6 +214,13 @@ export interface DueAsk {
   fields: DueFields
   requester: string | null
   words: string
+  /** The whole ask and its chat, for its labels (#3342). Read from the
+   *  request itself when there is one. */
+  text?: string
+  channel?: string
+  chatId?: string
+  /** A promise of the agent: its cap counts it (#3342). */
+  promise?: boolean
   /** When the work came in; unset, now. */
   createdAt?: number
   /** What was wrong with the call's fields, in shadow: noted, not refused. */
@@ -181,12 +232,17 @@ export interface DueAsk {
 
 /** What the daemon gave, in the reply to the agent. */
 export interface DueGiven {
-  at: string
-  dueAt: number
+  /** Null while it is queued without a slot. */
+  at: string | null
+  dueAt: number | null
   source: DueSource
   inputs: SlotInputs
   /** Other work whose due time moved because this went ahead. */
   moved: number
+  /** That work, and from when to when (#3342). */
+  moves?: Move[]
+  /** No slot yet: the agent is at its cap on open promises (#3342). */
+  queued?: { open: number; cap: number }
 }
 
 export type DuePlan =
@@ -197,11 +253,14 @@ export type DuePlan =
   /** Go on with this due time; `source` "daemon": the daemon wrote it, a
    *  guess until the doer gives one. `finish` keeps the slot and moves others. */
   | { kind: "set"; dueAt: number; source: DueSource; finish: (requestId: string, now: number) => DueGiven }
+  /** Go on with no due time: the agent is at its cap on open promises
+   *  (#3342). The daemon gives one when a slot is free. */
+  | { kind: "queued"; finish: (requestId: string, now: number) => DueGiven }
 
 const NOTHING = { kind: "pass", finish: () => {} } as const
 
-/** fillMissing refuses work with no due time, no estimate and no usual
- *  length: the default minutes say nothing about this work. */
+/** fillMissing refuses work with no due time, no estimate and no
+ *  finished work like it: the default minutes say nothing about this work. */
 export const NO_ESTIMATE_REFUSAL =
   "Not recorded: no due time and no estimate. Send due, the time you will have it done. " +
   "If you cannot tell yet, send estimateMinutes (and work): the daemon then writes a guess from your queue until you set your own time."
@@ -225,31 +284,23 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
   if (lowered) ask = { ...ask, fields: { ...ask.fields, priority: "high" } }
   // Notices held back by the hour window, now due (on only).
   if (mode === "on") flushNotices(ctx, now)
-  const factor = ctx.factor(ask.agentId)
-  // Where the estimate comes from: the agent's, else its usual real time
-  // for this kind of work (already real, so the factor is taken out), else
-  // the default.
+  // Where the estimate comes from: the agent's, else what its finished
+  // work with the same labels took (#3342), else the default.
   let estimate = ask.estimateMinutes
   let from: SlotInputs["estimateFrom"] = "given"
+  let like: LabelEstimate | null = null
   if (estimate === null || estimate <= 0) {
-    const usual = ctx.usual(ask.agentId, ask.work)
-    if (usual !== null) { estimate = usual / Math.max(0.01, factor.factor); from = "usual" } else { estimate = ctx.settings.defaultEstimateMinutes; from = "default" }
+    like = ctx.history(ask, now)
+    if (like) { estimate = Math.max(1, Math.round(like.active.p50)); from = "history" } else { estimate = ctx.settings.defaultEstimateMinutes; from = "default" }
   }
-  // One read per agent: the queue is placed several times below.
-  const factors = new Map<string, number>([[ask.agentId, factor.factor]])
-  const lanes = new Map<string, number>()
-  const opts: SlotOptions = {
-    now, capacity: ctx.capacity,
-    lanes: (a) => lanes.get(a) ?? (lanes.set(a, ctx.lanes(a)), lanes.get(a)!),
-    factor: (a) => factors.get(a) ?? (factors.set(a, ctx.factor(a).factor), factors.get(a)!),
-    defaultMinutes: () => ctx.settings.defaultEstimateMinutes,
-  }
+  const opts = slotOptions(ctx, now)
   const id = ask.requestId ?? "(new)"
   const queue = ctx.slots.queue({ now, staleAfterMs: ctx.staleAfterMs }).filter((q) => q.id !== id)
   const job: QueueItem = {
     id, agentId: ask.agentId, priority: ask.fields.priority, ahead: false, estimateMinutes: estimate,
     // New work queues behind what came in up to now, same priority.
     createdAt: ask.createdAt ?? now + 1, dueAt: null, requester: ask.requester, source: "daemon", words: ask.words.slice(0, 80),
+    ...(like ? { measured: true, elapsedMinutes: Math.round(like.elapsed.p90) } : {}),
   }
   const computed = place(queue, job, opts, from)
   const source: DueSource = ask.due === null ? "daemon" : ask.fields.source?.kind ?? "agent"
@@ -261,9 +312,10 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
   // A lowered critical (shadow only) is noted after any other refusal.
   const wouldRefuse = [refusal, lowered ? CRITICAL_LOWERED : null].filter(Boolean).join("; ") || null
 
-  const row = (requestId: string, given: number | null, ahead: boolean, inputs: SlotInputs) => ({
+  const row = (requestId: string, given: number | null, ahead: boolean, inputs: SlotInputs, cappedAt: number | null = null) => ({
     requestId, agentId: ask.agentId, priority: ask.fields.priority, ahead, source, sourceText: ask.fields.source?.text ?? null,
-    mode, computedDue: computed.dueAt, agentDue: ask.due, givenDue: given, wouldRefuse, inputs,
+    mode, computedDue: computed.dueAt, agentDue: ask.due, givenDue: given, wouldRefuse, cappedAt,
+    inputs: like ? { ...inputs, like: combinationInWords(like.on), sample: like.sample } : inputs,
   })
 
   // No open item without a due time: an item with none, and
@@ -279,9 +331,10 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
       dueAt: computed.dueAt,
       source,
       finish: (requestId, at) => {
-        ctx.slots.put(row(requestId, computed.dueAt, false, computed.inputs), at)
+        const kept = row(requestId, computed.dueAt, false, computed.inputs)
+        ctx.slots.put(kept, at)
         ctx.log?.(`[due-times] shadow ${requestId} @${ask.agentId}: no due written, given ${utc(computed.dueAt)} (fillMissing)`)
-        return { at: isoOf(computed.dueAt), dueAt: computed.dueAt, source, inputs: computed.inputs, moved: 0 }
+        return { at: isoOf(computed.dueAt), dueAt: computed.dueAt, source, inputs: kept.inputs, moved: 0 }
       },
     }
   }
@@ -305,6 +358,24 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
   if (ask.problems?.length) return { kind: "refuse", status: 400, body: { error: ask.problems[0] } }
   if (fitted && !fitted.fits && refusal) return { kind: "refuse", status: 409, body: doesNotFit(ask.due!, fitted.earliest, fitted.withRoom) }
 
+  // At its cap, a promise gets no slot (#3342). A time the requester or a
+  // fact sets is not the agent's to hold back.
+  const cap = ctx.settings.maxOpenPromises ?? 0
+  if (cap > 0 && ask.promise && !fitted && ask.keptDue == null) {
+    const open = ctx.slots.openDated(ask.agentId, ask.requestId)
+    if (open >= cap) {
+      return {
+        kind: "queued",
+        finish: (requestId, at) => {
+          const r = row(requestId, null, false, computed.inputs, at)
+          ctx.slots.put(r, at)
+          ctx.log?.(`[due-times] ${requestId} @${ask.agentId}: queued without a slot, ${open} open promises of ${cap}`)
+          return { at: null, dueAt: null, source, inputs: r.inputs, moved: 0, queued: { open, cap } }
+        },
+      }
+    }
+  }
+
   const ahead = !!fitted && !fitted.fits
   const answer: SlotAnswer = !fitted ? computed : fitted.fits ? fitted.answer : fitted.withRoom.answer
   const dueAt = ask.due ?? computed.dueAt
@@ -315,7 +386,8 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
     finish: (requestId, at) => {
       const placed: QueueItem = { ...job, id: requestId, ahead }
       const moves = movesBy(queue, placed, opts)
-      ctx.slots.put(row(requestId, dueAt, ahead, answer.inputs), at)
+      const kept = row(requestId, dueAt, ahead, answer.inputs)
+      ctx.slots.put(kept, at)
       for (const m of moves) {
         ctx.slots.moveDue(m.id, m.from, m.to, at)
         // One notice per request per hour: a later move in the hour is
@@ -324,7 +396,7 @@ export function planDue(ctx: DueTimesCtx | undefined, ask: DueAsk, now: number):
         if (m.requester && note.tell) ctx.tell?.(m.requester, moveText({ ...m, from: note.from }, ask, requestId), m.id)
         ctx.log?.(`[due-times] ${m.id}: moved from ${utc(m.from)} to ${utc(m.to)}: ${requestId} went ahead${m.requester ? (note.tell ? `; ${m.requester} told` : `; ${m.requester} told within the hour`) : ""}`)
       }
-      return { at: isoOf(dueAt), dueAt, source, inputs: answer.inputs, moved: moves.length }
+      return { at: isoOf(dueAt), dueAt, source, inputs: kept.inputs, moved: moves.length, ...(moves.length ? { moves } : {}) }
     },
   }
 }
@@ -367,12 +439,29 @@ export function moveText(m: Move, ask: Pick<DueAsk, "words" | "fields" | "agentI
     `Reason: "${ask.words.slice(0, 80)}" (${requestId}, ${ask.fields.priority}, @${ask.agentId}) went ahead of it in the queue.`
 }
 
+/** Moves named one by one in a reply; the rest are counted. */
+const MOVES_NAMED = 5
+
+/** What an estimate was read from, in words. */
+function estimateFromWords(i: SlotInputs): string {
+  const min = `${Math.round(i.estimateMinutes)} min`
+  if (i.estimateFrom === "default") return `no estimate yet: counted as ${min}`
+  if (i.estimateFrom === "history") return `estimate ${min} of work (from ${i.sample} finished jobs: ${i.like})`
+  return `estimate ${min} (given) × correction ${i.factor}`
+}
+
 /** One line for the agent's reply. */
 export function describeDue(d: DueGiven): string {
   const i = d.inputs
+  if (d.queued || d.dueAt === null) {
+    return `Queued, with no due time yet: you have ${d.queued?.open ?? "too many"} open promises with a due time and the limit is ${d.queued?.cap ?? "reached"}. ` +
+      "It gets one when an open promise is closed, and you and the requester are told then. Do not name a time to the requester; say it is queued."
+  }
+  const named = (d.moves ?? []).slice(0, MOVES_NAMED)
+  const rest = d.moved - named.length
   const from = d.source === "daemon" ? "A guess by the daemon, until you set your own time (accept with due)"
     : d.source === "agent" ? "Your due time" : `Due time from the ${d.source === "fact" ? "outside fact" : "requester"}, checked against the queue`
   return `${from}: ${utc(d.dueAt)}. From: ${i.queueLength} job(s) of yours ahead (${i.queueMinutes} min), priority ${i.priority}, ` +
-    `estimate ${Math.round(i.estimateMinutes)} min (${i.estimateFrom}) × correction ${i.factor}, ${i.capacity} run(s) at once on this node.` +
-    (d.moved ? ` ${d.moved} other job(s) moved later; their requesters were told.` : "")
+    `${estimateFromWords(i)}, ${i.capacity} run(s) at once on this node.` +
+    (d.moved ? ` ${d.moved} other job(s) moved later; their requesters were told${named.length ? `: ${describeMoves(named)}${rest > 0 ? `; and ${rest} more` : ""}` : ""}.` : "")
 }

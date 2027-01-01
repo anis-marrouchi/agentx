@@ -782,9 +782,12 @@ export class RequestStore {
    *  not asked for one yet, oldest first. Not one waiting on
    *  the owner, and not a standing order: neither is the agent's to date. */
   noDueUnasked(before: number, limit: number): RequestRecord[] {
+    // One that waits for a slot under its agent's cap has none on purpose (#3342).
+    const capped = (this.db.prepare("PRAGMA table_info(due_slots)").all() as Array<{ name: string }>).some((c) => c.name === "capped_at")
+      ? "AND id NOT IN (SELECT request_id FROM due_slots WHERE capped_at IS NOT NULL)" : ""
     return this.db.prepare(
       `SELECT * FROM requests WHERE state IN (${placeholders(OPEN_STATES.length)}) AND due_at IS NULL AND due_asked_at IS NULL
-         AND state != 'waiting_owner' AND ${NOT_STANDING}
+         AND state != 'waiting_owner' AND ${NOT_STANDING} ${capped}
          AND created_at < ? ORDER BY created_at, rowid LIMIT ?`,
     ).all(...OPEN_STATES, before, limit).map(toRecord)
   }

@@ -1100,6 +1100,8 @@ export class AgentRegistry {
     run: { agentId: string; channel: string; chatId: string; runIds: string[]; startedAt: number; reply: string },
     askAgent: (text: string) => Promise<{ reply?: string; error?: string }>,
   ) => Promise<unknown>
+  /** See setTurnCalendar. */
+  private turnCalendar?: (agentId: string) => string
   /** See setPlanHoldAlert. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 */
   private planHoldHook?: (hold: QuotaGateAbort, account: string) => void
   /** See setWaitingStepHook. retro:01M8AG6YTMQG790EQXF01DFG00 */
@@ -1396,6 +1398,13 @@ export class AgentRegistry {
    *  that continues it, or null when none does. Unset, none does. */
   setTimeLimitHandoff(fn: AgentRegistry["timeLimitHandoff"]): void {
     this.timeLimitHandoff = fn
+  }
+
+  /** Wire the agent's calendar and the time now, read at the head of its
+   *  turns so it knows its slots before it promises a time (#3342). An
+   *  empty text adds nothing. */
+  setTurnCalendar(fn: AgentRegistry["turnCalendar"]): void {
+    this.turnCalendar = fn
   }
 
   /** Wire the check a run's end goes through when its reply may set a
@@ -3999,6 +4008,10 @@ export class AgentRegistry {
     if (!task.preSpawnRetry) {
       const notes = takesNotices(task.context?.channel) ? this.notices.take(task.agentId) : ""
       if (notes) task.message = notes + task.message
+      // Agent work and the owner's chats: where promises are made. Never a
+      // visitor's or a client's chat, nor a run whose output is parsed.
+      const calendar = takesNotices(task.context?.channel) || this.isOwnerTurn(task.context) ? this.turnCalendar?.(task.agentId) : ""
+      if (calendar) task.message = calendar + task.message
     }
 
     state.totalTasks++

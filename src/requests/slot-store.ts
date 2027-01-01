@@ -41,6 +41,9 @@ export interface SlotRow {
   /** What the daemon would have refused, in shadow: "does not fit". */
   wouldRefuse: string | null
   inputs: SlotInputs | null
+  /** Over its agent's cap on open promises since then: no slot and no due
+   *  time until one is free (#3342). */
+  cappedAt: number | null
   createdAt: number
   updatedAt: number
 }
@@ -68,7 +71,10 @@ export function ensureSlotTable(db: Database.Database): void {
   `)
   // When its requester was last told the due time moved, and the oldest
   // time a move they were not told of yet started from.
-  ensureColumns(db, "due_slots", [["told_at", "INTEGER"], ["told_from", "INTEGER"]])
+  ensureColumns(db, "due_slots", [["told_at", "INTEGER"], ["told_from", "INTEGER"], ["capped_at", "INTEGER"]])
+  // Work that went past its due time: the time it missed, so what stands
+  // behind it is planned again once per miss (#3342).
+  db.exec("CREATE TABLE IF NOT EXISTS due_slips (request_id TEXT PRIMARY KEY, due_at INTEGER NOT NULL, at INTEGER NOT NULL)")
 }
 
 function toRow(r: any): SlotRow {
@@ -79,7 +85,7 @@ function toRow(r: any): SlotRow {
     priority: (PRIORITIES as readonly string[]).includes(r.priority) ? r.priority : "normal",
     ahead: !!r.ahead, source: r.source, sourceText: r.source_text ?? null, mode: r.mode,
     computedDue: r.computed_due ?? null, agentDue: r.agent_due ?? null, givenDue: r.given_due ?? null,
-    wouldRefuse: r.would_refuse ?? null, inputs, createdAt: r.created_at, updatedAt: r.updated_at,
+    wouldRefuse: r.would_refuse ?? null, inputs, cappedAt: r.capped_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
   }
 }
 
@@ -115,6 +121,20 @@ export interface DueNotice {
   words: string
 }
 
+/** Work with no slot yet: its agent is at the cap on open promises. */
+export interface CappedItem {
+  requestId: string
+  agentId: string
+  /** The time the agent gave for it, taken when a slot is free. */
+  agentDue: number | null
+  cappedAt: number
+  words: string
+  /** What it was counted for when it was asked. */
+  inputs: SlotInputs | null
+}
+
+const shortWords = (w: unknown) => String(w ?? "").replace(/\s+/g, " ").trim().slice(0, 80)
+
 export class SlotStore {
   private made = false
   constructor(private db: Database.Database) {}
@@ -133,18 +153,19 @@ export class SlotStore {
 
   /** Writes the row of a request; a second write for it replaces the first
    *  and keeps when it was made. */
-  put(row: Omit<SlotRow, "createdAt" | "updatedAt">, now: number): void {
+  put(row: Omit<SlotRow, "createdAt" | "updatedAt" | "cappedAt"> & { cappedAt?: number | null }, now: number): void {
     this.ensure()
     this.db.prepare(
-      `INSERT INTO due_slots (request_id, agent_id, priority, ahead, source, source_text, mode, computed_due, agent_due, given_due, would_refuse, inputs, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO due_slots (request_id, agent_id, priority, ahead, source, source_text, mode, computed_due, agent_due, given_due, would_refuse, inputs, capped_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(request_id) DO UPDATE SET agent_id = excluded.agent_id, priority = excluded.priority, ahead = excluded.ahead,
          source = excluded.source, source_text = excluded.source_text, mode = excluded.mode, computed_due = excluded.computed_due,
          agent_due = excluded.agent_due, given_due = excluded.given_due, would_refuse = excluded.would_refuse, inputs = excluded.inputs,
+         capped_at = excluded.capped_at,
          updated_at = excluded.updated_at`,
     ).run(
       row.requestId, row.agentId, row.priority, row.ahead ? 1 : 0, row.source, row.sourceText?.slice(0, 500) ?? null, row.mode,
-      row.computedDue, row.agentDue, row.givenDue, row.wouldRefuse, row.inputs ? JSON.stringify(row.inputs) : null, now, now,
+      row.computedDue, row.agentDue, row.givenDue, row.wouldRefuse, row.inputs ? JSON.stringify(row.inputs) : null, row.cappedAt ?? null, now, now,
     )
   }
 
@@ -203,6 +224,45 @@ export class SlotStore {
     return out
   }
 
+  /** Open promises of an agent that have a due time: what its cap counts. */
+  openDated(agentId: string, exceptId: string | null = null): number {
+    return (this.db.prepare(
+      `SELECT COUNT(*) AS n FROM requests WHERE agent_id = ? AND promise = 1 AND due_at IS NOT NULL AND closed_at IS NULL AND state != 'candidate' AND id != ?`,
+    ).get(agentId, exceptId ?? "") as { n: number }).n
+  }
+
+  /** Open work waiting for a slot under its agent's cap, oldest first. */
+  capped(agentId?: string): CappedItem[] {
+    if (!hasSlotTable(this.db)) return []
+    this.ensure()
+    return (this.db.prepare(
+      `SELECT s.request_id, s.agent_id, s.agent_due, s.capped_at, s.inputs, COALESCE(r.headline, r.text) AS words
+         FROM due_slots s JOIN requests r ON r.id = s.request_id
+        WHERE s.capped_at IS NOT NULL AND r.closed_at IS NULL ${agentId ? "AND s.agent_id = ?" : ""} ORDER BY s.capped_at, s.rowid`,
+    ).all(...(agentId ? [agentId] : [])) as any[]).map((r) => ({
+      requestId: r.request_id, agentId: r.agent_id, agentDue: r.agent_due ?? null, cappedAt: r.capped_at, words: shortWords(r.words), inputs: toRow(r).inputs,
+    }))
+  }
+
+  /** A slot for work that waited under the cap: it queues from now. */
+  uncap(requestId: string, dueAt: number, source: DueSource, inputs: SlotInputs | null, now: number): void {
+    this.ensure()
+    this.db.prepare("UPDATE due_slots SET capped_at = NULL, created_at = ?, updated_at = ?, source = ?, computed_due = ?, given_due = ?, inputs = COALESCE(?, inputs) WHERE request_id = ?")
+      .run(now, now, source, dueAt, dueAt, inputs ? JSON.stringify(inputs) : null, requestId)
+  }
+
+  /** Which of these missed a due time not planned for yet. Marks them. */
+  newSlips(items: QueueItem[], now: number): QueueItem[] {
+    const late = items.filter((q) => q.dueAt !== null && q.dueAt < now)
+    if (!late.length) return []
+    this.ensure()
+    const seen = this.db.prepare("SELECT due_at FROM due_slips WHERE request_id = ?")
+    const mark = this.db.prepare("INSERT INTO due_slips (request_id, due_at, at) VALUES (?, ?, ?) ON CONFLICT(request_id) DO UPDATE SET due_at = excluded.due_at, at = excluded.at")
+    const fresh = late.filter((q) => (seen.get(q.id) as { due_at: number } | undefined)?.due_at !== q.dueAt)
+    for (const q of fresh) mark.run(q.id, q.dueAt, now)
+    return fresh
+  }
+
   /** The node's queue: every open row that takes a place in it. */
   queue(read: QueueRead): QueueItem[] {
     return readQueue(this.db, read)
@@ -230,29 +290,31 @@ export function readSlots(db: Database.Database, since: number, agentId?: string
 export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
   if (!hasJobColumns(db)) return []
   const slots = hasSlotTable(db)
+  const caps = slots && hasColumn(db, "due_slots", "capped_at")
+  const labels = hasLabelTable(db)
   const slotCols = slots
-    ? "s.priority, s.ahead, s.source, s.created_at AS slot_at, json_extract(s.inputs, '$.estimateMinutes') AS slot_est"
-    : "NULL AS priority, 0 AS ahead, NULL AS source, NULL AS slot_at, NULL AS slot_est"
+    ? "s.priority, s.ahead, s.source, s.created_at AS slot_at, json_extract(s.inputs, '$.estimateMinutes') AS slot_est, json_extract(s.inputs, '$.estimateFrom') AS slot_from, json_extract(s.inputs, '$.elapsedMinutes') AS slot_elapsed"
+    : "NULL AS priority, 0 AS ahead, NULL AS source, NULL AS slot_at, NULL AS slot_est, NULL AS slot_from, NULL AS slot_elapsed"
+  const labelCols = labels
+    ? "json_extract(jl.estimate, '$.active.p50') AS like_est, json_extract(jl.estimate, '$.elapsed.p90') AS like_elapsed"
+    : "NULL AS like_est, NULL AS like_elapsed"
   const rows = db.prepare(
     `SELECT r.id, r.agent_id, r.created_at, r.updated_at, r.estimate_minutes, r.due_at, r.due_by, r.state, r.job_state, r.wake_at, r.owed_to, r.sender, r.requester,
-            COALESCE(r.headline, r.text) AS words, ${slotCols},
+            COALESCE(r.headline, r.text) AS words, ${slotCols}, ${labelCols},
             ${RUNNING} AS running,
             CASE WHEN ${RUNNING}
               THEN (SELECT MAX(l.at) FROM request_links l WHERE l.request_id = r.id AND l.kind IN ('run', 'step_run')) END AS run_at
-       FROM requests r ${slots ? "LEFT JOIN due_slots s ON s.request_id = r.id" : ""}
-      WHERE ${QUEUED}
+       FROM requests r ${slots ? "LEFT JOIN due_slots s ON s.request_id = r.id" : ""} ${labels ? "LEFT JOIN job_labels jl ON jl.request_id = r.id" : ""}
+      WHERE ${QUEUED} ${caps ? `AND (s.capped_at IS NULL OR ${RUNNING})` : ""}
         AND (r.updated_at >= ? OR (r.wake_at IS NOT NULL AND r.wake_at > ?))
-      ORDER BY r.created_at LIMIT ?`,
+      ORDER BY r.created_at, r.rowid LIMIT ?`,
   ).all(read.now - read.staleAfterMs, read.now, read.limit ?? 2000) as any[]
-  const positive = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null)
   return rows.map((r) => ({
+    ...estimateOf(r),
     id: r.id,
     agentId: r.agent_id,
     priority: (PRIORITIES as readonly string[]).includes(r.priority) ? r.priority : "normal",
     ahead: !!r.ahead,
-    // The ledger's estimate, else the one the slot was placed with (a
-    // shadow promise does not write it to the ledger).
-    estimateMinutes: positive(r.estimate_minutes) ?? positive(r.slot_est),
     // Accepted work queues from when it was accepted, not when it was asked.
     createdAt: r.slot_at ?? r.created_at,
     dueAt: r.due_at ?? null,
@@ -260,11 +322,32 @@ export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
     // Only a time the record says the daemon wrote moves with the queue
     // (#3340): one an agent or the owner gave does not move on its own.
     source: !r.due_at ? "none" : r.due_by === DUE_BY_DAEMON ? "daemon" : r.source && r.source !== "daemon" ? r.source : "agent",
-    words: String(r.words ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
+    words: shortWords(r.words),
     runningSince: r.running ? Math.min(read.now, r.run_at ?? r.updated_at) : null,
     notBefore: r.job_state === "continue" && r.wake_at != null && r.wake_at > read.now && r.wake_at !== r.due_at ? r.wake_at : null,
   }))
 }
+
+const positive = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null)
+
+/** The minutes a row counts for: the ledger's, else the ones its slot was
+ *  placed with (a shadow promise does not write them to the ledger), else
+ *  what finished work with its labels took (#3342). */
+function estimateOf(r: any): Pick<QueueItem, "estimateMinutes" | "measured" | "elapsedMinutes"> {
+  const given = positive(r.estimate_minutes)
+  if (given !== null) return { estimateMinutes: given }
+  const placed = positive(r.slot_est)
+  if (placed !== null && r.slot_from === "history") return { estimateMinutes: placed, measured: true, elapsedMinutes: positive(r.slot_elapsed) }
+  if (placed !== null && r.slot_from !== "default") return { estimateMinutes: placed }
+  const like = positive(r.like_est)
+  return like !== null ? { estimateMinutes: like, measured: true, elapsedMinutes: positive(r.like_elapsed) } : { estimateMinutes: placed }
+}
+
+const hasColumn = (db: Database.Database, table: string, name: string) =>
+  (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((c) => c.name === name)
+
+const hasLabelTable = (db: Database.Database) =>
+  !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'job_labels'").get()
 
 function hasJobColumns(db: Database.Database): boolean {
   const cols = db.prepare("PRAGMA table_info(requests)").all() as Array<{ name: string }>

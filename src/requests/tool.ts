@@ -267,7 +267,7 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     const r = data.request
     const serves = r.goal ? ` It serves the goal "${r.goal.title}" (${r.goal.id}).` : ""
     // The due time the daemon gave from the queue (#1909).
-    const due = (data.due ? `\n${describeDue(data.due)} Tell the requester this time.` : "") +
+    const due = (data.due ? `\n${describeDue(data.due)}${data.due.queued ? "" : " Tell the requester this time."}` : "") +
       // Someone else's time never replaces the doer's (#3340).
       (data.keptGuess ? `\nThe time you gave is kept in the history as a guess: ${doerOf(r)} owes this and has set their own, which stands.` : "")
     if (action === "accept" && data.plan) {

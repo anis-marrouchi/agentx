@@ -223,6 +223,8 @@ import { GuestHostStore, askHost } from "@/guests/hosts"
 import { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { handleRequestsCall, type CallerProof as RequestCallerProof } from "@/requests/daemon-api"
 import { capacityOf, dueTimeSettingsOf, dueTimesCtx, type DueTimesCtx } from "@/requests/due-times"
+import { calendarOf, calendarText } from "@/requests/calendar"
+import { giveFreedSlots, replanSlips } from "@/requests/replan"
 import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
@@ -1492,6 +1494,18 @@ export class AgentXDaemon {
             // A schedule the agent made in the run has its own firing.
             alsoRecorded: (run) => madeSchedule(run.runIds.flatMap((id) => traceToolCalls(db, id))),
             log: this.log,
+          })
+          const turnRequests = this.requests
+          this.registry.setTurnCalendar((agentId) => {
+            try {
+              const ctx = this.dueTimes(turnRequests)
+              if (ctx?.settings.mode !== "on") return ""
+              const now = Date.now()
+              return calendarText(calendarOf(ctx, db, now, { agentId }), now)
+            } catch (e: any) {
+              this.log(`[due-times] calendar of ${agentId} not read: ${e?.message ?? e}`)
+              return ""
+            }
           })
           this.registry.setDueTimeGate((run, askAgent) => dueGate.runEnded(run, askAgent))
           // retro:01M8AG6YTMQG790EQXF01DFG00: a run ending "waiting until
@@ -4735,6 +4749,17 @@ export class AgentXDaemon {
     } catch (e: any) {
       this.log(`[labels] durations not recorded: ${e?.message ?? e}`)
     }
+    // Late work moves what stands behind it, and a promise that closed
+    // frees a slot for one that waits (#3342).
+    try {
+      const dueTimes = this.dueTimes(requests)
+      if (dueTimes) {
+        replanSlips(dueTimes, Date.now())
+        giveFreedSlots(dueTimes, requests.store, Date.now())
+      }
+    } catch (e: any) {
+      this.log(`[due-times] queue not planned again: ${e?.message ?? e}`)
+    }
     // Finished jobs age out like closed requests (#1861).
     try {
       requests.jobs.pruneDone(Date.now() - this.config.requests.retentionDays * 86_400_000)
@@ -4821,8 +4846,12 @@ export class AgentXDaemon {
       lanes: (id) => this.registry.getAgent(id)?.maxConcurrent ?? 1,
       staleAfterHours: this.config.requests?.staleAfterHours,
       tell: (to, text, id) => {
-        if (this.registry.getAgent(to)) {
-          if (this.registry.notices.count(to) < MAX_NOTICES) this.registry.notices.add(to, "the queue", text)
+        // An agent hears it itself. Else the agent the work first came from
+        // does (#3341), when it is one of this node; else the owner.
+        const origin = requests.store.originOf(id)?.agentId
+        const agent = [to, to === "owner" ? undefined : origin].find((a) => a && this.registry.getAgent(a))
+        if (agent) {
+          if (this.registry.notices.count(agent) < MAX_NOTICES) this.registry.notices.add(agent, "the queue", text)
           return
         }
         const r = requests.store.get(id)

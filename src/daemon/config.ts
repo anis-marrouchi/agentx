@@ -2215,7 +2215,7 @@ export const requestsConfigSchema = z.object({
     mode: z.enum(["off", "shadow", "on"]).default("off"),
     /** Runs the node holds at once. 0: admission.maxSessions when set, else 2. */
     capacity: z.number().int().min(0).max(100).default(0),
-    /** Minutes counted for work with no estimate and no usual length. */
+    /** Minutes counted for work with no estimate and no finished work like it. */
     defaultEstimateMinutes: z.number().positive().max(7 * 24 * 60).default(30),
     /** Days of closed work the correction factor is read from. */
     factorDays: z.number().int().min(1).max(365).default(30),
@@ -2226,6 +2226,12 @@ export const requestsConfigSchema = z.object({
      *  shadow, or is refused with no estimate; the requests check asks each
      *  open item with no due time, once, for its own. */
     fillMissing: z.boolean().default(false),
+    /** Open promises with a due time one agent may have (#3342). The next
+     *  one is queued without a slot until one closes. 0: no cap. */
+    maxOpenPromises: z.number().int().min(0).max(200).default(50),
+    /** The part of an hour kept free for the owner's asks (#3342), more in
+     *  the hours the agent is usually busy. 0: none. */
+    ownerBuffer: z.number().min(0).max(0.8).default(0.2),
   }).default({}),
   /** Closed requests are deleted after this many days. Open ones never are. */
   retentionDays: z.number().positive().max(3650).default(90),

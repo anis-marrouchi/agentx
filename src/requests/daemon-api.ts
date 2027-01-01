@@ -280,6 +280,12 @@ function dueSlot(
     kept?: { work: string | null; estimateMinutes: number | null }
     /** May be critical (#1919): see ownerSourced. */
     ownerSourced: boolean
+    /** A promise counts against its agent's cap, and its words and chat
+     *  give its labels (#3342). */
+    promise?: boolean
+    text?: string
+    channel?: string
+    chatId?: string
   },
   now: number,
 ): { refuse: ApiReply } | { plan: DuePlan; work: { work?: string; estimateMinutes?: number } | null } {
@@ -332,6 +338,8 @@ const dueTimesOn = (deps: RequestsApiDeps) => deps.dueTimes?.settings.mode === "
 /** Takes the slot's time into the call, and says who wrote it (#3340): the
  *  daemon when it worked the time out, else the agent that is speaking. */
 function takeSlot(plan: DuePlan, loop: { dueAt?: number }, agentId: string): string {
+  // Queued without a slot (#3342): the time the agent gave waits with it.
+  if (plan.kind === "queued") delete loop.dueAt
   if (plan.kind !== "set") return agentId
   loop.dueAt = plan.dueAt
   return plan.source === "daemon" ? DUE_BY_DAEMON : agentId
@@ -350,7 +358,7 @@ function applyDue(store: RequestStore, id: string, dueAt: number | undefined, by
 /** Keeps the slot once the request has its id. Never fails the call. */
 function finishSlot(plan: DuePlan, requestId: string, now: number): DueGiven | null {
   try {
-    if (plan.kind === "set") return plan.finish(requestId, now)
+    if (plan.kind === "set" || plan.kind === "queued") return plan.finish(requestId, now)
     if (plan.kind === "pass") plan.finish(requestId, now)
   } catch { /* the call went through; its slot row is not worth failing it */ }
   return null
@@ -412,7 +420,7 @@ function updateLoop(
   const slot = dueSlot(deps, p.input, {
     agentId: r.agentId, requestId: r.id, due: loop.dueAt ?? null, keptDue: r.dueAt, keptOwn: !isGuess(r), requester: r.owedTo ?? r.sender ?? "owner",
     words: p.described.headline ?? p.text,
-    kept: { work: r.work, estimateMinutes: r.estimateMinutes }, ownerSourced: fromOwner,
+    kept: { work: r.work, estimateMinutes: r.estimateMinutes }, ownerSourced: fromOwner, promise: r.promise,
   }, now)
   if ("refuse" in slot) return slot.refuse
   const dueBy = takeSlot(slot.plan, loop, r.agentId)
@@ -850,7 +858,7 @@ export function handleRequestsApi(
         return { status: 409, body: { error: `${agentId} already has ${MAX_OPEN_PROMISES} open promises: close some with done or decline first` } }
       }
       // The daemon gives the due time (#1909): off by default.
-      const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false }, now)
+      const slot = dueSlot(deps, input, { agentId, requestId: null, due: loop.dueAt ?? null, requester: owedTo, words: described.headline ?? text, ownerSourced: false, promise: true, text, channel: turn.channel, chatId: turn.chatId }, now)
       if ("refuse" in slot) return slot.refuse
       const dueBy = takeSlot(slot.plan, loop, agentId)
       const { id } = openPromise(store, { channel: turn.channel, chatId: turn.chatId, agentId, text, owedTo, ...loop, dueBy, home: home ?? null, parentId: parentOfTurn(deps, agentId, turn), origin: deps.tracker.liveOrigin(agentId, turn.channel, turn.chatId), now })
@@ -1176,7 +1184,7 @@ export function handleRequestsApi(
         // request accepted now does not go ahead of work accepted before.
         words: described.headline ?? request.headline ?? request.text,
         kept: { work: request.work, estimateMinutes: request.estimateMinutes },
-        ownerSourced: ownerSourced(request),
+        ownerSourced: ownerSourced(request), promise: request.promise,
       }, now)
       : null
     if (slot && "refuse" in slot) return slot.refuse
