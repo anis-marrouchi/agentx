@@ -75,3 +75,12 @@ test("names stand in the order of their line ends, also when the lower line is s
     assert.ok(y("Upper") < y("Lower"), `${low} and ${low + gap}`)
   }
 })
+
+test("a point stays where it was sent when its line has already left the drawing", () => {
+  const at = (p, ...F) => drawing({ kind: "curve", x: [0, 10], y: [0, 10], items: [...F.map((f) => ({ f })), { t: "Here", p }] }, words, 0, 11).items.at(-1).p
+  assert.deepEqual(at([5.71, 7.41], "x^2/1.6"), [5.71, 7.41])
+  assert.deepEqual(at([9, 7], "(x-5)^2*2"), [9, 7]) // out at the top on the right side
+  assert.deepEqual(at([8, 6], "(x-3)*(x-5)*(x-8)+5"), [8, 6]) // back inside, but only its first part is drawn
+  assert.deepEqual(at([5.71, 7.41], "x^2/2.8", "x*0.1"), [5.71, 7.41]) // nor onto a line farther away
+  assert.deepEqual(at([2, 3], "x^2/1.6"), [2, 2.5]) // still moved onto a line that is there
+})
