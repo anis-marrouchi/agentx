@@ -80,7 +80,7 @@ function page(opts = {}) {
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook", "phrase"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
   for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid", "onPicturePull", "onWriting"]) bridge[k] = (cb) => (on[k] = cb)
@@ -2293,4 +2293,50 @@ test("#3941: a press on an orb that stepped aside says so, and where it stands",
   arrive(p)
   p.els.grip.listeners.pointerdown(at(100, 100))
   assert.deepEqual({ ...named(p, "dragStart")[0][1] }, { x: 35, y: 445, aside: true })
+})
+
+// The words the voice says now, for the thing they name on the screen (#3942).
+const phrases = (p) => named(p, "phrase").map(([, text]) => text)
+/** An answer playing as audio, at its first phrase. */
+function playing(p) {
+  p.on.onState(spokenView)
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+}
+
+test("#3942: each phrase is passed on as the voice says it, once, and \"\" when it pauses", () => {
+  const p = page()
+  const audio = withAudio(p)
+  playing(p)
+  assert.deepEqual(phrases(p), [], "not before it is heard")
+  audio[0].duration = 9.2
+  audio[0].onplaying()
+  audio[0].currentTime = 3.0
+  audio[0].ontimeupdate()
+  p.tick()
+  audio[0].ontimeupdate()
+  audio[0].onpause()
+  assert.deepEqual(phrases(p), ["First phrase of the answer.", "Second phrase of the answer.", ""])
+})
+
+test("#3942: a voice that is cut off says nothing any more, and nothing late", () => {
+  const p = page()
+  const audio = withAudio(p)
+  playing(p)
+  audio[0].onplaying()
+  p.on.onHush()
+  p.on.onState({ state: "idle" })
+  p.tick()
+  assert.deepEqual(phrases(p), ["First phrase of the answer.", ""])
+})
+
+test("#3942: a live line is passed on with its voice, and ends when it is cut in on", async () => {
+  const p = await openTalk()
+  p.on.onLiveSaid("Press the Save button.")
+  p.on.onLiveAudio(new Int16Array(24000).buffer)
+  assert.deepEqual(phrases(p), [], "not before its audio plays")
+  p.tick()
+  assert.deepEqual(phrases(p), ["Press the Save button."])
+  p.on.onLiveFlush()
+  p.tick()
+  assert.deepEqual(phrases(p), ["Press the Save button.", ""])
 })

@@ -122,6 +122,37 @@ describe("/voice/side", () => {
     expect((await post(look({ talk: { state: "thinking", words: "When?", answer: "" } }))).body).toEqual({ ask: { at: { side: "left", height: 1 } } })
     expect(rows).toHaveLength(0)
   })
+  it("says where the orb is, when the model is sure enough, and never before an answer", () => {
+    expect(Object.keys(sideQuestions(look())!)).toEqual(["size", "where"])
+    for (const where of ["stay", "follow", "beside"]) expect(toSideAsk({ where: pick(where) }, look())).toMatchObject({ where })
+    expect(toSideAsk({ where: pick("follow", 0.4) }, look())).not.toHaveProperty("where")
+    expect(toSideAsk({ where: pick("elsewhere") }, look())).not.toHaveProperty("where")
+  })
+  it("marks the thing a line names, only while it is on, and never sends the line on", async () => {
+    const lines: string[] = []
+    const thing = { x: 1, y: 2, width: 3, height: 4 }
+    const said = { show: async (l: string) => (lines.push(l), l ? thing : null), pointedNow: () => null }
+    on("active")
+    expect((await handleVoiceSide("POST", async () => ({ line: "Press Save." }), said)).body).toEqual({ thing })
+    expect((await handleVoiceSide("POST", async () => ({ line: "" }), said)).body).toEqual({ thing: null })
+    await handleVoiceSide("POST", async () => ({ line: "a".repeat(5000) }), said)
+    expect(lines.at(-1)).toHaveLength(400)
+    for (const mode of ["shadow", "off"] as const) {
+      on(mode)
+      expect((await handleVoiceSide("POST", async () => ({ line: "Press Save." }), said)).body).toEqual({ thing: null })
+    }
+    expect(lines).toHaveLength(3)
+    expect(rows).toHaveLength(0)
+  })
+  it("goes beside what an agent points at, once there is an answer", async () => {
+    const thing = { x: 1, y: 2, width: 3, height: 4 }
+    const said = { show: async () => null, pointedNow: () => thing }
+    on("active")
+    expect((await handleVoiceSide("POST", async () => look(), said)).body).toMatchObject({ ask: { where: "beside", thing } })
+    expect((await handleVoiceSide("POST", async () => look({ talk: { state: "thinking", words: "Where?", answer: "" } }), said)).body).not.toHaveProperty("ask.where")
+    on("shadow")
+    expect((await handleVoiceSide("POST", async () => look(), said)).body).toEqual({ ask: null })
+  })
   it("says whether it is on and who answers, refuses a broken look, and needs the mesh token off the box", async () => {
     on("active")
     expect((await handleVoiceSide("GET", async () => null)).body).toEqual({ mode: "active", backend: "side-test" })
