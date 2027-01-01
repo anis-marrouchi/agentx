@@ -31,12 +31,21 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
    const me=O.at(-1),sx=x>250?-1:1,sy=y>120?-1:1,hits=([a,b])=>O.reduce((n,o)=>n+(o.P?o.P.filter(p=>Math.abs(p[0]-a)<me.hw+14&&Math.abs(p[1]-b)<me.lh/2+10).length:0),0);if(q.t)[me.x,me.y]=[[sx,sy],[sx,-sy],[-sx,sy],[-sx,-sy]].map(([u,v])=>[x+u*190,y+v*46]).reduce((p,c)=>hits(c)<hits(p)?c:p)}}
   // two lines may end in the same place, and a dot may stand there: a name moves up or down to where it is free, and never over another name
   const names=O.filter(o=>o.T),dots=O.filter(o=>o.P).flatMap(o=>o.P.slice(1).flatMap((p,i)=>{const q=o.P[i],k=Math.ceil(Math.hypot(p[0]-q[0],p[1]-q[1])/12)||1;return Array.from({length:k},(_,j)=>[q[0]+(p[0]-q[0])*j/k,q[1]+(p[1]-q[1])*j/k])}));
-  for(const me of names)if(!me.axis){const half=o=>o.lh*o.T.length/2,near=names.filter(o=>o!=me&&Math.abs(o.x-me.x)<o.hw+me.hw+12),lines=dots.filter(p=>Math.abs(p[0]-me.x)<me.hw+6),
+  const settle=me=>{const half=o=>o.lh*o.T.length/2,near=names.filter(o=>o!=me&&Math.abs(o.x-me.x)<o.hw+me.hw+12),lines=dots.filter(p=>Math.abs(p[0]-me.x)<me.hw+6),
     // names of lines stay in the order of their lines
     cost=y=>near.reduce((n,o)=>n+(Math.abs(o.y-y)<half(o)+half(me)+2?60:0)+(me.end!=null&&o.end!=null&&(me.end-o.end)*(y-o.y)<0?60:0),0)+lines.filter(p=>Math.abs(p[1]-y)<half(me)+4).length+O.filter(o=>o.dot&&Math.abs(o.x-me.x)<me.hw+o.r&&Math.abs(o.y-y)<half(me)+o.r).length*8;
-   let best=cost(me.y),to=me.y;for(let d=16;d<=240&&best>0;d+=16)for(const y of[me.y-d,me.y+d]){const c=cost(y)+d/40;if(y>-300&&y<215&&c<best-.5){best=c;to=y}}me.y=to;me.tight=best>=1}
-  // lines that end too close for that: their names stand behind the ends, one under the other
-  const ends=names.filter(o=>o.end!=null).sort((a,b)=>a.end-b.end);if(ends.some(o=>o.tight)){let low=-300;for(const o of ends){const k=Math.min(1,225/(2*o.hw)),h=(o.lh*=k)*o.T.length;o.s*=k;o.hw*=k;o.x=o.tip+26+o.hw;o.y=low=Math.max(o.end,low+h/2);low+=h/2+10}}}
+   let best=cost(me.y),to=me.y;for(let d=16;d<=240&&best>0;d+=16)for(const y of[me.y-d,me.y+d]){const c=cost(y)+d/40;if(y>-300&&y<215&&c<best-.5){best=c;to=y}}me.y=to;me.tight=best>=1};
+  for(const me of names)if(!me.axis)settle(me);
+  // lines that end too close for that: their names stand in one column behind those ends, in the order of the lines, inside the drawing
+  const groups=[],half=o=>o.lh*o.T.length/2,axis=Y(Math.max(y0,Math.min(y1,0))),row=o=>Math.round(o.end/30);
+  for(const o of names.filter(o=>o.end!=null).sort((a,b)=>a.tip-b.tip))o.tip-(groups.at(-1)?.at(-1).tip??-1e9)>200?groups.push([o]):groups.at(-1).push(o);
+  const close=groups.filter(g=>g.some(o=>o.tight));
+  for(const g of close){g.sort((a,b)=>row(a)-row(b)||a.tip-b.tip);
+   const tip=Math.max(...g.map(o=>o.tip)),stack=left=>{let low=-300,high=250;for(const o of g){const k=Math.min(1,Math.min(204,790-left)/(2*o.hw));o.s*=k;o.lh*=k;o.hw*=k;o.x=left+o.hw;o.y=Math.max(o.end,low+half(o));low=o.y+half(o)+10}
+    for(const o of [...g].reverse()){o.y=Math.min(o.y,high-half(o));high=o.y-half(o)-10}};
+   // the arrow of the axis reaches a little past the last ends
+   stack(tip+26);if(tip>540&&g.some(o=>Math.abs(o.y-axis)<half(o)+12))stack(624)}
+  if(close.length)for(const o of names)if(!o.axis&&!close.some(g=>g.includes(o)))settle(o)}
  else for(const q of [...I.filter(q=>q.s!='label'),...I.filter(q=>q.s=='label')]){const S=([x,y])=>[(x-50)*14,(y-22)*13.6],m={go:q.go&&{...q.go,by:[q.go.by[0]*14,q.go.by[1]*13.6]},spin:q.spin&&{...q.spin,c:S(q.spin.c)},k:q.key},from=O.length;
   if(q.s=='label'){let [x,y]=S(q.c),off;const l=label(q.t,x,y,q.at,{...m,max:380,s:72}),me=O.at(-1);
    // a label looks for the nearest free spot: off the strokes (also where they move to) and off the other labels

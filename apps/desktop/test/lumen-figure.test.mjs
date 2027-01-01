@@ -42,6 +42,29 @@ test("lines that end close together keep their names apart and in their order", 
   assert.ok(y("Total error") < y("Variance") && y("Variance") < y("Bias"))
 })
 
+const curve = (items) => names(lay({ kind: "curve", x: [0, 10], y: [0, 10], xl: "Years", yl: "Error", items }))
+
+test("names of lines that all end low stay above the words and inside the window", () => {
+  const B = curve([["Fast decay", "9*exp(-x)"], ["Quite fast", "9*exp(-x/1.5)"], ["Slower", "9*exp(-x/2)"], ["Slowest decay", "9*exp(-x/2.2)"]].map(([t, f]) => ({ t, f })))
+  apart(B)
+  for (const b of B.filter((b) => !["Years", "Error", "Example"].includes(b.name))) assert.ok(b.b <= 251 && b.r <= 791, b.name)
+})
+
+test("lines that leave at the top keep their names near their own ends", () => {
+  const B = curve([["Line", "x"], ["Square", "x^2"], ["Cube", "x^3"], ["Exponential", "exp(x)"]].map(([t, f]) => ({ t, f }))), x = (t) => B.find((b) => b.name === t).l
+  apart(B)
+  for (const t of ["Square", "Cube", "Exponential"]) assert.ok(x(t) < 0, t)
+  assert.ok(x("Line") > 0)
+})
+
+test("no name of a curve covers another, wherever its point is", () => {
+  const F = ["x", "x^2", "exp(x)", "9*exp(-x)", "9*exp(-x/2)", "4+x*0.1", "3.9+x*0.05", "10-x", "log(x+1)"]
+  for (let i = 0; i < 400; i++) {
+    const lines = [0, 1, 2].slice(0, 1 + (i % 3)).map((k) => ({ t: ["Total error", "Cube", "Exponential"][k], f: F[(i * 7 + k * 4) % F.length] }))
+    apart(curve([...lines, { t: "Best point", p: [(i * 37) % 101 / 10, (i * 53) % 97 / 10] }]))
+  }
+})
+
 test("a curve may use abs", () => {
   assert.ok(lay({ kind: "curve", x: [-2, 2], y: [0, 2], items: [{ t: "abs", f: "abs(x)" }] }).some((o) => o.P?.length > 100))
 })

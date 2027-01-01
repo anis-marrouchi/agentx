@@ -102,21 +102,22 @@ function closing() {
   $('next2').replaceChildren(...(run.choices || []).map((t, i) => mk(t, () => tell({text: t}), i ? '' : 'main')), ...(run.choices ? [] : [mk('Yes, clear', () => { run.sent = true; state(); native('small'); }, 'main')]), mk('Explain it another way', () => tell({again: true})));
 }
 // --- what helps ---
-// Which drawings are looked at to their end, played again, put away early or asked for another way. Only the kind is kept, on this Mac (drawn.jsonl):
-// never the words. It is read to make the guide of the agents better, it changes nothing by itself.
-const drawings = () => run?.places.flatMap((p, i) => p.draw ? [{i, draw: p.draw, from: Math.min(...p.draw.items.map(q => q.at)), to: p.lines.flat().at(-1).to}] : []).map((d, n) => ({...d, n})) ?? [];
+// Which drawings are shown, played again, put away early or asked for another way. Only the kind is kept, on this Mac (drawn.jsonl):
+// never the words. It is read to make the guide of the agents better, it changes nothing by itself. A live talk counts only shown and put away.
+// n: the drawing's own number, the same when another drawing comes or goes (its place in a recorded answer, the order it was sent in a live talk).
+const drawings = () => run?.places.flatMap((p, i) => p.draw ? [{n: p.drawn ?? i, draw: p.draw, from: Math.min(...p.draw.items.map(q => q.at)), to: p.lines.flat().at(-1).to}] : []) ?? [];
 const done = (d, did) => (run.did ??= new Set()).has(did + d.n);
-const count = (d, did) => { (run.did ??= new Set()).add(did + d.n); post('/drawn', {did, kind: d.draw.kind}).catch(e => ST.errs.push(e.message)); };
+const count = (d, did, r = run) => { (r.did ??= new Set()).add(did + d.n); post('/drawn', {did, kind: d.draw.kind}).catch(e => ST.errs.push(e.message)); };
 const onScreen = d => d.from <= clock && clock < d.to;
-const sawDrawing = () => { if (look !== 'orb') for (const d of drawings()) if (onScreen(d) && !done(d, 'shown')) count(d, 'shown'); };
-/** From `was` back to `t`: every drawing seen in between plays again. */
-const sawAgain = (t, was = clock) => { if (t < was) for (const d of drawings()) if (done(d, 'shown') && d.from < was && d.to > t) count(d, 'replayed'); };
-/** The window goes away while a drawing still has words to come. */
-const putAway = () => { if (run?.live || !a.paused) for (const d of drawings()) if (onScreen(d) && done(d, 'shown') && !done(d, 'closed')) count(d, 'closed'); };
-/** Asked for another way: the drawing of that part, or all of them. */
-const askedOther = place => { for (const d of drawings()) if (place == null ? done(d, 'shown') : d.i === place) count(d, 'changed'); };
+let jumped = 0;
+const sawDrawing = () => { if (look !== 'orb') for (const d of drawings()) if (onScreen(d)) { if (!done(d, 'shown')) count(d, 'shown'); else if (run.again?.has(d.n) && Date.now() - jumped > 600) { run.again.delete(d.n); count(d, 'replayed'); } } };
+const heard = () => a.ended ? Infinity : clock;
+/** Back to `t`: a drawing seen after it counts as played again once it really plays, so looking for a place on the track is not a replay. */
+const sawAgain = (t, was = heard()) => { jumped = Date.now(); if (t < was) for (const d of drawings()) if (done(d, 'shown') && d.from < was && d.to > t) (run.again ??= new Set()).add(d.n); };
+/** The window goes away while a drawing still has words to come, playing or paused. */
+const putAway = () => { if (run && !poster && !run.sent) for (const d of drawings()) if (onScreen(d) && done(d, 'shown') && !done(d, 'closed')) count(d, 'closed'); };
 /** Sent to the agent as the person's next words; its answer comes back here. */
-const tell = guard(async o => { const r = run; if (r.sent) return; a.pause(); r.sent = true; state(); note('Sent. The answer comes here.'); try { await post('/ask', {id: r.id, ...o}); if (o.again) askedOther(o.place); } catch (e) { r.sent = false; closer(); lasso(); state(); throw e; } });
+const tell = guard(async o => { const r = run; if (r.sent) return; const other = o.again ? drawings().filter(d => o.place == null ? done(d, 'shown') : d.n === o.place) : []; a.pause(); r.sent = true; state(); note('Sent. The answer comes here.'); try { await post('/ask', {id: r.id, ...o}); for (const d of other) count(d, 'changed', r); } catch (e) { r.sent = false; closer(); lasso(); state(); throw e; } });
 /** Tap a part: the voice stops, the picture goes close to that part, and the agent explains just that. */
 const closer = b => { const s = $('c').style; s.transition = 'transform .7s cubic-bezier(.2,.8,.2,1)'; if (b) s.transformOrigin = `${((b.x0 + b.x1) / 2 + VW / 2) / VW * 100}% ${((b.y0 + b.y1) / 2 + VH / 2) / VH * 100}%`; s.transform = b ? 'scale(1.7)' : ''; };
 const explain = b => { if (run.sent) return; closer(b); return tell(b.item != null ? {place: b.place, item: b.item} : {place: b.place, word: b.word}); };
@@ -142,7 +143,7 @@ const part = () => Math.max(0, starts.findLastIndex(t => t <= clock + .2)), olde
 const setSpeed = v => { a.playbackRate = a.defaultPlaybackRate = v; localStorage.speed = v; $('speed').textContent = v + '×'; };
 $('play').onclick = toggle; $('back').onclick = () => { const i = part(); from(starts[clock - starts[i] < 1.2 ? Math.max(0, i - 1) : i]); }; $('skip').onclick = () => { const t = starts[part() + 1]; if (t != null) from(t); };
 let pulled = null; $('seek').onchange = e => { if (pulled != null) sawAgain(+e.target.value, pulled); pulled = null; };
-$('seek').oninput = e => { pulled ??= clock; poster = false; a.currentTime = clock = +e.target.value; tail = 0; dirty = true; };
+$('seek').oninput = e => { pulled ??= heard(); poster = false; a.currentTime = clock = +e.target.value; tail = 0; dirty = true; };
 $('track').onmousemove = e => { const r = $('track').getBoundingClientRect(), f = (e.clientX - r.left) / r.width, t = f * (a.duration || 1), i = Math.max(0, starts.findLastIndex(s => s <= t)); if (!run?.places[i]) return; $('peek').hidden = false; $('peek').textContent = said1(run.places[i]); const h = $('peek').offsetWidth / 2; $('peek').style.left = Math.max(h, Math.min(r.width - h, f * r.width)) + 'px'; }; $('track').onmouseleave = () => { $('peek').hidden = true; };
 $('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(a.defaultPlaybackRate) + 1) % SPEEDS.length]); setSpeed(+(localStorage.speed || 1));
 $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localStorage.words = T.dataset.want = T.hidden ? '' : '1'; document.body.classList.toggle('text', !T.hidden); $('words').setAttribute('aria-pressed', !T.hidden); shownAt = -1; };
@@ -242,7 +243,8 @@ const circled = (b, P) => {
   if (w < 1.5 || h < 1.5) { lasso(); return; }
   lasso(P, true); const sent = tell({place: b.place, ...b.item != null ? {item: b.item} : {}, box: [x, y, w, h].map(v => +v.toFixed(2))}); note('Looking at that part.'); return sent;
 };
-const change = async o => { run = {...await post('/edit', {id: run.id, ...o}), did: run.did}; askedOther(o.place); setPlaces(run.places); lay1(); dirty = true; $('pop').hidden = true; };
+/** Another kind of drawing counts as changed, for the kind it was. A corrected word does not. */
+const change = async o => { const was = drawings().find(d => d.n === o.place), {did, again} = run; run = {...await post('/edit', {id: run.id, ...o}), did, again}; if (o.kind) count(was, 'changed'); setPlaces(run.places); lay1(); dirty = true; $('pop').hidden = true; };
 const KINDS = {steps: ['Show as steps', 2, 5], flow: ['Show as moving steps', 2, 5], ring: ['Show as a cycle', 3, 6], tree: ['Show as parts', 3, 6]};
 function menu(e, b) {
   const D = run.places[b.place].draw, P = $('pop'), add = (t, f) => { const x = document.createElement('button'); x.textContent = t; x.onclick = guard(f); P.append(x); }; P.replaceChildren(); a.pause();

@@ -285,7 +285,7 @@ To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the to
 
 ![Six drawings on spoken lines: steps, a curve, two sides, bars, a number and steps in Arabic](/screenshots/desktop-app/lumen-spoken-drawings.png)
 
-**Which drawings help.** Lumen keeps a small count on your own computer, so the drawings can be made better from facts. For each drawing it notes the time, its kind (bars, a curve, steps and so on) and what happened: it was shown, you played it again, you closed it before the end, or you asked to change it. No words, no question and no answer are kept, and nothing is sent anywhere. The count changes nothing by itself.
+**Which drawings help.** Lumen keeps a small count on your own computer, so the drawings can be made better from facts. For each drawing it notes the time, its kind (bars, a curve, steps and so on) and what happened: it was shown, you played it again, you closed it before the end, or you asked for another kind of drawing or another explanation. Correcting a word is not counted. While an agent is talking live, only shown and closed are counted. No words, no question and no answer are kept, and nothing is sent anywhere. The count changes nothing by itself.
 
 1. While Lumen is open, see the count: `curl http://127.0.0.1:18882/drawn`
 2. To start again from zero, delete the file `drawn.jsonl` in the data folder (see the table below).
