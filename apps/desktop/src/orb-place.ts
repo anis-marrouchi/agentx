@@ -72,6 +72,41 @@ export function settle(cell: Point, v: Point, area: Area): Point {
   }
 }
 
+/** The picture while it is pulled (#3941), all from the ball's centre: its four
+ *  edges, and the hand that has it (x, y). */
+export interface Pull extends Point {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export function parsePull(raw: unknown): Pull | null {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+  const n = [o.x, o.y, o.left, o.right, o.top, o.bottom]
+  if (!n.every(Number.isFinite)) return null
+  const [x, y, left, right, top, bottom] = n as number[]
+  return left < right && top < bottom ? { x, y, left, right, top, bottom } : null
+}
+
+/** What stays free between the picture and the edge of the screen (GAP in orb-shape.js). */
+const GAP = 8
+
+/**
+ * Like settle(), for an open picture: what counts is where the picture is, not
+ * its ball. It stays at the height it was let go at, as far as it fits, and the
+ * ball takes the corner of it that it has in that half of the screen.
+ */
+export function settlePicture(cell: Point, v: Point, area: Area, p: Pull): Point {
+  const height = p.bottom - p.top
+  const middle = cell.x + CELL / 2 + (p.left + p.right) / 2 + v.x * 0.16
+  const top = Math.max(area.y + GAP, Math.min(cell.y + CELL / 2 + p.top + v.y * 0.16, area.y + area.height - GAP - height))
+  const near = Math.min(-p.top, p.bottom) // from the ball to the edge it is at
+  const up = top + height / 2 > area.y + area.height / 2
+  const at = { x: middle < area.x + area.width / 2 ? area.x : area.x + area.width - CELL, y: (up ? top + height - near : top + near) - CELL / 2 }
+  return settle(at, { x: 0, y: 0 }, area)
+}
+
 /** The speed of a drag when let go, px per second, from its last moments. */
 export function speedOf(trail: readonly (Point & { t: number })[], now: number): Point {
   const recent = trail.filter((p) => now - p.t <= TRAIL_MS)

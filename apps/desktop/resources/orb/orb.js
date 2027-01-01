@@ -147,6 +147,7 @@
   function showPill() {
     const was = size
     size = sizeNow()
+    if (pull && size !== "picture") pullEnd(true)
     const hide = size !== "words"
     if (!hide) stopLeaving()
     else if (!(hasWords || live) && !$("pill").hidden) leave()
@@ -531,6 +532,8 @@
   let now = null // the motion: each part's value and speed
   let raf = 0
   let last = 0
+  let pull = null // the open picture under the hand: its shape, and the hand from the ball
+  let landing = false // let go, and on its way to the side
   let sent = [0, 0] // the window size the app was last told
 
   /** Something to show changed: the shape goes there, from wherever it is. */
@@ -551,10 +554,11 @@
   }
   /** Where to go now. To another side or screen it closes, goes as a ball, and opens there. */
   function aim() {
+    if (pull) return { ...pull.to, x: place.x, y: place.y }
     const to = goalNow()
     const b = { x: now.x.v, y: now.y.v }
     const shut = now.fx.v < 24 && now.fy.v < 24
-    const here = inside(b, place.screen, CELL)
+    const here = landing || inside(b, place.screen, CELL)
     if (dock.side === place.side && dock.up === place.up && here) return to
     const there = here && Math.hypot(place.x - b.x, place.y - b.y) < 260
     if (!roomy || (shut && (there || place.held))) {
@@ -583,6 +587,7 @@
     if (moving || dock !== was) raf = requestAnimationFrame(frame)
     else {
       last = 0
+      landing = false
       stopLeaving()
       // Without the words that left, the line may be shorter; or the ball has a new side.
       if (dock.side !== place.side || dock.up !== place.up || shape.step(now, aim(), 0, false)) raf = requestAnimationFrame(frame)
@@ -602,13 +607,13 @@
     if (roomy) {
       stage.style.transform = `translate(${v.x - place.win.x}px, ${v.y - place.win.y}px)`
       // The window follows the ball to its new screen.
-      const out = !inside(v, place.win)
+      const out = !inside(pull ? { x: v.x + pull.x, y: v.y + pull.y } : v, place.win)
       if (out && !hopping) bridge?.hop?.()
       hopping = out
     }
     const r = shape.rectOf(v, dock.side, up)
     const s = place.win
-    if (roomy && inside(v, s, BALL)) {
+    if (roomy && !pull && !landing && inside(v, s, BALL)) {
       r.left = Math.max(r.left, s.x)
       r.right = Math.min(r.right, s.x + s.width)
       r.top = Math.max(r.top, s.y)
@@ -679,6 +684,7 @@
     offered = false
     drawn = false
     pic.replaceChildren()
+    if (overPicture) pointPicture(false)
     pic.hidden = !url
     if (url) {
       const page = document.createElement("iframe")
@@ -704,6 +710,7 @@
     else if (what === "esc" && open) ask({ size: size === "full" ? "picture" : "orb" }, "person")
     else if (what === "full") ask({ size: size === "full" ? "picture" : "full" }, "person")
     else if (what === "window") ask({ size: "picture" }, "person")
+    else if (what === "over" || what === "out") pointPicture(what === "over")
     else if (what === "new" && !open) ask({ size: "picture" }, "agent")
   }
   bridge?.onPicture?.(offer)
@@ -1439,6 +1446,29 @@
     showPill()
     fit()
   }
+  // The open picture moves as it is, with the hand that pulls it (#3941). Only on
+  // macOS: there is no picture elsewhere. A live talk goes on.
+  function pulled(step, x, y) {
+    if (step === "start" && !pull && roomy && now && size === "picture" && dock.side === place.side && dock.up === place.up) {
+      const to = goalNow()
+      const at = { x: now.x.v, y: now.y.v }
+      pull = { to, from: { x, y }, x: x - at.x, y: y - at.y }
+      landing = false
+      bridge.dragStart(at, { x: pull.x, y: pull.y, ...shape.rectOf({ ...to, x: 0, y: 0 }, dock.side, dock.up) })
+    } else if (step === "move" && pull && !pull.over) bridge.dragMove(x - pull.from.x, y - pull.from.y)
+    else if (step === "end" && pull && !pull.over) pullEnd()
+  }
+  /** Let go: it stays as it is until the app says where it belongs; `gone`: the picture is no longer shown. */
+  function pullEnd(gone) {
+    if (!pull.over) {
+      bridge.dragEnd()
+      control.call({ at: {} }, "person")
+    }
+    pull.over = true
+    if (gone) pull = null
+    left()
+  }
+  bridge?.onPicturePull?.(pulled)
   /** macOS: a ball still on its way is caught where it is. */
   const caught = () => (roomy && now && raf && Math.hypot(now.x.v - place.x, now.y.v - place.y) > 1 ? { x: now.x.v, y: now.y.v } : undefined)
   function moveStart(el, e) {
@@ -1631,6 +1661,9 @@
   bridge?.mutes?.().then(applyMutes, () => {})
   bridge?.onPlace?.((p) => {
     const first = !placed
+    // Let go on the screen the window is on: it glides home open, also from over the edge.
+    landing = !p.held && (!!pull || landing) && p.win.x === p.screen.x && p.win.y === p.screen.y
+    if (!p.held) pull = null
     place = p
     placed = true
     stage.style.visibility = ""
@@ -1665,13 +1698,39 @@
     holding = on
     bridge?.hold?.(on)
   }
-  stage.addEventListener("mouseenter", () => pointAt(true))
-  stage.addEventListener("mousemove", (e) => e.buttons || hold(true))
-  stage.addEventListener("mouseleave", () => {
+  // Over the picture its frame gets the pointer, and this page may hear nothing
+  // of it: the frame says so itself (orb-preload.ts).
+  let over = false // on the shape, as this page sees it
+  let overPicture = false
+  stage.addEventListener("mouseenter", () => {
+    over = true
+    pointAt(true)
+  })
+  stage.addEventListener("mousemove", (e) => {
+    over = true
+    if (!e.buttons) hold(true)
+  })
+  function pointPicture(on) {
+    overPicture = on
+    if (!on) return left()
+    hold(true)
+    pointAt(true)
+  }
+  // While the picture is pulled the window keeps the clicks: the hand may be ahead of it.
+  const left = () => over || overPicture || (pull && !pull.over) || leftIt()
+  function leftIt() {
     hold(false)
     pointTip(null)
     pointAt(false)
+  }
+  stage.addEventListener("mouseleave", () => {
+    over = false
+    left()
   })
+  // Should the frame not say that it was left, a move beside it does.
+  document.addEventListener("mousemove", (e) => overPicture && e.target.tagName !== "IFRAME" && pointPicture(false))
+  // After a hop to another screen the hand may let go here, not in the frame.
+  document.addEventListener("mouseup", () => pulled("end"))
   // The keyboard focus opens it as well, and says what has it.
   stage.addEventListener("focusin", (e) => {
     focused = e.target.matches(":focus-visible")
