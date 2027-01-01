@@ -239,4 +239,10 @@ describe("/voice/side, when a service fails (#3942)", () => {
     expect(asked).toEqual([])
     expect(await get()).toMatchObject({ backends: [] })
   })
+  it("also when the config names that service", async () => {
+    on("answers", "no key", "typesafe")
+    expect((await post()).ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["jev"])
+    expect(await get()).toMatchObject({ backend: "jev", backends: ["jev"] })
+  })
 })

@@ -46,8 +46,7 @@ async function sideBackends(): Promise<string[]> {
   const named = decisionsRuntime().seats[ORB_SIDE_SEAT]?.backend
   const services: readonly string[] = SIDE_BACKENDS
   if (named && !services.includes(named)) return [named]
-  const usable = await usableBackends(services.filter((b) => b !== named))
-  return named ? [named, ...usable] : usable
+  return usableBackends(named ? [named, ...services.filter((b) => b !== named)] : services)
 }
 
 /** The first answer, all tries together inside SIDE_TIMEOUT_MS; null: nobody
