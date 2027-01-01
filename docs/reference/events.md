@@ -30,6 +30,7 @@ Everything the daemon does is published as an event on one in-process bus. Examp
 | `mesh` | `forward` (a task sent to a peer), `recovered`, `lost`, `skills-changed`, `added`, `removed`, and from the [mesh feed](#events-from-other-machines): `feed:down`, `feed:up`, `feed:gap` | — |
 | `announce` | `announce` (a note to the whole mesh, see [Announcements](#announcements)) | — |
 | `custom` | any name a script or agent sends, such as `render:ready` (see [Send your own named events](/automations/event-subscriptions#send-your-own-named-events)) | what the sender gave as `--ref` |
+| `custom` | `agentx.tuning.call.v1` (a job asks what changed), `agentx.tuning.reply.v1` (an answer); sent by AgentX only, see [Look before acting](/automations/situation-check) | the call ID |
 | `job` | `job.state` (a job moved to another state) | the job's issue or merge request, else the job ID |
 | `fact` | `handoff.sent`, `handoff.answered`, `issue.commented`, `issue.labeled`, `mr.commented`, `mr.labeled`, `pr.commented`, `pr.reviewed`, `pr.merged`, `signal.<name>` (see [The event log](#the-event-log)) | the hand-off ID, the work item (`group/project#12`, `group/project!3`, `owner/repo#12`), or the workflow ID (`*` for a global signal) |
 | `reminder` | `reminder:due`, `reminder:dispatched`, `reminder:skipped` ([due reminders](/automations/reminders)) | Apple Reminders ID |

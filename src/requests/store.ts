@@ -10,7 +10,11 @@ import type { QaFilter, QaRecord, QaVerdict } from "./qa"
 import type { GoalRequest, GoalSummary, RequestGoal } from "./goals"
 import { readStanding, type StandingOrder } from "./standing"
 import { projectOf } from "./project"
+import { labelWork } from "./label-store"
 import { ensureRequestProjection } from "./projection"
+import { dueCounts, dueHistory, ensureDueRecord, writeDue, type DueCounts, type DueTime } from "./due-record"
+import { readOrigin, writeOrigin } from "@/jobs/origin-row"
+import { withOriginId, type RootInitiator } from "@/a2a/initiator"
 import { transition } from "@/jobs/transition"
 import { logger } from "@/utils/logger"
 
@@ -144,6 +148,9 @@ export interface RequestRecord {
   promise: boolean
   /** When it is due, epoch ms. Past it, the loop is stalled. */
   dueAt: number | null
+  /** Who wrote `dueAt` (#3340): an agent id, "owner" or "daemon". Null:
+   *  not recorded. Not the doer: the time is a guess (due-record.ts). */
+  dueBy: string | null
   /** What proves it is finished: the checker the requests check runs. */
   closeWhen: CloseWhen | null
   /** When the checker last ran, and what it said. */
@@ -402,6 +409,8 @@ export function ensureRequestTables(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_requests_agent_due ON requests(agent_id, due_at) WHERE due_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_agent_closed ON requests(agent_id, state, closed_at) WHERE closed_at IS NOT NULL;
   `)
+  // The one due time of a promise, who wrote it, and its history (#3340).
+  ensureDueRecord(db)
   // The request state as a projection of the job state, in shadow (#3194).
   ensureRequestProjection(db)
 }
@@ -424,7 +433,7 @@ function toRecord(r: any): RequestRecord {
     ownerCheck: r.owner_check ?? null, ownerCheckNote: r.owner_check_note ?? null, ownerNote: r.owner_note ?? null, noteSaid: !!r.note_said,
     askedAgent: r.asked_agent ?? null,
     home: r.home_kind && r.home_link ? { kind: r.home_kind, link: r.home_link } : null,
-    owedTo: r.owed_to ?? null, promise: !!r.promise, dueAt: r.due_at ?? null, closeWhen: readCloseWhen(r.close_when),
+    owedTo: r.owed_to ?? null, promise: !!r.promise, dueAt: r.due_at ?? null, dueBy: r.due_by ?? null, closeWhen: readCloseWhen(r.close_when),
     checkedAt: r.checked_at ?? null, verifiedAt: r.verified_at ?? null, verifyState: r.verify_state ?? null, verifyDetail: r.verify_detail ?? null,
     work: r.work ?? null, estimateMinutes: r.estimate_minutes ?? null,
     firstWork: r.first_work ?? null, firstEstimateMinutes: r.first_estimate_minutes ?? null,
@@ -570,6 +579,8 @@ export class RequestStore {
   addCandidate(input: {
     id: string; runId: string; channel: string; chatId: string; sender?: string | null
     person?: string | null; agentId: string; text: string; now: number
+    /** Who started the chain (#3341): the turn's own record. */
+    origin?: RootInitiator | null
   }): void {
     // Owed to whoever asked: the known person, else the sender (#1039).
     const owedTo = input.person ?? input.sender ?? null
@@ -577,30 +588,37 @@ export class RequestStore {
       `INSERT OR IGNORE INTO requests (id, state, kind, channel, chat_id, sender, person, agent_id, text, created_at, updated_at, state_changed_at, owed_to, project)
        VALUES (?, 'candidate', 'candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(input.id, input.channel, input.chatId, input.sender ?? null, input.person ?? null, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, owedTo, projectOf(input))
+    writeOrigin(this.db, input.id, input)
     this.link(input.id, "run", input.runId, input.now)
+    labelWork(this.db, input.id, input.now)
   }
 
   /** An agent's promise (#1039): open at once, in progress, owed to
    *  `owedTo`. The chat is the one of the turn that made it. */
   addPromise(input: {
     id: string; channel: string; chatId: string; agentId: string; text: string; owedTo: string
-    owedBy?: string | null; dueAt?: number | null; closeWhen?: CloseWhen | null; home?: RequestHome | null
+    owedBy?: string | null; dueAt?: number | null; /** Who wrote `dueAt`. */ dueBy?: string | null; closeWhen?: CloseWhen | null; home?: RequestHome | null
     /** The job or request of the turn that made it (#3331). */
     parentId?: string | null; now: number
+    /** Who started the chain (#3341); unset: its parent's. */
+    origin?: RootInitiator | null
   }): void {
     this.db.prepare(
       `INSERT INTO requests (id, state, kind, job_state, channel, chat_id, agent_id, text, created_at, updated_at, state_changed_at, owed_to, owed_by, promise, due_at, close_when, home_kind, home_link, project)
        VALUES (?, 'in_progress', 'request', 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
     ).run(
       input.id, input.channel, input.chatId, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.owedTo,
-      input.owedBy ?? null, input.dueAt ?? null, input.closeWhen ? JSON.stringify(input.closeWhen) : null,
+      input.owedBy ?? null, null, input.closeWhen ? JSON.stringify(input.closeWhen) : null,
       input.home?.kind ?? null, input.home ? input.home.link.slice(0, HOME_LINK_MAX) : null,
       // A home address names the project as well as the words do.
       projectOf({ channel: input.channel, chatId: input.chatId, text: input.home ? `${input.text}\n${input.home.link}` : input.text }),
     )
+    if (input.dueAt != null) this.setDue(input.id, input.dueAt, input.dueBy ?? null, input.now)
     // The column belongs to the job ledger's migration: written only when asked.
     if (input.parentId) this.db.prepare("UPDATE requests SET parent_id = ? WHERE id = ?").run(input.parentId, input.id)
+    writeOrigin(this.db, input.id, input)
     if (input.home) this.linkHome(input.id, input.home, input.now)
+    labelWork(this.db, input.id, input.now)
   }
 
   /** A post the owner wrote on the Wall (#1355): open at once, in
@@ -612,6 +630,24 @@ export class RequestStore {
        VALUES (?, 'in_progress', 'request', 'working', ?, 'owner', 'owner', ?, ?, ?, ?, ?, 'owner', ?, ?)`,
     ).run(input.id, WALL_CHANNEL, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.now,
       projectOf({ channel: WALL_CHANNEL, chatId: "owner", text: input.text }))
+    writeOrigin(this.db, input.id, { origin: withOriginId({ kind: "human", channel: WALL_CHANNEL, sender: "owner", agentId: input.agentId, owner: true }) })
+    labelWork(this.db, input.id, input.now)
+  }
+
+  /** Whether an item of any kind has this id: `get` leaves jobs out. */
+  has(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM requests WHERE id = ?").get(id)
+  }
+
+  /** The item a run belongs to, whatever its state or kind. */
+  itemOfRun(runId: string): string | null {
+    const row = this.db.prepare("SELECT request_id AS id FROM request_links WHERE kind = 'run' AND ref = ? ORDER BY rowid DESC LIMIT 1").get(runId) as { id: string } | undefined
+    return row?.id ?? null
+  }
+
+  /** Who started the chain of this item (#3341), or null: not recorded. */
+  originOf(id: string): RootInitiator | null {
+    return readOrigin(this.db, id)
   }
 
   /** The newest open promise of this agent, owed to `owedTo`, with the
@@ -746,9 +782,12 @@ export class RequestStore {
    *  not asked for one yet, oldest first. Not one waiting on
    *  the owner, and not a standing order: neither is the agent's to date. */
   noDueUnasked(before: number, limit: number): RequestRecord[] {
+    // One that waits for a slot under its agent's cap has none on purpose (#3342).
+    const capped = (this.db.prepare("PRAGMA table_info(due_slots)").all() as Array<{ name: string }>).some((c) => c.name === "capped_at")
+      ? "AND id NOT IN (SELECT request_id FROM due_slots WHERE capped_at IS NOT NULL)" : ""
     return this.db.prepare(
       `SELECT * FROM requests WHERE state IN (${placeholders(OPEN_STATES.length)}) AND due_at IS NULL AND due_asked_at IS NULL
-         AND state != 'waiting_owner' AND ${NOT_STANDING}
+         AND state != 'waiting_owner' AND ${NOT_STANDING} ${capped}
          AND created_at < ? ORDER BY created_at, rowid LIMIT ?`,
     ).all(...OPEN_STATES, before, limit).map(toRecord)
   }
@@ -772,7 +811,6 @@ export class RequestStore {
     return this.jobColumns
   }
 
-  /** Give an open request a due time or a checker, from accept or wait. */
   /** A promise's due time wakes the agent that owes it: the
    *  job wake (`dueWakes`) starts its run at `at`. Only a loop with no
    *  wake set, and no job state or "working" (a spent wake, #1861): any
@@ -810,14 +848,26 @@ export class RequestStore {
     return !!this.db.prepare("SELECT 1 FROM requests WHERE id = ? AND wake_at IS NOT NULL AND wake_at <= ?").get(id, at)
   }
 
-  setLoop(id: string, loop: { dueAt?: number | null; closeWhen?: CloseWhen | null }, now: number): void {
-    if (loop.dueAt !== undefined) this.db.prepare(
-      `UPDATE requests SET
-         due_pushed_at = CASE WHEN due_at IS ? THEN due_pushed_at ELSE NULL END,
-         due_pushed_for = CASE WHEN due_at IS ? THEN due_pushed_for ELSE NULL END,
-         due_line = CASE WHEN due_at IS NOT ? THEN NULL ELSE due_line END,
-         due_at = ?, updated_at = ? WHERE id = ?`,
-    ).run(loop.dueAt, loop.dueAt, loop.dueAt, loop.dueAt, now, id)
+  /** Write the one due time of a request (#3340), with who wrote it. The
+   *  doer's time replaces any other. Anyone else's is a guess: false when
+   *  the doer's own time stands and this one is kept only as history. */
+  setDue(id: string, dueAt: number | null, by: string | null, now: number): boolean {
+    return writeDue(this.db, id, dueAt, by, now)
+  }
+
+  /** Every due time written for it, oldest first: history, never the
+   *  current one (`RequestRecord.dueAt`). */
+  dueHistory(id: string): DueTime[] {
+    return dueHistory(this.db, id)
+  }
+
+  /** How the open promises are dated, and how often a time changed. */
+  dueCounts(since: number, now: number): DueCounts {
+    return dueCounts(this.db, since, now)
+  }
+
+  /** Give an open request a checker, from accept or wait. */
+  setLoop(id: string, loop: { closeWhen?: CloseWhen | null }, now: number): void {
     if (loop.closeWhen !== undefined) {
       this.db.prepare("UPDATE requests SET close_when = ?, verify_state = NULL, verify_detail = NULL, updated_at = ? WHERE id = ?")
         .run(loop.closeWhen ? JSON.stringify(loop.closeWhen) : null, now, id)
@@ -835,6 +885,8 @@ export class RequestStore {
       this.db.prepare("UPDATE requests SET estimate_minutes = ?, first_estimate_minutes = COALESCE(first_estimate_minutes, ?) WHERE id = ?")
         .run(w.estimateMinutes, w.estimateMinutes, id)
     }
+    // What the doer says it is changes its kind and its size (#3342).
+    if (w.work !== undefined || w.estimateMinutes !== undefined) labelWork(this.db, id, Date.now())
   }
 
   /** What the request is, in the owner's terms (#1126). The agent's words

@@ -1,9 +1,12 @@
+import { labelLines } from "@/requests/label-store"
 import { Command } from "commander"
 import { existsSync, readFileSync } from "fs"
 import chalk from "chalk"
 import { openDb } from "@/storage/sqlite"
-import { CLOSED_STATES, OPEN_STATES, OWNER_ASKED, OWNER_BY, RequestStore, type RequestRecord } from "@/requests/store"
+import { CLOSED_STATES, OPEN_STATES, OWED_TO_OWNER, OWNER_ASKED, OWNER_BY, RequestStore, type RequestRecord } from "@/requests/store"
+import { doerOf, dueWords } from "@/requests/due-words"
 import { JobStore } from "@/jobs/store"
+import type { OriginView } from "@/jobs/asked-first"
 import { LIST_MAX } from "@/requests/daemon-api"
 import { startOfDay, todayRows } from "@/requests/today"
 import { DEFAULT_FLOW, describeFlow, FLOW_DAYS_MAX, flowReport } from "@/requests/flow"
@@ -19,6 +22,7 @@ import { setDueTime, type DueWake } from "@/requests/promise"
 import { drift } from "./requests-drift"
 import { sprints } from "./requests-sprints"
 import { contract } from "./requests-contract"
+import { estimatesCommand, learnCommand } from "./requests-estimates"
 import { awaitingQa, describeQa, QA_FILTERS, type QaFilter } from "@/requests/qa"
 import { normalizeProject, NO_PROJECT } from "@/requests/project"
 import { standingLine, standingRefusal, standingView } from "@/requests/standing"
@@ -36,6 +40,8 @@ export const requests = new Command("requests")
   .addCommand(drift)
   .addCommand(sprints)
   .addCommand(contract)
+  .addCommand(learnCommand)
+  .addCommand(estimatesCommand)
 
 const STATE_LABEL: Record<string, string> = {
   in_progress: "in progress",
@@ -112,7 +118,10 @@ function printRequest(r: RequestRecord): void {
     console.log(chalk.dim(`    Work: ${now}${first && first !== now ? ` (first declared: ${first})` : ""}`))
   }
   if (r.promise && r.owedTo) console.log(chalk.dim(`    Promised to ${r.owedTo}`))
-  if (r.dueAt) console.log((r.closedAt === null && Date.now() > r.dueAt ? chalk.red : chalk.dim)(`    Due ${when(r.dueAt)}`))
+  if (r.dueAt || (r.promise && r.closedAt === null)) {
+    const late = r.dueAt !== null && r.closedAt === null && Date.now() > r.dueAt
+    console.log((late ? chalk.red : chalk.dim)(`    ${dueWords(r, when).replace(/^./, (c) => c.toUpperCase())}`))
+  }
   if (r.standing) console.log(chalk.cyan(`    ${standingLine(standingView(r.standing, numbers()))}`))
   if (r.closeWhen) {
     const v = r.verifyState ? ` [${r.verifyState}${r.verifyDetail ? `: ${r.verifyDetail}` : ""}]` : ""
@@ -237,17 +246,39 @@ function printStalled(s: RequestStore, json: boolean): void {
   console.log(chalk.dim(`\n  ${n} stalled. Close one by hand: agentx requests done <id> --reason <text> · agentx requests drop <id>`))
 }
 
+/** Who asked first and the chain to this item, for an opened one (#3341). */
+export function originLines(o: OriginView | null): string[] {
+  const first = o?.askedFirst
+  return [
+    `Asked first by ${first ? `${first.name} (${first.kind})` : "not recorded"}${o?.channel ? ` on ${o.channel}` : ""}`,
+    ...(o && o.chain.length > 1 ? [`Chain: ${o.chain.map((c) => c.name).join(" → ")}`] : []),
+    ...(o?.rootId ? [`Root id: ${o.rootId}`] : []),
+  ]
+}
+
 requests
   .command("show <id>")
-  .description("one request and the runs, delegations and cards linked to it")
+  .description("one request or job: who asked first, the chain, and the runs, delegations and cards linked to it")
   .action((id: string) => {
     const s = store()
     if (!s) return
+    const jobs = new JobStore(openDb()!)
     const r = s.get(id)
+    // A job (a hand-off, a schedule run) is no request: its name, its state and who asked first (#3341).
+    const job = r ? null : jobs.get(id)
+    if (job) {
+      console.log(`  ${job.headline ?? job.text.split("\n")[0].slice(0, 80)} ${chalk.dim(`[${job.state}] ${job.assignee}`)}`)
+      for (const line of [...originLines(jobs.originView(id)), ...labelLines(openDb()!, id)]) console.log(chalk.dim(`    ${line}`))
+      return
+    }
     if (!r || r.state === "candidate") { console.error(chalk.red(`  no request "${id}"`)); process.exitCode = 1; return }
     printRequest(r)
     console.log(chalk.dim(`    Last activity ${when(r.updatedAt)}${r.closedAt ? ` · closed ${when(r.closedAt)}` : ""}`))
+    for (const line of [...originLines(jobs.originView(id)), ...labelLines(openDb()!, id)]) console.log(chalk.dim(`    ${line}`))
     for (const l of s.links(id)) console.log(chalk.dim(`    ${l.kind} ${l.ref} (${when(l.at)})`))
+    // Times written before the current one, and guesses beside it (#3340).
+    const due = s.dueHistory(id)
+    if (due.length > 1) for (const d of due) console.log(chalk.dim(`    due time ${d.dueAt === null ? "taken away" : when(d.dueAt)} by ${d.by ?? "author not recorded"}${d.guess ? " (guess)" : ""}${d.setAt === null ? "" : `, written ${when(d.setAt)}`}`))
     const verdicts = s.verdicts(id)
     if (verdicts.length > 1) for (const v of verdicts) console.log(chalk.dim(`    qa ${describeQa(v)}`))
     const plans = planStore()
@@ -392,16 +423,23 @@ const DUE_WAKE_WORDS: Record<DueWake, string> = {
 // (#2081): the agentx_request tool works only inside a run.
 requests
   .command("due <id> <time>")
-  .description("set or change the due time of an open request, and arm the wake that checks it then")
+  .description("set or change the due time of an open request, and arm the wake that checks it then; a time from anyone but the one who owes it is kept as a guess")
   .action((id: string, time: string) => {
     const now = Date.now()
     const at = parseDue(time, now)
     if (typeof at !== "number") { console.error(chalk.red(`  ${at ?? "give a due time: an ISO date (2030-01-31T17:00:00Z)"}`)); process.exitCode = 1; return }
     const s = store()
     if (!s) return
-    const out = setDueTime(s, id, at, now)
+    // Inside a run the agent speaks, at a terminal the owner (#3340).
+    const by = process.env.AGENTX_AGENT_ID?.trim() || OWED_TO_OWNER
+    const out = setDueTime(s, id, at, by, now)
     if (typeof out === "string") { console.error(chalk.red(`  ${out}`)); process.exitCode = 1; return }
-    console.log(chalk.green(`  ✓ ${id} due ${when(at)}`) + chalk.dim(`: ${DUE_WAKE_WORDS[out.wake]}`))
+    const r = s.get(id)!
+    if (out.kept) {
+      console.log(chalk.yellow(`  ${id} stays due ${when(r.dueAt!)}`) + chalk.dim(`: ${doerOf(r)} set that time. Yours is kept as a guess in its history; ask ${doerOf(r)} to change it`))
+      return
+    }
+    console.log(chalk.green(`  ✓ ${id} ${dueWords(r, when)}`) + chalk.dim(`: ${DUE_WAKE_WORDS[out.wake]}`))
   })
 
 requests

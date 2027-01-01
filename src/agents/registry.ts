@@ -36,7 +36,9 @@ import type { ResponseFormat } from "@/agent/providers/types"
 import { injectedContextOf } from "./injected-context"
 import { Classifier, GraphStore, type ClassifyResult } from "@/graph"
 import { HandoverStore } from "@/channels/handover-store"
+import { agentPosts } from "@/channels/note-author"
 import { MemoryStore } from "./memory-store"
+import { projectOfWork } from "./memory-project"
 import { AgentMemory, agentMemoryStartBlock } from "./agent-memory"
 import { extractMemories } from "./memory-extract"
 import { redactSecrets } from "./memory-trust"
@@ -122,7 +124,7 @@ import { randomUUID } from "crypto"
 import { ProcedureStore } from "@/procedures"
 import { matchProcedures, renderProcedureContext } from "@/procedures/match"
 import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
-import { isAgentSender, isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
+import { carriedOriginOf, isAgentSender, isHumanFacingTurn, isInsideDelegation, ownerAskedFirst, stampOrigin } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
 import { leanWakeNoteFor } from "@/jobs/lean-wake"
@@ -605,6 +607,11 @@ function withOutbox(workspace: string | undefined, hint: string): string {
   return hint
 }
 
+/** The project a run's work belongs to, as the past-decisions block reads it. */
+function projectOfTask(task: { message?: string; requestText?: string; context?: { home?: unknown } }, channel: string, chatId: string): string | null {
+  return projectOfWork({ channel, chatId, text: task.requestText?.trim() || task.message || "", home: task.context?.home })
+}
+
 /** A run's short preview for lists (the Hub's tree, Running now, a trace
  *  row): the sentence the person typed when the caller kept it apart from
  *  the prompt around it (requestText), so a Hub chat question reads as the
@@ -701,9 +708,15 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
   const bus = getEventBus()
   const phone = onPhone ? { onPhone: true as const } : {}
 
+  // A command that posts a note names its author (#3340).
+  if (t === "item.started" && event.item?.type === "command_execution") {
+    agentPosts.started(`${taskId}:${event.item.id}`, agentId, String(event.item.command ?? ""))
+    return
+  }
   if (t === "item.completed") {
     const step = codexToolStep(event.item)
     if (!step) return
+    if (event.item.type === "command_execution") agentPosts.finished(`${taskId}:${event.item.id}`, String(step.result ?? ""))
     bus.emit("task:step", {
       taskId, agentId, at, ...phone, name: "tool_use", action: step.tool,
       status: step.error || event.item.status === "failed" ? "error" : "ok",
@@ -718,6 +731,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
     for (const block of event.message.content) {
       if (block.type === "tool_use") {
         const inputJson = block.input != null ? JSON.stringify(block.input) : ""
+        if (typeof block.input?.command === "string") agentPosts.started(`${taskId}:${block.id}`, agentId, block.input.command)
         bus.emit("task:step", {
           taskId,
           agentId,
@@ -738,6 +752,7 @@ export function emitTraceStepsFromStreamEvent(taskId: string, agentId: string, e
         const content = Array.isArray(block.content)
           ? block.content.map((b: any) => (typeof b?.text === "string" ? b.text : "")).join("")
           : typeof block.content === "string" ? block.content : ""
+        agentPosts.finished(`${taskId}:${block.tool_use_id}`, content)
         bus.emit("task:step", {
           taskId,
           agentId,
@@ -1092,6 +1107,8 @@ export class AgentRegistry {
     run: { agentId: string; channel: string; chatId: string; runIds: string[]; startedAt: number; reply: string },
     askAgent: (text: string) => Promise<{ reply?: string; error?: string }>,
   ) => Promise<unknown>
+  /** See setTurnCalendar. */
+  private turnCalendar?: (agentId: string) => string
   /** See setPlanHoldAlert. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 */
   private planHoldHook?: (hold: QuotaGateAbort, account: string) => void
   /** See setWaitingStepHook. retro:01M8AG6YTMQG790EQXF01DFG00 */
@@ -1388,6 +1405,13 @@ export class AgentRegistry {
    *  that continues it, or null when none does. Unset, none does. */
   setTimeLimitHandoff(fn: AgentRegistry["timeLimitHandoff"]): void {
     this.timeLimitHandoff = fn
+  }
+
+  /** Wire the agent's calendar and the time now, read at the head of its
+   *  turns so it knows its slots before it promises a time (#3342). An
+   *  empty text adds nothing. */
+  setTurnCalendar(fn: AgentRegistry["turnCalendar"]): void {
+    this.turnCalendar = fn
   }
 
   /** Wire the check a run's end goes through when its reply may set a
@@ -2257,7 +2281,7 @@ export class AgentRegistry {
 
     this.log(`[${task.agentId}] continuity rotation for ${channel}:${chatId} (new subject)`)
     void this.captureRotationMemoAsync(
-      task.agentId, state.def, resumeSessionId, channel, chatId, "continuity",
+      task.agentId, state.def, resumeSessionId, channel, chatId, "continuity", projectOfTask(task, channel, chatId),
     )
     this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
     getEventBus().emit("session:rotated", {
@@ -2275,6 +2299,7 @@ export class AgentRegistry {
     channel: string,
     chatId: string,
     reason: string,
+    project: string | null,
   ): Promise<void> {
     try {
       const { extractRotationMemo } = await import("./rotation-memo")
@@ -2288,7 +2313,7 @@ export class AgentRegistry {
       // Claims go to wiki proposals, work state to memory (#273).
       const { storeRotationMemo } = await import("./rotation-memo-store")
       const stored = storeRotationMemo(this.memoryStore, this.sessions, {
-        wikiDir: this.wikiHub.getBaseDir(), agentId, channel, chatId, reason, memo: result.memo,
+        wikiDir: this.wikiHub.getBaseDir(), agentId, channel, chatId, reason, memo: result.memo, project,
       })
       if (stored.error) this.log(`[${agentId}] rotation memo: ${stored.error}`)
       this.log(
@@ -3761,6 +3786,11 @@ export class AgentRegistry {
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
     const rateLimits = this.effectiveRateLimits(task.agentId)
+    // Who asked first, and the chain's root id (#3341): stamped here, before
+    // anything ranks the run, and read by all it hands on. A caller that sent
+    // no context still starts a chain; its prompt stays as it was.
+    const runContext: NonNullable<AgentTask["context"]> = task.context ?? {}
+    const origin = stampOrigin(runContext as any, task.agentId, personOfTurn(this.config.people, runContext as any))
     const runClass = priorityOfTask(task)
     const rateWaitMs = task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000
     const rateDropAt = Date.now() + rateWaitMs
@@ -3830,6 +3860,7 @@ export class AgentRegistry {
         chatId: qChatId,
         person: person?.id ?? null,
         owner: person?.role === "owner",
+        ownerAskedFirst: ownerAskedFirst(task.context),
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
         live: !!task.extraSlot || ownLane(task),
@@ -3996,6 +4027,10 @@ export class AgentRegistry {
     if (!task.preSpawnRetry) {
       const notes = takesNotices(task.context?.channel) ? this.notices.take(task.agentId) : ""
       if (notes) task.message = notes + task.message
+      // Agent work and the owner's chats: where promises are made. Never a
+      // visitor's or a client's chat, nor a run whose output is parsed.
+      const calendar = takesNotices(task.context?.channel) || this.isOwnerTurn(task.context) ? this.turnCalendar?.(task.agentId) : ""
+      if (calendar) task.message = calendar + task.message
     }
 
     state.totalTasks++
@@ -4026,7 +4061,7 @@ export class AgentRegistry {
       if (person) task.context.person = person.id
       else delete task.context.person
     }
-    this.runningContexts.set(runningTask.id, task.context ?? {})
+    this.runningContexts.set(runningTask.id, runContext)
     this.startRunSnapshot(runningTask.id, task.agentId, state.def.workspace)
     if (task.onStart) { try { task.onStart(runningTask.id) } catch { /* caller bug must not break the run */ } }
 
@@ -4580,6 +4615,7 @@ export class AgentRegistry {
       sender: senderOf(task.context),
       ...(person ? { person } : {}),
       humanRoot: isHumanFacingTurn(task.context as any),
+      origin,
       pickup: isPickup(task.context),
       operator: isOperatorTurn(task.context),
       dueAt: dueAtOf(task.context as Record<string, unknown> | undefined),
@@ -4723,8 +4759,10 @@ export class AgentRegistry {
     // do not need it.
     const agentWiki = this.wikiHub.getAgentWiki(task.agentId)
 
-    // Load persistent agent memory (cross-session facts)
-    const relevantMemories = this.memoryStore.findRelevant(task.message, task.agentId, isCodexCli ? 3 : 8)
+    // Load persistent agent memory (cross-session facts). The project in
+    // hand is a cue: its major facts are offered whoever holds them (#3728).
+    const workProject = projectOfTask(task, channel, chatId)
+    const relevantMemories = this.memoryStore.findRelevant(task.message, task.agentId, isCodexCli ? 3 : 8, { project: workProject, channel })
     // `let`, not `const`, because the planner strategy (below) may overwrite
     // this with its own curated memory bundle when enabled.
     let memoryContext = this.memoryStore.buildContext(relevantMemories)
@@ -4779,7 +4817,7 @@ export class AgentRegistry {
     if (resumeSessionId && this.sessions.isSessionStale(task.agentId, channel, chatId, priorIdleMs)) {
       this.log(`[${task.agentId}] session stale for ${channel}:${chatId}, starting fresh`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "stale")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "stale", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -4799,7 +4837,7 @@ export class AgentRegistry {
       const lastTokens = this.sessions.getLastTurnContextTokens(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] tier-2 rotation for ${channel}:${chatId} (last turn context: ${lastTokens} tokens ≥ ${this.sessions.getTierTwoThresholdTokens(channel)})`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "tier-2")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "tier-2", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -4838,7 +4876,7 @@ export class AgentRegistry {
       const turns = this.sessions.getTurnCount(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] max-turns rotation for ${channel}:${chatId} (${turns} turns ≥ ${this.sessions.getMaxTurnsPerSession()})`)
       if (runDef.tier === "claude-code") {
-        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "max-turns")
+        void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "max-turns", projectOfTask(task, channel, chatId))
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       getEventBus().emit("session:rotated", {
@@ -5020,7 +5058,7 @@ export class AgentRegistry {
       if (target || wrongRuntime) {
         this.log(`[${task.agentId}] model changed for ${channel}:${chatId} (${storedModel} → ${target ?? `${runDef.tier} default`}${wrongRuntime ? `, not a ${runDef.tier} model` : ""}): new session`)
         if (runDef.tier === "claude-code") {
-          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "model")
+          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "model", projectOfTask(task, channel, chatId))
         }
         this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
         getEventBus().emit("session:rotated", {
@@ -5050,7 +5088,7 @@ export class AgentRegistry {
         }, gate)
         if (r.rotate && gate.mode === "active") {
           this.log(`[${task.agentId}] cost rotation for ${channel}:${chatId}: ${describeResume(r)}`)
-          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "cost")
+          void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "cost", projectOfTask(task, channel, chatId))
           // Read before clearing: clearClaudeSessionId resets the counters.
           const lastTokens = this.sessions.getLastTurnInputTokens(task.agentId, channel, chatId)
           this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -5377,6 +5415,7 @@ export class AgentRegistry {
           message: task.message,
           sessions: this.sessions,
           memoryStore: this.memoryStore,
+          project: workProject,
         }))
         if (plan) {
           plannerSucceeded = true
@@ -6377,6 +6416,7 @@ export class AgentRegistry {
             response.content,
             { channel, chatId, sender: senderName },
             this.memoryStore,
+            workProject,
           ).catch(() => {})
 
           // Patterns: extract behavioral patterns (fire-and-forget)

@@ -83,7 +83,8 @@ describe("a turn is stamped with its person when it starts", () => {
     const ctx = { channel: "telegram", chatId: "c1", sender: "Sam", senderId: "4242" }
     const turn = await stamped(r, ctx)
     expect(turn.person).toBeUndefined()
-    expect(ctx).toEqual({ channel: "telegram", chatId: "c1", sender: "Sam", senderId: "4242" })
-    expect(turn.root).toEqual({ kind: "human", channel: "telegram", chatId: "c1", sender: "Sam", agentId: "front" })
+    // The origin mark (#3341) is a symbol: nothing a reader of the fields sees.
+    expect(JSON.parse(JSON.stringify(ctx))).toEqual({ channel: "telegram", chatId: "c1", sender: "Sam", senderId: "4242" })
+    expect(turn.root).toEqual({ kind: "human", channel: "telegram", chatId: "c1", sender: "Sam", agentId: "front", id: expect.any(String) })
   })
 })

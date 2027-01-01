@@ -1,6 +1,7 @@
 import { machineTimeZone } from "@/utils/time-zone"
 import { startOfDay } from "./today"
 import type { RequestStore } from "./store"
+import type { DueCounts } from "./due-record"
 
 // --- The daily flow rate of requests (#1542) ---
 //
@@ -57,6 +58,8 @@ export interface FlowReport {
   /** Oldest first; the last one is today. */
   days: FlowDay[]
   today: FlowDay
+  /** How the open promises are dated, and the changes in these days (#3340). */
+  due: DueCounts
 }
 
 const dayKey = (ms: number, zone: string) =>
@@ -100,7 +103,7 @@ export function flowReport(store: RequestStore, opts: { days?: number; zone?: st
     d.dropReasons = sorted.slice(0, REASONS_MAX).map(([reason, c]) => ({ reason, count: c }))
     d.moreReasons = sorted.slice(REASONS_MAX).reduce((sum, [, c]) => sum + c, 0)
   })
-  return { zone, days, today: days[days.length - 1] }
+  return { zone, days, today: days[days.length - 1], due: store.dueCounts(starts[0], now) }
 }
 
 const pct = (rate: number | null) => (rate === null ? "–" : `${Math.round(rate * 100)}%`)
@@ -125,6 +128,11 @@ export function describeFlow(f: FlowReport): string {
       const cells = [d.asked, d.done, d.dropped, d.moving, d.waiting, d.stuck].map(String)
       lines.push(`${d.day}  ${cells[0].padStart(5)}  ${cells[1].padStart(4)}  ${cells[2].padStart(7)}  ${cells[3].padStart(6)}  ${cells[4].padStart(7)}  ${cells[5].padStart(5)}  ${pct(d.rate).padStart(4)}`)
     }
+  }
+  const u = f.due
+  if (u.open) {
+    lines.push("", `Open promises: ${u.open}. Due time from the doer: ${u.doer} (${pct(u.doer / u.open)}), a guess: ${u.guess}, no estimate yet: ${u.none}. ` +
+      `Due times changed: ${u.changes} in ${f.days.length} day${f.days.length === 1 ? "" : "s"}, ${(u.changesPerPromiseDay ?? 0).toFixed(3)} per promise a day.`)
   }
   return lines.join("\n")
 }

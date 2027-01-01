@@ -341,7 +341,7 @@ describe("a follow-up run updates the open promise instead of opening another (#
   const requestOwedTo = (id: string, channel: string, who: string, due: number) => {
     store.addCandidate({ id, runId: `run-${id}`, channel, chatId: "chat-c", sender: who, agentId: "coder", text: "fix my site", now: clock })
     store.progress(id, clock)
-    store.setLoop(id, { dueAt: due }, clock)
+    store.setDue(id, due, store.get(id)!.agentId, clock)
   }
 
   it("review B1: a client-turn promise to the owner opens a new row and leaves the client request unchanged", async () => {

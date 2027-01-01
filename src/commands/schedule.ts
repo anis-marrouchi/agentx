@@ -158,6 +158,29 @@ schedule
     if (!opts.dryRun && result.reloaded) console.log(chalk.dim("    Daemon hot-reloaded."))
   })
 
+// ── agentx schedule checks ──
+schedule
+  .command("checks")
+  .description("how scheduled runs ended their situation check, and the owner's no answers before and after")
+  .option("-c, --config <path>", "path to agentx.json")
+  .option("--days <n>", "days to count", "30")
+  .option("--json", "print as JSON")
+  .action(async (opts) => {
+    const days = Number(opts.days)
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      console.error(chalk.red("  --days must be a whole number from 1 to 365"))
+      process.exitCode = 1
+      return
+    }
+    const { situationCounts, countLines } = await import("@/tuning/counts")
+    const { rootOfConfig } = await import("@/crons/goal-state")
+    const { loadDaemonConfig } = await import("@/daemon/config")
+    const crons = loadDaemonConfig(opts.config).crons
+    const counts = situationCounts(rootOfConfig(opts.config), { days, now: Date.now(), agentOf: (job) => crons[job]?.agent })
+    if (opts.json) console.log(JSON.stringify(counts, null, 2))
+    else for (const line of countLines(counts)) console.log(`  ${line}`)
+  })
+
 // ── agentx schedule list ──
 schedule
   .command("list")

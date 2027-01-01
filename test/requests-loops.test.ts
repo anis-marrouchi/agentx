@@ -122,7 +122,7 @@ describe("promise", () => {
       { action: "promise", owedTo: "client-a", text: "Send the file after the review", due: "2030-03-04T17:00:00Z" },
       { daemonUrl: "http://127.0.0.1:1", fetch: inRun, env: { AGENTX_AGENT_ID: "coder" } as any },
     )
-    expect(again.startsWith(`No new promise: this run follows ${id}, so ${id} was updated instead and is now due 2030-03-04 17:00 UTC. ` +
+    expect(again.startsWith(`No new promise: this run follows ${id}, so ${id} was updated instead: due 2030-03-04 17:00 UTC. ` +
       `Close it with {action:"done", id:"${id}"`)).toBe(true)
   })
 })
@@ -314,7 +314,7 @@ describe("the stalled view", () => {
     // An agent's promise to another agent, past due.
     store.addPromise({ id: "prm-agent", channel: "telegram", chatId: "chat-1", agentId: "devops", text: "deploy after review", owedTo: "coder", dueAt: clock + HOUR, now: clock })
     // A promise to an outside person, past due.
-    store.addPromise({ id: "prm-person", channel: "telegram", chatId: "chat-1", agentId: "coder", text: "send the file", owedTo: "client-a", dueAt: clock + HOUR, now: clock })
+    store.addPromise({ id: "prm-person", channel: "telegram", chatId: "chat-1", agentId: "coder", text: "send the file", owedTo: "client-a", dueAt: clock + HOUR, dueBy: "coder", now: clock })
     // Not due yet: not stalled.
     store.addPromise({ id: "prm-later", channel: "telegram", chatId: "chat-1", agentId: "coder", text: "call back", owedTo: "client-a", dueAt: clock + 30 * 24 * HOUR, now: clock })
     clock += 48 * HOUR

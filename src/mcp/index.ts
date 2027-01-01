@@ -1471,11 +1471,11 @@ const TOOLS = [
         link: { type: "string", description: "decline with reasonKind superseded: the http or https link to the newer work or the owner's later instruction." },
         owedTo: { type: "string", description: "promise: who you owe it to: \"owner\", an agent id, or a person id." },
         text: { type: "string", description: "promise: what you promised, in one sentence." },
-        due: { type: "string", description: "promise, accept, wait, optional: when it is due, as an ISO date. Past it, the owner sees it as stalled. Where the node gives due times from the queue, leave it out on promise and accept (send estimateMinutes and priority instead) unless the requester named the time or an outside fact sets it: then give dueSource too." },
+        due: { type: "string", description: "promise, accept, wait, optional: when you will have it done, as an ISO date. Yours is the one current due time of the work; a later accept with a new due replaces it, and the old one is kept as history. A time anyone else writes is shown as a guess. With no due it reads 'no estimate yet'. Past it, the owner sees it as stalled. To say a due time anywhere, read it from the request (list), never from memory." },
         priority: { type: "string", enum: ["critical", "high", "normal", "low"], description: "promise, accept, optional: how urgent the work is against the rest of the queue. Default normal. Critical goes ahead of everything and moves later due times: only on an accept of a request the owner made; on your own promise it is refused (mode on) or counted as high (shadow). Use high for urgent work of your own." },
         dueSource: {
           type: "object",
-          description: "promise, accept, with due: where the time comes from, as {kind:'requester', text:'<their words>'} (the human owner or the agent that asked named it) or {kind:'fact', text:'<the posting slot, the meeting>'}. A due with no source is refused where the node gives due times.",
+          description: "promise, accept, with due: optional: whose words or what fact your time rests on, as {kind:'requester', text:'<their words>'} (the human owner or the agent that asked named it) or {kind:'fact', text:'<the posting slot, the meeting>'}.",
         },
         makeRoom: { type: "boolean", description: "promise, accept, with due and dueSource: the requester chose to move other work so their time holds. Send it only after they chose." },
         closeWhen: {

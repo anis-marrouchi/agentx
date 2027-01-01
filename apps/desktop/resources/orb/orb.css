@@ -97,11 +97,11 @@ body {
 .head p { margin: 0; }
 .head:empty, .head [hidden] { display: none; }
 .line:has(.tip:not([hidden])) .head { opacity: 0; } /* still there to be pressed */
-/* Full screen: the words are by the buttons. A picture: they make room for #grow. */
+/* Full screen: the words are by the buttons. Else they make room for #frame: orb.js says how much. */
 [data-size="full"][data-side="right"] .line > * { justify-self: end; }
 .line > * { transition: transform 200ms var(--ease-out); }
-[data-size="picture"] .line > * { max-width: calc(100% - 36px); }
-[data-size="picture"][data-side="right"][data-grow] .line > * { transform: translateX(36px); }
+.line > * { max-width: calc(100% - var(--frame, 0px)); }
+.stage[data-side="right"] .line > * { transform: translateX(var(--frame, 0px)); }
 .tip, .pill-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; }
 .tip { color: #c3cfe2; font-size: 12.5px; pointer-events: none; }
 .tip[hidden] { display: none; }
@@ -346,11 +346,18 @@ body {
 .mark[aria-pressed="true"] .slash { display: block; }
 .mark:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
 .stage[data-shut] .mark { pointer-events: none; }
-/* The picture's size: in the far corner of the bar. */
-.grow { position: absolute; top: -14px; }
-.grow[hidden] { display: none; }
-.grow .smaller, [data-size="full"] .grow .larger { display: none; }
-[data-size="full"] .grow .smaller { display: block; }
+/* The open picture's window buttons: in the far corner of the bar, and always
+   in sight while it is open. The bar between them and the others moves it. */
+.frame { position: absolute; top: -14px; display: flex; gap: 7px; }
+.stage[data-side="left"] .frame { flex-direction: row-reverse; }
+.frame[hidden] { display: none; }
+.frame .mark { opacity: 1; }
+.stage:not([data-size="picture"], [data-size="full"]) :is(#shut, #shrink) { display: none; }
+#grow .smaller, [data-size="full"] #grow .larger { display: none; }
+[data-size="full"] #grow .smaller { display: block; }
+[data-size="full"] .frame .mark { background: rgb(50 56 74 / 0.9); }
+[data-size="full"] .frame .mark:hover { background: rgb(78 85 106 / 0.95); }
+.stage[data-roomy][data-size="picture"] :is(.shape, .line) { cursor: grab; }
 
 /* --- Unread: a count on the orb (from the open-requests list, PR 3) --- */
 .unread {

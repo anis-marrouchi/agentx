@@ -170,6 +170,9 @@ export interface AdmissionRequest {
   person?: string | null
   /** The person behind the turn has the owner role. */
   owner?: boolean
+  /** The owner's own turn started the chain this run belongs to (#3341):
+   *  it waits in the owner's place. See gatePriority for what it does not get. */
+  ownerAskedFirst?: boolean
   /** A helper run started from inside another run (delegation). */
   delegated?: boolean
   /** A person is in a live talk, waiting on this turn (#2839): only short
@@ -407,7 +410,7 @@ export function priorityOf(req: AdmissionRequest, s: AdmissionSettings): Admissi
 
 function computedPriority(req: AdmissionRequest, s: AdmissionSettings): AdmissionPriority {
   const ch = baseChannel(req.channel)
-  if (req.owner || s.priority.ownerChannels.includes(ch)) return "owner"
+  if (req.owner || req.ownerAskedFirst || s.priority.ownerChannels.includes(ch)) return "owner"
   if (req.person && s.priority.ownerPeople.includes(req.person)) return "owner"
   if (s.priority.criticalAgents.includes(req.agentId)) return "critical"
   if (s.priority.backgroundChannels.includes(ch)) return "background"
@@ -850,6 +853,13 @@ export class AdmissionQueue {
     return list
   }
 
+  /** What the run may pass at the gate. Work handed on from the owner's ask
+   *  keeps the owner's place in line (#3341), but not the seat, the pace or
+   *  the load limits kept open for the owner's own turns. */
+  private gatePriority(e: { req: AdmissionRequest; priority: AdmissionPriority }, s: AdmissionSettings): AdmissionPriority {
+    return e.req.ownerAskedFirst ? priorityOf({ ...e.req, ownerAskedFirst: false }, s) : e.priority
+  }
+
   /** Ms until the pace allows one more start of `priority` (0 = now). */
   private paceWait(priority: AdmissionPriority, s: AdmissionSettings, now: number): number {
     if (priority === "owner") return 0
@@ -953,27 +963,28 @@ export class AdmissionQueue {
       // so order is kept; the session cap does not, since a run behind it
       // with more headroom (owner, delegated helper) may still fit.
       const node: string[] = []
-      const skipsSoft = skipsSoftHolds(e.priority)
+      const gate = this.gatePriority(e, s)
+      const skipsSoft = skipsSoftHolds(gate)
       const reports = e.req.reports
-      const behindHard = holdAll === "all" && (!reports?.length || hardHolds.some((h) => holdsPriority(h, e.priority, sample) && !reportsThrough(h, reports, sample)))
+      const behindHard = holdAll === "all" && (!reports?.length || hardHolds.some((h) => holdsPriority(h, gate, sample) && !reportsThrough(h, reports, sample)))
       if (!e.req.live && (behindHard || (holdAll === "soft" && !skipsSoft))) node.push("behind earlier work")
-      const extra = e.priority === "owner" ? s.ownerExtraSessions : 0
+      const extra = gate === "owner" ? s.ownerExtraSessions : 0
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
       const sessions = this.sessionCount()
       if (!e.req.live && !e.reserve && sessions >= sessionCap) node.push(`session cap: ${sessions}/${sessionCap} running`)
       const holds: string[] = []
-      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority, sample) && !reportsThrough(r, reports, sample))
+      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, gate, sample) && !reportsThrough(r, reports, sample))
       // Heavy work never starts past the gate when idle: it must fit.
       const idlePass = s.allowOneWhenIdle && sessions === 0 && !e.reserve
       if (mine.length && !idlePass) {
-        holds.push(...(e.req.live || e.priority === "critical" ? mine.map(atDiskFloor) : mine))
+        holds.push(...(e.req.live || gate === "critical" ? mine.map(atDiskFloor) : mine))
         if (!own.length) heldByResources = true
       }
       if (e.reserve) holds.push(...roomReasons(sample, limitsFor(s, sample), reservedOf(this.running.values()), e.reserve))
       // Gate reasons this run went past, for the start line.
       const passed = mine.length === reasons.length || idlePass
         ? [] : reasons.filter((r) => !mine.includes(r))
-      const pace = e.req.live || e.reserve ? 0 : this.paceWait(e.priority, s, now)
+      const pace = e.req.live || e.reserve ? 0 : this.paceWait(gate, s, now)
       if (pace > 0) holds.push(`start pace: next start in ${Math.ceil(pace / 1000)}s`)
       node.push(...holds)
 
@@ -1121,7 +1132,7 @@ export class AdmissionQueue {
     const now = this.now()
     let ms = Math.max(1, s.sampleSeconds) * 1000
     for (const e of this.waiting) {
-      const pace = this.paceWait(e.priority, s, now)
+      const pace = this.paceWait(this.gatePriority(e, s), s, now)
       if (pace > 0) ms = Math.min(ms, pace + 50)
       // Wake at the deadline of a run another run holds.
       const dropAt = e.req.dropAt

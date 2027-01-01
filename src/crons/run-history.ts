@@ -1,5 +1,6 @@
 import { readFile, readdir } from "fs/promises";
 import { resolve } from "path";
+import type { Situation } from "@/tuning/situation";
 
 export const CRON_RESPONSE_SUMMARY_LIMIT = 500;
 export const CRON_ERROR_SUMMARY_LIMIT = 300;
@@ -26,6 +27,8 @@ export interface CronRunHistoryItem {
   sessionId?: string;
   /** A report-only-exceptions run that had nothing to report (#1289). */
   quiet?: boolean;
+  /** What the run did after its situation check (#2490). */
+  situation?: Situation;
   /** A sensor's wake (#863, sensors/run-record.ts): its level and reading. */
   kind?: "sensor";
   level?: string;
@@ -240,6 +243,10 @@ function parseRun(
   };
 
   if (value.quiet === true && value.success === true) run.quiet = true;
+  const sit = value.situation as JsonRecord | undefined;
+  if (sit && (sit.outcome === "proceeded" || sit.outcome === "adjusted" || sit.outcome === "asked")) {
+    run.situation = { outcome: sit.outcome, ...(typeof sit.why === "string" ? { why: sit.why.slice(0, 200) } : {}) };
+  }
   if (value.kind === "sensor") {
     run.kind = "sensor";
     if (typeof value.level === "string") run.level = value.level.slice(0, 64);

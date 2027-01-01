@@ -47,7 +47,7 @@ function el() {
     },
     getBoundingClientRect: () => ({ width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 }),
     // The copy that fades when the words go (#3920), and the tooltip.
-    style: {},
+    style: { setProperty() {} },
     offsetWidth: 80,
     offsetHeight: 60,
     children: [],
@@ -83,7 +83,7 @@ function page(opts = {}) {
   for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid", "onPicturePull"]) bridge[k] = (cb) => (on[k] = cb)
   bridge.picture = () => Promise.resolve("")
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
   const audio = { procs: [], sources: [], contexts: [], gains: [] }
@@ -1888,6 +1888,279 @@ test("#3941: the picture: asked for, full screen, back, and put away by a tap on
   p.on.onPictureSaid("window")
   p.on.onPicture("")
   assert.equal(p.els.stage.dataset.size, "orb", "Lumen has gone: no picture, no empty frame")
+})
+
+/** A page on a large screen with the picture open, at the right side. */
+function withPicture(p) {
+  const big = { x: 0, y: 0, width: 1440, height: 900 }
+  const put = (more) => p.on.onPlace({ x: 1405, y: 800, side: "right", up: true, area: big, screen: big, win: big, screens: 2, held: false, ...more })
+  put()
+  const doc = p.ctx.document
+  let load
+  const make = doc.createElement
+  doc.createElement = (tag) => Object.assign(make(tag), { style: {}, isConnected: true, addEventListener: (k, fn) => (load = fn) })
+  p.els.pic = el()
+  Object.defineProperty(p.els.pic, "firstElementChild", { value: { style: {} } })
+  p.on.onPicture("http://127.0.0.1:1/")
+  load()
+  p.on.onPictureSaid("window")
+  doc.createElement = make
+  arrive(p)
+  const box = () => [p.els.shape.style.width, p.els.shape.style.height].map((v) => Math.round(parseFloat(v)))
+  return { put, box, moved: () => p.els.stage.style.transform }
+}
+
+test("#3941: pulling the picture moves the whole element; it stays open and keeps its size", () => {
+  const p = page({ search: "?room=1" })
+  const { put, box, moved } = withPicture(p)
+  assert.deepEqual(box(), [520, 351])
+  p.on.onPicturePull("start", 1200, 600)
+  const [, at, pull] = named(p, "dragStart")[0]
+  assert.deepEqual([at, pull].map((o) => ({ ...o })), [{ x: 1405, y: 800 }, { x: -205, y: -200, left: -491, right: 29, top: -321.5, bottom: 29 }])
+  // The pointer may run ahead of it: the window keeps the clicks until it is let go.
+  p.els.stage.listeners.mousemove({ buttons: 0 })
+  p.els.stage.listeners.mouseleave()
+  assert.deepEqual(named(p, "hold").at(-1), ["hold", true])
+  // To the upper left: another half of the screen, and too little room for it there.
+  p.on.onPicturePull("move", 500, 100)
+  assert.deepEqual(named(p, "dragMove").at(-1), ["dragMove", -700, -500])
+  put({ x: 705, y: 300, held: true })
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.deepEqual(box(), [520, 351])
+  assert.match(moved(), /705px, 300px/)
+  put({ x: 250, y: 300, held: true })
+  arrive(p)
+  assert.deepEqual(box(), [520, 351], "also half over the edge")
+  assert.equal(named(p, "hop").length, 0, "the hand is still on this screen")
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+  assert.deepEqual(named(p, "hold").at(-1), ["hold", false], "the pointer had left")
+  put({ x: 35, y: 300, side: "left", up: false })
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.deepEqual(box(), [520, 351])
+  p.on.onPicturePull("move", 1, 1)
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragMove").length, 1)
+  assert.equal(named(p, "dragEnd").length, 1)
+})
+
+test("#3941: the window takes the clicks as soon as the pointer is on the picture, and gives them back", () => {
+  const p = page({ search: "?room=1" })
+  withPicture(p)
+  const { stage } = p.els
+  const held = () => named(p, "hold").at(-1)?.[1] ?? false
+  // Straight onto it: this page hears nothing of the pointer, the frame does.
+  p.on.onPictureSaid("over")
+  assert.equal(held(), true)
+  p.on.onPictureSaid("out")
+  assert.equal(held(), false)
+  // From the picture to the buttons below it, in either order.
+  p.on.onPictureSaid("over")
+  stage.listeners.mousemove({ target: p.els.orb, buttons: 0 })
+  p.on.onPictureSaid("out")
+  assert.equal(held(), true)
+  p.on.onPictureSaid("over")
+  stage.listeners.mouseleave()
+  assert.equal(held(), true, "still on the picture")
+  p.on.onPicture("")
+  assert.equal(held(), false, "the picture is gone")
+  p.on.onPictureSaid("over")
+  p.docListeners.mousemove({ target: { tagName: "HTML" }, buttons: 0 })
+  assert.equal(held(), false, "the pointer is elsewhere, whatever the frame said")
+})
+
+test("#3941: let go over this page and not over the picture, the pull ends too", () => {
+  const p = page({ search: "?room=1" })
+  withPicture(p)
+  p.docListeners.mouseup({})
+  assert.equal(named(p, "dragEnd").length, 0)
+  p.on.onPicturePull("start", 1200, 600)
+  p.docListeners.mouseup({})
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+})
+
+test("#3941: a live talk goes on while the picture is pulled, and its place is the person's until the talk ends", async () => {
+  const p = await openTalk({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPicturePull("start", 1200, 600)
+  put({ x: 1300, y: 700, held: true })
+  p.on.onLiveSaid("Here is the drawing.")
+  arrive(p)
+  p.on.onPicturePull("end")
+  put()
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "picture")
+  assert.equal(named(p, "liveStop").length, 0)
+  assert.deepEqual([...p.ctx.window.agentxElement({ at: { side: "left" } }).changed], ["place kept: the person chose it"])
+})
+
+test("#3941: let go over the edge of its side, the picture glides back open", () => {
+  const p = page({ search: "?room=1" })
+  const { put, box } = withPicture(p)
+  p.on.onPicturePull("start", 1200, 600)
+  put({ x: 1600, y: 800, held: true })
+  arrive(p)
+  p.on.onPicturePull("end")
+  put()
+  for (let n = 0; p.frame(); n++) {
+    assert.ok(n < 600)
+    assert.ok(box()[0] > 500, "it never closes on the way")
+  }
+  assert.match(p.els.stage.style.transform, /1405px, 800px/)
+})
+
+test("#3941: pulled to another screen, the window follows the hand", () => {
+  const p = page({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPicturePull("start", 1000, 600) // the hand is 405 px left of the ball
+  put({ x: 1700, y: 800, held: true })
+  arrive(p)
+  assert.equal(named(p, "hop").length, 0, "the ball is over there, the hand is not")
+  put({ x: 1900, y: 800, held: true })
+  arrive(p)
+  assert.equal(named(p, "hop").length, 1)
+})
+
+test("#3941: full screen is not pulled, and a picture that goes away ends the pull", () => {
+  const p = page({ search: "?room=1" })
+  const { put } = withPicture(p)
+  p.on.onPictureSaid("full")
+  arrive(p)
+  p.on.onPicturePull("start", 700, 400)
+  p.on.onPicturePull("move", 800, 400)
+  assert.equal(named(p, "dragStart").length + named(p, "dragMove").length, 0)
+  p.on.onPictureSaid("window")
+  arrive(p)
+  p.on.onPicturePull("start", 1200, 600)
+  p.on.onPicture("")
+  assert.equal(named(p, "dragEnd").length, 1)
+  p.on.onPicturePull("end")
+  assert.equal(named(p, "dragEnd").length, 1)
+  put()
+  arrive(p)
+  assert.equal(p.els.stage.dataset.size, "orb")
+})
+
+// The open picture's window buttons (#3941): each with and without a live talk,
+// which never ends by them.
+const both = (name, fn) => {
+  for (const live of [false, true])
+    test(`#3941: ${name}${live ? ", and the live talk goes on" : ""}`, async () => {
+      const p = live ? await openTalk({ search: "?room=1" }) : page({ search: "?room=1" })
+      await settle()
+      const it = withPicture(p)
+      await fn(p, it, live)
+      assert.equal(named(p, "liveStop").length, 0)
+      assert.equal(p.els.stage.dataset.glow, live ? "listening" : "idle")
+    })
+}
+
+both("the window buttons are in sight while the picture is open, without the pointer on it", (p) => {
+  const { frame } = p.els
+  for (const size of ["window", "full"]) {
+    p.on.onPictureSaid(size)
+    arrive(p)
+    assert.deepEqual([frame.hidden, frame.style.opacity, frame.style.pointerEvents], [false, 1, "auto"], size)
+  }
+  p.on.onPictureSaid("small")
+  arrive(p)
+  assert.equal(frame.hidden, true, "not beside the ball")
+})
+
+both("the bar under the picture moves it, a press on it does not", (p, { put, box }) => {
+  for (const bar of [p.els.shape.listeners, p.els.line.listeners]) {
+    const starts = named(p, "dragStart").length
+    const ends = named(p, "dragEnd").length
+    const target = { closest: () => null }
+    bar.pointerdown(at(1000, 800, { target }))
+    bar.pointermove(at(1003, 800))
+    assert.equal(named(p, "dragStart").length, starts, "a press that shakes")
+    bar.pointermove(at(900, 700))
+    assert.equal(named(p, "dragStart").length, starts + 1)
+    assert.deepEqual(named(p, "dragMove").at(-1), ["dragMove", -100, -100])
+    bar.pointerup(at(900, 700))
+    assert.equal(named(p, "dragEnd").length, ends + 1)
+    put()
+    arrive(p)
+    bar.pointerdown(at(1000, 800, { target: { closest: () => p.els.who } }))
+    bar.pointermove(at(900, 700))
+    assert.equal(named(p, "dragStart").length, starts + 1, "a button in the bar stays a button")
+  }
+  assert.deepEqual([p.els.stage.dataset.size, ...box()], ["picture", 520, 351])
+})
+
+for (const from of ["window", "full"])
+  both(`minimize (${from}) gives the ball at once, with the pointer still there, and the picture can come back`, (p, _, live) => {
+    p.on.onPictureSaid(from)
+    p.on.onPictureSaid("playing")
+    p.on.onPictureSaid("over")
+    p.els.stage.listeners.mouseenter()
+    p.els.shrink.listeners.click()
+    assert.equal(p.els.stage.dataset.size, "orb")
+    assert.deepEqual(named(p, "hold").at(-1), ["hold", false], "the apps under it get their clicks")
+    assert.equal(named(p, "cancel").length, 0, "the voice goes on")
+    p.on.onPictureSaid("quiet")
+    if (!live) return
+    p.els.stage.listeners.mouseenter() // on the ball: the words, and the button that brings it back
+    arrive(p)
+    assert.deepEqual([p.els.stage.dataset.size, p.els.frame.hidden, p.els.grow.dataset.tip], ["words", false, "Show the picture"])
+    p.els.grow.listeners.click()
+    assert.equal(p.els.stage.dataset.size, "picture")
+  })
+
+both("close puts the picture away until there is a new one or it is opened again", (p, _, live) => {
+  p.on.onPictureSaid("playing")
+  p.els.shut.listeners.click()
+  assert.equal(p.els.stage.dataset.size, "orb")
+  assert.equal(named(p, "cancel").length, live ? 0 : 1, "at rest its voice stops too")
+  p.on.onPictureSaid("quiet")
+  p.els.stage.listeners.mouseenter()
+  arrive(p)
+  assert.equal(p.els.frame.hidden, true, "nothing to bring back")
+  assert.notEqual(p.ctx.window.agentxElement({ size: "picture" }).changed.length, 0)
+  p.on.onPictureSaid("new")
+  assert.equal(p.els.stage.dataset.size === "picture", !live, "in the same talk it stays away")
+  p.els.shut.listeners.click()
+  p.on.onPictureSaid("window")
+  assert.equal(p.els.stage.dataset.size, "picture", "Open Lumen")
+})
+
+both("Escape makes the picture one step smaller each time", (p) => {
+  p.on.onPictureSaid("full")
+  for (const size of ["picture", "orb"]) {
+    p.docListeners.keydown({ key: "Escape" })
+    assert.equal(p.els.stage.dataset.size, size)
+  }
+})
+
+/** Escape with the ball focused, as in the browser: the ball hears it first, then the document. */
+function escapeOnBall(p, repeat = false) {
+  const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
+  p.els.orb.listeners.keydown(e)
+  p.docListeners.keydown(e)
+}
+
+both("Escape on the focused ball makes the picture one step smaller too", (p) => {
+  p.on.onPictureSaid("full")
+  for (const size of ["picture", "orb"]) {
+    escapeOnBall(p)
+    assert.equal(p.els.stage.dataset.size, size)
+    escapeOnBall(p, true)
+    assert.equal(p.els.stage.dataset.size, size, "a key held down is one press")
+  }
+})
+
+test("#3941: with no picture open, Escape on the focused ball ends the live talk", async () => {
+  const p = await openTalk({ search: "?room=1" })
+  await settle()
+  withPicture(p)
+  escapeOnBall(p)
+  assert.equal(named(p, "liveStop").length, 0)
+  escapeOnBall(p)
+  assert.equal(named(p, "liveStop").length, 1)
 })
 
 test("#3941: the words on what is pointed at show in the bar: at once while it is free, after a rest over other words", () => {

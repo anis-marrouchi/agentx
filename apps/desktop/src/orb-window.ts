@@ -14,7 +14,7 @@ import { BrowserWindow, ipcMain, screen, systemPreferences, type Display, type I
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { withSpans } from "./orb-md.js"
-import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, placeIn, settle, speedOf, windowAt, type Area, type Dock, type Place, type Point } from "./orb-place.js"
+import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, parsePull, placeIn, settle, settlePicture, speedOf, windowAt, type Area, type Dock, type Place, type Point, type Pull } from "./orb-place.js"
 import type { OrbAnswer, OrbAsk, OrbSpot, OrbView } from "./orb-preload.js"
 
 export type { OrbAnswer, OrbAsk, OrbView }
@@ -42,8 +42,9 @@ let size = { width: CELL, height: CELL } // what the page shows
 let roomy = false
 let on: Area = { x: 0, y: 0, width: 0, height: 0 }
 let dock: Dock = { side: "right", up: true }
-// A press on the orb: where it began, its last moves, and whether it caught a glide.
-let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean } | null = null
+// A press on the orb: where it began, its last moves, whether it caught a glide,
+// and the open picture when that is what is pulled.
+let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean; pull: Pull | null } | null = null
 let glide: ReturnType<typeof setInterval> | null = null
 
 const placeFile = (): string => join(opts.userData, "orb-state.json")
@@ -65,6 +66,8 @@ function savePlace(at: Point): void {
   }
 }
 
+/** What says which screen it is on: the ball, or the hand that pulls the picture. */
+const spot = (): Point => (drag?.pull ? { x: cell.x + drag.pull.x, y: cell.y + drag.pull.y } : cell)
 const displayOf = (at: Point): Display => screen.getDisplayMatching({ ...at, width: CELL, height: CELL })
 const areaOf = (at: Point): Area => displayOf(at).workArea
 
@@ -74,9 +77,9 @@ function draw(w: BrowserWindow): void {
   if (!roomy) w.setBounds(windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
 }
 
-/** macOS: the window goes to the screen the ball belongs to. */
+/** macOS: the window goes to the screen the ball, or the hand, is on. */
 function cover(w: BrowserWindow): void {
-  on = displayOf(cell).bounds
+  on = displayOf(spot()).bounds
   if (roomy) w.setBounds(on)
 }
 
@@ -88,7 +91,7 @@ function holdPointer(w: BrowserWindow, on: boolean): void {
 
 /** Tells the page where the ball belongs. `v`: the speed it was thrown with. */
 function tell(v?: Point): void {
-  const d = displayOf(cell)
+  const d = displayOf(spot())
   sendToOrb("orb:place", { x: cell.x + CELL / 2, y: cell.y + CELL / 2, ...dock, area: d.workArea, screen: d.bounds, win: on, screens: screen.getAllDisplays().length, held: !!drag, v } satisfies OrbSpot)
 }
 
@@ -186,21 +189,23 @@ export function setupOrb(o: OrbOptions): void {
       // macOS: the ball may still be on its way there; it is caught where the page shows it.
       const at = parsePlace(dx) // the ball's centre
       if (at) cell = { x: Math.round(at.x - CELL / 2), y: Math.round(at.y - CELL / 2) }
-      drag = { from: cell, trail: [], caught: stopGlide() || !!at }
+      drag = { from: cell, trail: [], caught: stopGlide() || !!at, pull: roomy ? parsePull(dy) : null }
     } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
       cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
       drag.trail.push({ ...cell, t: Date.now() })
       if (drag.trail.length > 32) drag.trail.shift()
-      turn(dockOf(cell, areaOf(cell)))
+      // An open picture stays as it is until it is let go.
+      if (!drag.pull) turn(dockOf(cell, areaOf(cell)))
       draw(w)
       if (roomy) tell()
     } else if (step === "end" && drag) {
-      const { trail, caught } = drag
+      const { trail, caught, pull } = drag
+      const area = areaOf(spot())
       drag = null
       // A press that moved nothing (a tap, a hold to talk) leaves the orb where it is.
-      if (!trail.length && !caught) return
+      if (!trail.length && !caught && !pull) return
       const v = speedOf(trail, Date.now())
-      const to = settle(cell, v, areaOf(cell))
+      const to = pull ? settlePicture(cell, v, area, pull) : settle(cell, v, area)
       savePlace(to)
       glideTo(w, to, v)
     }

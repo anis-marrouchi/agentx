@@ -125,8 +125,8 @@ Start, Stop and Restart act on this computer only. When the app points at a daem
 
 A small ball of bright colours in a polished silver rim, the orb, rests at the side of your screen, above your other windows, on every desktop, also over full-screen apps on macOS. It floats over the Hub window too. The orb itself is not in the taskbar or the Dock. The app is: on a Mac, AgentX stays in the Dock and in Command–Tab while the orb is shown, and a click on its Dock icon brings the Hub window to the front.
 
-- **Move it** ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)): drag the orb and let go. It glides to the nearest side of the screen, left or right, and stays there. A quick throw sends it to the side you throw it to. While the orb is at rest, a plain drag is enough; while it works or speaks, drag the thin ring around it (a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag. Moving never starts a recording. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
-- **One shape** ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)): the orb, its words, its two buttons and a drawing are one dark glass shape. It grows out of the ball and goes back into it. The ball stays where it is, and the shape opens towards the middle of the screen: to the right when the ball rests on the left side, to the left when it rests on the right side, upwards in the lower half and downwards in the upper half. It never goes off the screen. It closes into the ball while you drag it. The glass is dark in light mode too.
+- **Move it** ([#3920](https://github.com/anis-marrouchi/agentx/issues/3920)): drag the orb and let go. It glides to the nearest side of the screen, left or right, and stays there. A quick throw sends it to the side you throw it to. While the orb is at rest, a plain drag is enough; while it works or speaks, drag the thin ring around it (a dashed line when the pointer is over the orb), or hold Option (Alt on Windows and Linux) and drag. Moving never starts a recording. An open drawing moves too: pull anywhere on the picture (not on a photo in it, where you draw a circle). It stays open while you pull, also in a live talk, and the talk goes on. Let go, and it glides to the nearest side at the height where you left it, whole on the screen; on a second screen it stays there. In full screen it does not move. It comes back to the same place next launch. If that screen is gone, it goes to the bottom right of the main screen.
+- **One shape** ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)): the orb, its words, its two buttons and a drawing are one dark glass shape. It grows out of the ball and goes back into it. The ball stays where it is, and the shape opens towards the middle of the screen: to the right when the ball rests on the left side, to the left when it rests on the right side, upwards in the lower half and downwards in the upper half. It never goes off the screen. It closes into the ball while you drag the ball; pulled by its picture, it stays open. The glass is dark in light mode too.
 - **Over the Hub** ([#3769](https://github.com/anis-marrouchi/agentx/issues/3769)): the orb rests on top of the Hub window too when the Hub is at that side. It never moves or resizes the Hub. If it covers something you need, drag it to the other side.
 - **Words on hover** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): the orb's words show while the pointer is on the orb. A call and its ring show them by themselves. A live talk follows the setting ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words show while you point at the orb, and close when you move away. Clicks beside the shape go to the app beneath. Point at a button and its name shows inside the shape. Move back while the shape closes and it turns round from where it is. With **Reduce motion** on in your system's settings, the shape changes at once, without moving. To keep them open all the time, turn on **Always show the orb's text** in the Hub's **Settings › Voice**; the orb follows within about 5 seconds. Check it: point at the orb while it has words, and the shape opens; move away, and it closes. The [log file](#log-file) has `orb: words always shown (voice.orbTextAlways)` or `orb: words shown on hover (voice.orbTextAlways)` when it changes.
 - Hold the orb (or the talk key) to talk. Your words show in the shape as you speak. Let go to send. Once sent, the shape shows the last phrase of what you said; point at it (or press Tab to reach it) to read all of it, and move away or press Escape to close it ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)).
@@ -219,7 +219,15 @@ Point at the ball and its name for now shows inside the shape, for example **Hol
 
 #### Answers in Lumen
 
-Lumen is a separate Mac app that shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
+**See it first, without installing anything:** the example [Talk to the orb, see Lumen](/try) on the demo page plays the whole path on a made-up desktop: you ask, the words show beside the ball, and the drawing grows out of it.
+
+**What you need, in order:**
+
+1. **The Lumen app.** Lumen is a separate Mac app. It is not in the AgentX release files, so installing AgentX does not give you Lumen. Ask the person who gave you this build for it. Without it, the orb works as described above and these menu items do not show.
+2. **A live talk may not feed it yet.** A **live talk** does not send its words to Lumen until the release with the fix for [#3941](https://github.com/anis-marrouchi/agentx/issues/3941) is installed. Until then, test with a normal question (not a live talk): those answers do reach Lumen.
+3. **Tick the two settings** below, then ask something that has a drawing.
+
+Lumen shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
 
 1. Right-click the orb and tick **Answers in Lumen**. If it is grey, choose **Open Lumen** first.
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
@@ -231,18 +239,22 @@ The drawing can show **inside the orb's own shape** instead of a window of its o
 2. In a terminal, run `defaults write tn.noqta.lumen joined -bool true`.
 3. Open Lumen, and ask the orb something that has a drawing.
 
-![A drawing inside the orb's shape, with the size button at the left and the two buttons and the ball at the right](/screenshots/desktop-app/orb-picture.png)
+![A drawing inside the orb's shape, with the close, shrink and full screen buttons at the left, and the two sound buttons and the ball at the right](/screenshots/desktop-app/orb-picture.png)
 
 - The shape grows out of the ball and shows the drawing.
-- **Size**: point at it and press the button in the far corner for the full screen. Press it again, or press Escape, to go back.
-- **Put it away**: press the ball once to stop the voice, and again to put the drawing away.
+- **Move**: pull the drawing, or the dark bar under it, and let go. It glides to the nearest side and stays open.
+- **Shrink** (the minus button): only the ball is left. The voice or the live talk goes on. To see the drawing again in a live talk, point at the ball and press **Show the picture**. Outside a talk, right-click the ball and choose **Open Lumen**.
+- **Close** (the X button): the drawing goes away. An answer being read out stops; a live talk goes on. To see it again, right-click the ball and choose **Open Lumen**.
+- **Full screen** (the arrows button): press it again to go back.
+- **Escape** makes it one step smaller: from full screen to the drawing, then to the ball. A live talk goes on.
+- To end a live talk, press the ball. With no drawing open, **Escape** on the ball ends it too.
 - Play, back and seek show inside the drawing while you point at it.
 
 To go back to the separate window, run the same command with `false` and open Lumen again. With an older Lumen nothing changes: its own window shows, as described above.
 
 Only talks on this Mac show here. A talk on your phone shows on the phone.
 
-The window stays put away when an agent speaks. To have it open by itself, tick **Open when an agent speaks**. It then opens once for each live talk, at the first words. If you put it away during a talk, it stays away until the next one. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
+The window stays put away when an agent speaks. To have it open by itself, right-click the orb and tick **Open when an agent speaks** (it shows only while **Answers in Lumen** is ticked). Without it you see nothing open and think Lumen is broken: choose **Open Lumen** to look. It then opens once for each live talk, at the first words. If you put it away during a talk, it stays away until the next one. With **Answers in Lumen** unticked, or Lumen closed, the orb works as described above.
 
 On macOS, the AgentX Voice app keeps its floating pill and the ⌥Space shortcut until you switch. See the [AgentX Voice guide](/guides/agentx-voice).
 
@@ -338,6 +350,8 @@ To read it on a Mac:
 - Point at the orb, then move away and back quickly: the shape turns round from where it is, and the ball never moves.
 - Drag the orb to each side and near the top and the bottom, and point at it: the shape opens towards the middle and nothing goes off the screen.
 - Where Lumen joins the orb, ask something that has a drawing: the drawing grows out of the ball, and no separate window opens.
+- Pull that drawing by its picture, or by the bar under it, to the other side and let go: it stays open and glides to that side.
+- With that drawing open, three buttons show in the bar, also when you do not point at it: close, shrink and full screen. Press shrink in a live talk: only the ball is left, and the talk goes on.
 - Where Lumen is installed and **Answers in Lumen** is ticked, ask the orb something: you hear the answer once, and **Open Lumen** shows its words.
 - Make the Hub window fill the screen: the orb stays on top of it, at its side. Drag the orb over it to the other side: the Hub keeps the size you gave it, also after you quit the app and start it again.
 - After you ask the orb something, the shape names the agent next to the buttons. Click the name, pick another agent, and ask again: the shape now shows the new name.
@@ -375,6 +389,9 @@ To read it on a Mac:
 - **No Lumen items in the menu**: Lumen is not installed on this Mac. If **Answers in Lumen** is grey, Lumen is not running: choose **Open Lumen**.
 - **An agent talks, but Lumen does not show its words**: Lumen follows the talk, but it is put away. Choose **Open Lumen** to see it now, or tick **Open when an agent speaks** to have it open at each talk.
 - **The drawing opens in its own window, not in the orb**: Lumen is not joined, or it is an older one. Do the steps in [Answers in Lumen](#answers-in-lumen), then quit Lumen and open it again.
+- **The open drawing has no close and shrink buttons**: the app is version 0.503.0 or older: update it. If the drawing is in a window of its own, Lumen is not joined: see [Answers in Lumen](#answers-in-lumen).
+- **The drawing stays away after you shrink or close it in a live talk**: that is your choice, kept until the talk ends. After shrink, or when a new drawing has come, point at the ball and press **Show the picture**. At any time, right-click the ball and choose **Open Lumen**.
+- **The open drawing does not move when you pull it**: pull on the bar under it, or on the picture beside any photo in it, and not in full screen. If it still stays where it is, the app is version 0.503.0: update it.
 - **The orb's shape changes with no movement**: **Reduce motion** is on in your system's settings. That is how it should be.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
 - **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted gave no answer` or a failed `open` line when the helper did not answer.

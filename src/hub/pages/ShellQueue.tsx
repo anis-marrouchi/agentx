@@ -3,15 +3,16 @@
 // The work this computer holds (GET /api/queue), so nothing waits unseen.
 // Reading order (orca-design 16): what holds all new work, then each
 // waiting run (its agent, how long it has waited, why it is held), then
-// what runs now. Read-only; refreshed every 15 s in place.
+// what runs now, then what is planned next (#3342). Read-only; refreshed every 15 s in place.
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { apiGet } from "../api"
 import { stamp } from "../feed/model"
 import {
-  INCIDENTS_URL, QUEUE_URL, agentLines, heldMessagesWords, incidentOwnerWords, incidentsInOrder, queueHolds, rowHref, runTitle, shortHome, sinceWords, waitedWords, waitingWords,
+  INCIDENTS_URL, QUEUE_URL, agentLines, heldMessagesWords, incidentOwnerWords, incidentsInOrder, planFacts, queueHolds, rowHref, runTitle, shortHome, sinceWords, slotWords, upNext, waitedWords, waitingWords,
   type IncidentsReply, type QueueIncident, type QueueReply, type QueueRunning, type QueueWaiting,
 } from "../queue"
+import type { CalendarLine as PlannedLine } from "../../requests/calendar"
 import { useAgentNameOf } from "./ShellWaiting"
 import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from "../ui"
 
@@ -110,6 +111,7 @@ function RowFacts({ r, nameOf }: { r: QueueWaiting | QueueRunning; nameOf: (id: 
     <span data-slot="queue-facts" className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
       <span>{nameOf(r.agentId)}</span>
       {r.requester && r.requester !== r.agentId ? <span>· asked by {nameOf(r.requester)}</span> : null}
+      {r.askedFirst ? <span data-slot="queue-asked-first">· asked first by {nameOf(r.askedFirst)}</span> : null}
       {r.home ? (
         <span>· {r.home.url ? (
           // Above the row's link, so it opens the issue and not the run.
@@ -159,6 +161,56 @@ function RunningRow({ r, nameOf, now }: { r: QueueRunning; nameOf: (id: string) 
       </span>
       <RowTime at={Date.parse(r.startedAt)} now={now} />
     </li>
+  )
+}
+
+/** A planned job: its slot in plain view, where the times come from on demand. */
+function PlannedRow({ l, nameOf, now }: { l: PlannedLine; nameOf: (id: string) => string; now: number }) {
+  return (
+    <li data-queue-planned={l.id}>
+      <details className="group/plan">
+        <summary className={`${ROW} cursor-pointer list-none focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden`}>
+          <Icon name="chevron-right" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-open/plan:rotate-90" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[13px] group-open/plan:whitespace-normal">{l.words}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{nameOf(l.agentId)} · {slotWords(l, now)}</span>
+          </span>
+        </summary>
+        <dl className="flex flex-col gap-1 pb-2.5 pl-[38px] pr-3 text-xs">
+          {planFacts(l, now).map(([name, value]) => (
+            <div key={name} className="flex gap-2">
+              <dt className="w-16 shrink-0 text-muted-foreground">{name}</dt>
+              <dd className="min-w-0 flex-1 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </li>
+  )
+}
+
+const NEXT_SHOWN = 3
+
+/** The agents' calendars (#3342): work that waits for its turn, in order. */
+function UpNext({ q, nameOf, now }: { q: QueueReply; nameOf: (id: string) => string; now: number }) {
+  const lines = upNext(q)
+  if (!lines.length) return null
+  const list = (some: PlannedLine[]) => (
+    <ul className="divide-y divide-border rounded-md border border-border">{some.map((l) => <PlannedRow key={l.id} l={l} nameOf={nameOf} now={now} />)}</ul>
+  )
+  const rest = lines.slice(NEXT_SHOWN)
+  const unlisted = q.calendar!.total - q.calendar!.lines.length
+  return (
+    <Section title="Up next" count={lines.length + unlisted} name="next">
+      {list(lines.slice(0, NEXT_SHOWN))}
+      {rest.length ? (
+        <details>
+          <summary className="cursor-pointer rounded-sm px-1 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{rest.length} more</summary>
+          <div className="mt-2">{list(rest)}</div>
+          {unlisted > 0 ? <p className="mt-2 px-1 text-xs text-muted-foreground">And {unlisted} later ones, not listed.</p> : null}
+        </details>
+      ) : null}
+    </Section>
   )
 }
 
@@ -242,6 +294,7 @@ export function QueueBody({ q, error, onRetry, incidents, incidentsError, onRetr
           </ul>
         ) : <p className="px-1 text-sm text-muted-foreground">Nothing runs right now.</p>}
       </Section>
+      <UpNext q={q} nameOf={nameOf} now={now} />
       <Agents q={q} nameOf={nameOf} />
       {Number.isFinite(checked) ? (
         <p data-queue="checked" className="px-1 text-xs text-muted-foreground">

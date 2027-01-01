@@ -176,7 +176,8 @@ To hear only about approvals, add `"match": "approved"`.
 
 **An agent's own comment never wakes it.** AgentX knows who wrote a comment in this order:
 
-- A comment AgentX posts carries a hidden line, `<!-- agentx:<agent id> -->`, that names the agent. That agent is not woken; the others are.
+- A comment that AgentX posted, or that an agent posted with its own `gh` or `glab` command, is that agent's. AgentX keeps the comment's id. That agent is not woken; the others are.
+- A comment with the hidden line `<!-- agentx:<agent id> -->` is from the agent it names, when that agent was running at that time. That agent is not woken; the others are.
 - A comment from an account AgentX posts with, without that line, could be from an agent or from a person who shares the account. An agent that was running when the comment was written is not woken by it. The others are.
 - A comment from any other account is a person's, and wakes every agent that follows it.
 

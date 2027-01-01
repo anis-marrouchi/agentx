@@ -1,9 +1,11 @@
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, statSync } from "fs"
+import { readFileSync, readdirSync, writeFileSync, appendFileSync, mkdirSync, existsSync, statSync } from "fs"
 import { resolve } from "path"
-import { buildIndexCached, scoreAll } from "../memory/bm25"
+import { buildIndex, buildIndexCached, scoreAll } from "../memory/bm25"
 import { FactLedger } from "@/wiki/facts/ledger"
 import type { Provenance } from "./fact-freshness"
 import { memoryContextLines, renderMemoryBlock, type ContextLine } from "./memory-context"
+import { isMajor, levelByRule, levelOf, levelRank, type FactLevel, type Importance, isTaskNote } from "./memory-level"
+import { projectForFact, sameProject, sharedWithProject, type RecallCue } from "./memory-project"
 import { containsSecret, factTrust, initialReview, isInjectable, trustForChannel, type FactReview, type SourceTrust } from "./memory-trust"
 import { isNodeFact } from "./node-facts"
 import { backupFacts, MAX_BACKUPS, recordRun, type TidyRun } from "@/improve/tidy"
@@ -32,6 +34,13 @@ export interface MemoryFact {
   provenance?: Partial<Provenance>
   /** Flagged by `agentx memory facts flag-unsourced`: volatile, no source. */
   unverified?: { since: string; reason: string }
+  /** How much it matters, why, and who said so (#3728, memory-level.ts). */
+  level?: FactLevel
+  /** The project it is about; null when it names none, or several. Absent
+   *  on facts stored before #3728, which are read by the same rule. */
+  project?: string | null
+  /** A task note the nightly tidy has already turned into lasting facts. */
+  distilledAt?: string
   // Spaced repetition fields
   accessCount?: number
   lastAccessed?: string
@@ -43,7 +52,31 @@ export interface MemoryFact {
 import { MAX_MEMORIES } from "./memory-limits"
 export { MAX_MEMORIES }
 const TASK_STATE_TTL_DAYS = 7
+/** The project's major facts go first, up to this much of the 2,400
+ *  characters; the rest of them fill what the agent's own facts leave. */
+const SHARED_CHARS = 600
+/** Cue matches this close to each other, as a share of the best one, count
+ *  as the same match: then the level decides, then the date. */
+const MATCH_BAND = 0.25
 
+export type NewFact = Omit<MemoryFact, "id" | "createdAt">
+
+const docOf = (m: MemoryFact): string => `${m.keywords.join(" ")} ${m.content}`
+
+/** Best first: match to the cue (words, then the project in hand), then
+ *  level, then the newer one. */
+function rankByCue(facts: Array<{ memory: MemoryFact; score: number; here: boolean }>): MemoryFact[] {
+  const top = Math.max(0, ...facts.map((f) => f.score))
+  return facts
+    .map((f) => ({
+      m: f.memory,
+      match: (top > 0 ? Math.ceil(f.score / top / MATCH_BAND) : 0) + (f.here ? 1 : 0),
+      level: levelRank(levelOf(f.memory).value),
+      at: Date.parse(f.memory.createdAt) || 0,
+    }))
+    .sort((a, b) => b.match - a.match || b.level - a.level || b.at - a.at)
+    .map((x) => x.m)
+}
 
 export class MemoryStore {
   private memoryDir: string
@@ -82,23 +115,33 @@ export class MemoryStore {
   /** Store a fact. Refuses secrets, and usage-limit, reset and hold notes
    *  (the node reports those live, #1531): returns false. Stamps the
    *  source's trust, and holds facts from external sources for review. */
-  addMemory(agentId: string, fact: Omit<MemoryFact, "id" | "createdAt">): boolean {
-    if (fact.category === "secret" || containsSecret(fact.content)) return false
-    if (isNodeFact(fact.content)) return false
-    const trust = fact.source.trust ?? trustForChannel(fact.source.channel)
-    const review = fact.review ?? initialReview(trust)
-    const entry: MemoryFact = {
-      ...fact,
-      source: { ...fact.source, trust },
-      ...(review ? { review } : {}),
-      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: new Date().toISOString(),
-    }
+  addMemory(agentId: string, fact: NewFact): boolean {
+    const entry = this.makeFact(fact)
+    if (!entry) return false
     this.withFactsLock(agentId, () => {
       appendFileSync(this.filePath(agentId), JSON.stringify(entry) + "\n")
       this.parsedCache.delete(this.filePath(agentId))
     })
     return true
+  }
+
+  /** A fact as it would be stored, with its trust, level and project; null
+   *  when it may not be stored at all. Writes nothing. */
+  makeFact(fact: NewFact, now = Date.now()): MemoryFact | null {
+    if (fact.category === "secret" || containsSecret(fact.content)) return null
+    if (isNodeFact(fact.content)) return null
+    const trust = fact.source.trust ?? trustForChannel(fact.source.channel)
+    const review = fact.review ?? initialReview(trust)
+    const createdAt = new Date(now).toISOString()
+    return {
+      ...fact,
+      source: { ...fact.source, trust },
+      ...(review ? { review } : {}),
+      level: fact.level ?? levelByRule(fact, createdAt),
+      project: projectForFact(fact, fact.project),
+      id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt,
+    }
   }
 
   /** Parsed facts per file, valid while the file's mtime and size hold.
@@ -125,37 +168,105 @@ export class MemoryStore {
     }
   }
 
-  findRelevant(message: string, agentId: string, limit: number = 8): MemoryFact[] {
-    const memories = this.getAll(agentId).filter(isInjectable)
-    if (memories.length === 0) return []
+  /**
+   * The facts to offer for a message. With a project in hand (`cue`):
+   *   1. the best major facts of that project, whichever agent holds them;
+   *   2. this agent's facts, by match to the message and the project, then
+   *      level, then date. A fact about another project is left out;
+   *   3. the project's other major facts, in the room that is left.
+   * Without one: this agent's own facts, and nothing of other agents.
+   */
+  findRelevant(message: string, agentId: string, limit: number = 8, cue: RecallCue = {}): MemoryFact[] {
+    const project = cue.project ?? null
+    const own = this.getAll(agentId).filter(isInjectable)
+    const { first: shared, rest } = project
+      ? this.projectMajors(message, agentId, own, { ...cue, project })
+      : { first: [], rest: [] }
+    const taken = new Set(shared.map((m) => m.id))
 
-    // BM25 over keywords + content (cached)
-    const docs = memories.map((m) => `${m.keywords.join(" ")} ${m.content}`)
+    // BM25 over keywords + content (cached). The index holds every own
+    // fact, so the cache does not change with the project in hand.
     const cachePath = resolve(this.memoryDir, `${agentId}_bm25_cache.json`)
-    const index = buildIndexCached(docs, cachePath)
-    const bm25Scores = scoreAll(message, index)
-    const scoreMap = new Map(bm25Scores.map((r) => [r.docIndex, r.score]))
+    const scores = own.length > 0
+      ? new Map(scoreAll(message, buildIndexCached(own.map(docOf), cachePath)).map((r) => [r.docIndex, r.score]))
+      : new Map<number, number>()
 
-    const scored = memories.map((m, i) => {
-      let s = scoreMap.get(i) ?? 0
-      if (m.category === "commitment") s += 1
-      return { memory: m, score: s }
+    const open = own.flatMap((memory, i) => {
+      if (taken.has(memory.id)) return []
+      const of = project ? this.projectOfFact(memory) : null
+      if (project && of && !sameProject(of, project)) return []
+      return [{ memory, score: (scores.get(i) ?? 0) + (memory.category === "commitment" ? 1 : 0), here: sameProject(of, project) }]
     })
-
-    const matched = scored.filter((s) => s.score > 0)
-    if (matched.length === 0) return memories.slice(-limit) // fallback: recent
-
-    const selected = matched
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map((s) => s.memory)
+    const matched = rankByCue(open.filter((s) => s.score > 0 || s.here)).slice(0, limit)
+    // fallback: recent
+    const selected = matched.length > 0 || shared.length > 0 ? matched : open.slice(-limit).map((s) => s.memory)
 
     // Track access for spaced repetition (fire-and-forget)
-    if (selected.length > 0) {
-      try { this.recordAccess(agentId, selected.map(m => m.id)) } catch {}
+    const ownIds = new Set(own.map((m) => m.id))
+    const seen = [...shared, ...matched].filter((m) => ownIds.has(m.id)).map((m) => m.id)
+    if (seen.length > 0) {
+      try { this.recordAccess(agentId, seen) } catch {}
     }
 
-    return selected
+    const offered = new Set(selected.map((m) => m.id))
+    return [...shared, ...selected, ...rest.filter((m) => !offered.has(m.id))]
+  }
+
+  /** Major facts of the project in hand, whichever agent holds them, best
+   *  match first: the ones that fit SHARED_CHARS, then the rest. The same
+   *  words held twice count once. */
+  private projectMajors(message: string, agentId: string, own: MemoryFact[], cue: RecallCue): { first: MemoryFact[]; rest: MemoryFact[] } {
+    const byText = new Map<string, MemoryFact>()
+    const offer = (m: MemoryFact) => { const k = m.content.trim().toLowerCase(); if (!byText.has(k)) byText.set(k, m) }
+    for (const m of own) if (isMajor(m) && sameProject(this.projectOfFact(m), cue.project)) offer(m)
+    for (const other of this.agentsWithFacts()) {
+      if (other === agentId) continue
+      for (const m of this.getAll(other)) {
+        if (isMajor(m) && sharedWithProject(m, this.projectOfFact(m), cue)) offer(m)
+      }
+    }
+    const facts = [...byText.values()]
+    if (facts.length === 0) return { first: [], rest: [] }
+    const scores = new Map(scoreAll(message, buildIndex(facts.map(docOf))).map((r) => [r.docIndex, r.score]))
+    const first: MemoryFact[] = []
+    const rest: MemoryFact[] = []
+    let chars = 0
+    for (const m of rankByCue(facts.map((memory, i) => ({ memory, score: scores.get(i) ?? 0, here: false })))) {
+      // The best one is always offered, however long it is.
+      if (first.length > 0 && chars + m.content.length > SHARED_CHARS) { rest.push(m); continue }
+      chars += m.content.length
+      first.push(m)
+    }
+    return { first, rest }
+  }
+
+  /** Agents with a facts file. A dotted name is a copy kept by hand. */
+  agentsWithFacts(): string[] {
+    try {
+      return readdirSync(this.memoryDir).filter((f) => /^[A-Za-z0-9_-]+\.jsonl$/.test(f)).map((f) => f.slice(0, -".jsonl".length)).sort()
+    } catch { return [] }
+  }
+
+  /** The project a stored fact is about; older facts are read by the rule
+   *  new ones are saved with. */
+  projectOfFact(m: MemoryFact): string | null {
+    return m.project !== undefined ? m.project : projectForFact(m)
+  }
+
+  /** Set a fact's level by hand. No later run changes it. An agent cannot
+   *  change a level the owner set. */
+  setLevel(
+    agentId: string, id: string, value: Importance, who: { source: "owner" | "agent"; by: string; reason?: string },
+  ): "set" | "unknown" | "owner-set" {
+    return this.withFactsLock(agentId, () => {
+      const memories = this.getAll(agentId)
+      const m = memories.find((f) => f.id === id)
+      if (!m) return "unknown"
+      if (who.source === "agent" && m.level?.source === "owner") return "owner-set"
+      m.level = { value, reason: who.reason?.trim() || "set by hand", source: who.source, by: who.by, at: new Date().toISOString() }
+      this.rewrite(agentId, memories)
+      return "set"
+    })
   }
 
   buildContext(memories: MemoryFact[]): string {
@@ -330,8 +441,18 @@ export class MemoryStore {
   /**
    * Check if a substantially similar memory already exists.
    */
-  hasSimilar(agentId: string, content: string): boolean {
-    const memories = this.getAll(agentId)
+  hasSimilar(agentId: string, content: string, category = "fact"): boolean {
+    // A lasting fact is not a repeat of a task note: the note is about to
+    // expire, and the fact is what must stay.
+    const note = isTaskNote({ category, content })
+    const memories = this.getAll(agentId).filter((m) => note || !isTaskNote(m))
+    // A newer decision is mostly the words of the older one. It is a repeat
+    // only when one fact already holds every word of it, numbers included.
+    if (isMajor({ category, content })) {
+      const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.,]*/gu)?.map((w) => w.replace(/[.,]+$/, "")) ?? []
+      const wanted = words(content)
+      return memories.some((m) => { const have = new Set(words(m.content)); return wanted.every((w) => have.has(w)) })
+    }
     const contentLower = content.toLowerCase()
     const contentWords = contentLower.split(/\s+/).filter(w => w.length > 3)
 
@@ -365,9 +486,10 @@ export class MemoryStore {
     const ttlMs = TASK_STATE_TTL_DAYS * 24 * 60 * 60 * 1000
     const dropped: Array<{ fact: MemoryFact; reason: string }> = []
 
-    // Remove expired task-state memories
+    // Remove expired task-state memories; one raised to major by hand stays
     let memories = all.filter(m => {
       let keep = true
+      if (isMajor(m)) return keep
       if (m.category === "task-state" && m.expiresAt) {
         keep = new Date(m.expiresAt).getTime() > now
       } else if (m.category === "task-state" && !m.expiresAt) {
@@ -377,10 +499,18 @@ export class MemoryStore {
       return keep
     })
 
-    // Cap at MAX_MEMORIES (keep most recent)
-    if (memories.length > MAX_MEMORIES) {
-      for (const m of memories.slice(0, -MAX_MEMORIES)) dropped.push({ fact: m, reason: "over-cap" })
-      memories = memories.slice(-MAX_MEMORIES)
+    // Cap at MAX_MEMORIES: minor facts go first, then normal ones, the
+    // oldest of each first. A major fact never goes, so a store holding
+    // more majors than the cap stays over it.
+    const over = memories.length - MAX_MEMORIES
+    if (over > 0) {
+      const out = new Set(memories
+        .map((fact, i) => ({ fact, i, rank: levelRank(levelOf(fact).value) }))
+        .filter((x) => !isMajor(x.fact))
+        .sort((a, b) => a.rank - b.rank || a.i - b.i)
+        .slice(0, over).map((x) => x.fact))
+      for (const fact of out) dropped.push({ fact, reason: "over-cap" })
+      memories = memories.filter((m) => !out.has(m))
     }
 
     if (dropped.length === 0) return null

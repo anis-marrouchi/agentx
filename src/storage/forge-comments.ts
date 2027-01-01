@@ -37,6 +37,14 @@ export function insertForgeComment(db: Database.Database, c: ForgeCommentRow): v
   ).run(c.channel, c.chatId, c.commentId.slice(0, 64), c.agentId?.slice(0, 120) ?? null, c.at)
 }
 
+/** The agent that posted this comment, if it was recorded. Ids are unique
+ *  on a forge, whatever the chat. */
+export function forgeCommentAuthor(db: Database.Database, channel: string, commentId: string): string | null {
+  const row = db.prepare("SELECT agent_id AS agentId FROM forge_comments WHERE channel = ? AND comment_id = ? AND agent_id IS NOT NULL LIMIT 1")
+    .get(channel, commentId) as { agentId: string } | undefined
+  return row?.agentId ?? null
+}
+
 /** Every comment on these chats of one channel, newest first. */
 export function forgeCommentsOnChats(db: Database.Database, channel: string, chatIds: string[]): ForgeCommentRow[] {
   if (chatIds.length === 0) return []

@@ -40,6 +40,22 @@ test("#3941: the picture may say a few words, from its own frame only", () => {
   says("full", frame, {})
   assert.equal(sent.length, 1)
 
+  // The hand that pulls it: numbers only, from the same frame.
+  sent.length = 0
+  const pulls = (step, x, y, from = frame) => handlers["orb:picture-pull"]({ sender: orb, senderFrame: from }, step, x, y)
+  pulls("start", 10, 20)
+  pulls("move", 11, -20)
+  pulls("end")
+  const passed = [["orb:picture-pulled", "start", 10, 20], ["orb:picture-pulled", "move", 11, -20], ["orb:picture-pulled", "end"]]
+  assert.deepEqual(sent, passed)
+  pulls("start")
+  pulls("move", NaN, 1)
+  pulls("move", "1", 1)
+  pulls("quit", 1, 1)
+  pulls("move", 1, 1, orb.mainFrame)
+  pulls("end", 1, 1, { parent: orb.mainFrame, url: "https://example.com/" })
+  assert.deepEqual(sent, passed)
+
   const main = { sender: orb, senderFrame: orb.mainFrame }
   assert.equal(handlers["orb:picture"](main), URL_)
   assert.equal(handlers["orb:picture"]({ sender: orb, senderFrame: frame }), "")

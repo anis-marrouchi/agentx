@@ -7,6 +7,8 @@ export const JOB_COLUMNS: Array<[string, string]> = [
   ["declared_at", "INTEGER"], ["declared_run", "TEXT"], ["state_asked_at", "INTEGER"],
   ["stalled_at", "INTEGER"], ["requester_told_at", "INTEGER"],
   ["peer", "TEXT"], ["remote_id", "TEXT"], ["extra_cost_usd", "REAL"],
+  // Who started the chain, and its root id (#3341): a RootInitiator as JSON.
+  ["origin_json", "TEXT"],
 ]
 
 /** The job states (#1861), here for the same reason: the state machine

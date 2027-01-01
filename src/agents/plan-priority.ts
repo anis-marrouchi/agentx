@@ -14,7 +14,7 @@
 // Person-vs-agent comes from a2a/initiator.ts, the one place that answers
 // it; this module only adds the work/background split.
 
-import { classifyInitiator, isHumanFacingTurn, isInsideDelegation, propagatedRootOf, type InitiatorContext } from "@/a2a/initiator"
+import { classifyInitiator, isHumanFacingTurn, isInsideDelegation, ownerAskedFirst, propagatedRootOf, type InitiatorContext } from "@/a2a/initiator"
 import { isPersonChannel } from "./work-lane"
 
 export type RunPriority = "person" | "work" | "agent" | "background"
@@ -32,6 +32,9 @@ export interface PrioritySource {
 export function priorityOfTask(task: PrioritySource): RunPriority {
   const ctx = task.context
   if (!isInsideDelegation(ctx) && (isHumanFacingTurn(ctx) || isPersonChannel(ctx?.channel))) return "person"
+  // The owner's ask keeps its rank down the chain (#3341). Only the
+  // daemon's own record says so, never the context's JSON.
+  if (ownerAskedFirst(ctx)) return "person"
   // A callback turn carries its chain's root on the delegation it answers.
   const root = propagatedRootOf(ctx) ?? propagatedRootOf({ initiator: (ctx?.delegation as { root?: unknown } | undefined)?.root })
   const rootChannel = String(root?.channel ?? ctx?.channel ?? "").toLowerCase()

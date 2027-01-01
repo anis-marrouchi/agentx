@@ -6,6 +6,8 @@
 import { homeRefsOf, normalizeHome } from "../a2a/home"
 import { redactSecrets } from "../agents/memory-trust"
 import { ltRequestId, ltTitle } from "../daemon/ui/pages/wall-tree"
+import { askedFirstOfRoot } from "../jobs/asked-first"
+import { carriedOriginOf, isInsideDelegation } from "../a2a/initiator"
 import { askOf, headlineOf, HEADLINE_MAX } from "../jobs/headline"
 
 /** What the code that starts a run knows better than its message does,
@@ -19,6 +21,8 @@ export interface RunHome { ref: string; url?: string }
 export interface RunFacts {
   /** Who asked: an agent id, or a person's name. */
   requester?: string
+  /** Who started the chain (#3341), when not the one who asked here. */
+  askedFirst?: string
   home?: RunHome
   /** The request it works on, which has its own Task page. */
   requestId?: string
@@ -64,10 +68,16 @@ export function runCard(task: CardTask, preview: string, person?: string): { hea
   const named = sender && !/^(system:|agent$|operator$)/.test(sender) ? sender : undefined
   const requester = text(hint.requester) ?? agent ?? person ?? named
 
+  const root = carriedOriginOf(task.context)
+  // A turn that started its own chain has no one before it to name.
+  const passedOn = root && (root.chatId !== ctx.chatId || isInsideDelegation(ctx))
+  const first = passedOn ? askedFirstOfRoot(root)?.name : undefined
+  const askedFirst = first && first !== requester && first !== person ? first : undefined
+
   const home = homeOf(text(hint.home) ?? text(ctx.home), ask)
   const requestId = text(task.workKey) ?? text(ltRequestId(run))
   return {
     headline: clip(headlineOf(hint.headline, ask) ?? ltTitle(run, null)),
-    facts: { ...(requester ? { requester } : {}), ...(home ? { home } : {}), ...(requestId ? { requestId } : {}) },
+    facts: { ...(requester ? { requester } : {}), ...(askedFirst ? { askedFirst } : {}), ...(home ? { home } : {}), ...(requestId ? { requestId } : {}) },
   }
 }

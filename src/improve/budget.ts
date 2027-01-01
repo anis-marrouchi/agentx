@@ -17,7 +17,8 @@ export type ImproveSettings = z.infer<typeof improveConfigSchema>
 /** `learn`: the weekly learned-templates run's drafting call (#1892
  *  phase 8). `rule`: the nightly call that writes one agent's fix rule
  *  (#1996). `tidy`: the nightly call that merges one agent's near-duplicate
- *  notes (#2117). */
+ *  notes (#2117), and the one that reads its task notes for lasting facts
+ *  (#3728). */
 export type SpendStage = "merge" | "retro" | "learn" | "rule" | "tidy"
 
 const DAY_MS = 86_400_000

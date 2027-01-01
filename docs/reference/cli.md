@@ -244,6 +244,10 @@ How to use these, step by step: [Review what your agents learn](../jobs/agent-me
 | Command | What it does |
 |---|---|
 | `agentx memory facts summary` | Count each agent's facts by source trust and review state |
+| `agentx memory facts summary --levels` | Count each agent's task notes, lasting facts and major facts |
+| `agentx memory facts list --agent <id>` | List an agent's facts with their level; `--level major` filters, `--all` adds task notes |
+| `agentx memory facts show <id> --agent <id>` | Open one fact: its level and why, its project and source |
+| `agentx memory facts level <id> <level> --agent <id>` | Set how much a fact matters: `minor`, `normal` or `major`. Later runs keep it |
 | `agentx memory facts held` | List facts waiting for approval |
 | `agentx memory facts approve <id> --agent <id>` | Let a held fact be used |
 | `agentx memory facts reject <id> --agent <id>` | Keep a held fact out for good |

@@ -1,0 +1,36 @@
+{
+  "id": "talk-to-lumen",
+  "title": "Talk to the orb, see Lumen",
+  "blurb": "Ask the orb a question by voice. The answer is spoken, and Lumen's drawing grows out of the ball, with your desktop still in view.",
+  "seed": {
+    "agents": [
+      { "id": "guide", "name": "Guide", "role": "Explains things", "status": "idle" }
+    ]
+  },
+  "steps": [
+    { "do": "caption", "text": "You are writing in a document. The orb sits at the corner of the screen." },
+    { "do": "window.open", "window": "files", "page": "reports/sales-week-48.md", "on": "computer" },
+    { "do": "orb", "show": true },
+    { "do": "wait", "ms": 1200 },
+    { "do": "caption", "text": "You press the ball and ask out loud. Your words show beside it while it listens." },
+    { "do": "orb", "state": "listening", "size": "words", "you": "How does rain form?" },
+    { "do": "wait", "ms": 1600 },
+    { "do": "caption", "text": "An agent thinks, then answers. You hear the answer; the words follow in step." },
+    { "do": "orb", "state": "thinking", "you": "How does rain form?" },
+    { "do": "wait", "ms": 900 },
+    { "do": "orb", "state": "speaking", "say": "The sun warms the sea, and water rises as vapour." },
+    { "do": "caption", "text": "With Lumen, a drawing grows out of the ball. Nothing on your desktop moves." },
+    { "do": "orb", "size": "picture", "draw": "rain" },
+    { "do": "orb", "say": "High up it cools into a cloud, and the drops fall as rain." },
+    { "do": "wait", "ms": 1200 },
+    { "do": "caption", "text": "Make the drawing full size to look closely, then put it back." },
+    { "do": "orb", "size": "full" },
+    { "do": "wait", "ms": 1800 },
+    { "do": "orb", "size": "picture" },
+    { "do": "wait", "ms": 800 },
+    { "do": "caption", "text": "Done talking: the shape shrinks back to the ball." },
+    { "do": "orb", "state": "idle", "size": "orb", "draw": "", "you": "", "say": "" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "caption", "text": "" }
+  ]
+}

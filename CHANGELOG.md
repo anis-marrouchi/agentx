@@ -2,6 +2,24 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.504.0](https://github.com/anis-marrouchi/agentx/compare/v0.503.0...v0.504.0) (2027-01-01)
+
+
+### Features
+
+* **jobs:** one origin record with a root id, inherited by everything a chain hands on ([#3341](https://github.com/anis-marrouchi/agentx/issues/3341)) ([8a9e039](https://github.com/anis-marrouchi/agentx/commit/8a9e0391a89eedf9de15a44eae6acbb2fe268520))
+* **memory:** importance decides what is kept, tidied at night and recalled ([#3728](https://github.com/anis-marrouchi/agentx/issues/3728)) ([#3935](https://github.com/anis-marrouchi/agentx/issues/3935)) ([2ac6145](https://github.com/anis-marrouchi/agentx/commit/2ac614568626ed8fa0e8b3a04173ae8c7537d02f))
+* **requests:** estimate from finished work and a calendar per agent, before promising a time ([#3342](https://github.com/anis-marrouchi/agentx/issues/3342)) ([#3947](https://github.com/anis-marrouchi/agentx/issues/3947)) ([8a9e039](https://github.com/anis-marrouchi/agentx/commit/8a9e0391a89eedf9de15a44eae6acbb2fe268520)), closes [#3340](https://github.com/anis-marrouchi/agentx/issues/3340) [#3341](https://github.com/anis-marrouchi/agentx/issues/3341)
+* **requests:** one current due time per promise, set by the doer ([#3340](https://github.com/anis-marrouchi/agentx/issues/3340)) ([8a9e039](https://github.com/anis-marrouchi/agentx/commit/8a9e0391a89eedf9de15a44eae6acbb2fe268520))
+* **schedules:** look at what changed before a scheduled or woken run ([#3949](https://github.com/anis-marrouchi/agentx/issues/3949)) ([d949755](https://github.com/anis-marrouchi/agentx/commit/d949755e975482cc14c84da3c6992c5fc4ebad6f))
+
+
+### Bug Fixes
+
+* **desktop:** Lumen's words open again in the next talk; one glass colour ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)) ([#3948](https://github.com/anis-marrouchi/agentx/issues/3948)) ([f0db162](https://github.com/anis-marrouchi/agentx/commit/f0db16252c361c3e69298d8f8db27b2e0735adb8))
+* **desktop:** move, shrink and close the open drawing, also in a live talk ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)) ([#3952](https://github.com/anis-marrouchi/agentx/issues/3952)) ([2708200](https://github.com/anis-marrouchi/agentx/commit/270820048741555a23f4b2cf0681c0df34fc24e8))
+* **desktop:** pull the open drawing to move the orb ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)) ([#3951](https://github.com/anis-marrouchi/agentx/issues/3951)) ([2a60091](https://github.com/anis-marrouchi/agentx/commit/2a60091eb9545b6dbcbe8b0dd22cdc3333ba53cb))
+
 ## [0.503.0](https://github.com/anis-marrouchi/agentx/compare/v0.502.0...v0.503.0) (2027-01-01)
 
 

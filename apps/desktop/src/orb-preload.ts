@@ -3,6 +3,7 @@
 // show and the answer to play. Nothing else.
 
 import { contextBridge, ipcRenderer, webFrame } from "electron"
+import type { Pull } from "./orb-place.js"
 
 export interface OrbView {
   state: "idle" | "listening" | "thinking" | "speaking" | "callback"
@@ -98,17 +99,61 @@ export type OrbAnswer = { ok: true; changed: string[] } | { ok: false; why: stri
 // one gets no part of the link below: only the one call it knows from its own
 // window, to say what it wants. orb-picture.ts checks each word of it.
 if (!process.isMainFrame) {
+  // Lumen says "drag" once, when a press on its picture has moved (#3941). From
+  // there the hand is followed here, until it lets go.
+  let pressed = { x: 0, y: 0 }
+  let pulling = false
+  let pulled = false // the click that ends a pull is no tap on the picture
+  const pull = (step: string, at?: { x: number; y: number }) => ipcRenderer.send("orb:picture-pull", step, at?.x, at?.y)
+  const letGo = () => {
+    if (pulling) pull("end")
+    pulling = false
+  }
+  const says = (what: string) => {
+    if (what !== "drag") return ipcRenderer.send("orb:picture-says", what)
+    if (window.innerWidth >= window.screen.width) return // full screen stays where it is
+    pulling = pulled = true
+    pull("start", pressed)
+  }
+  window.addEventListener("mousedown", (e) => {
+    letGo()
+    pulled = false
+    pressed = { x: e.screenX, y: e.screenY }
+  }, true)
+  // The page around it does not always hear that the pointer is here. Said again
+  // while it moves, as that page may have taken it for gone.
+  let saidOver = 0
+  const isOver = (on: boolean) => {
+    const now = Date.now()
+    if (on ? now - saidOver < 200 : !saidOver) return
+    saidOver = on ? now : 0
+    ipcRenderer.send("orb:picture-says", on ? "over" : "out")
+  }
+  window.addEventListener("mouseout", (e) => e.relatedTarget || isOver(false), true)
+  window.addEventListener("mousemove", (e) => {
+    if (!e.buttons) isOver(true)
+    if (!pulling) return
+    if (e.buttons & 1) pull("move", { x: e.screenX, y: e.screenY })
+    else letGo()
+  }, true)
+  window.addEventListener("mouseup", letGo, true)
+  window.addEventListener("pagehide", letGo)
+  window.addEventListener("click", (e) => {
+    if (pulled) e.stopImmediatePropagation()
+    pulled = false
+  }, true)
   contextBridge.exposeInMainWorld("webkit", {
-    messageHandlers: { win: { joined: true, postMessage: (what: unknown) => ipcRenderer.send("orb:picture-says", String(what)) } },
+    messageHandlers: { win: { joined: true, postMessage: (what: unknown) => says(String(what)) } },
   })
   // The orb has the buttons for its size, and in full screen the ball keeps its corner.
-  window.addEventListener("DOMContentLoaded", () => webFrame.insertCSS("#top { display: none !important; } @media (min-width: 900px) { #bar { width: min(calc(100% - 640px), 760px) !important; } }"))
+  window.addEventListener("DOMContentLoaded", () => webFrame.insertCSS("#top { display: none !important; } @media (max-width: 899px) { canvas { cursor: grab; } } @media (min-width: 900px) { #bar { width: min(calc(100% - 640px), 760px) !important; } }"))
 } else contextBridge.exposeInMainWorld("agentxOrb", {
   resize: (width: number, height: number) => ipcRenderer.send("orb:resize", width, height),
   /** Over what the page draws: take the clicks; elsewhere they go to the app beneath (macOS). */
   hold: (on: boolean) => ipcRenderer.send("orb:hold", on === true),
-  /** `at`: the ball's centre, when it is caught on its way. */
-  dragStart: (at?: { x: number; y: number }) => ipcRenderer.send("orb:drag", "start", at),
+  /** `at`: the ball's centre, when it is caught on its way. `pull`: the open
+   *  picture is pulled; its edges and the hand, from the ball's centre. */
+  dragStart: (at?: { x: number; y: number }, pull?: Pull) => ipcRenderer.send("orb:drag", "start", at, pull),
   dragMove: (dx: number, dy: number) => ipcRenderer.send("orb:drag", "move", dx, dy),
   dragEnd: () => ipcRenderer.send("orb:drag", "end"),
   /** Where the ball belongs: after the page loaded, then on every change (#3941). */
@@ -126,9 +171,13 @@ if (!process.isMainFrame) {
   onPicture: (cb: (url: string) => void) => {
     ipcRenderer.on("orb:picture", (_e, url: string) => cb(url))
   },
-  /** What that page wants: "small", "window", "full", "esc", "new", "playing" or "quiet". */
+  /** What that page wants: "small", "window", "full", "esc", "new", "playing" or "quiet"; or that the pointer is "over" it or "out". */
   onPictureSaid: (cb: (what: string) => void) => {
     ipcRenderer.on("orb:picture-said", (_e, what: string) => cb(what))
+  },
+  /** A hand pulls the picture: "start", "move" (where the hand is on the screen) or "end". */
+  onPicturePull: (cb: (step: string, x: number, y: number) => void) => {
+    ipcRenderer.on("orb:picture-pulled", (_e, step: string, x: number, y: number) => cb(step, x, y))
   },
   /** Tells it the size it is shown in. */
   pictureLook: (size: string) => ipcRenderer.send("orb:picture-look", size),

@@ -67,9 +67,11 @@ These words come up in the code, in issues and in pull requests. Each has one pl
 | **Rules Registry** | One wiki page listing the team's rules and where each applies. The rules that apply are added to each run's instructions. | `src/agents/rules-registry.ts` |
 | **Session** | One conversation of one agent in one chat, kept so the next message continues it. It holds every turn of that agent in that chat, so a later run remembers the earlier ones. | `src/agents/sessions.ts` |
 | **Situation** | The state of one chat (talking, ending, ended), used to decide whether a message needs an answer at all. | `src/situations/` |
+| **Situation check** | What changed since a job's last run, shown to the agent before it acts. See [Look before acting](../automations/situation-check.md). | `src/tuning/situation.ts` |
 | **Standing order** | An "every day" or "every week" order from the owner. It becomes a recurring job with a number, and is never closed as done. | `src/requests/standing.ts` |
 | **Turn** | One message in and the agent's answer, as the conversation sees it. Each run is one turn of a session. An engine's own "turns" count (for example Claude Code's) is different: the model steps inside one run. | `src/agents/runtime.ts` |
 | **Tool** (AgentX tool) | A function an agent can call during its run, such as `agentx_request` or `agentx_send`. They reach the agent over MCP. | `src/mcp/` |
+| **Tuning call** | The question a job sends to this machine's records, other machines and agents before it runs: what changed on its subject? | `src/tuning/service.ts` |
 | **Wake** | Starting a turn for an agent without a new message: at a job's wake time, or when an event it subscribed to happens. | `src/jobs/wake.ts`, `src/events/wake.ts` |
 | **Wiki** | The team's shared long-term memory: pages on people, systems, decisions and events, with links between them. | `src/wiki/` |
 | **Workflow run** | One execution of a workflow, with each step's state. Some work must run inside a workflow run (`workflows.required`). | `src/workflows/` |

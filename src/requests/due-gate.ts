@@ -201,6 +201,8 @@ export class DueTimeGate {
       agentId: run.agentId, owedTo: OWED_TO_OWNER, channel: run.channel, chatId: run.chatId,
       text: `Record the due time set in this reply: ${clip(tailOf(run.reply), 400)}`,
       headline: "A due time with no record", wake: false, now,
+      // The run's item, closed or a job of its own: who asked first is there.
+      parentId: run.runIds.map((ref) => store.itemOfRun(ref)).find((i) => !!i) ?? null,
     }).id
     const raised = store.needsAttention(id, reason, now)
     this.deps.log(`[due-time] ${run.agentId} ${run.channel} ${run.runIds[0] ?? "-"}: nothing recorded when asked; ${id} ${own ? "" : "opened and "}` +
