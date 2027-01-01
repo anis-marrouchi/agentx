@@ -438,7 +438,7 @@ A time AgentX works out is shown as a guess by `daemon`. When the agent sets its
 How the due time is worked out:
 
 1. The agent sends `estimateMinutes` and `priority` with `promise` or `accept`, and no `due`.
-2. AgentX multiplies the estimate by the agent's correction factor. With no estimate, it uses the agent's usual time for that kind of `work`, or 30 minutes.
+2. AgentX multiplies the estimate by the agent's correction factor. With no estimate, it uses how long the agent's finished work of the same sort took (see [How long work takes](#how-long-work-takes-labels-and-estimates)), or 30 minutes.
 3. AgentX puts every piece of open work in priority order, and runs it on this computer's capacity: how many runs it holds at once, and how many runs each agent holds at once (its `maxConcurrent`). Work running now goes first and counts only what is left of its estimate (never under 5 minutes). Work that waits for a wake later on starts no earlier than that wake. Open work nobody touched for longer than `requests.staleAfterHours` (24 hours by default), with no wake ahead of it, is left out. An estimate counts at most a week (10080 minutes).
 4. The due time is when this work would end. The agent's reply says the time and what it came from: how many jobs of its own are ahead, their minutes, the priority, the estimate and the factor.
 
@@ -495,10 +495,13 @@ Other settings, under `requests.dueTimes`:
 | Setting | Default | What it does |
 |---|---|---|
 | `capacity` | `0` | Runs this computer holds at once. `0`: the admission queue's `maxSessions` when it is set, else 2. |
-| `defaultEstimateMinutes` | `30` | Minutes counted for work with no estimate and no usual time. |
+| `defaultEstimateMinutes` | `30` | Minutes counted for work with no estimate and no finished work like it. |
 | `factorDays` | `30` | Days of finished work the correction factor is read from. |
 | `factorMinRows` | `3` | Fewer finished pieces of work with an estimate than this: the factor is 1. |
-| `fillMissing` | `false` | No open request or promise without a due time. A promise or an accept with no `due`, on one that has none, gets the time AgentX computes, in `"shadow"` too. With no `estimateMinutes` and no usual time for that work it is refused, never given `defaultEstimateMinutes`. The requests check also wakes the agent of each open item with no due time once, three a minute, oldest first, to give its own. |
+| `fillMissing` | `false` | No open request or promise without a due time. A promise or an accept with no `due`, on one that has none, gets the time AgentX computes, in `"shadow"` too. With no `estimateMinutes` and no finished work like it, it is refused, never given `defaultEstimateMinutes`. The requests check also wakes the agent of each open item with no due time once, three a minute, oldest first, to give its own. |
+
+| `maxOpenPromises` | `50` | Open promises with a due time one agent may have. The next promise is queued with no due time, and gets one when another closes. `0`: no limit. |
+| `ownerBuffer` | `0.2` | The part of every hour kept free for what you ask in between, `0` to `0.8`. More is kept in the hours and on the weekdays when the agent usually gets more work. |
 
 What it does not do yet, to weigh before you switch to `on`:
 
@@ -508,6 +511,55 @@ What it does not do yet, to weigh before you switch to `on`:
 - Work waiting on someone else is left out of the queue, not placed at the time it is expected back.
 - A move told later (the once-an-hour rule) goes out with the next promise or accept on this computer, not on a timer.
 - Work that waits for a wake later on is placed after the work that is ready now, not between it.
+
+### How long work takes: labels and estimates
+
+AgentX reads from finished work how long new work will take. It needs no setting for this part, and no model: it counts.
+
+- **Labels.** Each piece of work gets up to six labels in the same step that records it: `project`, `kind` (coding, review, content, ops or research), `area`, `size` (small, medium or large), `requester`, `channel`. What AgentX cannot read is left out. The size comes from the issue's own size label; without one, from the minutes the agent gave; without those, from earlier work on the same issue.
+- **The estimate.** AgentX looks for at least 5 finished jobs of the same agent with the same labels. With fewer, it drops the label that says least about the time, and looks again, down to the kind of work and then the agent alone. An agent with fewer than 5 finished jobs has `no estimate yet`.
+- **Two times.** *Work* is the time its runs take. *Done within* is the time from the ask to done, with nights and waits. An estimate always says what it was read from: `about 2 h of work, usually done within 1 day (from 7 jobs: coding, medium)`.
+- **The record.** Finished work keeps its runs, the minutes of work, the time from ask to done, the waiting between runs, and the minutes on each day.
+
+**Terminal:** `agentx requests show <id>` prints the labels, the estimate and, once the work is done, its record.
+
+#### The agent's calendar
+
+With `requests.dueTimes.mode` set to `"on"`:
+
+- An agent reads the time and its next slots before it answers you, so a time it promises is behind the work it already has. Agents that answer other agents read it too.
+- When new work or late work moves other work, each requester is told once, with the work that caused it by name.
+- An agent at its limit of open promises (`maxOpenPromises`) says the new one is queued, and names no time.
+
+**Browser:** open the Hub and select **Queue**. **Up next** lists the work that waits for its turn, one line each: its slot, or `No estimate yet`. Select a line to see the estimate, the jobs it was read from, the due time and the labels. It shows in `"shadow"` mode too.
+
+#### Learn every night, report every week
+
+Name one agent to look after the estimates. It then gets one run a night, in the middle of your quiet hours, and one on Monday at 08:00.
+
+1. Open `agentx.json` and add the agent's id. Merge this in; it isn't a complete file:
+   ```json
+   "quietHours": { "start": "23:00", "end": "07:00", "timeZone": "Europe/Paris" },
+   "requests": {
+     "learning": { "agent": "planner" }
+   }
+   ```
+   Leave `quietHours` out to use the quiet hours of calls.
+2. **Terminal:** restart AgentX:
+   ```bash
+   agentx daemon restart
+   ```
+
+- **Every night** the agent runs `agentx requests learn`. It labels work that has no labels, records finished work, and measures which label to drop first. It also proposes labels to read as one (two projects whose work takes the same time) or to split (one area with very quick and very slow work, told apart by a word in the ask). The agent applies only the ones that make sense.
+- **Every Monday** it runs `agentx requests estimates` and reports to you, per agent: which labels were used for how many jobs, typical and slow times, the on-time rate, and how far off the estimates were against the week before. On time means: done by the due time the work had when it closed.
+
+To take back an agent's last merges and splits:
+
+```bash
+agentx requests learn --undo <agent>
+```
+
+To stop both, remove `requests.learning.agent` and restart. To change their hours, add your own cron named `estimate-learning` or `estimate-report` under `crons`: yours is used instead.
 
 ## Close on evidence, not on a claim
 
@@ -913,7 +965,15 @@ The same settings are the `requests` block in `agentx.json`: see [Configuration:
 37. **Terminal:** ask an agent to promise you something and to say when it will be done. `agentx requests show <id>` shows `Due` and that time. Then run `agentx requests due <id>` with another time: the command says the promise `stays due` at the agent's time, and `show` lists yours as a guess.
 37. **Terminal:** ask an agent to promise you "Draft PR for issue 12" due in five minutes, and open no PR. Six minutes later, the daemon log has a line `fell due with no PR linked: <agent> woken`. With an agent set in `requests.promises.prLead`, about 15 minutes after that it has the line `still has no PR 15 min after <agent> was woken: <prLead agent> woken`, once.
 
+- **Estimates, in a terminal:** run `agentx requests learn`. It lists each agent that had work in the last 30 days, with how many finished jobs it has. Then run `agentx requests estimates`: it prints one block per agent with work finished in the last 7 days.
+- **Estimates, in the browser:** with `requests.dueTimes.mode` set to `"shadow"` or `"on"`, open **Queue** in the Hub. Work that waits for its turn is under **Up next**. Select a line: **Estimate** says how many jobs it was read from.
+
 ## If something is wrong
+
+- **`No estimate yet` on most lines:** the agent has fewer than 5 finished jobs with kept runs. It changes by itself as work is finished.
+- **No Up next on the Queue page:** `requests.dueTimes.mode` is `"off"`, or nothing waits for its turn.
+- **The estimates got worse after a night:** run `agentx requests learn --undo <agent>`.
+- **No nightly run:** check that `requests.learning.agent` names an agent of this computer, and that AgentX was restarted. `agentx cron list` shows `estimate-learning`.
 
 - **The flow rate counts a day differently from your clock:** the day starts at 00:00 in `requests.flow.timeZone`. Set yours with `agentx requests settings --flow-zone <zone>`, for example `Europe/Paris`.
 - **`days must be a whole number from 1 to 90`:** pass `--days` (or `?days=`) between 1 and 90. Closed requests are deleted after `retentionDays`, so older days would be wrong anyway.

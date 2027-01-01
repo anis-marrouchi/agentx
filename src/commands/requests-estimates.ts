@@ -61,6 +61,7 @@ export const learnCommand = new Command("learn")
     if (out.agents.some((a) => a.proposals.length)) console.log(chalk.dim("\n  Apply one with: agentx requests learn --accept <key>"))
   })
 
+const off = (error: number | null) => (error === null ? "no estimate to compare" : `estimates off by ${percent(error)}`)
 const range = (r: Range) => `typically ${minutesInWords(r.p50)}, slow ${minutesInWords(r.p90)}`
 
 export const estimatesCommand = new Command("estimates")
@@ -79,10 +80,10 @@ export const estimatesCommand = new Command("estimates")
     console.log(`  New work of the last ${days} days with an estimate narrower than its agent alone: ${share(d, now, days)}`)
     if (!agents.length) console.log("  No finished work in these days.")
     for (const a of agents) {
-      console.log(`\n  ${a.agentId} ${chalk.dim(`${a.jobs} finished, ${keptInWords(a.onTime)}; estimates off by ${percent(a.error)} (${days} days before: ${percent(a.errorBefore)})`)}`)
+      console.log(`\n  ${a.agentId} ${chalk.dim(`${a.jobs} finished, ${keptInWords(a.onTime)}; ${off(a.error)}${a.errorBefore === null ? "" : ` (${days} days before: ${percent(a.errorBefore)})`}`)}`)
       for (const c of a.combinations) {
         console.log(`    ${c.on}: ${c.jobs} jobs`)
-        console.log(chalk.dim(`      work ${range(c.active)}; from ask to done ${range(c.elapsed)}; ${keptInWords(c.onTime)}; off by ${percent(c.error)}`))
+        console.log(chalk.dim(`      work ${range(c.active)}; from ask to done ${range(c.elapsed)}; ${keptInWords(c.onTime)}; ${off(c.error)}`))
       }
       if (a.noEstimate) console.log(chalk.dim(`    ${a.noEstimate} had no estimate yet`))
       const busy = busyInWords(busyHoursOf(d, a.agentId, now))

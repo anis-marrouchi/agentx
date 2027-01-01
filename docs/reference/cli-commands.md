@@ -931,6 +931,26 @@ Measure what agents owe you when they deliver or go quiet: five numbers per agen
 | `--limit <n>` | `20` | Rows in each dry-run list. |
 | `--json` | — | Machine-readable output. |
 
+### `agentx requests learn`
+
+Learn from finished work how long work takes: label work that has no labels, record finished work, measure which label says least about the time, and propose labels to merge or split. Nothing is merged or split until you accept it. See [How long work takes](../jobs/open-requests.md#how-long-work-takes-labels-and-estimates).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--accept <key,...>` | — | Apply these proposals. The keys are in the list the command prints. |
+| `--undo <agent>` | — | Take back the last merges and splits of this agent. |
+| `--json` | — | Machine-readable output. |
+
+### `agentx requests estimates`
+
+How good the estimates are, per agent: the label combinations used, typical and slow times, the on-time rate, and how far off the estimates were against the same days before. Read only.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--days <n>` | `7` | Days of finished work, 1 to 365. |
+| `--agent <id>` | — | Only this agent. |
+| `--json` | — | Machine-readable output. |
+
 ### `agentx requests flow`
 
 The daily flow rate: how many of the requests asked each day are closed (done, declined or dropped), today first, then one line per day. A last line counts the open promises with a due time from the one who does the work, a guess, or none. Read only. See [How many requests get closed](../jobs/open-requests.md#how-many-requests-get-closed-the-flow-rate).
