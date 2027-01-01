@@ -12,12 +12,12 @@ import { TriageStore } from "./store"
 // --- The daemon's triage service, with this computer's wacli and STT ---
 
 /** Voice note to words with the engines voice input uses, or null. */
-export function transcriber(setting: () => SttSetting, rows: () => SttByLanguage, log: (m: string) => void) {
+export function transcriber(setting: () => SttSetting, rows: () => SttByLanguage, log: (m: string) => void, hear: (text: string) => string) {
   return async (file: string, mime: string): Promise<string | null> => {
     const host = detectSttHost(elevenLabsKey(), cloudSttKeys())
     for (const { engine, language } of await sttOrder(file, setting(), rows(), host, log)) {
       try {
-        return await runStt(engine, file, mime, host, dirname(file), language)
+        return hear(await runStt(engine, file, mime, host, dirname(file), language))
       } catch (e: any) {
         log(`[whatsapp-triage] ${engine} transcription failed: ${String(e?.message ?? e).split("\n")[0]}`)
       }
@@ -32,6 +32,8 @@ export function createTriageService(opts: {
   config: () => WhatsappTriageConfig
   stt: () => SttSetting
   sttByLanguage: () => SttByLanguage
+  /** Puts misheard names back in a transcript (#3939). */
+  hear: (text: string) => string
   execute: TriageDeps["execute"]
   notify: TriageDeps["notify"]
   log: (m: string) => void
@@ -46,7 +48,7 @@ export function createTriageService(opts: {
     describeMedia: mediaDescriber({
       root: opts.root,
       wacli: () => opts.config().wacli,
-      transcribe: transcriber(opts.stt, opts.sttByLanguage, opts.log),
+      transcribe: transcriber(opts.stt, opts.sttByLanguage, opts.log, opts.hear),
     }),
     log: opts.log,
   })

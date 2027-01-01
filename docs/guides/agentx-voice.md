@@ -407,12 +407,23 @@ If a word has a pair of its own and also belongs to a person's name, the pair wi
 
 ### Names speech to text gets wrong
 
-In a live talk, speech to text may hear a project name as other words ("KSI and" for "KSI-INT"), and the work handed to the agent then names the wrong thing. A pair can list what is heard instead:
+Speech to text may hear a project name as other words ("KSI and" for "KSI-INT"), and the agent then reads the wrong name. A pair can list what is heard instead:
 
 1. **Terminal:** run `agentx voice pronounce "KSI-INT" "K S I int" --heard "KSI and,KSIANT,kasi"`.
 2. **Mac:** start a new live talk and ask for something on that project. The agent gets "KSI-INT".
 
-Each heard form, matched as whole words without capitals, is put back in its written form in what a live talk hands to the agent and in the words kept in the chat. The log of the talk keeps what was really heard. A pair needs a spoken form too; give the written form again if the voice already says it well. A change is used from the next live talk.
+Each heard form, matched as whole words without capitals, is put back in its written form in:
+
+- what a live talk hands to the agent, and the words kept in the chat. The log of the talk keeps what was really heard;
+- recordings made in the phone app or the Hub, with any speech-to-text engine;
+- WhatsApp triage voice notes;
+- Telegram and WhatsApp voice notes to an agent, when AgentX writes them down because their language has [its own engine](/dashboard/voice#speech-to-text-per-language). Any other voice note is written down by the agent itself, and the pairs are not used.
+
+**Arabic letters work too:** `--heard "مقتنيات"`. Only the whole word matches, so a form with a letter joined to it ("ومقتنيات", "and …") needs its own entry. A pair holds at most 10.
+
+**When the heard form is also a real word**, limit it to a language. If Arabic notes give "HTML" for a project called "HTL", run `agentx voice pronounce "HTL" "H T L" --heard "ar:HTML"`. "HTML" then becomes "HTL" only in text that is mostly in Arabic letters; an English or French note about HTML stays as it is, and so does a text whose language is not clear. An Arabic note that really is about HTML is changed too. In `agentx.json` this is `"heard": [{ "text": "HTML", "languages": ["ar"] }]`.
+
+A pair needs a spoken form too; give the written form again if the voice already says it well. A change is used from the next recording or live talk.
 
 ## Config reference
 
@@ -523,7 +534,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 | `agentx voice palette [agent] [palette]` | Lists the orb palettes and who uses which, or picks one for an agent. `default` goes back to the one nearest its colour. `-c <path>` |
 | `agentx voice look [orb\|character]` | Shows or changes what shows the assistant's state: the orb in the pill, or the character. `-c <path>` |
 | `agentx voice start [full\|reduced]` | Shows or changes how the pill is when the app starts: full, or [reduced to its orb](../dashboard/voice.md#reduce-the-pill-to-its-orb). `-c <path>` |
-| `agentx voice pronounce [written] [spoken]` | Lists the [pronunciations](#say-a-word-the-way-it-is-said), or sets one. `--lang en,fr,ar` limits it to lines in those languages, `--heard "a,b"` lists what speech to text hears instead ([names speech to text gets wrong](#names-speech-to-text-gets-wrong)), `--remove` takes it away, `-c <path>` |
+| `agentx voice pronounce [written] [spoken]` | Lists the [pronunciations](#say-a-word-the-way-it-is-said), or sets one. `--lang en,fr,ar` limits it to lines in those languages, `--heard "a,ar:b"` lists what speech to text hears instead, `b` only in Arabic text ([names speech to text gets wrong](#names-speech-to-text-gets-wrong)), `--remove` takes it away, `-c <path>` |
 | `agentx people say <id> [spoken]` | Sets how a person's name is said aloud; `none` clears it |
 | `agentx voice card` | Shows or changes the answer in the pill. `--timeout <seconds>` (0 to 600, 0 keeps it open), `--max-height <points>` (120 to 800), `-c <path>` |
 | `agentx voice floor` | Shows who holds [the floor](../dashboard/voice.md#one-speaker-at-a-time-the-floor). `--json` prints the daemon's reply |
@@ -550,9 +561,11 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 11. **Terminal:** run `agentx voice pronounce "Okafor" "Oh-kah-for"`, then ask an agent to say "Okafor". You hear the new form and the pill shows "Okafor".
 12. **Mac:** tick **Play answers at once** in the menu, then ask an agent something it must look up, such as "What are my open pull requests?". You hear one short sentence within a few seconds, and the full answer later.
 13. **Terminal:** run `agentx daemon logs` and look for a line that starts with `[voice] first line`. It says how long the first sentence took, in milliseconds.
+14. **Phone app:** if you set a pair with `--heard`, record a sentence with that name. The words show the written name.
 
 ## If something is wrong
 
+- **A project name still comes out wrong in a recording:** add the exact words you see to the pair's `--heard` list. Setting a pair again replaces its list, so give every form. If the form is limited (`ar:HTML`), the text must be mostly in Arabic letters. See [Names speech to text gets wrong](#names-speech-to-text-gets-wrong).
 - **The windows show the Mac's system font, not Geist:** the app was built without its font files. **Terminal:** run `agentx desktop install` to rebuild it.
 - **`agentx desktop status` says the app is older than the CLI:** the copy that starts at login was built before your AgentX update, so recent fixes are missing. **Terminal:** run `agentx desktop install`.
 - **`agentx desktop status` says two or more copies are installed:** only the copy it names starts at login. Move the others to the Bin, so Spotlight and the permission settings show one AgentX Voice.

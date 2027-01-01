@@ -499,6 +499,15 @@ export const PRONUNCIATIONS_MAX = 200
 /** The most heard forms one pair lists (#2996). */
 export const HEARD_MAX = 10
 
+const LANGS = ["en", "fr", "ar"]
+const heardOk = (h: any): boolean => {
+  const limited = !!h && typeof h === "object"
+  const text = limited ? h.text : h
+  if (typeof text !== "string" || !text.trim() || text.trim().length > 80) return false
+  return !limited || (Object.keys(h).every((k) => k === "text" || k === "languages")
+    && Array.isArray(h.languages) && h.languages.length > 0 && h.languages.every((l: unknown) => LANGS.includes(l as string)))
+}
+
 /** A pronunciation list as the window or the CLI sends it. */
 export function checkPronunciations(list: unknown): SettingsError[] {
   const errors: SettingsError[] = []
@@ -511,11 +520,11 @@ export function checkPronunciations(list: unknown): SettingsError[] {
     const spoken = typeof p?.spoken === "string" ? p.spoken.trim() : ""
     if (!written || written.length > 80) errors.push({ path: `${at}.written`, message: `Pronunciation ${i + 1}: the written form must be 1 to 80 characters` })
     if (!spoken || spoken.length > 120) errors.push({ path: `${at}.spoken`, message: `Pronunciation ${i + 1}: the spoken form must be 1 to 120 characters` })
-    if (p?.languages !== undefined && (!Array.isArray(p.languages) || p.languages.some((l: unknown) => !["en", "fr", "ar"].includes(l as string)))) {
+    if (p?.languages !== undefined && (!Array.isArray(p.languages) || p.languages.some((l: unknown) => !LANGS.includes(l as string)))) {
       errors.push({ path: `${at}.languages`, message: `Pronunciation ${i + 1}: languages must be en, fr or ar` })
     }
-    if (p?.heard !== undefined && (!Array.isArray(p.heard) || p.heard.length > HEARD_MAX || p.heard.some((h: unknown) => typeof h !== "string" || !h.trim() || h.trim().length > 80))) {
-      errors.push({ path: `${at}.heard`, message: `Pronunciation ${i + 1}: heard must be at most ${HEARD_MAX} forms of 1 to 80 characters` })
+    if (p?.heard !== undefined && (!Array.isArray(p.heard) || p.heard.length > HEARD_MAX || !p.heard.every(heardOk))) {
+      errors.push({ path: `${at}.heard`, message: `Pronunciation ${i + 1}: heard must be at most ${HEARD_MAX} forms of 1 to 80 characters, each with languages en, fr or ar if it is limited` })
     }
     for (const k of Object.keys(p ?? {})) if (!["written", "spoken", "languages", "heard"].includes(k)) errors.push({ path: `${at}.${k}`, message: `Pronunciation ${i + 1}: "${k}" is not a field (written, spoken, languages, heard)` })
     const key = written.toLowerCase().replace(/\s+/g, " ")
@@ -633,7 +642,7 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
       const list = (g.pronunciations ?? []).map((p) => ({
         written: p.written.trim(), spoken: p.spoken.trim(),
         ...(p.languages?.length ? { languages: p.languages } : {}),
-        ...(p.heard?.length ? { heard: p.heard.map((h) => h.trim()) } : {}),
+        ...(p.heard?.length ? { heard: p.heard.map((h) => typeof h === "string" ? h.trim() : { text: h.text.trim(), languages: h.languages }) } : {}),
       }))
       if (list.length) raw.voice.pronunciations = list
       else delete raw.voice.pronunciations

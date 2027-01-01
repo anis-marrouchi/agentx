@@ -26,6 +26,7 @@ const parse = (raw: any) => daemonConfigSchema.parse(raw)
 let logs: string[] = []
 const log = (l: string) => { logs.push(l) }
 const says = (language: "ar" | "fr" | "en" | null) => vi.fn(async () => language)
+const same = (t: string) => t
 beforeEach(() => { logs = [] })
 
 describe("which engine hears a recording", () => {
@@ -62,19 +63,24 @@ describe("a chat voice note", () => {
 
   it("is left to the agent, without looking at this computer, when no language is picked", async () => {
     const host = vi.fn(() => ready)
-    expect(await transcribeNote("/m/a.ogg", "audio/ogg", {}, host, log, says("ar"), run)).toBeNull()
+    expect(await transcribeNote("/m/a.ogg", "audio/ogg", {}, host, log, same, says("ar"), run)).toBeNull()
     expect(host).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
   })
 
   it("is written down by its language's engine", async () => {
-    expect(await transcribeNote("/m/a.ogg", "audio/ogg", { ar: "tinyasr" }, () => ready, log, says("ar"), run)).toBe("salem")
+    expect(await transcribeNote("/m/a.ogg", "audio/ogg", { ar: "tinyasr" }, () => ready, log, same, says("ar"), run)).toBe("salem")
     expect(run).toHaveBeenCalledWith("tinyasr", "/m/a.ogg", "audio/ogg", ready, "/m", "ar")
+  })
+
+  it("gets its misheard names put back (#3939)", async () => {
+    const hear = (t: string) => t.replace("salem", "Salem")
+    expect(await transcribeNote("/m/a.ogg", "audio/ogg", { ar: "tinyasr" }, () => ready, log, hear, says("ar"), run)).toBe("Salem")
   })
 
   it("is left to the agent when that engine fails: no other engine is asked", async () => {
     const broken = vi.fn(async () => { throw new Error("down") })
-    expect(await transcribeNote("/m/a.ogg", "audio/ogg", { ar: "tinyasr" }, () => ready, log, says("ar"), broken)).toBeNull()
+    expect(await transcribeNote("/m/a.ogg", "audio/ogg", { ar: "tinyasr" }, () => ready, log, same, says("ar"), broken)).toBeNull()
     expect(broken).toHaveBeenCalledTimes(1)
     expect(logs.join()).toContain("the agent will: down")
   })

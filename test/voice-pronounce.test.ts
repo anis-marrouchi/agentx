@@ -2,13 +2,13 @@ import { describe, it, expect } from "vitest"
 import { EventEmitter } from "events"
 import { createServer } from "http"
 import type { ChildProcess } from "child_process"
-import { hearingRules, pronounce, pronouncer, pronunciationRules, unhear } from "../src/voice/pronounce"
+import { asWritten, hearingRules, pronounce, pronouncer, pronunciationRules, unhear } from "../src/voice/pronounce"
 import type { Play, Synth, Utterance } from "../src/voice/speaker"
 import { SpeechOut } from "../src/voice/speaking-queue"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { applyVoiceSettings, checkPronunciations, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
 import { handleVoiceIo, type VoiceIoDeps } from "../src/daemon/voice-io-api"
-import { setPronunciation } from "../src/commands/voice"
+import { parseHeard, setPronunciation } from "../src/commands/voice"
 
 // #433: a word said the way its owner says it, written the way it is spelt.
 
@@ -179,7 +179,40 @@ describe("unhear", () => {
   })
 })
 
+// #3939: recordings, in Arabic and Tunisian too.
+describe("heard forms in a recording", () => {
+  const pairs = [
+    { written: "Acme", spoken: "Acme", heard: ["أكميات", "acmeyat"] },
+    { written: "HTL", spoken: "H T L", heard: [{ text: "HTML", languages: ["ar"] }] },
+  ]
+  it("swaps a form in Arabic letters, as a whole word", () => {
+    expect(asWritten("شنوة صار في أكميات، اليوم؟", pairs)).toBe("شنوة صار في Acme، اليوم؟")
+    expect(asWritten("شوف acmeyat توة", pairs)).toBe("شوف Acme توة")
+    expect(asWritten("أكمياتنا", pairs)).toBe("أكمياتنا")
+  })
+  it("swaps a real word only in the languages it is limited to", () => {
+    expect(asWritten("نحب نعرف وين وصلنا في مشروع HTML اليوم", pairs)).toBe("نحب نعرف وين وصلنا في مشروع HTL اليوم")
+    for (const t of ["Please fix the HTML of the page", "Il faut corriger le HTML de la page", "HTML"]) expect(asWritten(t, pairs)).toBe(t)
+  })
+  it("no pairs: the text unchanged", () => {
+    expect(asWritten("مشروع  HTML ", [])).toBe("مشروع  HTML ")
+  })
+})
+
 describe("heard forms in settings and the CLI", () => {
+  it("a form limited to a language is read, checked and saved", () => {
+    const heard = parseHeard("KSI and, ar: HTML")
+    expect(heard).toEqual(["KSI and", { text: "HTML", languages: ["ar"] }])
+    const pair = { written: "HTL", spoken: "H T L", heard }
+    expect(daemonConfigSchema.parse({ ...rawConfig(), voice: { pronunciations: [pair] } }).voice.pronunciations[0].heard).toEqual(heard)
+    expect(checkPronunciations([pair])).toEqual([])
+    for (const bad of [{ text: "HTML", languages: [] }, { text: "HTML", languages: ["de"] }, { text: "", languages: ["ar"] }, { text: "HTML" }, null]) {
+      expect(checkPronunciations([{ ...pair, heard: [bad] }])[0].path).toBe("general.pronunciations.0.heard")
+    }
+    const raw: any = rawConfig()
+    applyVoiceSettings(raw, { general: { pronunciations: [pair] } })
+    expect(raw.voice.pronunciations).toEqual([pair])
+  })
   it("the config, the settings check and the save keep them; a bad one is refused", () => {
     const pair = { written: "KSI-INT", spoken: "K S I int", heard: [" KSI and "] }
     expect(daemonConfigSchema.parse({ ...rawConfig(), voice: { pronunciations: [pair] } }).voice.pronunciations[0].heard).toEqual(["KSI and"])
