@@ -104,7 +104,7 @@ macOS asks before an app may use the microphone or control the screen. An app sh
 | Permission | App to turn on | What it is for | Needed for your first question? |
 |---|---|---|---|
 | Microphone | **AgentX Voice** | Hearing your question | Yes |
-| Accessibility | **AgentX Helper** | Clicking and typing in other apps | No, only for computer use |
+| Accessibility | **AgentX Helper** | Clicking and typing in other apps, and keeping the desktop app's orb off your text cursor | No, only for computer use |
 | Screen Recording | **AgentX Helper** | Reading what is on the screen | No, only for computer use |
 
 **Microphone**
