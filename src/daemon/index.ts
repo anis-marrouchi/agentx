@@ -428,6 +428,7 @@ import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
 import { VoiceTalkService } from "@/daemon/voice-talk-api"
 import { askSeat } from "@/decisions/seat"
+import { handleVoiceSide } from "@/daemon/voice-side"
 import {
   VOICE_NARRATION_SEAT,
   voiceNarrationQuestions,
@@ -12038,6 +12039,14 @@ export class AgentXDaemon {
           } catch {
             this.json(res, 200, { say: null })
           }
+          break
+        }
+
+        // Where the orb sits and how large it is during a talk (#3942).
+        case "GET /voice/side":
+        case "POST /voice/side": {
+          const r = await handleVoiceSide(req.method, () => readBody(req))
+          this.json(res, r.status, r.body)
           break
         }
 
