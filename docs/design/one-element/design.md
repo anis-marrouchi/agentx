@@ -1,6 +1,6 @@
 # One element: the ball, the words and the picture are one shape
 
-Design for #3941, with the control that #3942 will use. Built into the desktop app in #3946, except the two typing rules (4 and 5 below).
+Design for #3941, with the control that #3942 will use. Built into the desktop app in #3946; the two typing rules (4 and 5 below) came after it, on macOS.
 
 Open `prototype.html` in a browser to try it: buttons for every size, place and film, and the pointer works. `check.mjs` checks every frame and records the films.
 
@@ -61,16 +61,34 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 1. Only the voice sets the state.
 2. An unknown size, side or screen is refused.
 3. A picture with nothing to draw becomes words. Words with nothing to say become the ball.
-4. Not built yet: it never covers the text cursor: it takes the other side, or stays a ball.
-5. Not built yet: when you type, it becomes the ball, and comes back when you stop.
+4. It never covers the text cursor: it takes the other side, or stays a ball.
+5. When you type, it becomes the ball, and comes back when you stop.
 6. A size or place you chose stays until the talk ends.
 7. The side model moves it at most once in 4 seconds (a first guess, to tune).
 
 For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses only the size, from the words of the talk. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
 
+## Out of the way of typing
+
+Rules 4 and 5 run on a Mac only. Both change what is shown, never what was asked for, so everything comes back by itself.
+
+- **What is known.** AgentX Helper counts key presses and asks the app in front where its text cursor is. It never learns which key, and never asks for the text. It says one line for each change: `{"typing": true, "caret": {"x": 205, "y": 418, "width": 1, "height": 18}}`. The desktop app passes it to the orb. The side model (#3942) hears that you type too: it asks nothing and moves nothing until you stop.
+- **Typing** is two key presses within one second. It ends 1.5 seconds after the last one. Both are first guesses, to tune.
+- **The other side is not saved.** The place you chose stays yours: the ball goes back when the cursor has left.
+- **A call** shows while you type. It takes the free side when there is one.
+- **The pointer on the ball** keeps it on its side.
+- **Full screen** covers the cursor, because you asked for it. Typing makes it the ball.
+- **Typing into the orb or its drawing** changes nothing.
+- **Keys AgentX presses for you** count too, so the ball also steps aside while an agent types.
+- **On an empty last line,** some apps do not say which of two lines the cursor is on. Then the box is two lines high and covers both.
+- **When an app does not say where its cursor is,** only rule 5 works there: the orb is the ball while you type, but it can cover the cursor while you do not. Web pages in Chrome and apps made with Electron (VS Code, Slack) say it only after another program has asked them to open up for assistive tools. AgentX Helper does not ask just for the orb, because some of these apps then change how they work: VS Code turns on its screen reader mode. After an agent has read the app's screen, the cursor is known there too.
+
+![The orb in the real app: a drawing is open, only the ball while someone types, and the other side when the text cursor was under it](./steps-aside.png)
+
+The ball is red in these pictures because the test app had no AgentX to talk to.
+
 ## What is left
 
-- Typing and the text cursor (rules 4 and 5). Noticing that you type without reading what you type is still to be proven.
 - The owner tries it. Only then does the separate drawing window go.
 
 ## Check it worked
@@ -81,7 +99,7 @@ For #3942 the side model makes this same call, as `side`. Rules in code choose t
 
 `check.mjs` does this for every frame of six films, and for every change between sizes and places on one and two screens. The ball, the buttons and the words never overlap, never leave the shape, and the shape never leaves the screen.
 
-This checks the prototype. The app has the same checks as tests: `apps/desktop/test/orb-shape.test.mjs`.
+This checks the prototype. The app has the same checks as tests: `apps/desktop/test/orb-shape.test.mjs`. The typing rules are in the app only, tested there and in `orb-page.test.mjs` and `typing.test.mjs`.
 
 ## If something is wrong
 

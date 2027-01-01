@@ -134,4 +134,24 @@ test("#3941: the app moves the ball with the picture, by the hand's screen, and 
   says("orb:drag", "start", { x: p.x, y: p.y }, pull)
   says("orb:drag", "end")
   assert.equal(place().held, false)
+
+  // It stepped aside for the text cursor: a press there keeps the saved place.
+  const home = saved()
+  const other = { x: 1440 + 1920 - 35, y: p.y, aside: true }
+  says("orb:drag", "start", other, null)
+  says("orb:drag", "end")
+  assert.deepEqual(saved(), home)
+  // And it is pulled from where it stood, not from the saved place.
+  says("orb:drag", "start", other, null)
+  says("orb:drag", "move", -10, 0)
+  assert.equal(place().x, other.x - 10)
+  await rest(150)
+  says("orb:drag", "end")
+  assert.equal(saved().x, 1440 + 1920 - 70, "a real move is saved, on the side it was let go")
+  says("orb:drag", "start", { ...other, x: 1440 + 35 }, null)
+  says("orb:drag", "end")
+  says("orb:drag", "start")
+  says("orb:drag", "move", 0, -100)
+  assert.equal(place().x, other.x, "the press before changed nothing")
+  says("orb:drag", "end")
 })

@@ -31,7 +31,8 @@ import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKe
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
 import { fileLog, logLine, logPath } from "./app-log.js"
-import { showAtLaunch, tourText } from "./welcome.js"
+import { helperPath, showAtLaunch, tourText } from "./welcome.js"
+import { STILL, watchWriting, type Writing } from "./typing.js"
 import { boundsToKeep, keepBounds } from "./window-bounds.js"
 import { openWelcome, readAllowed, setupWelcome } from "./welcome-window.js"
 
@@ -276,6 +277,21 @@ function showPicture(): void {
   sendToOrb("orb:picture", pictureSent)
 }
 
+/** Out of the way of typing (#3941): watched only while the orb is there. */
+let writing: { stop: () => void } | null = null
+let lastWriting = STILL
+function watchTyping(): void {
+  const want = process.platform === "darwin" && orbVisible()
+  if (want && !writing) {
+    const send = (w: Writing): void => sendToOrb("orb:writing", (lastWriting = w))
+    writing = watchWriting({ binary: helperPath(process.env, homedir()), onChange: send, log })
+    whenOrbLoaded(() => send(lastWriting)) // what was said while the page was loading
+  } else if (!want && writing) {
+    writing.stop()
+    writing = null
+  }
+}
+
 // --- The side model (#3942): it may move and resize the orb during a talk.
 // Only on macOS, and with a daemon on this machine: it reads this screen. ---
 
@@ -304,7 +320,7 @@ const side = new OrbSide({
   windows: async (area) => onArea(await readWindows(), area),
   pointer: () => screen.getCursorScreenPoint(),
   picture: () => !!pictureUrl(),
-  typing: () => false, // until the orb's own typing signal is there (#3941)
+  typing: () => lastWriting.typing,
   keepWords: () => orbTextAlways,
   ask: (look) => askSeat(DAEMON.url, look),
   move: (ask) => orbElement(ask, "side"),
@@ -603,6 +619,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on("will-quit", (event) => {
     stopGlobalKey()
+    writing?.stop()
     if (!mutes.speaker) return
     // The daemon outlives this app: its voices are heard again first.
     event.preventDefault()
@@ -627,7 +644,7 @@ if (!app.requestSingleInstanceLock()) {
         resources: RESOURCES,
         userData: app.getPath("userData"),
         log,
-        onChange: refreshTray,
+        onChange: () => (refreshTray(), watchTyping()),
         onClosed: () => {
           orbClosed()
           side.end()

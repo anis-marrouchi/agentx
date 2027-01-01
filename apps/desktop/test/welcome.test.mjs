@@ -50,11 +50,12 @@ test("talk line and the show name the key; the show says nothing was sent", () =
   assert.match(show, /nothing was recorded or sent\.$/)
 })
 
-test("what is sent, and to whom: the five rows", () => {
+test("what is sent, and to whom: the six rows", () => {
   assert.deepEqual(
     PRIVACY.map((p) => p.what),
-    ["Your voice", "Your words", "Your screen", "Answers", "See it work"],
+    ["Your voice", "Your words", "Your typing", "Your screen", "Answers", "See it work"],
   )
+  assert.match(PRIVACY[2].where, /never what/)
   assert.match(PRIVACY.at(-1).where, /sends nothing and clicks nothing/)
 })
 

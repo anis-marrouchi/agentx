@@ -70,7 +70,7 @@ test("#3941: one microphone button and one speaker button, and one that is off s
   assert.match(rule(".mark"), /opacity: 0;/, "hidden until they are of use")
   assert.doesNotMatch(rule(".marks") + rule(".mark"), /display: none|visibility: hidden/, "the Tab key can reach them from the ball")
   const js = readFileSync(fileURLToPath(new URL("../resources/orb/orb.js", import.meta.url)), "utf8")
-  assert.match(js, /const opened = [^\n]*micOff \|\| speakerOff/)
+  assert.match(js, /const beside = [^\n]*micOff \|\| speakerOff/)
 })
 
 test("#3941: the two buttons are where the shape's rules say, on both sides", () => {

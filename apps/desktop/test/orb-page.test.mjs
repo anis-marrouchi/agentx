@@ -83,7 +83,7 @@ function page(opts = {}) {
   for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid", "onPicturePull"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid", "onPicturePull", "onWriting"]) bridge[k] = (cb) => (on[k] = cb)
   bridge.picture = () => Promise.resolve("")
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
   const audio = { procs: [], sources: [], contexts: [], gains: [] }
@@ -129,6 +129,7 @@ function page(opts = {}) {
   const ctx = {
     window: { innerWidth: 480, innerHeight: 480, agentxOrb: bridge, agentxOrbCues: cueStub, agentxOrbRing: ringStub },
     document: {
+      hasFocus: () => opts.hasFocus?.() ?? false,
       getElementById: (id) => (els[id] ||= el()),
       addEventListener: (k, fn) => (docListeners[k] = fn),
       createTextNode: (text) => ({ nodeType: 3, textContent: text }),
@@ -2214,4 +2215,82 @@ test("#3941: the window grows before the shape does, and shrinks once the shape 
   assert.ok(last()[1] > 70, "still closing")
   arrive(p)
   assert.deepEqual(last(), ["resize", 70, 70])
+})
+
+// #3941, rules 4 and 5: out of the way of the text cursor and of typing.
+const noted = () => {
+  const p = page({ textAlways: true, search: "?room=1" })
+  p.on.onPlace(spot("right", true))
+  p.on.onState({ state: "idle", text: "The meeting moved to three.", tone: "notice" })
+  arrive(p)
+  return p
+}
+const shows = (p) => [p.els.pill.hidden ? "ball" : "words", p.els.stage.dataset.side]
+const beside = { x: 350, y: 440, width: 2, height: 18 } // where the words stand
+const moves = (p) => p.calls.filter((c) => ["go", "dragStart", "dragEnd", "hop"].includes(c[0]))
+
+test("#3941: when the person types it becomes the ball, and comes back when they stop", async () => {
+  const p = noted()
+  await settle()
+  assert.deepEqual(shows(p), ["words", "right"])
+  p.on.onWriting({ typing: true, caret: null })
+  arrive(p)
+  assert.deepEqual(shows(p), ["ball", "right"])
+  p.on.onState({ state: "idle", text: "Another note.", tone: "notice" })
+  arrive(p)
+  assert.deepEqual(shows(p), ["ball", "right"], "news waits until they stop")
+  p.on.onWriting({ typing: false, caret: null })
+  arrive(p)
+  assert.deepEqual(shows(p), ["words", "right"])
+})
+
+test("#3941: words that would cover the text cursor go to the other side, and back; no place is saved", async () => {
+  const p = noted()
+  await settle()
+  p.on.onWriting({ typing: false, caret: beside })
+  arrive(p)
+  assert.deepEqual(shows(p), ["words", "left"])
+  p.on.onWriting({ typing: false, caret: null })
+  arrive(p)
+  assert.deepEqual(shows(p), ["words", "right"])
+  assert.deepEqual(moves(p), [])
+})
+
+test("#3941: typing into the orb itself changes nothing", async () => {
+  const p = page({ textAlways: true, search: "?room=1", hasFocus: () => true })
+  await settle()
+  p.on.onPlace(spot("right", true))
+  p.on.onState({ state: "idle", text: "A note", tone: "notice" })
+  arrive(p)
+  p.on.onWriting({ typing: true, caret: beside })
+  arrive(p)
+  assert.deepEqual(shows(p), ["words", "right"])
+})
+
+test("#3941: a call is shown also while the person types", async () => {
+  const p = noted()
+  await settle()
+  p.on.onWriting({ typing: true, caret: null })
+  arrive(p)
+  p.on.onState({ state: "callback", title: "Ava" })
+  arrive(p)
+  assert.deepEqual(shows(p), ["words", "right"])
+})
+
+test("#3941: under the pointer it does not change side", async () => {
+  const p = noted()
+  await settle()
+  p.els.stage.listeners.mouseenter()
+  p.on.onWriting({ typing: false, caret: beside })
+  arrive(p)
+  assert.equal(shows(p)[1], "right")
+})
+
+test("#3941: a press on an orb that stepped aside says so, and where it stands", async () => {
+  const p = noted()
+  await settle()
+  p.on.onWriting({ typing: false, caret: beside })
+  arrive(p)
+  p.els.grip.listeners.pointerdown(at(100, 100))
+  assert.deepEqual({ ...named(p, "dragStart")[0][1] }, { x: 35, y: 445, aside: true })
 })

@@ -4,7 +4,7 @@ import test from "node:test"
 
 // The one element (#3941): how large the shape is at every place, how it moves,
 // and the one control that everyone uses to change it.
-const { BALL, BAR, MIC, SPEAKER, LINE, goal, rectOf, rest, step, element } = createRequire(import.meta.url)("../resources/orb/orb-shape.js")
+const { BALL, BAR, MIC, SPEAKER, LINE, goal, rectOf, aside, rest, step, element } = createRequire(import.meta.url)("../resources/orb/orb-shape.js")
 
 const screens = [
   { screen: { x: 0, y: 0, width: 1440, height: 900 }, area: { x: 0, y: 25, width: 1440, height: 805 } },
@@ -187,4 +187,60 @@ test("#3941: the side model may move it once in a while, not all the time", () =
   assert.equal(e.call({ size: "picture" }, "agent").ok, true, "the others may")
   e.later(1)
   assert.equal(e.call({ size: "orb" }, "side").ok, true)
+})
+
+// Out of the way of the text cursor and of typing (rules 4 and 5).
+const held = { open: true, line: 175, words: 120 }
+const still = { typing: false, caret: null, must: false, stay: null }
+const covers = (way, has, c) => {
+  const r = rectOf(goal(way.size, way.at, { ...has, open: way.shut ? false : has.open }), way.at.side, way.at.up)
+  return r.left < c.x + c.width && r.right > c.x && r.top < c.y + c.height && r.bottom > c.y
+}
+
+test("#3941: with no cursor and no typing, what is shown and its place stay as they are", () => {
+  for (const at of places)
+    for (const size of ["orb", "words", "picture", "full"]) assert.deepEqual(aside(size, at, held, still), { size, at, shut: false })
+})
+
+test("#3941: it never covers the text cursor, in any size, at any place", () => {
+  let over = 0
+  for (const at of places)
+    for (const size of ["orb", "words", "picture"])
+      for (let fx = 0.01; fx < 1; fx += 0.07)
+        for (let fy = 0.01; fy < 1; fy += 0.09) {
+          const caret = { x: at.area.x + fx * at.area.width, y: at.area.y + fy * at.area.height, width: 2, height: 18 }
+          const way = aside(size, at, held, { ...still, caret })
+          assert.ok(!covers(way, held, caret), `${size} at ${at.x},${at.y}, cursor at ${caret.x},${caret.y}`)
+          if (way.at !== at) over++
+          // It moves or shrinks only when it must.
+          if (!covers({ size, at, shut: false }, held, { x: caret.x - 12, y: caret.y - 12, width: 26, height: 42 })) assert.deepEqual(way, { size, at, shut: false })
+        }
+  assert.ok(over > 0, "the other side was used")
+})
+
+test("#3941: the other side first, and the ball when both sides are taken", () => {
+  const at = places.find((p) => p.side === "right" && p.up)
+  const near = { x: at.x - 100, y: at.y, width: 2, height: 18 }
+  const way = aside("words", at, held, { ...still, caret: near })
+  assert.deepEqual([way.size, way.at.side, way.at.y, way.shut], ["words", "left", at.y, false])
+  const wide = { x: at.area.x + 90, y: at.y, width: at.area.width - 180, height: 18 } // a field as wide as the screen
+  assert.deepEqual(aside("words", at, held, { ...still, caret: wide }), { size: "orb", at, shut: true })
+})
+
+test("#3941: typing makes it the ball, also from full screen; a call still shows", () => {
+  const at = places[0]
+  for (const size of ["orb", "words", "picture", "full"]) assert.deepEqual(aside(size, at, held, { ...still, typing: true }), { size: "orb", at, shut: true })
+  assert.deepEqual(aside("words", at, held, { ...still, typing: true, must: true }), { size: "words", at, shut: false })
+  const near = { x: at.x + 100, y: at.y, width: 2, height: 18 }
+  const call = aside("words", at, held, { typing: true, must: true, stay: null, caret: near })
+  assert.deepEqual([call.size, call.at.side], ["words", "right"], "a call takes the free side")
+  const wide = { x: at.area.x, y: at.y, width: at.area.width, height: 18 }
+  assert.equal(aside("words", at, held, { ...still, must: true, caret: wide }).size, "words", "with no free side it is still shown")
+})
+
+test("#3941: full screen covers what it was asked to cover, and the pointer on it keeps its side", () => {
+  const at = places[0]
+  const near = { x: at.x + 100, y: at.y, width: 2, height: 18 }
+  assert.equal(aside("full", at, held, { ...still, caret: near }).size, "full")
+  assert.deepEqual(aside("words", at, held, { ...still, caret: near, stay: at }), { size: "orb", at, shut: true })
 })

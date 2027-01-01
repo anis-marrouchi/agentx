@@ -4,6 +4,7 @@
 
 import { contextBridge, ipcRenderer, webFrame } from "electron"
 import type { Pull } from "./orb-place.js"
+import type { Writing } from "./typing.js"
 
 export interface OrbView {
   state: "idle" | "listening" | "thinking" | "speaking" | "callback"
@@ -153,12 +154,16 @@ if (!process.isMainFrame) {
   hold: (on: boolean) => ipcRenderer.send("orb:hold", on === true),
   /** `at`: the ball's centre, when it is caught on its way. `pull`: the open
    *  picture is pulled; its edges and the hand, from the ball's centre. */
-  dragStart: (at?: { x: number; y: number }, pull?: Pull) => ipcRenderer.send("orb:drag", "start", at, pull),
+  dragStart: (at?: { x: number; y: number; aside?: boolean }, pull?: Pull) => ipcRenderer.send("orb:drag", "start", at, pull),
   dragMove: (dx: number, dy: number) => ipcRenderer.send("orb:drag", "move", dx, dy),
   dragEnd: () => ipcRenderer.send("orb:drag", "end"),
   /** Where the ball belongs: after the page loaded, then on every change (#3941). */
   onPlace: (cb: (at: OrbSpot) => void) => {
     ipcRenderer.on("orb:place", (_e, at: OrbSpot) => cb(at))
+  },
+  /** The person types, or the text cursor is somewhere else (#3941, typing.ts). */
+  onWriting: (cb: (w: Writing) => void) => {
+    ipcRenderer.on("orb:writing", (_e, w: Writing) => cb(w))
   },
   /** The ball has left the screen this window is on. */
   hop: () => ipcRenderer.send("orb:hop"),

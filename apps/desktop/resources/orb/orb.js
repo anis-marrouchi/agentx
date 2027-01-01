@@ -144,10 +144,30 @@
     if (!(hasWords || live)) return "orb"
     return mustShow || pointed || want === "words" || (pinned && want !== "orb") ? "words" : "orb"
   }
+  // Out of the way of the text cursor and of typing (#3941, rules 4 and 5). The
+  // app only hears that keys go down, never which. `home` is the place the
+  // person chose; stepping to the other side is not saved.
+  let home = null
+  let writing = { typing: false, caret: null }
+  let shut = false // the ball alone, without what stands beside it
+  const typing = () => writing.typing && !document.hasFocus() // typing into the orb itself is not in its way
+  /** What to show of `want`, and sets the place for it. */
+  function makeWay(want) {
+    if (!roomy || !home || home.held || dragging || pull || landing) return want
+    const way = shape.aside(want, home, sizes(want), {
+      typing: typing(),
+      caret: document.hasFocus() ? null : writing.caret,
+      must: mustShow,
+      stay: pointed ? place : null,
+    })
+    place = way.at
+    shut = way.shut
+    return way.size
+  }
   /** Shows or hides the words and the picture. Call it before changing the words. */
   function showPill() {
     const was = size
-    size = sizeNow()
+    size = makeWay(sizeNow())
     if (pull && size !== "picture") pullEnd(true)
     const hide = size !== "words"
     if (!hide) stopLeaving()
@@ -539,19 +559,28 @@
 
   /** Something to show changed: the shape goes there, from wherever it is. */
   function fit() {
+    if (makeWay(sizeNow()) !== size) showPill()
     if (!raf) raf = requestAnimationFrame(frame)
     sizeWindow()
   }
   /** What is beside the ball without words: only while it is of use. */
-  const opened = () => !dragging && (pointed || focused || micOff || speakerOff || !!live || stage.dataset.state !== "idle")
+  const beside = () => pointed || focused || micOff || speakerOff || !!live || stage.dataset.state !== "idle"
+  const opened = () => !dragging && !(shut && (typing() || !(pointed || focused))) && beside()
+  /** What it holds, for goal(); the words are measured also while they are hidden. */
+  function sizes(as) {
+    const pill = $("pill")
+    const was = pill.hidden
+    if (as === "words" && was) pill.hidden = false
+    const words = pill.offsetHeight > 24 ? pill.offsetHeight : 0 // 20 is its empty edge
+    if (as === "words" && was) pill.hidden = true
+    return { open: beside(), line: tip.hidden ? 0 : Math.min(tip.offsetWidth, TIP_LINE), words }
+  }
   function goalNow(as = size) {
     const pill = $("pill")
     const wide = shape.goal("words", place, { words: 1 })
     pill.style.width = `${wide.fx + shape.BAR}px`
     pill.style.maxHeight = `${shape.goal("words", place, { words: 1e4 }).fy - LOW}px`
-    const words = pill.offsetHeight > 24 ? pill.offsetHeight : 0 // 20 is its empty edge
-    const line = tip.hidden ? 0 : Math.min(tip.offsetWidth, TIP_LINE)
-    return shape.goal(as, place, { open: opened(), line, words })
+    return shape.goal(as, place, { ...sizes(), open: opened() })
   }
   /** Where to go now. To another side or screen it closes, goes as a ball, and opens there. */
   function aim() {
@@ -588,8 +617,10 @@
     if (moving || dock !== was) raf = requestAnimationFrame(frame)
     else {
       last = 0
+      const landed = landing
       landing = false
       stopLeaving()
+      if (landed && makeWay(sizeNow()) !== size) showPill()
       // Without the words that left, the line may be shorter; or the ball has a new side.
       if (dock.side !== place.side || dock.up !== place.up || shape.step(now, aim(), 0, false)) raf = requestAnimationFrame(frame)
     }
@@ -1501,8 +1532,14 @@
     bar.addEventListener("pointerup", ungrab)
     bar.addEventListener("pointercancel", ungrab)
   }
-  /** macOS: a ball still on its way is caught where it is. */
-  const caught = () => (roomy && now && raf && Math.hypot(now.x.v - place.x, now.y.v - place.y) > 1 ? { x: now.x.v, y: now.y.v } : undefined)
+  /** macOS: a ball still on its way is caught where it is. One that only
+   *  stepped aside says so: a press that does not move it changes no place. */
+  function caught() {
+    if (!roomy || !now) return undefined
+    const at = { x: now.x.v, y: now.y.v }
+    if (raf && Math.hypot(at.x - place.x, at.y - place.y) > 1) return at
+    return home && place.side !== home.side ? { ...at, aside: true } : undefined
+  }
   function moveStart(el, e) {
     el.setPointerCapture(e.pointerId)
     moving = { x: e.screenX, y: e.screenY }
@@ -1706,7 +1743,7 @@
     // Let go on the screen the window is on: it glides home open, also from over the edge.
     landing = !p.held && (!!pull || landing) && p.win.x === p.screen.x && p.win.y === p.screen.y
     if (!p.held) pull = null
-    place = p
+    place = home = p
     placed = true
     stage.style.visibility = ""
     if (first || !now) {
@@ -1718,6 +1755,11 @@
     }
     if (!roomy) dock = { side: p.side, up: p.up }
     if (now && now.x.v && inside({ x: now.x.v, y: now.y.v }, p.win)) hopping = false
+    fit()
+  })
+  bridge?.onWriting?.((w) => {
+    writing = w
+    showPill()
     fit()
   })
   const away = (off) => {

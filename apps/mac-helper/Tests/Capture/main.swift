@@ -607,5 +607,36 @@ do {
     check(IconFinder.apart([part, far, whole]) == [whole, far], "one answer per place, the surest")
 }
 
+// Typing, from the number of key presses alone (#3941).
+do {
+    var rule = TypingRule()
+    check(!rule.see(total: 900, now: 0), "keys pressed before it started are not typing")
+    check(!rule.see(total: 901, now: 1), "one key is a shortcut")
+    check(!rule.see(total: 902, now: 3), "nor are two keys far apart")
+    check(rule.see(total: 903, now: 3.4), "two keys close together are typing")
+    check(rule.see(total: 903, now: 4.8), "a short pause is still typing")
+    check(!rule.see(total: 903, now: 4.9), "and it ends when no key has gone down for a moment")
+    check(rule.see(total: 906, now: 9), "fast typing counts at once")
+    var wrap = TypingRule()
+    _ = wrap.see(total: .max, now: 0)
+    check(wrap.see(total: 1, now: 1), "the count may start again from zero")
+    check(TypingRule.line(CGRect(x: 5, y: 9, width: 0, height: 18)) != nil, "a text cursor has no width")
+    check(TypingRule.line(CGRect(x: 0, y: 900, width: 0, height: 0)) == nil, "an empty box is no cursor")
+    check(TypingRule.line(CGRect(x: CGFloat.infinity, y: 0, width: 0, height: 18)) == nil && TypingRule.line(.null) == nil, "nor is an endless one")
+    check(TypingRule.line(CGRect(x: 0, y: 0, width: 500, height: 600)) == nil, "nor is a whole page")
+
+    // As TextEdit's kind of field answers (measured), its first line at y 400, lines 18 high.
+    func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: y, width: w, height: 18) }
+    check(TypingRule.caret(empty: box(242, 382, 0), before: box(233, 400, 9), after: box(242, 400, 4)) == box(242, 400, 1), "between two letters")
+    check(TypingRule.caret(empty: box(205, 400, 0), before: box(283, 400, 411), after: box(205, 418, 8)) == box(205, 418, 1), "at the start of a line")
+    check(TypingRule.caret(empty: box(338, 400, 0), before: box(330, 418, 8), after: nil) == box(338, 418, 1), "at the end of the text")
+    for (empty, before, y) in [(box(205, 400, 0), box(283, 400, 411) as CGRect?, CGFloat(418)), (box(205, 382, 0), nil, 400)] {
+        check(TypingRule.caret(empty: empty, before: before, after: nil)?.contains(box(205, y, 1)) == true, "on an empty last line")
+    }
+    check(TypingRule.caret(empty: box(268, 450, 2), before: box(259, 450, 11), after: box(268, 450, 12)) == box(268, 450, 2), "a web page's own cursor")
+    check(TypingRule.caret(empty: nil, before: box(330, 418, 8), after: nil) == box(338, 418, 1), "after the last letter, when that is all there is")
+    check(TypingRule.caret(empty: nil, before: nil, after: nil) == nil, "no answer is no cursor")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

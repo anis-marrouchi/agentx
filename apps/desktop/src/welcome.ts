@@ -24,7 +24,7 @@ const PANE = "x-apple.systempreferences:com.apple.preference.security?"
 
 export const STEPS: readonly Step[] = [
   { grant: "microphone", title: "Microphone", why: "AgentX hears you only while you hold the orb or the talk key.", who: "app", pane: `${PANE}Privacy_Microphone` },
-  { grant: "accessibility", title: "Accessibility", why: "AgentX Helper clicks and types for you when you ask.", who: "helper", pane: `${PANE}Privacy_Accessibility` },
+  { grant: "accessibility", title: "Accessibility", why: "AgentX Helper clicks and types for you, and keeps the orb off your cursor.", who: "helper", pane: `${PANE}Privacy_Accessibility` },
   { grant: "screen", title: "Screen Recording", why: "AgentX Helper reads the screen to find what you name.", who: "helper", pane: `${PANE}Privacy_ScreenCapture` },
 ]
 
@@ -44,6 +44,7 @@ export function talkLine(key: string): string {
 export const PRIVACY: readonly { what: string; where: string }[] = [
   { what: "Your voice", where: "Turned into text on this Mac, or by ElevenLabs if you add an ElevenLabs key." },
   { what: "Your words", where: "Go to AgentX on this Mac, which sends them to your agent's model provider." },
+  { what: "Your typing", where: "Noticed on this Mac so the orb steps aside: that you type and where the cursor is, never what." },
   { what: "Your screen", where: "Read on this Mac only when you ask for something on it; the model sees what is read." },
   { what: "Answers", where: "Spoken by macOS, or by ElevenLabs for an agent set to use it." },
   { what: "See it work", where: "Stays on this Mac, sends nothing and clicks nothing." },

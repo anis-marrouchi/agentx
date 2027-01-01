@@ -428,6 +428,12 @@ case "serve":
     Press.serve(parent: flag("parent").flatMap { pid_t($0) },
                 idle: flag("idle").flatMap { TimeInterval($0) } ?? 600)
 
+case "typing":
+    // Long-lived: that the person types and where the text cursor is, never
+    // what is typed (#3941). Ends when the app closes the socket.
+    guard let path = flag("socket") else { fail("typing needs --socket") }
+    Typing.run(socket: path)
+
 case "notify":
     // A banner under AgentX Helper's name and icon. Exit 2 means macOS has
     // not allowed it (yet), so the caller can fall back to osascript.
@@ -469,5 +475,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, bgclick, bgkeys, type, key, window, scroll, drag, ocr, icons, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, press, bgclick, bgkeys, type, key, window, scroll, drag, ocr, icons, capture, hittest, focused, hud, presence, annotate, serve, typing, buffer, notify, notify-status, trusted or ask-access")
 }

@@ -48,6 +48,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "buffer", tier: "read", does: "the last seconds of a region, kept in memory", longLived: true, macos: "CGWindowListCreateImage", windows: "Windows.Graphics.Capture or DXGI" },
   { verb: "stream", tier: "read", does: "one app's windows on a live stream, the last seconds kept in memory", longLived: true, macos: "ScreenCaptureKit (SCStream)", windows: "Windows.Graphics.Capture per window" },
   { verb: "camera-hands", tier: "read", does: "the camera's last moment, read as rock, paper or scissors; no picture leaves the helper", longLived: true, macos: "AVCaptureSession + Vision hand pose", windows: "MediaCapture + a hand pose model" },
+  { verb: "typing", tier: "read", does: "that the person types and where the text cursor is, sent to the desktop app; never which key or what text", longLived: true, macos: "CGEventSource key counter + AXUIElement", windows: "Raw Input, key presses only counted + UI Automation (TextPattern)" },
   { verb: "point", tier: "overlay", does: "move the cursor to a rect and highlight it", macos: "CGEvent + NSPanel", windows: "SendInput + layered window" },
   { verb: "click", tier: "act", does: "press where the cursor is", macos: "CGEvent", windows: "SendInput or UIA Invoke" },
   { verb: "press", tier: "act", does: "a plain click on the control at a point, without the pointer; refuses when it has no press", macos: "AXUIElement (AXPress)", windows: "UI Automation (InvokePattern)" },
