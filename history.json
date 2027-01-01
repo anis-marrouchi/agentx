@@ -1,16 +1,5 @@
 [
   {
-    "at": "2026-12-25T16:08:08.911Z",
-    "version": "0.491.0",
-    "ok": false,
-    "run": "https://github.com/anis-marrouchi/agentx/actions/runs/51806735463",
-    "cells": {
-      "npm": "abandoned",
-      "install.sh": "abandoned",
-      "docker": "success"
-    }
-  },
-  {
     "at": "2026-12-26T07:05:04.650Z",
     "version": "0.491.1",
     "ok": true,
@@ -213,6 +202,17 @@
     "version": "0.502.0",
     "ok": true,
     "run": "https://github.com/anis-marrouchi/agentx/actions/runs/52959563998",
+    "cells": {
+      "npm": "success",
+      "install.sh": "success",
+      "docker": "success"
+    }
+  },
+  {
+    "at": "2027-01-01T14:48:48.836Z",
+    "version": "0.503.0",
+    "ok": true,
+    "run": "https://github.com/anis-marrouchi/agentx/actions/runs/53151253032",
     "cells": {
       "npm": "success",
       "install.sh": "success",
