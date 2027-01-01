@@ -2,19 +2,22 @@
 // windows and on every workspace (full-screen apps too on macOS), out of the
 // taskbar, dragged by the orb itself. Let go, it glides to the nearest side of
 // the screen and rests there (#3920); that place is kept in orb-state.json.
+// On macOS the window is the whole screen, lets clicks through and never
+// changes size: the page moves the one shape in it (#3941). This file says
+// where the ball belongs, and the page how it gets there.
 // It floats over the Hub too, and never moves or resizes the Hub (#3769).
 //
 // The page is a local file (resources/orb) and holds no token. It records
 // and plays; orb-voice.ts talks to the dashboard (#2265 PR 3).
 
-import { BrowserWindow, ipcMain, screen, systemPreferences, type IpcMainEvent } from "electron"
+import { BrowserWindow, ipcMain, screen, systemPreferences, type Display, type IpcMainEvent } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { withSpans } from "./orb-md.js"
-import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, roomyAt, settle, speedOf, windowAt, type Area, type Dock, type Point } from "./orb-place.js"
-import type { OrbView } from "./orb-preload.js"
+import { CELL, GLIDE_MS, dockOf, glideAt, orbPlace, parsePlace, placeIn, settle, speedOf, windowAt, type Area, type Dock, type Place, type Point } from "./orb-place.js"
+import type { OrbAnswer, OrbAsk, OrbSpot, OrbView } from "./orb-preload.js"
 
-export type { OrbView }
+export type { OrbAnswer, OrbAsk, OrbView }
 
 export interface OrbOptions {
   resources: string
@@ -24,17 +27,20 @@ export interface OrbOptions {
   onChange: () => void
   /** Called once the window is gone (#2726): a take or a call cut off with it ends. */
   onClosed?: () => void
+  /** The pages that may be shown inside the orb's own (#3941); absent: none. */
+  mayShow?: (url: string) => boolean
 }
 
 let win: BrowserWindow | null = null
 let opts: OrbOptions
 let cell: Point = { x: 0, y: 0 } // the ball's square on screen; the window follows it
 let size = { width: CELL, height: CELL } // what the page shows
-// macOS: the window keeps the room for the marks and the pill, and lets clicks
-// through except on what the page draws (#3920). Elsewhere the window takes the
-// size of what is shown: Linux does not tell a click-through window where the
-// pointer is, and Windows stops doing so while an administrator's window is in front.
+// macOS: the window is as large as its screen (`on`), and lets clicks through
+// except on what the page draws (#3941). Elsewhere the window takes the size of
+// what is shown: Linux does not tell a click-through window where the pointer
+// is, and Windows stops doing so while an administrator's window is in front.
 let roomy = false
+let on: Area = { x: 0, y: 0, width: 0, height: 0 }
 let dock: Dock = { side: "right", up: true }
 // A press on the orb: where it began, its last moves, and whether it caught a glide.
 let drag: { from: Point; trail: (Point & { t: number })[]; caught: boolean } | null = null
@@ -59,11 +65,19 @@ function savePlace(at: Point): void {
   }
 }
 
-const areaOf = (at: Point): Area => screen.getDisplayMatching({ ...at, width: CELL, height: CELL }).workArea
+const displayOf = (at: Point): Display => screen.getDisplayMatching({ ...at, width: CELL, height: CELL })
+const areaOf = (at: Point): Area => displayOf(at).workArea
 
-/** Puts the window where the ball's cell is; at rest it stays on the screen. */
+/** Puts the window where the ball's cell is; at rest it stays on the screen.
+ *  The macOS window is where its screen is: there the page moves the ball. */
 function draw(w: BrowserWindow): void {
-  w.setBounds(roomy ? roomyAt(cell) : windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
+  if (!roomy) w.setBounds(windowAt(cell, size, dock, drag || glide ? undefined : areaOf(cell)))
+}
+
+/** macOS: the window goes to the screen the ball belongs to. */
+function cover(w: BrowserWindow): void {
+  on = displayOf(cell).bounds
+  if (roomy) w.setBounds(on)
 }
 
 /** Takes the clicks, or lets them through to the app beneath; the page hears the pointer either way. */
@@ -72,11 +86,17 @@ function holdPointer(w: BrowserWindow, on: boolean): void {
   else w.setIgnoreMouseEvents(true, { forward: true })
 }
 
-/** The page keeps the ball in the corner of the window nearest the screen edge. */
+/** Tells the page where the ball belongs. `v`: the speed it was thrown with. */
+function tell(v?: Point): void {
+  const d = displayOf(cell)
+  sendToOrb("orb:place", { x: cell.x + CELL / 2, y: cell.y + CELL / 2, ...dock, area: d.workArea, screen: d.bounds, win: on, screens: screen.getAllDisplays().length, held: !!drag, v } satisfies OrbSpot)
+}
+
+/** The corner of the window the ball is in, where the window is as small as what it shows. */
 function turn(next: Dock): void {
   if (next.side === dock.side && next.up === dock.up) return
   dock = next
-  sendToOrb("orb:dock", dock)
+  if (!roomy) tell()
 }
 
 function stopGlide(): boolean {
@@ -86,13 +106,14 @@ function stopGlide(): boolean {
   return true
 }
 
-function glideTo(w: BrowserWindow, to: Point): void {
+/** To its new place: on macOS the page moves the ball, elsewhere the window moves. */
+function glideTo(w: BrowserWindow, to: Point, v?: Point): void {
   stopGlide()
   turn(dockOf(to, areaOf(to)))
-  if (systemPreferences.getAnimationSettings().prefersReducedMotion) {
+  if (roomy || systemPreferences.getAnimationSettings().prefersReducedMotion) {
     cell = to
     draw(w)
-    return
+    return tell(v)
   }
   const from = cell
   const began = Date.now()
@@ -102,6 +123,7 @@ function glideTo(w: BrowserWindow, to: Point): void {
     cell = glideAt(from, to, ms)
     if (ms >= GLIDE_MS) stopGlide()
     draw(w)
+    if (!glide) tell()
   }, 16)
 }
 
@@ -115,13 +137,15 @@ function replace(): void {
   if (!win || win.isDestroyed() || drag) return
   stopGlide()
   cell = restPlace()
-  turn(dockOf(cell, areaOf(cell)))
+  dock = dockOf(cell, areaOf(cell))
+  cover(win)
   draw(win)
+  tell()
 }
 
-/** Messages from any page but the orb's are ignored. */
+/** Messages from any page but the orb's own are ignored, also from a page shown inside it. */
 function fromOrb(e: IpcMainEvent): BrowserWindow | null {
-  return win && !win.isDestroyed() && e.sender === win.webContents ? win : null
+  return win && !win.isDestroyed() && isOrbFrame(e) ? win : null
 }
 
 export function setupOrb(o: OrbOptions): void {
@@ -133,29 +157,52 @@ export function setupOrb(o: OrbOptions): void {
     size = { width: Math.min(width, 480), height: Math.min(height, 480) }
     draw(w)
   })
-  ipcMain.on("orb:hold", (e, on: unknown) => {
+  ipcMain.on("orb:hold", (e, take: unknown) => {
     const w = fromOrb(e)
-    if (w && roomy) holdPointer(w, on === true)
+    if (w && roomy) holdPointer(w, take === true)
+  })
+  // The ball has left this screen for another one: the window follows it there.
+  ipcMain.on("orb:hop", (e) => {
+    const w = fromOrb(e)
+    if (!w || !roomy) return
+    cover(w)
+    tell()
+  })
+  // In full screen it covers the menu bar and the Dock too.
+  ipcMain.on("orb:full", (e, full: unknown) => fromOrb(e)?.setAlwaysOnTop(true, full === true ? "screen-saver" : "floating"))
+  ipcMain.on("orb:go", (e, to: unknown) => {
+    const w = fromOrb(e)
+    if (!w || drag || !to || typeof to !== "object") return
+    const displays = screen.getAllDisplays()
+    const { screen: n, ...rest } = to as Place & { screen?: number }
+    const next = placeIn((typeof n === "number" && displays[n] ? displays[n].workArea : null) ?? areaOf(cell), rest, { ...dock, cell, area: areaOf(cell) })
+    savePlace(next)
+    glideTo(w, next)
   })
   ipcMain.on("orb:drag", (e, step: unknown, dx: unknown, dy: unknown) => {
     const w = fromOrb(e)
     if (!w) return
     if (step === "start") {
-      drag = { from: cell, trail: [], caught: stopGlide() }
+      // macOS: the ball may still be on its way there; it is caught where the page shows it.
+      const at = parsePlace(dx) // the ball's centre
+      if (at) cell = { x: Math.round(at.x - CELL / 2), y: Math.round(at.y - CELL / 2) }
+      drag = { from: cell, trail: [], caught: stopGlide() || !!at }
     } else if (step === "move" && drag && typeof dx === "number" && typeof dy === "number") {
       cell = { x: Math.round(drag.from.x + dx), y: Math.round(drag.from.y + dy) }
       drag.trail.push({ ...cell, t: Date.now() })
       if (drag.trail.length > 32) drag.trail.shift()
       turn(dockOf(cell, areaOf(cell)))
       draw(w)
+      if (roomy) tell()
     } else if (step === "end" && drag) {
       const { trail, caught } = drag
       drag = null
       // A press that moved nothing (a tap, a hold to talk) leaves the orb where it is.
       if (!trail.length && !caught) return
-      const to = settle(cell, speedOf(trail, Date.now()), areaOf(cell))
+      const v = speedOf(trail, Date.now())
+      const to = settle(cell, v, areaOf(cell))
       savePlace(to)
-      glideTo(w, to)
+      glideTo(w, to, v)
     }
   })
   screen.on("display-added", replace)
@@ -168,8 +215,9 @@ function createOrb(): BrowserWindow {
   size = { width: CELL, height: CELL } // the page sends its real size once loaded
   dock = dockOf(cell, areaOf(cell))
   roomy = process.platform === "darwin"
+  on = displayOf(cell).bounds
   const w = new BrowserWindow({
-    ...(roomy ? roomyAt(cell) : windowAt(cell, size, dock)),
+    ...(roomy ? on : windowAt(cell, size, dock)),
     title: "AgentX orb",
     frame: false,
     transparent: true,
@@ -179,7 +227,7 @@ function createOrb(): BrowserWindow {
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    enableLargerThanScreen: roomy, // macOS would push the empty room back inside the screen, and the ball with it
+    enableLargerThanScreen: roomy, // macOS would push it under the menu bar
     skipTaskbar: true,
     alwaysOnTop: true,
     show: false,
@@ -188,6 +236,8 @@ function createOrb(): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       preload: join(__dirname, "orb-preload.js"),
+      nodeIntegrationInSubFrames: true, // no Node there either: only the preload, for the picture (orb-picture.ts)
+      autoplayPolicy: "no-user-gesture-required", // the picture plays the answers it drew
     },
   })
   // 'floating' keeps it above normal windows without covering menus and the Dock.
@@ -199,8 +249,11 @@ function createOrb(): BrowserWindow {
   // The orb page never opens other pages.
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
   w.webContents.on("will-navigate", (event) => event.preventDefault())
+  w.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !opts.mayShow?.(event.url)) event.preventDefault()
+  })
   w.webContents.on("did-fail-load", (_e, code, desc) => opts.log(`orb page did not load (${code} ${desc})`))
-  w.webContents.on("did-finish-load", () => sendToOrb("orb:dock", dock))
+  w.webContents.on("did-finish-load", () => tell())
   w.once("ready-to-show", () => w.showInactive())
   w.on("show", opts.onChange)
   w.on("closed", () => {
@@ -216,6 +269,11 @@ function createOrb(): BrowserWindow {
 
 export function orbVisible(): boolean {
   return !!win && !win.isDestroyed() && win.isVisible()
+}
+
+/** The keyboard goes to the orb's window. */
+export function focusOrb(): void {
+  if (win && !win.isDestroyed()) win.focus()
 }
 
 export function showOrb(): void {
@@ -243,6 +301,21 @@ export function showOrbState(view: OrbView): void {
 /** A message to the orb page; dropped when the orb is closed. */
 export function sendToOrb(channel: string, ...args: unknown[]): void {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
+}
+
+/** True for a message of the orb page itself, not of a page shown inside it. */
+export function isOrbFrame(e: IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
+  return isOrbContents(e.sender) && e.senderFrame === win?.webContents.mainFrame
+}
+
+/**
+ * Changes the one element from outside its page (#3941): the same control the
+ * page itself uses, with the same rules (resources/orb/orb-shape.js). Null when
+ * the orb is closed.
+ */
+export async function orbElement(ask: OrbAsk, by: "agent" | "side" = "agent"): Promise<OrbAnswer | null> {
+  if (!win || win.isDestroyed()) return null
+  return (await win.webContents.executeJavaScript(`agentxElement(${JSON.stringify(ask)}, ${JSON.stringify(by)})`)) as OrbAnswer
 }
 
 /** True for the orb page's own contents (its microphone and its messages). */

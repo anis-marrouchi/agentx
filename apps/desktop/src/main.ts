@@ -14,12 +14,13 @@ import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } fr
 import { DEEP_LINK_SCHEME, DeepLinkQueue, deepLinkFromArgv, deepLinkTarget, linkForLog } from "./deep-link.js"
 import { offlinePage } from "./offline.js"
 import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, restartTarget, runCli, startRefusal, stopDaemon, type DaemonStatus } from "./daemon.js"
-import { Lumen, LUMEN_ID } from "./lumen.js"
+import { Lumen, LUMEN_ID, LUMEN_URL } from "./lumen.js"
 import { orbMenu, type OrbMutes, type TrayActions, type TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
-import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
+import { isAt, setupPicture } from "./orb-picture.js"
+import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { orbTextAlwaysOf } from "./orb-flow.js"
@@ -255,10 +256,22 @@ const lumen =
   process.platform === "darwin"
     ? new Lumen({
         launch: () => execFile("/usr/bin/open", ["-b", LUMEN_ID], (err) => err && log("lumen: did not open", err)),
-        onChange: () => refreshTray(),
+        onChange: () => {
+          refreshTray()
+          showPicture()
+        },
         log,
       })
     : null
+
+/** Joined (#3941): Lumen has no window, its page is the picture in the orb. */
+const pictureUrl = (): string => (lumen?.state.joined ? `${LUMEN_URL}/` : "")
+let pictureSent = ""
+function showPicture(): void {
+  if (pictureUrl() === pictureSent) return
+  pictureSent = pictureUrl()
+  sendToOrb("orb:picture", pictureSent)
+}
 
 function lumenRow(): TrayState["lumen"] {
   if (!lumen) return undefined
@@ -468,8 +481,9 @@ function guardDevices(): void {
     if (permission !== "media") return callback(false)
     const origin = details.requestingUrl || wc.getURL()
     const types = (details as { mediaTypes?: string[] }).mediaTypes
-    // The orb page (a local file) records too: audio only, its own window only.
-    const orb = isOrbContents(wc) && !!types?.length && types.every((t) => t === "audio")
+    // The orb page (a local file) records too: audio only, its own window only,
+    // and not the picture shown in it (#3941).
+    const orb = isOrbContents(wc) && details.isMainFrame && !!types?.length && types.every((t) => t === "audio")
     const ok = orb || allowsMedia(origin, BASE, types)
     if (!ok || process.platform !== "darwin") return callback(ok)
     // macOS asks the person once; the answer is kept in System Settings.
@@ -481,7 +495,7 @@ function guardDevices(): void {
         callback(false)
       })
   })
-  ses.setPermissionCheckHandler((wc, permission, origin) => permission === "media" && (isDashboardOrigin(origin, BASE) || (!!wc && isOrbContents(wc))))
+  ses.setPermissionCheckHandler((wc, permission, origin, details) => permission === "media" && (isDashboardOrigin(origin, BASE) || (!!wc && isOrbContents(wc) && details.isMainFrame)))
 }
 
 // --- Menus ---
@@ -570,12 +584,13 @@ if (!app.requestSingleInstanceLock()) {
       if (!applyLoginItem()) settings.openAtLogin = app.getLoginItemSettings().openAtLogin
       guardDevices()
       appMenu()
-      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: refreshTray, onClosed: orbClosed })
+      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: refreshTray, onClosed: orbClosed, mayShow: (url) => isAt(LUMEN_URL, url) })
+      setupPicture({ url: LUMEN_URL, shown: pictureUrl, isOrb: isOrbFrame, isOrbContents, send: sendToOrb, focus: focusOrb })
       setupOrbVoice({
         base: BASE,
         daemonUrl: DAEMON.url,
         agent: () => settings.orbAgent,
-        isOrb: (e) => isOrbContents(e.sender),
+        isOrb: (e) => isOrbFrame(e),
         show: showOrbState,
         send: sendToOrb,
         log,
@@ -585,7 +600,7 @@ if (!app.requestSingleInstanceLock()) {
       // A crash or Restart AgentX leaves the daemon as it was: start with the sound on.
       void muteQueue(false)
       // Qwen Live in the orb (#2796): only with a daemon on this machine.
-      setupOrbLive({ daemonUrl: DAEMON.url, remote: DAEMON_REMOTE, isOrb: (e) => isOrbContents(e.sender), send: sendToOrb, log })
+      setupOrbLive({ daemonUrl: DAEMON.url, remote: DAEMON_REMOTE, isOrb: (e) => isOrbFrame(e), send: sendToOrb, log })
       // A locked screen counts as away: each poll says so, as the Swift widget did (#2726).
       let screenLocked = false
       powerMonitor.on("lock-screen", () => (screenLocked = true))
@@ -598,7 +613,7 @@ if (!app.requestSingleInstanceLock()) {
         daemonUrl: DAEMON.url,
         orbOpen: orbVisible,
         nameOf: (id) => agents.find((a) => a.id === id)?.name || "",
-        isOrb: (e) => isOrbContents(e.sender),
+        isOrb: (e) => isOrbFrame(e),
         send: sendToOrb,
         log,
         // The phone ring ships here (#2963).
@@ -606,12 +621,12 @@ if (!app.requestSingleInstanceLock()) {
         // An answered call opens live, as a talk the owner starts does.
         live: callLive,
       })
-      ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
-      ipcMain.handle("orb:text-always", (e) => isOrbContents(e.sender) && orbTextAlways)
-      ipcMain.handle("orb:offline", (e) => isOrbContents(e.sender) && daemonStatus?.running === false)
-      ipcMain.handle("orb:mutes", (e) => (isOrbContents(e.sender) ? mutes : { mic: false, speaker: false }))
+      ipcMain.handle("orb:sounds", (e) => isOrbFrame(e) && settings.orbSounds)
+      ipcMain.handle("orb:text-always", (e) => isOrbFrame(e) && orbTextAlways)
+      ipcMain.handle("orb:offline", (e) => isOrbFrame(e) && daemonStatus?.running === false)
+      ipcMain.handle("orb:mutes", (e) => (isOrbFrame(e) ? mutes : { mic: false, speaker: false }))
       ipcMain.on("orb:mute", (e, which: unknown, off: unknown) => {
-        if (!isOrbContents(e.sender) || typeof off !== "boolean") return
+        if (!isOrbFrame(e) || typeof off !== "boolean") return
         if (which === "mic" || which === "speaker") setMutes({ [which]: off })
       })
       // #2721: the agent's name on the pill (or a right-click on the orb)
@@ -619,7 +634,7 @@ if (!app.requestSingleInstanceLock()) {
       // orbAgent setting, so the next talk goes to it. The orb's switches
       // (mutes, Lumen) are under it, also while there is no agent yet.
       ipcMain.on("orb:pick-agent", (e) => {
-        if (!isOrbContents(e.sender)) return
+        if (!isOrbFrame(e)) return
         const state = trayState()
         if (!state.orbAgents.length) {
           log("orb: the agent list is empty (the dashboard has not answered yet); asking again")

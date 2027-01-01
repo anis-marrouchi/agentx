@@ -3,10 +3,10 @@
 //
 // The orb is a small ball in a square cell (the ball and the room for its
 // glow). It rests on the left or the right side of a screen (#3920). The cell
-// is what is placed, moved and kept in orb-state.json; the window is worked
-// out from it, so that the ball never moves when the words open: on macOS one
-// size with the ball in its middle (roomyAt), elsewhere it grows from the cell
-// towards the inside of the screen (windowAt).
+// is what is placed, moved and kept in orb-state.json. On macOS the window is
+// the whole screen and the page puts the ball in it; elsewhere the window grows
+// from the cell towards the inside of the screen (windowAt), so that the ball
+// never moves when the words open.
 
 export interface Point {
   x: number
@@ -30,10 +30,6 @@ export interface Dock {
 /** The ball's cell: 42px of ball, 14px around it (.stage in orb.css). At rest
  *  it touches the screen edge, so the ball is 14px from it. */
 export const CELL = 70
-
-/** The room a macOS orb window keeps on each side of the cell, for the marks
- *  and the widest and tallest pill (the padding of body in orb.css). */
-export const REACH = { x: 328, y: 410 }
 
 /** How long a glide takes, at most. */
 export const GLIDE_MS = 800
@@ -101,12 +97,21 @@ export function dockOf(cell: Point, area: Area): Dock {
   }
 }
 
-/** The macOS window: always one size, the ball always in its middle. macOS shows
- *  a new window size a frame before the page's new layout, so a window that
- *  grows under the pointer makes the ball jump (#3920); this one only moves.
- *  With the ball in the middle it is on the ball's screen, whatever the side. */
-export function roomyAt(cell: Point): Area {
-  return { x: cell.x - REACH.x, y: cell.y - REACH.y, width: CELL + 2 * REACH.x, height: CELL + 2 * REACH.y }
+/** Where someone asks it to go; what is left out stays as it is. */
+export interface Place {
+  side?: "left" | "right"
+  /** 0 is the top of the screen, 1 the bottom. */
+  height?: number
+}
+
+/** That place on the screen `area`, from where the ball is now. */
+export function placeIn(area: Area, to: Place, now: { side: "left" | "right"; cell: Point; area: Area }): Point {
+  const room = (a: Area): number => Math.max(1, a.height - CELL)
+  const height = typeof to.height === "number" && Number.isFinite(to.height) ? to.height : (now.cell.y - now.area.y) / room(now.area)
+  return {
+    x: (to.side ?? now.side) === "left" ? area.x : area.x + area.width - CELL,
+    y: Math.round(area.y + Math.max(0, Math.min(1, height)) * room(area)),
+  }
 }
 
 /** The window for a content of `size`: the cell in its docked corner. With

@@ -2,7 +2,7 @@
 // drag its own window, hand over what it recorded, and receive the state to
 // show and the answer to play. Nothing else.
 
-import { contextBridge, ipcRenderer } from "electron"
+import { contextBridge, ipcRenderer, webFrame } from "electron"
 
 export interface OrbView {
   state: "idle" | "listening" | "thinking" | "speaking" | "callback"
@@ -53,17 +53,85 @@ export interface OrbPlay {
   system?: boolean
 }
 
-contextBridge.exposeInMainWorld("agentxOrb", {
+interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Where the ball belongs on the screens (#3941), from orb-window.ts. */
+export interface OrbSpot {
+  /** The ball's centre. */
+  x: number
+  y: number
+  side: "left" | "right"
+  /** In the lower half of its screen: it opens upwards. */
+  up: boolean
+  /** Its screen without the menu bar and the Dock, and all of its screen. */
+  area: Box
+  screen: Box
+  /** macOS: where the window is. */
+  win: Box
+  /** How many screens there are. */
+  screens: number
+  /** Being dragged: it follows the hand. */
+  held: boolean
+  /** The speed it was thrown with, px per second. */
+  v?: { x: number; y: number }
+}
+
+/** A change to the one element (#3941); what is left out stays as it is. */
+export interface OrbAsk {
+  /** Only the voice sets it. */
+  state?: OrbView["state"]
+  size?: "orb" | "words" | "picture" | "full"
+  /** height: 0 is the top of the screen, 1 the bottom. */
+  at?: { screen?: number; side?: "left" | "right"; height?: number }
+  content?: { kind: "none" | "words" | "picture"; title?: string; text?: string }
+}
+
+/** What the rules did with it: what they corrected, or why it was refused. */
+export type OrbAnswer = { ok: true; changed: string[] } | { ok: false; why: string }
+
+// This file also runs in the page shown inside the orb's (#3941, Lumen's). That
+// one gets no part of the link below: only the one call it knows from its own
+// window, to say what it wants. orb-picture.ts checks each word of it.
+if (!process.isMainFrame) {
+  contextBridge.exposeInMainWorld("webkit", {
+    messageHandlers: { win: { joined: true, postMessage: (what: unknown) => ipcRenderer.send("orb:picture-says", String(what)) } },
+  })
+  // The orb has the buttons for its size, and in full screen the ball keeps its corner.
+  window.addEventListener("DOMContentLoaded", () => webFrame.insertCSS("#top { display: none !important; } @media (min-width: 900px) { #bar { width: min(calc(100% - 640px), 760px) !important; } }"))
+} else contextBridge.exposeInMainWorld("agentxOrb", {
   resize: (width: number, height: number) => ipcRenderer.send("orb:resize", width, height),
   /** Over what the page draws: take the clicks; elsewhere they go to the app beneath (macOS). */
   hold: (on: boolean) => ipcRenderer.send("orb:hold", on === true),
-  dragStart: () => ipcRenderer.send("orb:drag", "start"),
+  /** `at`: the ball's centre, when it is caught on its way. */
+  dragStart: (at?: { x: number; y: number }) => ipcRenderer.send("orb:drag", "start", at),
   dragMove: (dx: number, dy: number) => ipcRenderer.send("orb:drag", "move", dx, dy),
   dragEnd: () => ipcRenderer.send("orb:drag", "end"),
-  /** The corner of the window the ball is in: at the screen's side, words inward (#3920). */
-  onDock: (cb: (dock: { side: "left" | "right"; up: boolean }) => void) => {
-    ipcRenderer.on("orb:dock", (_e, dock: { side: "left" | "right"; up: boolean }) => cb(dock))
+  /** Where the ball belongs: after the page loaded, then on every change (#3941). */
+  onPlace: (cb: (at: OrbSpot) => void) => {
+    ipcRenderer.on("orb:place", (_e, at: OrbSpot) => cb(at))
   },
+  /** The ball has left the screen this window is on. */
+  hop: () => ipcRenderer.send("orb:hop"),
+  /** The picture covers the whole screen, or no longer. */
+  full: (on: boolean) => ipcRenderer.send("orb:full", on === true),
+  /** To another screen, side or height. */
+  go: (at: OrbAsk["at"]) => ipcRenderer.send("orb:go", at),
+  /** The address of the page with an answer's drawings, or "": asked once, then sent on every change. */
+  picture: (): Promise<string> => ipcRenderer.invoke("orb:picture"),
+  onPicture: (cb: (url: string) => void) => {
+    ipcRenderer.on("orb:picture", (_e, url: string) => cb(url))
+  },
+  /** What that page wants: "small", "window", "full", "esc", "new", "playing" or "quiet". */
+  onPictureSaid: (cb: (what: string) => void) => {
+    ipcRenderer.on("orb:picture-said", (_e, what: string) => cb(what))
+  },
+  /** Tells it the size it is shown in. */
+  pictureLook: (size: string) => ipcRenderer.send("orb:picture-look", size),
   /** AgentX does not answer: asked once, then sent on every change. */
   offline: (): Promise<boolean> => ipcRenderer.invoke("orb:offline"),
   onOffline: (cb: (off: boolean) => void) => {

@@ -25,9 +25,11 @@ export interface LumenState {
   playing: boolean
   /** Its window opens by itself when an agent speaks. */
   opens: boolean
+  /** It has no window of its own: the orb shows its page (#3941). */
+  joined: boolean
 }
 
-const OFF: LumenState = { running: false, on: false, playing: false, opens: false }
+const OFF: LumenState = { running: false, on: false, playing: false, opens: false, joined: false }
 
 /** One line of its /button stream, or null when the line is not a state. */
 export function readLumen(line: string): LumenState | null {
@@ -35,7 +37,7 @@ export function readLumen(line: string): LumenState | null {
   try {
     const d = JSON.parse(line.slice(5)) as Record<string, unknown> | null
     if (!d || typeof d !== "object") return null
-    return { running: true, on: d.on === true, playing: d.playing === true, opens: d.opens === true }
+    return { running: true, on: d.on === true, playing: d.playing === true, opens: d.opens === true, joined: d.joined === true }
   } catch {
     return null
   }
