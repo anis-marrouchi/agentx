@@ -15,7 +15,8 @@
 // windows, a side chat); the apps' content and the talks are made up.
 // Backends run side by side, cases inside one backend two at a time.
 
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { getDecisionBackend, registerBuiltinDecisionBackends } from "../src/decisions"
 import { choice } from "../src/decisions/questions"
 import type { ChoiceAnswer, Questions, StateValue } from "../src/decisions/types"
@@ -158,12 +159,48 @@ const chat = (model: string): Model => {
   }
 }
 
+/** A fast chat model through OpenRouter's chat endpoint: the same questions, one
+ *  word for each, held to the options by a JSON schema. No CLI to start, so its
+ *  time can be compared with the decision services. */
+const openrouter = (model: string, reasoning: object = { enabled: false }): Model => async (look) => {
+  const { state, questions } = asked(look)
+  const key = process.env.OPENROUTER_API_KEY || readFileSync(`${homedir()}/.agentx/openrouter-key.txt`, "utf8").trim()
+  const options = (q: unknown) => (q as { criteria: Record<string, string> }).criteria
+  const names = Object.keys(questions)
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(20_000),
+    body: JSON.stringify({
+      model, max_tokens: 1_000, reasoning, provider: { sort: "latency" },
+      messages: [
+        { role: "system", content: "Answer each question by choosing one of its options. Reply with JSON only: the name of each question as the key, the name of the option as the value." },
+        { role: "user", content: JSON.stringify({ state, questions: Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, { question: q.instructions, options: options(q) }])) }) },
+      ],
+      response_format: { type: "json_schema", json_schema: { name: "answers", strict: true, schema: { type: "object", additionalProperties: false, required: names, properties: Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, { type: "string", enum: Object.keys(options(q)) }])) } } },
+    }),
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${res.status}: ${text.slice(0, 160)}`)
+  const body = JSON.parse(text) as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number } }
+  const said = JSON.parse(body.choices?.[0]?.message?.content ?? "") as Record<string, string>
+  if (names.some((k) => !Object.hasOwn(said, k))) throw new Error("reply without the asked names")
+  return { ask: toAsk(Object.fromEntries(Object.entries(said).map(([k, v]) => [k, { type: "choice", choice: v, pMax: 1 }])), look), costUsd: body.usage?.cost }
+}
+
 const MODELS: Record<string, Model> = {
   rules,
   typesafe: decision("typesafe"),
   jev: decision("jev"),
   "haiku-4.5": chat("claude-haiku-4-5"),
   "haiku-5.5": chat("claude-haiku-5-5"),
+  // Different models from Jev, in case both of its services are down.
+  "or:haiku-5.5": openrouter("anthropic/claude-haiku-5.5"),
+  // These three refuse to answer with reasoning switched off: the least they take.
+  "or:mistral-5-nano": openrouter("mistralai/mistral-5-nano", { effort: "minimal" }),
+  "or:mistral-5-flash": openrouter("mistralai/mistral-5-flash", { effort: "minimal" }),
+  "or:gemini-3.5-flash-lite": openrouter("google/gemini-3.5-flash-lite", { effort: "minimal" }),
+  "or:qwen3.8-flash": openrouter("qwen/qwen3.8-flash"),
 }
 
 const arg = (name: string): string | undefined => {

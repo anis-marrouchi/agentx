@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { _resetDecisionBackendsForTesting, registerDecisionBackend } from "../../src/decisions/backend"
 import { createMockDecisionBackend } from "../../src/decisions/backends/mock"
+import { createSimpleJevBackend } from "../../src/decisions/backends/simple-jev"
 import { configureDecisions, resetDecisionsRuntime } from "../../src/decisions/seat"
 import { ORB_SIDE_SEAT, PLACES, bestPlace, boxAt, parseLook, sideQuestions, sideState, toSideAsk, type SideLook } from "../../src/decisions/seats/orb-side"
-import { handleVoiceSide } from "../../src/daemon/voice-side"
+import { SIDE_TIMEOUT_MS, handleVoiceSide } from "../../src/daemon/voice-side"
 import { isControlPost } from "../../src/daemon/mesh-auth"
 
 // The orb's side model (#3942): the rules around the model.
@@ -155,8 +156,93 @@ describe("/voice/side", () => {
   })
   it("says whether it is on and who answers, refuses a broken look, and needs the mesh token off the box", async () => {
     on("active")
-    expect((await handleVoiceSide("GET", async () => null)).body).toEqual({ mode: "active", backend: "side-test" })
+    expect((await handleVoiceSide("GET", async () => null)).body).toEqual({ mode: "active", backend: "side-test", backends: ["side-test"] })
     expect((await post({})).status).toBe(400)
     expect(isControlPost("/voice/side")).toBe(true)
+  })
+})
+
+describe("/voice/side, when a service fails (#3942)", () => {
+  type Way = "answers" | "fails" | "hangs" | "no key"
+  let rows: any[]
+  let asked: string[]
+  /** The real adapter over a made-up network. */
+  const service = (name: string, way: Way) => registerDecisionBackend(name, () => createSimpleJevBackend({
+    name,
+    model: "m",
+    ...(way === "no key" ? { apiKeyEnv: "AGENTX_TEST_NO_SUCH_KEY" } : {}),
+    fetchImpl: (async () => {
+      asked.push(name)
+      if (way === "hangs") return new Promise(() => {})
+      if (way === "fails") return new Response("down", { status: 503 })
+      const sure = (pick: string, ...rest: string[]) => ({ type: "choice", choice: pick, probabilities: Object.fromEntries([[pick, 1], ...rest.map((r) => [r, 0])]) })
+      return Response.json({ answers: { size: sure("words", "orb"), where: sure("stay", "follow", "beside") }, usage: {} })
+    }) as typeof fetch,
+  }))
+  const on = (jev: Way, typesafe: Way, backend?: string) => {
+    service("jev", jev)
+    service("typesafe", typesafe)
+    service("own", "fails")
+    configureDecisions({ enabled: true, seats: { [ORB_SIDE_SEAT]: { mode: "active", ...(backend ? { backend } : {}) } }, store: { recordCall: (r: any) => (rows.push(r), "id") } as any })
+  }
+  const post = async () => (await handleVoiceSide("POST", async () => look())).body as { ask: object }
+  const get = async () => (await handleVoiceSide("GET", async () => null)).body
+  const timed = async () => { const t = performance.now(); const body = await post(); return { body, ms: performance.now() - t } }
+  beforeEach(() => { rows = []; asked = [] })
+  afterEach(() => { resetDecisionsRuntime(); _resetDecisionBackendsForTesting() })
+
+  it("asks only the first when it answers", async () => {
+    on("answers", "answers")
+    expect((await post()).ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["jev"])
+  })
+  it("first fails: the second answers, and both tries are recorded without the talk", async () => {
+    on("fails", "answers")
+    expect((await post()).ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["jev", "typesafe"])
+    expect(rows.map((r) => [r.backend, Boolean(r.error), r.keepState])).toEqual([["jev", true, false], ["typesafe", false, false]])
+  })
+  it("first is late: the second still answers inside the limit", async () => {
+    on("hangs", "answers")
+    const { body, ms } = await timed()
+    expect(body.ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["jev", "typesafe"])
+    expect(ms).toBeLessThan(SIDE_TIMEOUT_MS)
+  })
+  it("both fail, or both are late: the rules alone, and no longer than the limit", async () => {
+    on("fails", "fails")
+    expect(await post()).toEqual({ ask: { at: { side: "left", height: 1 } } })
+    on("hangs", "hangs")
+    const { body, ms } = await timed()
+    expect(body).toEqual({ ask: { at: { side: "left", height: 1 } } })
+    expect(ms).toBeLessThan(SIDE_TIMEOUT_MS + 300)
+  })
+  it("the service named in the config goes first, the other stands in", async () => {
+    on("answers", "fails", "typesafe")
+    await post()
+    expect(asked).toEqual(["typesafe", "jev"])
+    expect(await get()).toMatchObject({ backend: "typesafe", backends: ["typesafe", "jev"] })
+  })
+  it("a backend of your own is asked alone: the words go to no service you did not choose", async () => {
+    on("answers", "answers", "own")
+    expect(await post()).toEqual({ ask: { at: { side: "left", height: 1 } } })
+    expect(asked).toEqual(["own"])
+  })
+  it("sends nothing to a service without a key, and does not name it", async () => {
+    on("no key", "answers")
+    expect((await post()).ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["typesafe"])
+    expect(await get()).toMatchObject({ backends: ["typesafe"] })
+    on("no key", "no key")
+    asked = []
+    expect(await post()).toEqual({ ask: { at: { side: "left", height: 1 } } })
+    expect(asked).toEqual([])
+    expect(await get()).toMatchObject({ backends: [] })
+  })
+  it("also when the config names that service", async () => {
+    on("answers", "no key", "typesafe")
+    expect((await post()).ask).toMatchObject({ size: "words" })
+    expect(asked).toEqual(["jev"])
+    expect(await get()).toMatchObject({ backend: "jev", backends: ["jev"] })
   })
 })

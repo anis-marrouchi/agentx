@@ -304,9 +304,9 @@ async function refreshSide(): Promise<void> {
   try {
     const next = await readSeat(DAEMON.url)
     sideSeatFailed = false
-    if (next?.backend === sideSeat?.backend) return
+    if (next?.backends.join() === sideSeat?.backends.join()) return
     sideSeat = next
-    log(`orb: side model ${next ? `on, answered by ${next.backend}` : "off on the node"}`)
+    log(`orb: side model ${next ? `on, asks ${next.backends.join(", then ") || "nobody: no key"}` : "off on the node"}`)
     refreshTray()
   } catch (err) {
     // Logged once per outage; what was known stays.

@@ -187,8 +187,11 @@ test("the window list: one window in front, no tiny ones, no names or titles; a 
 test("the seat on the node: off or unknown is off; the note says where it goes", () => {
   assert.equal(node.seatOf({ mode: "off", backend: "typesafe" }), null)
   assert.equal(node.seatOf(null), null)
-  assert.deepEqual(node.seatOf({ mode: "shadow", backend: "jev" }), { backend: "jev" })
-  assert.match(node.sideNote({ backend: "typesafe" }), /words of the talk go to TypeSafe/)
+  assert.deepEqual(node.seatOf({ mode: "shadow", backend: "jev" }), { backends: ["jev"] })
+  assert.deepEqual(node.seatOf({ mode: "active", backend: "jev", backends: ["jev", "typesafe"] }), { backends: ["jev", "typesafe"] })
+  assert.match(node.sideNote({ backends: ["typesafe"] }), /words of the talk go to TypeSafe, to choose/)
+  assert.match(node.sideNote({ backends: ["jev", "typesafe"] }), /go to OpenRouter \(to TypeSafe if that fails or is late\), to choose/)
+  assert.match(node.sideNote({ backends: [] }), /no key .* the words of the talk go nowhere/)
 })
 
 // --- Stay, follow the cursor, or beside the thing (#3942) ---
