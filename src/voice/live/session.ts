@@ -45,6 +45,8 @@ import { wavOf } from "./endpointer"
 import { Echoes, SideEar, type SideEarOptions } from "./side-ear"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLine, progressLog, progressNews, type WorkProgress } from "./work-progress"
+import { DrawTap } from "../draw-tap"
+import { chatAnswer } from "@/channels/ui-directive"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 import { URGENT, WORK_URGENT_RULE, urgentOf } from "./late-results"
@@ -2207,6 +2209,9 @@ export class LiveSession {
       const brief = await this.withScreenContext(message)
       let streamed = false
       const whole = "wholeAnswer" in this.q
+      // A block is never words for the voice (#3967). These voices say the
+      // answer in their own words, so a drawing could not follow them.
+      const words = new DrawTap()
       const answer = this.d.askStream
         ? await this.d.askStream(this.d.agent, brief, {
           onText: (delta) => {
@@ -2214,7 +2219,7 @@ export class LiveSession {
             goes()
             streamed = true
             if (!firstTextAt) firstTextAt = clock()
-            pending += delta
+            pending += words.push(delta)
             // The first sentence goes as soon as it is written: the voice
             // tells it while the agent works on. Gemini takes one result
             // per call, so it gets the whole answer at the end.
@@ -2230,18 +2235,18 @@ export class LiveSession {
       // Mark answered before sending so liveTasks() / working() immediately drop it (#3779).
       this.answered.add(id)
       if (this.detached) {
-        handOn(answer.trim() || "The agent finished the work from your voice talk but gave no answer.")
+        handOn(chatAnswer(answer).trim() || "The agent finished the work from your voice talk but gave no answer.")
         outcome = `answered in ${clock() - startedAt}ms after the talk ended, delivered`
       } else if (stopped()) {
         // It ended anyway: the person stopped it, so its answer is not told.
         sayStopped()
         outcome = `stopped by the person after ${clock() - startedAt}ms`
       } else {
-        if (!streamed) pending = answer
+        pending += streamed ? words.flush() : words.push(answer) + words.flush()
         if (!firstTextAt && pending.trim()) firstTextAt = clock()
         send(true, true)
         if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
-        if (this.guarded?.id === id) this.guarded.answer = answer.trim().slice(0, RESULT_MAX_CHARS)
+        if (this.guarded?.id === id) this.guarded.answer = chatAnswer(answer).trim().slice(0, RESULT_MAX_CHARS)
         outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
       }
     } catch (e: any) {

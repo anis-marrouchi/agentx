@@ -9,6 +9,8 @@
 // person can cancel one (`CANCELS: <n>`), and work that must not wait says
 // so on its first line (`URGENT: <why>`).
 
+import type { Drawing } from "@/agents/visual-answers"
+
 /** Starts the line a talk model writes to hand real work over (#2902). */
 export const HANDOFF = "HANDOFF:"
 /** Starts a line naming hand-overs this answer already gave (#3346). */
@@ -195,6 +197,8 @@ export interface LateResult {
   /** Said first, as "About the deploy:". */
   bridge: string
   text: string
+  /** Shown while it is said (#3967). */
+  draw?: Drawing[]
   /** held: waiting for a pause; saying; said; cut: partly said. */
   state: "held" | "saying" | "said" | "cut"
   at: number

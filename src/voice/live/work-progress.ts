@@ -29,6 +29,7 @@
 
 import { stepLabel } from "../step-label"
 import { withoutMarkup, withoutPaths } from "../sentences"
+import { spokenWordsSoFar } from "@/channels/ui-directive"
 import { redactSecrets } from "@/agents/memory-trust"
 
 export { withoutPaths }
@@ -96,7 +97,7 @@ export class ProgressFeed {
   /** The text written so far goes as a step: a tool call follows it. */
   private flushText(): void {
     // Lines lose their list and heading marks before they are joined (#3545).
-    const t = withoutPaths(withoutMarkup(this.text)).replace(/\s+/g, " ").trim()
+    const t = withoutPaths(withoutMarkup(spokenWordsSoFar(this.text, true))).replace(/\s+/g, " ").trim()
     this.text = ""
     if (!/\w/.test(t)) return
     this.emit({ kind: "text", text: t.length > PROGRESS_TEXT_MAX ? t.slice(0, PROGRESS_TEXT_MAX - 1) + "…" : t })

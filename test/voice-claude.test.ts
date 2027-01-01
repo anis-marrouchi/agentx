@@ -644,6 +644,99 @@ describe("ClaudeVoiceSession", () => {
     })
   })
 
+  describe("drawings follow the spoken answer (#3967)", () => {
+    const DRAW = '```agentx:ui\n{"draw":{"kind":"steps","items":[{"t":"Boil","at":"boil"},{"t":"Pour","at":"pour"}]}}\n```'
+    const shown = (lines: LiveLine[]) => lines.filter((l) => l.state === "draw") as Array<Extract<LiveLine, { state: "draw" }>>
+
+    it("sends the drawing for the answer's first line while the run is still going, and never says it", async () => {
+      const lines: LiveLine[] = []
+      let end!: () => void
+      const { s, orb, said, logs } = session({
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on) => { on.onText("First boil it. "); on.onText("Then pour it.\n```agent"); on.onText(DRAW.slice(8)); await new Promise<void>((r) => { end = r }); return "" },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => shown(lines).length === 1 && said.length === 2, 2000)
+      expect(shown(lines)[0]).toMatchObject({ talk: s.id, line: 1, draw: [{ kind: "steps" }] })
+      expect(lines.findIndex((l) => l.state === "start")).toBeLessThan(lines.findIndex((l) => l.state === "draw"))
+      expect(logs.some((l) => l.includes("drawing sent for line 1: steps"))).toBe(true)
+      end()
+      await until(() => logs.some((l) => l.includes("timings after")))
+      expect(said).toEqual(["First boil it.", "Then pour it."])
+      expect(shown(lines)).toHaveLength(1)
+    })
+
+    it("after a tool the drawing belongs to the answer, not to the words before the tool", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb } = session({
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on) => { on.onText("Let me look. "); on.onTool("Reading"); on.onText("Boil it. "); on.onText("Pour it.\n" + DRAW); return "" },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => shown(lines).length === 1, 2000)
+      const first = lines.find((l) => l.state === "start" && l.text === "Boil it.") as any
+      expect(shown(lines)[0].line).toBe(first.line)
+    })
+
+    it("an answer that comes whole is treated the same", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb, said } = session({ onLine: (l) => lines.push(l), ask: async () => `Boil it. Pour it.\n${DRAW}` })
+      await s.start()
+      talk(orb)
+      await until(() => shown(lines).length === 1 && said.length === 2, 2000)
+      expect(said).toEqual(["Boil it.", "Pour it."])
+    })
+
+    it("a drawing that is not valid is left out with its reason in the log; the words are said", async () => {
+      const lines: LiveLine[] = []
+      const { s, orb, said, logs } = session({ onLine: (l) => lines.push(l), ask: async (_a, _m, on) => { on.onText("Pour it.\n" + DRAW.replace("steps", "nosuch")); return "" } })
+      await s.start()
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("timings after")))
+      expect(said).toEqual(["Pour it."])
+      expect(shown(lines)).toEqual([])
+      expect(logs.some((l) => l.includes("drawing of pm-agent left out:"))).toBe(true)
+    })
+
+    it("a turn cut before its first line was heard sends no drawing", async () => {
+      const lines: LiveLine[] = []
+      let asked = false
+      const { s, orb } = session({
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on, signal) => { on.onText("Pour it.\n" + DRAW); asked = true; await new Promise((r) => signal.addEventListener("abort", r)); return "" },
+        speak: async (_t, sig) => { await new Promise((r) => sig.addEventListener("abort", r)) },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => asked)
+      s.stop("close_requested")
+      await tick()
+      expect(shown(lines)).toEqual([])
+    })
+
+    it("work that was handed over brings its drawing when its result is said; the chat gets the words", async () => {
+      const lines: LiveLine[] = []
+      const delivered: string[] = []
+      const { s, orb, said } = session({
+        talkModel: "claude-haiku-5-5",
+        latePauseMs: 0,
+        onLine: (l) => lines.push(l),
+        ask: async (_a, _m, on) => { on.onText("On it. HANDOFF: About the tea | explain tea"); return "" },
+        work: async () => `Boil it, then pour it.\n${DRAW}`,
+        deliver: (_a, text) => { delivered.push(text) },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => shown(lines).length === 1, 3000)
+      const bridge = lines.find((l) => l.state === "start" && l.text === "About the tea:") as any
+      expect(shown(lines)[0].line).toBe(bridge.line)
+      await until(() => said.includes("Boil it, then pour it."), 3000)
+      expect(delivered.map((d) => d.trim())).toEqual(["Boil it, then pour it."])
+    })
+  })
+
   it("cut-in: speech over the voice flushes the orb, stops the turn and cancels its run", async () => {
     let release!: () => void
     const { s, orb, said, cancelled } = session({
@@ -1649,6 +1742,29 @@ describe("wiring", () => {
       await runs.work!("pm-agent", "do it")
     }
     expect(seen.map((t) => t.onPhone)).toEqual([undefined, undefined, true, true])
+  })
+
+  it("asks for a drawing only where one can be shown: not on the phone, not for a voice with its own words, not with no screen (#3967)", async () => {
+    const seen: any[] = []
+    let screen = true
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "" } }, warmChat: (t: any) => { seen.push(t); return () => {} }, cancelChatTasks: () => 0 } as any,
+      append: () => "voice rules", owner: (c) => c, isQueued: () => false, draws: () => screen,
+    })
+    const asked = async (runs: typeof r) => {
+      seen.length = 0
+      runs.warm!("pm-agent")
+      await runs.ask("pm-agent", "hello", { onText: () => {}, onTool: () => {} }, new AbortController().signal)
+      await runs.work!("pm-agent", "do it")
+      return seen.map((t) => t.systemPromptAppend as string)
+    }
+    const on = await asked(r)
+    expect(on).toHaveLength(3)
+    for (const p of on) expect(p).toMatch(/^voice rules\n\[Show it while you say it\]/)
+    expect(on[0]).toBe(on[1]) // or the early start could not be used
+    for (const runs of [r.onPhone!, r.wordsOnly!]) expect(await asked(runs)).toEqual(["voice rules", "voice rules", "voice rules"])
+    screen = false
+    expect(await asked(r)).toEqual(["voice rules", "voice rules", "voice rules"])
   })
 
   it("a call that is not on (unknown, ended, or no call service) is refused, so the app goes turn by turn", () => {

@@ -386,6 +386,20 @@ describe("a live talk", () => {
     expect(t.logs.some((l) => /task d9 answered in \d+ms .*first text \d+ms, first part sent \d+ms/.test(l))).toBe(true)
   })
 
+  it("a drawing in the answer is never given to the voice as words (#3967)", async () => {
+    const block = '```agentx:ui\n{"draw":{"kind":"steps","items":[{"t":"Boil","at":"boil"},{"t":"Pour","at":"pour"}]}}\n```'
+    for (const streamed of [true, false]) {
+      const t = session({ askStream: async (_a, _m, on) => { if (streamed) { on.onText("Boil it, then pour it.\n```age"); on.onText(block.slice(6)) } return `Boil it, then pour it.\n${block}` } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d9", summary: "tea" })
+      await new Promise((r) => setTimeout(r, 50))
+      const sent = JSON.stringify(t.qwen.sent)
+      expect(sent).toContain("Boil it, then pour it.")
+      expect(sent).not.toContain("agentx:ui")
+      expect(sent).not.toContain("steps")
+    }
+  })
+
   it("a tool call sends what the agent said before it", async () => {
     let go!: () => void
     const t = session({

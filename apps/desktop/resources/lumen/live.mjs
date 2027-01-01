@@ -33,7 +33,7 @@ let playing = false, heard = null, muted = false, soon;
 /** joined: there is no window of our own, the AgentX orb shows the page (agentx #3941). */
 const joined = process.env.LUMEN_JOINED === '1';
 const button = () => ({on: settings().on === true && windows.size > 0, playing, opens: settings().opens === true, joined});
-const tellButtons = () => { for (const b of buttons) b.write(`data: ${JSON.stringify(button())}\n\n`); };
+const tellButtons = () => { if (feed && feed.draws !== button().on) feed.stop.abort(); for (const b of buttons) b.write(`data: ${JSON.stringify(button())}\n\n`); };
 /** True once when these words were just played here as a drawn answer, so the talk button does not say them a second time. */
 const plainWords = t => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 function alreadyHeard(text) {
@@ -136,10 +136,13 @@ async function step(e) {
 setInterval(async () => { const id = working; if (!id) return; try { const t = await trace(id); if (t.status !== 'in-flight' && working === id) { working = null; push({work: t.status === 'ok' ? 'done' : 'stopped'}); } } catch (e) { process.stderr.write(`work: ${e.message}\n`); } }, 2000);
 
 /** What the live voice says (AgentX "voice:line" events) goes straight to the window. The daemon may restart: connect again. */
+// The daemon is told whether a drawing can be seen here, so it asks an agent for one only then. When that changes, connect again.
+var feed = null;
 async function follow() {
   for (;;) {
+    const mine = feed = {draws: button().on, stop: new AbortController()};
     try {
-      const r = await fetch(DAEMON + '/events', {headers: {accept: 'text/event-stream'}});
+      const r = await fetch(DAEMON + '/events' + (mine.draws ? '?draws=1' : ''), {signal: mine.stop.signal, headers: {accept: 'text/event-stream'}});
       if (!r.ok) throw new Error(`the daemon's events answered ${r.status}`);
       let b = '';
       for await (const d of r.body.pipeThrough(new TextDecoderStream())) {
@@ -154,7 +157,7 @@ async function follow() {
           if (line.kind === 'voice:line') push({line});
         }
       }
-    } catch (e) { process.stderr.write(`live voice: ${e.cause?.code || e.message}\n`); }
+    } catch (e) { if (mine.stop.signal.aborted) continue; process.stderr.write(`live voice: ${e.cause?.code || e.message}\n`); }
     await new Promise(r => setTimeout(r, 3000));
   }
 }
