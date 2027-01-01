@@ -9,9 +9,11 @@ import flow from "../dist/orb-live-flow.js"
 const { liveView } = flow
 
 const source = await readFile(new URL("../resources/orb/orb.js", import.meta.url), "utf8")
+const rules = await readFile(new URL("../resources/orb/orb-shape.js", import.meta.url), "utf8") // the one shape (#3941)
 
 function el() {
   const e = {
+    className: "",
     dataset: {},
     hidden: false,
     textContent: "",
@@ -47,6 +49,12 @@ function el() {
     // The copy that fades when the words go (#3920), and the tooltip.
     style: {},
     offsetWidth: 80,
+    offsetHeight: 60,
+    children: [],
+    append() {},
+    contains(n) {
+      return n === this
+    },
     querySelectorAll: () => [],
     after(n) {
       this.next = n
@@ -67,14 +75,16 @@ function page(opts = {}) {
   const els = { tip: Object.assign(el(), { hidden: true }), pill: Object.assign(el(), { hidden: true }) }
   // Out of the stage by 30px; drawn (it has a size) until it has faded.
   els.tip.getBoundingClientRect = () => (els.tip.drawn ? { width: 80, left: 10, right: 90, top: -30, bottom: -8 } : { width: 0 })
-  els.pill.cloneNode = () => Object.assign(el(), { words: els.text.textContent })
+  els.pill.cloneNode = () => Object.assign(el(), { className: "pill", words: els.text.textContent })
+  els.head = Object.assign(el(), { cloneNode: () => el() })
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "playing", "mute", "call", "pickAgent", "hold", "go", "hop", "full", "pictureLook"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onDock", "onOffline"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush", "onMutes", "onPlace", "onOffline", "onPicture", "onPictureSaid"]) bridge[k] = (cb) => (on[k] = cb)
+  bridge.picture = () => Promise.resolve("")
   // Qwen Live (#2796): only when the test gives the app's answer to a press.
   const audio = { procs: [], sources: [], contexts: [], gains: [] }
   if (opts.liveStart) {
@@ -115,10 +125,12 @@ function page(opts = {}) {
       this.onstop?.()
     }
   }
+  const docListeners = {}
   const ctx = {
-    window: { agentxOrb: bridge, agentxOrbCues: cueStub, agentxOrbRing: ringStub },
+    window: { innerWidth: 480, innerHeight: 480, agentxOrb: bridge, agentxOrbCues: cueStub, agentxOrbRing: ringStub },
     document: {
       getElementById: (id) => (els[id] ||= el()),
+      addEventListener: (k, fn) => (docListeners[k] = fn),
       createTextNode: (text) => ({ nodeType: 3, textContent: text }),
       createElement: (tag) => ({
         tagName: tag.toUpperCase(), className: "", dataset: {}, kids: [], listeners: {},
@@ -200,10 +212,12 @@ function page(opts = {}) {
   }
   ctx.window.speechSynthesis = undefined
   vm.createContext(ctx)
+  vm.runInContext(rules, ctx)
   vm.runInContext(source, ctx)
   return {
     els,
     ctx,
+    docListeners,
     cues,
     waiting: () => waiting,
     rings,
@@ -216,7 +230,7 @@ function page(opts = {}) {
     mic,
     recorders,
     /** Runs the meter's next frame (it drives the rolling passes). */
-    frame: () => frames.splice(0).forEach((f) => f()),
+    frame: () => frames.splice(0).map((f) => f()).length,
     later: (ms) => (clock += ms),
     /** Runs the timers set so far (not the ones they set), and says which delays ran. */
     tick: () => {
@@ -1165,22 +1179,23 @@ async function openTalk(opts = {}) {
 test("#2838: the live hint says listening or speaking and always how to end", async () => {
   const p = await openTalk()
   assert.equal(p.els.hint.hidden, false)
-  assert.match(p.els.hint.textContent, /^Listening\. .*press the orb to end/)
-  assert.equal(p.els["live-actions"].hidden, false)
+  assert.equal(p.els.status.textContent, "Listening")
+  assert.match(p.els.hint.textContent, /^Talk any time; press the orb to end/)
   p.on.onLiveAudio(new Int16Array(2400).buffer)
-  assert.match(p.els.hint.textContent, /^Speaking\. Talk to cut in; press the orb to end/)
+  assert.equal(p.els.status.textContent, "Speaking")
+  assert.match(p.els.hint.textContent, /^Talk to cut in; press the orb to end/)
   p.audio.sources[0].onended()
-  assert.match(p.els.hint.textContent, /^Listening\./, "back to listening once the voice ends")
+  assert.equal(p.els.status.textContent, "Listening", "back to listening once the voice ends")
   p.on.onLiveAudio(new Int16Array(2400).buffer)
   p.on.onLiveFlush() // a cut-in
-  assert.match(p.els.hint.textContent, /^Listening\./)
+  assert.equal(p.els.status.textContent, "Listening")
   // An agent at work: the app's text and the hint both show.
   p.on.onState({ state: "listening", title: "Agent voice", text: "An agent is on it." })
   assert.equal(p.text(), "An agent is on it.")
-  assert.match(p.els.hint.textContent, /^Listening\./)
+  assert.equal(p.els.status.textContent, "Listening")
   p.on.onLiveEnd()
   assert.equal(p.els.hint.hidden, true)
-  assert.equal(p.els["live-actions"].hidden, true)
+  assert.equal(p.els.status.textContent, "")
 })
 
 test("#2950: the words being said show when their audio plays, the hint under them", async () => {
@@ -1190,7 +1205,7 @@ test("#2950: the words being said show when their audio plays, the hint under th
   assert.equal(p.text(), "", "not before its audio plays")
   assert.deepEqual(p.tick(), [50], "shown as the audio starts, 50 ms ahead")
   assert.equal(p.text(), "Hi Anis. The release needs your yes.")
-  assert.match(p.els.hint.textContent, /^Speaking\./, "the hint stays, under the words")
+  assert.match(p.els.hint.textContent, /^Talk to cut in/, "the hint stays, under the words")
   // The next line waits for the end of the one before it.
   p.on.onLiveSaid("Shall I go on?")
   p.on.onLiveAudio(new Int16Array(2400).buffer)
@@ -1318,8 +1333,7 @@ test("#3605: with the orb's text on hover, a live talk keeps the pill closed unt
   p.on.onState({ state: "speaking", text: "Clicking Cancel now." })
   assert.equal(p.els.pill.hidden, true, "the setting holds during a live talk: the app beneath stays clear")
   p.els.stage.listeners.mouseenter()
-  assert.equal(p.els.pill.hidden, false, "pointed at: the words, Mute and End show")
-  assert.equal(p.els["live-actions"].hidden, false)
+  assert.equal(p.els.pill.hidden, false, "pointed at: the words show")
   p.els.stage.listeners.mouseleave()
   assert.equal(p.els.pill.hidden, true, "the pointer left: back to the orb")
   // A line the agent says (#2950) changes the words but does not open the pill.
@@ -1336,41 +1350,43 @@ test("#2838: Mute sends silence, says so, and Unmute brings the microphone back"
   const p = await openTalk()
   const proc = p.audio.procs[0]
   const frame = { inputBuffer: { getChannelData: () => Float32Array.from([0.5, -0.5]) } }
-  p.els["live-actions"].listeners.click({ target: { dataset: { action: "mute" } } })
-  assert.match(p.els.hint.textContent, /^Muted\. AgentX hears nothing/)
-  assert.equal(p.els.mute.textContent, "Unmute")
-  assert.equal(p.els.mute.attrs["aria-pressed"], "true")
+  const mark = p.els["mic-mark"]
+  mark.listeners.click()
+  assert.equal(p.els.status.textContent, "Microphone off")
+  assert.match(p.els.hint.textContent, /^AgentX hears nothing; unmute/)
+  assert.equal(mark.dataset.tip, "Turn on microphone")
+  assert.equal(mark.attrs["aria-pressed"], "true")
   proc.onaudioprocess(frame)
   const muted = p.calls.filter((c) => c[0] === "liveAudio").at(-1)[1]
   assert.deepEqual([...new Int16Array(muted)], [0, 0], "silence of the same length, so the talk goes on")
   // Muted, the voice playing does not change the hint.
   p.on.onLiveAudio(new Int16Array(2400).buffer)
-  assert.match(p.els.hint.textContent, /^Muted\./)
+  assert.match(p.els.hint.textContent, /^AgentX hears nothing/)
   p.els.orb.listeners.keydown({ key: "m", preventDefault() {} }) // M toggles too
-  assert.equal(p.els.mute.textContent, "Mute")
-  assert.equal(p.els.mute.attrs["aria-pressed"], "false")
-  assert.match(p.els.hint.textContent, /^Speaking\./)
+  assert.equal(mark.dataset.tip, "Mute microphone")
+  assert.equal(mark.attrs["aria-pressed"], "false")
+  assert.equal(p.els.status.textContent, "Speaking")
   proc.onaudioprocess(frame)
   const heard = p.calls.filter((c) => c[0] === "liveAudio").at(-1)[1]
   assert.deepEqual([...new Int16Array(heard)], [16383, -16384])
   assert.equal(named(p, "liveStop").length, 0, "muting never ends the talk")
 })
 
-test("#2838: End on the pill ends the talk; the microphone stays off until it is turned on", async () => {
+test("#3941: a press on the ball ends the talk; the microphone stays off until it is turned on", async () => {
   const p = await openTalk()
-  p.els["live-actions"].listeners.click({ target: { dataset: { action: "mute" } } })
-  p.els["live-actions"].listeners.click({ target: { dataset: { action: "end" } } })
+  p.els["mic-mark"].listeners.click()
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
   assert.equal(named(p, "liveStop").length, 1)
   assert.equal(p.mic.stopped, 1)
-  assert.equal(p.els["live-actions"].hidden, true)
+  assert.equal(p.els.hint.hidden, true)
   p.on.onTalk("start")
   await settle()
   p.mic.requests[1].grant()
   await settle()
-  assert.match(p.els.hint.textContent, /^Muted\./)
-  assert.equal(p.els.mute.textContent, "Unmute")
+  assert.equal(p.els.status.textContent, "Microphone off")
   p.els["mic-mark"].listeners.click()
-  assert.match(p.els.hint.textContent, /^Listening\./)
+  assert.equal(p.els.status.textContent, "Listening")
   assert.deepEqual(named(p, "mute"), [["mute", "mic", true], ["mute", "mic", false]], "one switch, held by the app")
 })
 
@@ -1593,7 +1609,7 @@ test("a live talk that opens with the microphone off sends silence only", async 
   await settle()
   p.mic.requests[0].grant()
   await settle()
-  assert.match(p.els.hint.textContent, /^Muted\./)
+  assert.equal(p.els.status.textContent, "Microphone off")
   p.audio.procs[0].onaudioprocess({ inputBuffer: { getChannelData: () => Float32Array.from([0.5]) } })
   assert.deepEqual([...new Int16Array(named(p, "liveAudio").at(-1)[1])], [0])
 })
@@ -1659,6 +1675,14 @@ test("speaker off while the system's voice speaks: the rest is said from the sam
 })
 
 // #3920: the light around the ball, and the side of the screen it rests on.
+const spot = (side, up, more) => ({ x: side === "left" ? 35 : 445, y: up ? 445 : 35, side, up, area: SCREEN, screen: SCREEN, win: SCREEN, screens: 1, held: false, ...more })
+const SCREEN = { x: 0, y: 0, width: 480, height: 480 }
+/** Runs the motion to its end, and says how many frames it took. */
+function arrive(p) {
+  let n = 0
+  while (p.frame()) assert.ok(++n < 600, "it comes to rest")
+  return n
+}
 const look = (p) => [p.els.stage.dataset.glow, p.els.stage.dataset.icon]
 
 test("#3920: each status has its glow and its icon", () => {
@@ -1692,10 +1716,12 @@ test("#3920: AgentX not answering shows on the resting orb, and goes when it ans
 
 test("#3920: the page lays itself out for the side it is told", () => {
   const p = page()
-  p.on.onDock({ side: "left", up: false })
+  p.on.onPlace(spot("left", false))
+  arrive(p)
   assert.equal(p.els.stage.dataset.side, "left")
   assert.equal("up" in p.els.stage.dataset, false)
-  p.on.onDock({ side: "right", up: true })
+  p.on.onPlace(spot("right", true))
+  arrive(p)
   assert.equal(p.els.stage.dataset.side, "right")
   assert.equal("up" in p.els.stage.dataset, true)
 })
@@ -1717,40 +1743,41 @@ test("#3920: on macOS pointing at the orb never sizes the window; clicks are tak
   await settle()
   const { listeners } = p.els.stage
   const held = () => p.calls.filter((c) => c[0] === "hold").map((c) => c[1])
+  p.on.onPlace(spot("right", true))
   p.on.onState({ state: "idle", text: "The meeting moved to three.", tone: "notice" })
   listeners.mouseenter()
   assert.equal(p.els.pill.hidden, false)
   listeners.mousemove({ target: p.els.orb, buttons: 0 })
   listeners.mousemove({ target: p.els["mic-mark"], buttons: 0 })
   assert.deepEqual(held(), [true], "asked once from the ball to a mark")
-  listeners.mousemove({ target: p.els.stage, buttons: 0 })
-  assert.deepEqual(held(), [true, false], "the empty part lets clicks through")
-  assert.equal(p.els.pill.hidden, false, "and the words stay")
-  listeners.mousemove({ target: p.els.orb, buttons: 0 })
-  listeners.mousemove({ target: p.els.stage, buttons: 1 })
-  assert.deepEqual(held(), [true, false, true], "a press keeps the pointer")
-  listeners.mouseleave()
-  assert.deepEqual(held(), [true, false, true, false])
+  listeners.mouseleave() // what is not drawn is not in the stage
+  assert.deepEqual(held(), [true, false])
   assert.equal(p.els.pill.hidden, true)
+  arrive(p)
   assert.deepEqual(p.calls.filter((c) => c[0] === "resize"), [])
 })
 
-test("#3920: words that are put away fade as a copy; words that come back replace it at once", () => {
+test("#3941: words that are put away go with the shape as a copy; words that come back replace it at once", () => {
   const p = page()
   p.on.onState({ state: "speaking", text: "Done, the file is saved." })
+  arrive(p)
   p.on.onState({ state: "idle" })
   const copy = p.els.pill.next
   assert.equal(p.els.pill.hidden, true)
-  assert.equal(copy.kids[0].words, "Done, the file is saved.", "the copy keeps the words")
-  assert.equal(copy.dataset.state, "speaking", "and the look of their state")
+  assert.equal(copy.words, "Done, the file is saved.", "the copy keeps the words")
   assert.equal(copy.inert, true)
+  p.frame()
+  assert.equal(p.els.pill.next, copy, "while it closes")
   p.on.onState({ state: "speaking", text: "One more thing." })
   assert.equal(p.els.pill.next, null)
+  arrive(p)
+  const wide = named(p, "resize").at(-1)
   p.on.onState({ state: "idle" })
-  const sized = named(p, "resize").length
-  p.els.pill.next.listeners.animationend()
-  assert.equal(p.els.pill.next, null, "gone when it has faded")
-  assert.equal(named(p, "resize").length, sized + 1, "the window shrinks then")
+  p.frame()
+  assert.deepEqual(named(p, "resize").at(-1), wide, "the window keeps its room while the shape closes")
+  arrive(p)
+  assert.equal(p.els.pill.next, null, "gone when it has closed")
+  assert.deepEqual(named(p, "resize").at(-1), ["resize", 70, 70], "the window is the ball's then")
 })
 
 test("#3920: the pointer leaving makes no copy: the pill itself eases out and can turn round", async () => {
@@ -1764,35 +1791,104 @@ test("#3920: the pointer leaving makes no copy: the pill itself eases out and ca
   assert.equal(p.text(), "A note")
 })
 
-test("#3920: the window is measured again when a part has left the layout, not on every transition", () => {
-  const p = page()
-  const sized = () => named(p, "resize").length
-  const before = sized()
-  p.els.stage.listeners.transitionend({ propertyName: "opacity" })
-  assert.equal(sized(), before)
-  p.els.stage.listeners.transitionend({ propertyName: "display" })
-  p.els.stage.listeners.transitionend({ propertyName: "position" })
-  assert.equal(sized(), before + 2)
+test("#3941: a change of mind halfway turns round from where it is, without a jump or a wait", () => {
+  const p = page({ textAlways: false })
+  p.on.onPlace(spot("right", true))
+  arrive(p)
+  const width = () => parseFloat(p.els.shape.style.width)
+  const seen = [width()]
+  const run = (n) => { for (let i = 0; i < n; i++) p.frame(), seen.push(width()) }
+  p.els.stage.listeners.mouseenter()
+  run(6)
+  const turned = width()
+  p.els.stage.listeners.mouseleave()
+  run(3)
+  assert.ok(turned > 50 && turned < 120, `halfway (${turned})`)
+  arrive(p)
+  assert.equal(width(), 42, "the ball again")
+  for (let i = 1; i < seen.length; i++) assert.ok(Math.abs(seen[i] - seen[i - 1]) < 30, `no jump (${seen[i - 1]} to ${seen[i]})`)
 })
 
-test("#3920: our tooltip shows after a rest, at once on the next one or by the Tab key, and a press puts it away", () => {
+test("#3941: Reduce motion: each size is there in one frame", () => {
+  const p = page({ textAlways: false })
+  p.ctx.window.matchMedia = () => ({ matches: true })
+  p.on.onPlace(spot("right", true))
+  arrive(p)
+  p.els.stage.listeners.mouseenter()
+  assert.ok(arrive(p) <= 1)
+  assert.equal(parseFloat(p.els.shape.style.width), 21 + 101, "the two buttons")
+})
+
+test("#3941: the two buttons are in the same place in every state, and never doubled", async () => {
+  const p = await openTalk()
+  for (const view of [{ state: "listening" }, { state: "speaking", text: "Hi" }, { state: "thinking" }]) {
+    p.on.onState(view)
+    arrive(p)
+    for (const id of ["mic-mark", "speaker-mark"]) {
+      assert.equal(p.els[id].style.opacity, 1)
+      assert.equal(p.els[id].style.left ?? p.els[id].style.right, undefined, "orb.css alone places them")
+    }
+  }
+})
+
+test("#3941: the picture: asked for, full screen, back, and put away by a tap on the ball", async () => {
   const p = page()
+  p.on.onPlace(spot("right", true))
+  const doc = p.ctx.document
+  let load
+  const make = doc.createElement
+  doc.createElement = (tag) => Object.assign(make(tag), { style: {}, isConnected: true, addEventListener: (k, fn) => (load = fn) })
+  p.els.pic = el()
+  Object.defineProperty(p.els.pic, "firstElementChild", { value: { style: {} } })
+  p.on.onPictureSaid("new")
+  assert.notEqual(p.els.stage.dataset.size, "picture", "nothing to show yet")
+  p.on.onPicture("http://127.0.0.1:1/")
+  load()
+  p.on.onPictureSaid("new")
+  assert.equal(p.els.stage.dataset.size, "picture")
+  p.on.onPictureSaid("playing")
+  assert.equal(p.els.stage.dataset.glow, "speaking", "the ball says what the picture does")
+  p.on.onPictureSaid("quiet")
+  p.els.grow.listeners.click()
+  assert.equal(p.els.stage.dataset.size, "full")
+  assert.deepEqual(named(p, "full").at(-1), ["full", true])
+  p.docListeners.keydown({ key: "Escape" })
+  assert.equal(p.els.stage.dataset.size, "picture", "Escape: one step smaller")
+  assert.deepEqual(named(p, "full").at(-1), ["full", false])
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  assert.equal(p.els.stage.dataset.size, "orb")
+  p.on.onPictureSaid("window")
+  p.on.onPicture("")
+  assert.equal(p.els.stage.dataset.size, "orb", "Lumen has gone: no picture, no empty frame")
+})
+
+test("#3941: the words on what is pointed at show in the bar: at once while it is free, after a rest over other words", () => {
+  const p = page({ textAlways: false })
   const { tip, orb, stage } = p.els
   const { mouseover, mouseleave, pointerdown, focusin } = stage.listeners
   const mark = p.els["mic-mark"]
   mouseover({ target: orb, buttons: 0 })
+  assert.equal(tip.hidden, false, "nothing is there to read: at once")
+  assert.equal(tip.textContent, "Hold to talk")
+  mouseover({ target: stage, buttons: 0 })
+  assert.equal(tip.hidden, false, "the gap between two of them")
+  mouseover({ target: mark, buttons: 0 })
+  assert.equal(tip.textContent, "Mute microphone")
+  pointerdown()
+  assert.equal(tip.hidden, true, "a press puts it away")
+  mouseleave()
+  p.tick()
+  // Words are open: the bar says who talks.
+  p.on.onTextAlways(true)
+  p.on.onState({ state: "idle", text: "A note" })
+  mouseover({ target: mark, buttons: 0 })
   assert.equal(tip.hidden, true)
   p.tick()
   assert.equal(tip.hidden, false)
-  assert.equal(tip.textContent, "Hold to talk")
-  mouseover({ target: stage, buttons: 0 })
-  assert.equal(tip.hidden, true, "the gap between two of them")
-  mouseover({ target: mark, buttons: 0 })
-  assert.equal(tip.textContent, "Mute microphone", "the next one needs no rest")
-  pointerdown()
-  assert.equal(tip.hidden, true)
   mouseleave()
-  p.later(1000)
+  p.tick()
+  assert.equal(tip.hidden, true)
   mouseover({ target: orb, buttons: 0 })
   mouseleave()
   p.tick()
@@ -1801,18 +1897,21 @@ test("#3920: our tooltip shows after a rest, at once on the next one or by the T
   assert.equal(tip.hidden, false, "the Tab key: at once")
 })
 
-test("#3920: the window keeps the room of a tooltip that is still fading", () => {
-  const p = page()
-  p.on.onDock({ side: "right", up: true })
+test("#3941: the window grows before the shape does, and shrinks once the shape has", () => {
+  const p = page({ textAlways: false })
+  p.on.onPlace(spot("right", true))
+  arrive(p)
   const last = () => named(p, "resize").at(-1)
-  p.els.tip.drawn = true
+  assert.deepEqual(last(), ["resize", 70, 70])
+  p.els.stage.listeners.mouseenter()
   p.els.stage.listeners.mouseover({ target: p.els.orb, buttons: 0 })
-  p.tick()
-  assert.deepEqual(last(), ["resize", 100, 138])
+  const open = last()
+  assert.ok(open[1] > 200 && open[2] === 70, `at once (${open})`)
+  arrive(p)
   p.els.stage.listeners.mouseleave()
-  assert.equal(p.els.tip.hidden, true)
-  assert.deepEqual(last(), ["resize", 100, 138], "still fading")
-  p.els.tip.drawn = false
-  p.els.stage.listeners.transitionend({ propertyName: "display" })
-  assert.deepEqual(last(), ["resize", 100, 100])
+  p.tick()
+  p.frame()
+  assert.ok(last()[1] > 70, "still closing")
+  arrive(p)
+  assert.deepEqual(last(), ["resize", 70, 70])
 })

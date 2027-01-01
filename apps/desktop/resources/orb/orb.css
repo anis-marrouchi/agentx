@@ -1,9 +1,8 @@
 /* The orb's look: orca-design on the AgentX tokens. The values below are the
-   --ax-* tokens of src/daemon/ui/tokens.ts (light and Orca dark), copied
-   because this page is a local file and does not load the dashboard's CSS.
-   The ball is the same in light and dark (#3920): bright colours that flow
-   into each other. Its leading colour, its motion and the light around it say
-   what is going on. */
+   --ax-* tokens of src/daemon/ui/tokens.ts (Orca dark), copied because this
+   page is a local file and does not load the dashboard's CSS. The ball and the
+   dark glass it opens into are the same in light and dark (#3941).
+   Its leading colour, its motion and the light around it say what is going on. */
 
 /* The words' faces, shipped beside this page so they look the same on every
    computer: Geist (the Hub's), Geist Mono for code, IBM Plex Sans Arabic for
@@ -15,33 +14,24 @@
 @font-face { font-family: "IBM Plex Sans Arabic"; src: url("fonts/IBMPlexSansArabic-600.woff2") format("woff2"); font-weight: 600; }
 
 :root {
-  --ax-blue: #1f66e5;
-  --ax-blue-t: #e8f0ff;
-  --ax-red-ink: #b00010;
-  --ax-red-t: #fef2f2;
-  --ax-red-e: #fecaca;
-  --ax-surface: #ffffff;
-  --ax-surface-3: #f5f5f5;
-  --ax-border: #e5e5e5;
-  --ax-text: #0a0a0a;
-  --ax-muted: #696969;
+  --ax-blue: #4d94ff;
+  --ax-blue-t: #1c2b47;
+  --ax-red-ink: #ff8a8c;
+  --ax-red-t: #2e1517;
+  --ax-red-e: #5c2427;
+  --ax-surface: #0e1220;
+  --ax-surface-3: rgb(255 255 255 / 0.1);
+  --ax-border: rgb(255 255 255 / 0.08);
+  --ax-text: #f0f0f0;
+  --ax-muted: #acb4c4;
   --ax-primary: #1f66e5;
   --ax-primary-fg: #ffffff;
-  --ax-ring: #2979ff;
+  --ax-ring: #4d94ff;
   --ax-radius-md: 8px;
   --ax-radius-lg: 14px;
-  --ax-shadow-lg: 0 10px 30px -10px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
   --ax-font: "Geist", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --ax-mono: "Geist Mono", "IBM Plex Sans Arabic", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Coming and going (#3920): the marks, the words and the tooltip ease out of
-     the ball and back into it, and turn round halfway. --wait: a pointer that
-     only crosses the ball shows nothing. */
-  --in: 240ms;
-  --out: 180ms;
-  --wait: 50ms;
-  --shift: 6px;
-  --shrink: 0.96;
   --level: 0;
   /* The ball's colours, all in one place: swap these to change its look. */
   --c-cyan: #12cdf5;
@@ -55,33 +45,14 @@
   --silver: #b9c0ca;
   --silver-deep: #3d434d;
   --ball-ink: #ffffff;
-  /* The two marks: dark glass, in light and dark. */
-  --glass: rgb(18 22 40 / 0.86);
-  --glass-hover: rgb(44 52 86 / 0.94);
-  --glass-edge: rgb(255 255 255 / 0.2);
+  /* The one shape: dark glass, in light and dark. */
+  --glass: rgb(14 18 32 / 0.95);
+  --glass-button: rgb(255 255 255 / 0.12);
+  --glass-hover: rgb(255 255 255 / 0.22);
   --glass-ink: #eaf3ff;
-  --glass-off: rgb(84 14 24 / 0.94);
-  --glass-off-edge: rgb(255 122 126 / 0.6);
-  --glass-off-ink: #ffb3b5;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ax-blue: #4d94ff;
-    --ax-blue-t: #1c2b47;
-    --ax-red-ink: #ff8a8c;
-    --ax-red-t: #2e1517;
-    --ax-red-e: #5c2427;
-    --ax-surface: #171717;
-    --ax-surface-3: #262626;
-    --ax-border: rgb(255 255 255 / 0.08);
-    --ax-text: #f0f0f0;
-    --ax-muted: #acacac;
-    --ax-ring: #4d94ff;
-    --ax-shadow-lg: 0 10px 30px -10px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.06);
-    color-scheme: dark;
-  }
+  --glass-off: rgb(132 24 36);
+  --glass-off-ink: #ffd3d5;
+  color-scheme: dark;
 }
 
 html, body { margin: 0; background: transparent; overflow: hidden; }
@@ -93,30 +64,46 @@ body {
   user-select: none;
 }
 
-/* The ball sits in the corner of this box at the screen's side (data-side,
-   data-up), 14px from its edges (CELL in orb-place.ts); the pill opens towards
-   the inside. The window is sized to the box (orb-window.ts), so the space
-   around it stays clickable for the apps beneath. On macOS (data-roomy) the
-   window keeps one size with the ball in its middle, and orb.js lets the clicks
-   on the empty space through. */
-body { display: flex; height: 100vh; }
-body:has([data-roomy]) { box-sizing: border-box; padding: 410px 328px; } /* REACH in orb-place.ts */
-body:has([data-side="right"]) { justify-content: flex-end; }
-.stage {
-  display: flex;
-  flex: none;
-  align-self: flex-start;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px;
-  position: relative;
-  /* Where hidden parts wait: a little nearer to the ball, a little smaller. */
-  --x: left;
-  --y: top;
-  --tucked: translateX(calc(-1 * var(--shift))) scale(var(--shrink));
-}
-.stage[data-side="right"] { flex-direction: row-reverse; --x: right; --tucked: translateX(var(--shift)) scale(var(--shrink)); }
-.stage[data-up] { align-self: flex-end; align-items: flex-end; --y: bottom; }
+/* --- The one shape (#3941) ---
+   .stage is a point, the centre of the ball, and everything is placed from it.
+   On macOS the window is the whole screen and orb.js moves the point; elsewhere
+   the window is as small as what it shows, and the point is 35px (half the
+   ball's cell, CELL in orb-place.ts) from the corner at the screen's side.
+   data-side, data-up: that corner. What is larger opens towards the inside.
+   orb.js writes the sizes and how far each part has faded in; it stops when
+   nothing moves. */
+.stage { position: fixed; width: 0; height: 0; left: 35px; top: 35px; }
+.stage[data-side="right"]:not([data-roomy]) { left: auto; right: 35px; }
+.stage[data-up]:not([data-roomy]) { top: auto; bottom: 35px; }
+.stage[data-roomy] { left: 0; top: 0; }
+.shape { position: absolute; overflow: hidden; }
+/* Only the parts that are open take the pointer: the ball has its own. */
+.stage[data-shut] .shape { pointer-events: none; }
+.pic { position: absolute; left: 0; right: 0; overflow: hidden; background: #05060a; }
+.pic iframe { position: absolute; border: 0; transform-origin: 0 0; }
+.pic[hidden] { display: none; }
+/* Behind the ball, the buttons and the line while the picture is full screen. */
+.chip { position: absolute; top: -29px; height: 58px; border-radius: 29px; background: rgb(14 18 32 / 0.82); opacity: 0; pointer-events: none; }
+.line { position: absolute; left: 102px; top: -21px; display: grid; grid-template-rows: 100%; align-items: center; width: max-content; max-width: 175px; height: 42px; color: var(--glass-ink); }
+.stage[data-side="right"] .line { left: auto; right: 102px; }
+.line > * { grid-area: 1 / 1; margin: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+#title { min-width: 0; }
+/* In a live talk: who it is with, and under it what it is doing. */
+#status { width: 100%; }
+#title:not(:empty) ~ #status { color: var(--ax-muted); font-size: 12px; font-weight: 400; }
+.head:has(#status:not(:empty)) #title { -webkit-line-clamp: 1; }
+.head p { margin: 0; }
+.head:empty, .head [hidden] { display: none; }
+.line:has(.tip:not([hidden])) .head { opacity: 0; } /* still there to be pressed */
+/* Full screen: the words are by the buttons. A picture: they make room for #grow. */
+[data-size="full"][data-side="right"] .line > * { justify-self: end; }
+.line > * { transition: transform 200ms var(--ease-out); }
+[data-size="picture"] .line > * { max-width: calc(100% - 36px); }
+[data-size="picture"][data-side="right"][data-grow] .line > * { transform: translateX(36px); }
+.tip, .pill-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; }
+.tip { color: #c3cfe2; font-size: 12.5px; pointer-events: none; }
+.tip[hidden] { display: none; }
 
 /* The colours of a status, known as colours so that they can ease. */
 @property --lead { syntax: "<color>"; inherits: true; initial-value: transparent; }
@@ -132,8 +119,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
    --lead is the colour under the others (--c1 to --c5), --glow the light
    around the ball and --glow-far its other end (the same, but for thinking). */
 .orb-wrap {
-  position: relative;
-  flex: none;
+  position: absolute;
+  left: -21px;
+  top: -21px;
   width: 42px;
   height: 42px;
   --lead: var(--c-blue);
@@ -190,7 +178,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   border: 1px dashed var(--ax-muted);
   opacity: 0;
   cursor: grab;
-  transition: opacity var(--out) ease-in-out;
+  transition: opacity 180ms ease-in-out;
 }
 .stage.moving .grip { opacity: 0.7; cursor: grabbing; }
 .stage.moving .orb { cursor: grabbing; }
@@ -316,7 +304,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 [data-glow="error"] .orb-wrap { --lead: #e11d2e; --glow: #ff4d4f; --c1: #ff5a5c; --c2: #e11d48; --c3: #ff7043; --c4: #ff3b3b; --c5: #b91c1c; }
 [data-glow="error"] .orb-wrap::before { animation: glow-ring 1.4s ease-in-out infinite alternate; }
 
-[data-icon="mic"] .icon-mic, [data-icon="lines"] .icon-lines, [data-icon="phone"] .icon-phone, [data-icon="alert"] .icon-alert { display: block; }
+[data-icon="mic"] .icon-mic, [data-icon="lines"] .icon-lines, [data-icon="phone"] .icon-phone, [data-icon="alert"] .icon-alert, [data-icon="stop"] .icon-stop { display: block; }
 .icon-lines path { transform-box: fill-box; transform-origin: center; animation: orb-bar 900ms ease-in-out infinite alternate; }
 .icon-lines path:nth-child(2n) { animation-delay: -300ms; }
 .icon-lines path:nth-child(3n) { animation-delay: -600ms; }
@@ -328,53 +316,40 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 @keyframes glow-ring { from { opacity: 0.45; } to { opacity: 1; } }
 @keyframes orb-bar { from { transform: scaleY(0.45); } to { transform: scaleY(1); } }
 
-/* --- The microphone and speaker marks (#3920) ---
-   Beside the ball, on the side the words open to, clear of the ring that
-   moves it: they never cover the ball. They show under the pointer or the
-   keyboard focus; one that is off stays, red with a line through. Their room
-   is kept while words are shown, so nothing shifts under the pointer. Hidden
-   means see-through and out of the layout, not display: none: the Tab key
-   must be able to reach them from the ball. They leave the layout only once
-   they have faded, so nothing jumps on the way out. */
-.marks { display: flex; position: absolute; flex: none; flex-direction: column; gap: 4px; margin: -5px -2px; transition: position var(--out) step-end allow-discrete; }
-.stage:hover .marks,
-.stage:has(:focus-visible) .marks,
-.marks:has([aria-pressed="true"]),
-.stage:has(.leaving) .marks,
-.stage:has(.pill:not([hidden])) .marks { position: static; transition: none; }
+/* --- The microphone and speaker buttons (#3920, #3941) ---
+   The only ones, in the bar beside the ball in every state and size: 43 and
+   78px from its centre. One that is off stays in sight, red with a line
+   through. Shut, they are see-through but not gone: the Tab key must be able to
+   reach them from the ball. */
+.marks { position: absolute; left: 29px; top: -14px; display: flex; gap: 7px; }
+.stage[data-side="right"] .marks { left: auto; right: 29px; flex-direction: row-reverse; }
 .mark {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--glass-edge);
-  background: var(--glass);
+  background: var(--glass-button);
   color: var(--glass-ink);
   cursor: pointer;
   opacity: 0;
-  transform: var(--tucked);
-  transform-origin: var(--x);
-  pointer-events: none;
-  transition: background-color 150ms ease, color 150ms ease, opacity var(--out) ease-in-out, transform var(--out) ease-in-out;
+  transition: background-color 150ms ease, color 150ms ease;
 }
-.mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mark .slash { display: none; }
-.stage:hover .mark,
-.stage:has(:focus-visible) .mark {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-  transition: background-color 150ms ease, color 150ms ease, opacity var(--in) ease var(--wait), transform var(--in) var(--ease-out) var(--wait);
-}
-.stage:has(:focus-visible) .mark { transition: none; } /* the Tab key: there at once */
-.stage.moving .mark { opacity: 0; pointer-events: none; }
 .mark:hover { background: var(--glass-hover); }
-.stage .mark[aria-pressed="true"] { opacity: 1; transform: none; pointer-events: auto; background: var(--glass-off); border-color: var(--glass-off-edge); color: var(--glass-off-ink); }
+.mark[aria-pressed="true"] { background: var(--glass-off); color: var(--glass-off-ink); }
 .mark[aria-pressed="true"] .slash { display: block; }
-.mark:focus-visible { outline: 3px solid color-mix(in srgb, var(--ax-ring) 50%, transparent); outline-offset: 1px; }
+.mark:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
+.stage[data-shut] .mark { pointer-events: none; }
+/* The picture's size: in the far corner of the bar. */
+.grow { position: absolute; top: -14px; }
+.grow[hidden] { display: none; }
+.grow .smaller, [data-size="full"] .grow .larger { display: none; }
+[data-size="full"] .grow .smaller { display: block; }
 
 /* --- Unread: a count on the orb (from the open-requests list, PR 3) --- */
 .unread {
@@ -387,6 +362,7 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   box-sizing: border-box;
   border-radius: 999px;
   border: 2px solid var(--ax-surface);
+  pointer-events: none;
   background: var(--ax-blue);
   color: #fff;
   font-size: 10px;
@@ -396,57 +372,38 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   font-variant-numeric: tabular-nums;
 }
 
-/* --- The pill beside the orb: one soft surface, one line of text ---
-   Its width comes from its own text, never from the window (#2625): the
-   window starts at 70px (orb-window.ts) and fit() sizes it to the stage, so
-   a pill that shrank to the window would stay squeezed. */
+/* --- The words: the part of the shape above or below the bar ---
+   Their width is fixed, so a shape that opens or shuts never rewraps them.
+   Hidden keeps them laid out (orb.js measures them) and out of reach. */
 .pill {
-  width: max-content;
-  min-width: 200px;
-  max-width: 280px;
-  flex: none;
-  /* macOS, a low screen: it scrolls in the room there is (--room, orb.js). */
-  max-height: var(--room, none);
+  position: absolute;
   overflow-y: auto;
-  min-height: 42px; /* one line sits level with the ball */
-  align-content: center;
   box-sizing: border-box;
-  padding: 8px 12px;
-  border-radius: var(--ax-radius-lg);
-  border: 1px solid var(--ax-border);
-  background: var(--ax-surface);
-  box-shadow: var(--ax-shadow-lg);
-  text-align: center;
-  transform-origin: var(--x) var(--y);
-  transition: opacity var(--in) ease var(--wait), transform var(--in) var(--ease-out) var(--wait);
+  padding: 14px 16px 6px;
 }
-@starting-style {
-  .pill { opacity: 0; transform: var(--tucked); }
-}
-.pill[hidden] {
-  opacity: 0;
-  transform: var(--tucked);
-  pointer-events: none;
-  transition: opacity var(--out) ease-in-out, transform var(--out) ease-in-out, display var(--out) allow-discrete;
-}
-/* Words that are gone (a note put away, a talk that ended): a copy of the pill
-   fades in its place (leave() in orb.js), so it does not go blank first. */
-.leaving { flex: none; transform-origin: var(--x) var(--y); pointer-events: none; animation: pill-leave var(--out) ease-in-out forwards; }
-.leaving .pill, .stage:has(.leaving) > .pill[hidden] { transition: none; }
-.pill[hidden], .pill-actions[hidden], .pill-hint[hidden], .unread[hidden] { display: none; }
+.stage:not([data-up]) .pill { padding: 6px 16px 14px; }
+.pill[hidden] { display: block; pointer-events: none; }
+.stage[data-shut] .pill[hidden] { visibility: hidden; }
+/* Words that are gone (a note put away, a talk that ended): a copy of them
+   goes with the shape (leave() in orb.js), so it does not go blank first. */
+.leaving { pointer-events: none; }
+.stage:has(.leaving) .pill[hidden]:not(.leaving) { visibility: hidden; }
+.pill-actions[hidden], .pill-hint[hidden], .unread[hidden] { display: none; }
 /* #2838 follow-up: the live talk's state and how to use it, under the text. */
-.pill .pill-hint { color: var(--ax-muted); font-size: 12px; line-height: 1.4; margin-top: 2px; text-wrap: balance; }
-.btn[aria-pressed="true"] { background: var(--ax-surface-3); }
+.pill .pill-hint { color: var(--ax-muted); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
 .pill p { margin: 0; }
 .pill-title { font-weight: 500; }
+.pill-text:not(:empty) ~ .pill-hint { margin-top: 4px; }
 .pill-title:empty, .pill-text:empty { display: none; }
 /* #2721: the answering agent, as a ghost xs button with a chevron. */
 .pill-agent {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 28px;
+  min-width: 0;
   max-width: 100%;
+  margin-left: -6px;
   padding: 0 6px;
   border: 0;
   border-radius: calc(var(--ax-radius-md) - 2px);
@@ -457,6 +414,8 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   transition: background-color 120ms ease;
 }
 .pill-agent[hidden] { display: none; }
+/* "What I asked" stays beside a long name. */
+.pill-agent:has(~ .pill-icon:not([hidden])) { max-width: calc(100% - 24px); }
 .pill-agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill-agent .icon-chevron { width: 12px; height: 12px; flex: none; fill: none; stroke: var(--ax-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pill-agent:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 1px; }
@@ -468,11 +427,11 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 28px;
+  height: 28px;
   padding: 0;
   margin-left: 2px;
-  vertical-align: top;
   border: 0;
   border-radius: calc(var(--ax-radius-md) - 2px);
   background: transparent;
@@ -520,12 +479,9 @@ body:has([data-side="right"]) { justify-content: flex-end; }
 .pill-text .md-link { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--ax-muted); }
 /* Words not yet final (listening) and work in progress (thinking) are grey. */
 [data-state="listening"] .pill-text, [data-state="thinking"] .pill-text { color: var(--ax-muted); }
-[data-state="callback"] .pill { text-align: left; padding: 12px; }
 [data-state="callback"] .pill-text { color: var(--ax-muted); font-size: 12.5px; }
 
 .pill-actions { display: flex; gap: 4px; margin-top: 10px; }
-/* #2523: Hang up sits under centred text, so it is centred too. */
-.pill-call-actions { justify-content: center; margin-top: 6px; }
 .btn {
   height: 32px;
   padding: 0 12px;
@@ -542,44 +498,10 @@ body:has([data-side="right"]) { justify-content: flex-end; }
   .btn-ghost:hover { background: var(--ax-surface-3); }
 }
 
-@keyframes pill-leave { to { opacity: 0; transform: var(--tucked); } }
-
-/* --- The tooltip (#3920): ours, since the system's cannot ease in and out ---
-   Clear of the ball and the marks, on the side away from the screen's edge
-   (placeTip() in orb.js). */
-.tip {
-  position: absolute;
-  z-index: 1;
-  box-sizing: border-box;
-  width: max-content;
-  max-width: 240px;
-  padding: 4px 8px;
-  border-radius: calc(var(--ax-radius-md) - 2px);
-  border: 1px solid var(--glass-edge);
-  background: var(--glass-hover);
-  color: var(--glass-ink);
-  font-size: 11.5px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-  transform-origin: var(--y);
-  transition: opacity 180ms ease, transform 180ms var(--ease-out);
-}
-@starting-style {
-  .tip { opacity: 0; transform: scale(var(--shrink)); }
-}
-.tip[hidden] {
-  display: none;
-  opacity: 0;
-  transform: scale(var(--shrink));
-  transition: opacity 130ms ease-in-out, transform 130ms ease-in-out, display 130ms allow-discrete;
-}
-
 /* Reduce Motion: every status keeps its glow, its colour and its icon, and
-   nothing moves (the window goes to the side at once: orb-window.ts). */
+   nothing moves: each new size and place is there at once (orb-shape.js). */
 @media (prefers-reduced-motion: reduce) {
-  :root { --in: 120ms; --out: 100ms; --shift: 0px; --shrink: 1; } /* a short fade, no move */
-  .btn, .grip, .orb-wrap { transition: none; }
+  .btn, .mark, .grip, .orb-wrap, .line > * { transition: none; }
   .orb::before { animation: none; }
   [data-glow] .orb-wrap::before, [data-glow] .orb-wrap::after, [data-glow] .orb-flow span, .orb-flow i:nth-child(n), .icon-lines path { animation: none; }
   [data-glow] .orb-flow span { scale: none; transition: none; }

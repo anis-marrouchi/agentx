@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>One element: moving design for #3941</title>
+<!-- A design to look at, not the app. Nothing here listens, speaks or sends.
+     ?film=talk|cut|mute|places|screens|calm plays one film; ?rec is for check.mjs. -->
+<style>
+@font-face { font-family: Geist; src: url(../../../apps/desktop/resources/orb/fonts/Geist-Variable.woff2) format("woff2"); font-weight: 100 900 }
+@font-face { font-family: "Geist Mono"; src: url(../../../apps/desktop/resources/orb/fonts/GeistMono-Variable.woff2) format("woff2"); font-weight: 100 900 }
+* { box-sizing: border-box }
+body { margin: 0; background: #0c0e13; color: #f0f0f0; font: 14px/1.45 Geist, -apple-system, system-ui, sans-serif; user-select: none }
+#view { position: relative; width: 1280px; height: 720px; overflow: hidden; background: #05060a }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
+.screen { position: absolute; overflow: hidden; background: linear-gradient(155deg, #c9d6e4, #e9e1d8 55%, #d9c9c6) }
+.menubar { position: absolute; inset: 0 0 auto; height: 28px; background: #ffffffb0; color: #333; font-size: 13px; line-height: 28px; padding: 0 14px }
+.doc { position: absolute; border-radius: 12px; background: #fff; box-shadow: 0 18px 50px #0003, 0 0 0 1px #0001; color: #222; padding: 52px 40px; font-size: 15px; line-height: 1.7; white-space: pre-wrap }
+.doc::before { content: ""; position: absolute; left: 16px; top: 16px; width: 12px; height: 12px; border-radius: 9px; background: #e0655c; box-shadow: 20px 0 #e3b341, 40px 0 #5fb760 }
+.caret { display: inline-block; width: 2px; height: 1.15em; vertical-align: text-bottom; background: #1f66e5 }
+#shape { position: absolute; overflow: hidden; color: #eaf3ff }
+#pic { position: absolute; left: 0; right: 0 } #pic svg { display: block; width: 100%; height: 100% }
+#text { position: absolute; left: 0; right: 0; overflow: hidden }
+#say { position: absolute; left: 18px; font-size: 15px; line-height: 1.5; width: 284px }
+#say .you, #probe .you { display: block; color: #a9b6cc; font-size: 13px; margin-bottom: 4px }
+#probe { position: absolute; visibility: hidden; width: 284px; font-size: 15px; line-height: 1.5 }
+#line { position: absolute; color: #c3cfe2; font-size: 13px; line-height: 1.35; display: flex; align-items: center; height: 42px; overflow: hidden }
+#line span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+#chip { position: absolute; height: 58px; border-radius: 29px; background: rgb(14 18 32/.82) }
+.mark { position: absolute; width: 28px; height: 28px; padding: 5px; border: 0; border-radius: 50%; background: #ffffff1f; color: #eaf3ff; cursor: pointer }
+.mark.off { background: rgb(132 24 36); color: #ffd3d5 }
+.mark svg, #icon svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.mark .no { display: none } .mark.off .no { display: block } .mark.off .yes { display: none }
+.mark:focus-visible, #ball:focus-visible { outline: 2px solid #4d94ff; outline-offset: 2px }
+#ball { position: absolute; width: 42px; height: 42px; border: 0; padding: 0; border-radius: 50%; background: none; cursor: pointer }
+#paint { display: block; width: 42px; height: 42px } #icon { position: absolute; inset: 12px; color: #fff; filter: drop-shadow(0 1px 1px #0006) }
+#hand { position: absolute; width: 22px; height: 30px; z-index: 9; filter: drop-shadow(0 1px 2px #0007) }
+#cap { width: 1280px; height: 80px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 32px; background: #0c0e13 }
+#told { font-size: 20px; font-weight: 500; text-wrap: balance } #call { font: 13px/1.5 "Geist Mono", ui-monospace, monospace; color: #8fb8ff; white-space: pre; text-align: right; flex: none }
+#panel { width: 1280px; padding: 14px 28px 28px; display: flex; flex-wrap: wrap; gap: 10px 26px }
+#panel div { display: flex; gap: 4px; align-items: center } #panel b { font-weight: 500; color: #a8adb8; margin-right: 6px }
+#panel button { font: inherit; color: inherit; background: #1b1e26; border: 1px solid #ffffff14; border-radius: 8px; padding: 5px 11px; cursor: pointer } #panel button:hover { background: #272c38 }
+.rec #panel { display: none }
+</style>
+<div id="view"><div id="world">
+  <div id="screens"></div>
+  <div id="shape"><div id="pic"></div><div id="text"><div id="say"></div></div></div>
+  <div id="chip"></div>
+  <div id="line"><span></span></div>
+  <button id="mic" class="mark" aria-label="Microphone"><svg viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/><path class="no" d="M2 2l20 20"/></svg></button>
+  <button id="spk" class="mark" aria-label="Speaker"><svg viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path class="yes" d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.7"/><path class="no" d="M22 9l-6 6M16 9l6 6"/></svg></button>
+  <button id="grow" class="mark" aria-label="Size"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  <button id="ball" aria-label="Talk to AgentX"><canvas id="paint" width="168" height="168"></canvas><span id="icon"></span></button>
+  <svg id="hand" viewBox="0 0 22 30"><path d="M2 2v20l5-4.6 3.4 8 3.6-1.6-3.4-7.8H18z" fill="#111" stroke="#fff" stroke-width="1.6"/></svg>
+  <div id="probe"></div>
+</div></div>
+<div id="cap"><div id="told"></div><div id="call"></div></div>
+<div id="panel"></div>
+<script>
+const $ = (id) => document.getElementById(id)
+const Q = new URLSearchParams(location.search), REC = Q.has("rec")
+if (REC) document.body.classList.add("rec")
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v))
+
+// --- The screens ---
+let screens = [], scale = 1, typed = "", typing = false, calm = matchMedia("(prefers-reduced-motion: reduce)").matches
+const MENU = 28
+function desk(list, k) {
+  screens = list; scale = k
+  $("world").style.transform = `translateY(${(720 - Math.max(...list.map((s) => s.y + s.h)) * k) / 2}px) scale(${k})`
+  $("screens").replaceChildren(...list.map((s) => {
+    const e = document.createElement("div"); e.className = "screen"
+    Object.assign(e.style, { left: s.x + "px", top: s.y + "px", width: s.w + "px", height: s.h + "px" })
+    e.innerHTML = '<div class="menubar">Notes &nbsp; File &nbsp; Edit &nbsp; View</div>'
+    if (s.doc) { const d = document.createElement("div"); d.className = "doc"; Object.assign(d.style, { left: s.doc[0] + "px", top: s.doc[1] + "px", width: s.doc[2] + "px", height: s.doc[3] + "px" }); e.append(d); s.el = d }
+    return e
+  }))
+}
+const ONE = () => desk([{ x: 0, y: 0, w: 1280, h: 720, doc: [300, 90, 560, 520] }], 1)
+const TWO = () => desk([{ x: 0, y: 120, w: 1280, h: 720, doc: [120, 90, 560, 480] }, { x: 1300, y: 0, w: 1260, h: 960, doc: [420, 150, 620, 560] }], .5)
+const area = (s) => ({ x: s.x, y: s.y + MENU, w: s.w, h: s.h - MENU })
+
+// --- What is wanted ---
+const SIZES = ["orb", "words", "picture", "full"], STATES = ["rest", "listening", "thinking", "speaking"]
+const fresh = () => ({ state: "rest", size: "orb", at: { screen: 0, side: "right", height: 1 }, content: { kind: "none" }, mic: false, spk: false })
+let want = fresh(), held = {}, lastSide = -9, point = false
+
+/** THE one control. Everyone uses it: the voice, the person, an agent, and the
+ *  side model of #3942. It checks the call, lets the rules correct it, and says
+ *  what it did. A field left out stays as it is. */
+function element(call, by = "agent") {
+  const no = (why) => ({ ok: false, why }), changed = []
+  if (call.size && !SIZES.includes(call.size)) return no("unknown size")
+  if (call.state && (!STATES.includes(call.state) || by !== "voice")) return no("only the voice sets the state")
+  if (call.at && (call.at.screen != null && !screens[call.at.screen] || call.at.side && !["left", "right"].includes(call.at.side))) return no("unknown place")
+  const next = { ...want, ...call, at: { ...want.at, ...call.at } }
+  next.at.height = clamp(Number.isFinite(next.at.height) ? next.at.height : 1)
+  if (by === "side" || by === "agent") {
+    if (held.size && call.size) { next.size = want.size; changed.push("size kept: the person chose it") }
+    if (held.at && call.at) { next.at = want.at; changed.push("place kept: the person chose it") }
+  }
+  if (by === "side") { if (clock - lastSide < 4) return no("too soon after the last move"); lastSide = clock }
+  if (by === "person") { if (call.size) held.size = true; if (call.at) held.at = true }
+  if (next.size === "picture" && next.content.kind !== "picture") { next.size = "words"; changed.push("no picture: words") }
+  if (next.size === "words" && next.content.kind === "none") { next.size = "orb"; changed.push("nothing to show: ball") }
+  // Never over the text cursor: the other side, else smaller.
+  if (by !== "person" && next.size !== "full" && covers(next)) {
+    const other = { ...next, at: { ...next.at, side: next.at.side === "left" ? "right" : "left" } }
+    if (!covers(other)) { next.at = other.at; changed.push("other side: your text cursor is there") }
+    else { next.size = "orb"; changed.push("ball: your text cursor is there") }
+  }
+  if (call.state === "rest") held = {}
+  want = next
+  return { ok: true, changed }
+}
+function caretBox() { const c = document.querySelector(".caret"); if (!c) return null; const r = c.getBoundingClientRect(), v = $("world").getBoundingClientRect(); return { x: (r.x - v.x) / scale, y: (r.y - v.y) / scale, w: 2, h: r.height / scale } }
+function covers(w) {
+  const c = caretBox(); if (!c) return false
+  const g = goal(w), R = rectOf(g, g.dock)
+  return c.x > R.l - 24 && c.x < R.r + 24 && c.y + c.h > R.t - 24 && c.y < R.b + 24
+}
+
+// --- Where that is: the ball's place, and how far the shape reaches from it ---
+// near/far: towards the screen's side, towards the inside. The ball is never
+// moved by a change of size; the shape grows around it.
+const BAR = 29 // half the bar: the ball's 21 and 8 around it
+function goal(w, shut = false) {
+  const s = screens[w.at.screen], a = area(s)
+  const dock = { side: w.at.side, up: w.at.height > .5 }
+  const home = { x: dock.side === "left" ? a.x + 35 : a.x + a.w - 35, y: a.y + 35 + w.at.height * (a.h - 70) }
+  const size = shut ? "orb" : w.size
+  const roomX = a.w - 35 - 8, roomY = (dock.up ? home.y - a.y : a.y + a.h - home.y) - 8
+  if (size === "full") {
+    const b = { x: dock.side === "left" ? s.x + 49 : s.x + s.w - 49, y: dock.up ? s.y + s.h - 49 : s.y + 49 }
+    return { ball: b, dock, nx: 49, fx: s.w - 49, ny: 49, fy: s.h - 49, r: 0, pic: 1, full: 1 }
+  }
+  if (size === "picture") {
+    const wide = Math.min(520, roomX + BAR, (roomY - BAR) * 16 / 9)
+    return { ball: home, dock, nx: BAR, fx: wide - BAR, ny: BAR, fy: BAR + wide * 9 / 16, r: 20, pic: 1, full: 0 }
+  }
+  if (size === "words") return { ball: home, dock, nx: BAR, fx: 320 - BAR, ny: BAR, fy: BAR + wordsHeight(w), r: 20, pic: 0, full: 0 }
+  const open = !shut && (point || w.mic || w.spk || w.state !== "rest")
+  return { ball: home, dock, nx: 21, fx: open ? 101 : 21, ny: 21, fy: 21, r: 21, pic: 0, full: 0 }
+}
+const rectOf = (g, d) => ({
+  l: g.ball.x - (d.side === "left" ? g.nx : g.fx), r: g.ball.x + (d.side === "left" ? g.fx : g.nx),
+  t: g.ball.y - (d.up ? g.fy : g.ny), b: g.ball.y + (d.up ? g.ny : g.fy),
+})
+const html = (c) => (c.you ? `<span class="you">${c.you}</span>` : "") + (c.text || "")
+let probed = "", tall = 0
+function wordsHeight(w) { const h = html(w.content); if (h !== probed) { $("probe").innerHTML = probed = h; tall = $("probe").offsetHeight + 16 } return tall }
+
+// --- The motion: springs that start from where the shape is, at the speed it has ---
+const KEYS = ["x", "y", "nx", "fx", "ny", "fy", "r", "pic", "full"]
+let now = null, dock = { side: "right", up: true }, on = 0
+const whole = (s) => now.x.v > s.x + 30 && now.x.v < s.x + s.w - 30 && now.y.v > s.y + 30 && now.y.v < s.y + s.h - 30 // the ball is wholly on it
+function toGoal() {
+  const d = { side: want.at.side, up: want.at.height > .5 }, g0 = goal(want)
+  const far = now && (d.side !== dock.side || d.up !== dock.up || on !== want.at.screen)
+  // To another side or screen it gathers into the ball, travels, and opens there.
+  if (far && now.fx.v <= 24 && now.fy.v <= 24 && Math.hypot(now.x.v - g0.ball.x, now.y.v - g0.ball.y) < 260 && whole(screens[want.at.screen])) { dock = d; on = want.at.screen }
+  const shut = far || typing
+  const g = goal(want, shut && !(typing && want.size === "full"))
+  if (far && (now.fx.v > 60 || now.fy.v > 60)) { g.ball = { x: now.x.v, y: now.y.v } } // gather first
+  return { x: g.ball.x, y: g.ball.y, nx: g.nx, fx: g.fx, ny: g.ny, fy: g.fy, r: g.r, pic: g.pic, full: g.full }
+}
+function move(dt) {
+  const t = toGoal()
+  if (!now) { now = {}; for (const k of KEYS) now[k] = { v: t[k], s: 0 }; return }
+  for (const k of KEYS) {
+    const q = now[k]
+    if (calm) { q.v = t[k]; q.s = 0; continue }
+    const soft = k === "pic" || k === "full" || k === "r", w = soft ? 15 : k === "x" || k === "y" ? 12 : 13.5, z = soft || want.size === "full" ? 1 : .84
+    for (let i = 0, n = 8, h = dt / n; i < n; i++) { q.s += (w * w * (t[k] - q.v) - 2 * z * w * q.s) * h; q.v += q.s * h }
+  }
+  if (calm) { const d = { side: want.at.side, up: want.at.height > .5 }; dock = d; on = want.at.screen; const u = toGoal(); for (const k of KEYS) now[k].v = u[k] }
+}
+
+// --- Drawing ---
+const ICON = {
+  mic: '<svg viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg>',
+  bars: '<svg viewBox="0 0 24 24"></svg>', think: "",
+}
+const LOOK = { rest: ["#2f6bff", ["#12cdf5", "#8a45ff", "#ff3f9f", "#ff8a2b", "#2f6bff"]], listening: ["#12cdf5", ["#12cdf5", "#2f6bff", "#7df0ff", "#12cdf5", "#2f6bff"]], thinking: ["#8a45ff", ["#8a45ff", "#2f6bff", "#ff3f9f", "#8a45ff", "#5a35ff"]], speaking: ["#ff8a2b", ["#ff8a2b", "#ff3f9f", "#ffc23d", "#ff8a2b", "#ff3f9f"]] }
+let grip = 0, inside = false, level = 0, clock = 0, pictureFrom = 0
+function paintBall() {
+  const c = $("paint").getContext("2d"), [lead, set] = LOOK[want.state], R = 84, still = want.state === "rest" || calm
+  c.clearRect(0, 0, 168, 168)
+  const m = c.createConicGradient(.6, R, R); ["#fff", "#3d434d", "#b9c0ca", "#fff", "#5d6470", "#b9c0ca", "#fff"].forEach((x, i) => m.addColorStop(i / 6, x))
+  c.fillStyle = m; c.beginPath(); c.arc(R, R, 84, 0, 7); c.fill()
+  c.save(); c.beginPath(); c.arc(R, R, 76, 0, 7); c.clip(); c.fillStyle = lead; c.fillRect(0, 0, 168, 168)
+  const turn = still ? 0 : clock * (want.state === "thinking" ? 2.6 : .9)
+  set.forEach((x, i) => { const a = i * 1.257 + turn, d = 46 + (still ? 0 : 10 * Math.sin(clock * 2 + i)), px = R + d * Math.cos(a), py = R + d * Math.sin(a), q = 52 + level * 22, g = c.createRadialGradient(px, py, 0, px, py, q); g.addColorStop(0, x); g.addColorStop(1, x + "00"); c.fillStyle = g; c.fillRect(0, 0, 168, 168) })
+  const s = c.createRadialGradient(60, 40, 0, 60, 40, 70); s.addColorStop(0, "#ffffff80"); s.addColorStop(1, "#ffffff00"); c.fillStyle = s; c.fillRect(0, 0, 168, 168); c.restore()
+  $("ball").style.boxShadow = want.state === "rest" ? "0 2px 8px #0004" : `0 0 ${10 + level * 16}px ${1 + level * 4}px ${lead}${want.mic && want.state === "listening" ? "00" : "b0"}`
+  const icon = want.state !== "rest" && point ? "stop" : want.state === "speaking" ? "bars" : want.state === "thinking" ? "think" : "mic"
+  if ($("icon").dataset.i !== icon) { $("icon").dataset.i = icon; $("icon").innerHTML = ICON[icon] }
+  if (icon === "bars") $("icon").firstChild.innerHTML = [0, 1, 2, 3].map((i) => { const h = 3 + (calm ? 4 : 7 * level * Math.abs(Math.sin(clock * 9 + i * 1.3)) + 1); return `<path d="M${4.5 + i * 5} ${12 - h}v${2 * h}"/>` }).join("")
+}
+/** Stands in for one of Lumen's drawings: it draws itself line by line. */
+function paintPicture() {
+  if (want.content.kind !== "picture") return
+  const t = calm ? 9 : clock - pictureFrom, step = (i) => clamp((t - .35 - i * .55) / .7), e = (v) => 1 - (1 - v) ** 3
+  const line = (d, i, c, w = 4) => `<path d="${d}" pathLength="1" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="${1 - e(step(i))}" opacity="${step(i) > 0 ? 1 : 0}"/>`
+  const word = (x, y, s, i, c = "#eaf3ff", z = 25) => `<text x="${x}" y="${y}" fill="${c}" font-size="${z}" font-family="Geist, system-ui" font-weight="500" text-anchor="middle" opacity="${e(step(i))}">${s}</text>`
+  $("pic").innerHTML = `<svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice"><rect width="800" height="450" fill="#0d1426"/>` +
+    line("M30 350q35-22 70 0t70 0t70 0t70 0t70 0t70 0", 0, "#4d94ff", 5) + line("M30 378q35-22 70 0t70 0t70 0t70 0t70 0t70 0", 0, "#2f6bff", 5) + word(240, 418, "Sea", 0) +
+    line("M140 92a40 40 0 1 0 .1 0M140 62V44M140 220v-18M210 132h18M52 132h18M190 82l12-12M90 182l-12 12M190 182l12 12M90 82L78 70", 1, "#ffc23d", 5) +
+    line("M215 318c-16-30 16-44 0-76m-14 16l14-18 14 18", 2, "#8be9ff") + line("M290 318c-16-30 16-44 0-76m-14 16l14-18 14 18", 2, "#8be9ff") + word(400, 284, "1. Warm air lifts it", 2, "#8be9ff", 21) +
+    line("M490 170h180a44 44 0 0 0 8-87a66 66 0 0 0-122-24a48 48 0 0 0-72 40a36 36 0 0 0 6 71z", 3, "#eaf3ff", 5) + word(590, 132, "2. Cloud", 3) +
+    [520, 565, 610, 655].map((x, i) => line(`M${x} 200l-12 34M${x - 16} 248l-12 34`, 4, "#4d94ff", 5)).join("") + word(715, 250, "3. Rain", 4) +
+    line("M450 352c60-4 70-50 130-52s90 34 190 30", 5, "#5fb98a", 5) + word(640, 372, "Land", 5) + "</svg>"
+}
+function draw() {
+  if (!now) return
+  const v = Object.fromEntries(KEYS.map((k) => [k, now[k].v]))
+  for (const k of ["nx", "fx", "ny", "fy"]) v[k] = Math.max(21, v[k])
+  const R = rectOf({ ball: v, ...v }, dock), s = screens[on], dir = dock.side === "left" ? 1 : -1
+  if (whole(s)) { R.l = Math.max(R.l, s.x); R.r = Math.min(R.r, s.x + s.w); R.t = Math.max(R.t, s.y); R.b = Math.min(R.b, s.y + s.h) }
+  const W = R.r - R.l, H = R.b - R.t, glass = clamp((W - 44) / 40), set = (id, o) => { for (const k in o) $(id).style[k] = typeof o[k] === "number" && k !== "opacity" && k !== "zIndex" ? o[k] + "px" : o[k] }
+  set("shape", { left: R.l, top: R.t, width: W, height: H, borderRadius: Math.min(v.r, W / 2, H / 2), background: `rgb(14 18 32/${.95 * glass})`, boxShadow: `0 14px 40px -8px rgb(0 0 0/${.45 * glass}), inset 0 0 0 1px rgb(255 255 255/${.13 * glass * (1 - clamp(v.full))})` })
+  const bar = 58 * (1 - clamp(v.full)), ph = Math.max(0, H - bar), open = clamp((v.fy - 40) / 60)
+  set("pic", { height: ph, top: dock.up ? 0 : bar, opacity: clamp(v.pic * 1.6 - .5) * open })
+  paintPicture()
+  if ($("say").dataset.h !== html(want.content)) { $("say").innerHTML = html(want.content); $("say").dataset.h = html(want.content) }
+  set("text", { height: Math.max(0, H - 53), top: dock.up ? 0 : 53 })
+  set("say", { [dock.up ? "top" : "bottom"]: 14, [dock.up ? "bottom" : "top"]: "auto", opacity: clamp(1 - v.pic * 2.4) * open * clamp((W - 200) / 90) })
+  const m1 = v.x + dir * 43, m2 = v.x + dir * 78, show = (at) => clamp((v.fx - at) / 12)
+  set("mic", { left: m1 - 14, top: v.y - 14, opacity: show(53), pointerEvents: show(53) > .5 ? "auto" : "none" }); set("spk", { left: m2 - 14, top: v.y - 14, opacity: show(88), pointerEvents: show(88) > .5 ? "auto" : "none" })
+  $("mic").classList.toggle("off", want.mic); $("spk").classList.toggle("off", want.spk)
+  $("mic").ariaPressed = want.mic; $("spk").ariaPressed = want.spk
+  const inner = Math.max(0, Math.min(v.fx - 100 - 16, 560))
+  const status = want.mic && want.state !== "rest" ? "Microphone off" : { rest: "", listening: "Listening", thinking: "Thinking", speaking: "Speaking" }[want.state]
+  const text = v.pic > .5 && want.content.text && !want.mic ? want.content.text : status
+  if ($("line").firstChild.textContent !== text) $("line").firstChild.textContent = text
+  set("line", { justifyContent: dir < 0 && v.full > .5 ? "flex-end" : "flex-start", left: dir > 0 ? v.x + 102 : v.x - 102 - inner, width: inner, top: v.y - 21, opacity: clamp((inner - 90) / 60) })
+  const cw = 21 + 102 + inner * .9 + 14
+  set("chip", { left: dir > 0 ? v.x - 29 : v.x + 29 - cw, width: cw, top: v.y - 29, opacity: clamp(v.full * 2 - 1) })
+  const gx = dir > 0 ? R.r - 38 : R.l + 10, gy = dock.up ? R.t + 10 : R.b - 38, grown = inside && v.fy > 90 && !typing
+  grip += ((grown ? 1 : 0) - grip) * .3; set("grow", { left: gx, top: gy, opacity: grip * clamp((v.fy - 90) / 40), pointerEvents: grown ? "auto" : "none" })
+  set("ball", { left: v.x - 21, top: v.y - 21 }); paintBall()
+}
+function type() {
+  screens.forEach((s, i) => { if (!s.el) return; const t = s.text ?? "Notes for the garden\n\nThe beds by the wall dry out first.\n"; s.el.innerHTML = t + (i === (s.active ?? 0) ? typed + '<span class="caret"></span>' : "") })
+}
+
+// --- Time: real in the page, one frame at a time in a recording ---
+let waits = []
+const wait = (s) => new Promise((ok, no) => waits.push({ t: clock + s, ok, no }))
+const voice = { rest: () => 0, listening: () => want.mic ? 0 : .35 + .35 * Math.sin(clock * 11) * Math.sin(clock * 3.1), thinking: () => .2, speaking: () => .45 + .4 * Math.sin(clock * 9) * Math.sin(clock * 2.3) }
+function tick(dt) {
+  clock += dt
+  const due = waits.filter((w) => w.t <= clock); waits = waits.filter((w) => w.t > clock); due.forEach((w) => w.ok())
+  level += (clamp(voice[want.state]()) - level) * Math.min(1, dt * 14)
+  for (const a of ["x", "y"]) hand[a] += (hand.to[a] - hand[a]) * (1 - Math.exp(-dt * 9))
+  $("hand").style.left = hand.x + "px"; $("hand").style.top = hand.y + "px"
+  move(dt); draw()
+}
+window.step = async (dt) => { tick(dt); for (let i = 0; i < 8; i++) await 0 }
+
+// --- The films ---
+const hand = { x: 640, y: 900, to: { x: 640, y: 900 } }
+const told = (t) => { $("told").textContent = t }
+const ask = (c, by) => { const r = element(c, by); $("call").textContent = `${by}: ${JSON.stringify(c.content ? { ...c, content: c.content.kind } : c).replace(/"/g, "").replace(/([:,])/g, "$1 ")}` + (r.ok ? r.changed.length ? `\nrules: ${r.changed[0]}` : "" : `\nrefused: ${r.why}`); if (c.content?.kind === "picture" && !c.same) pictureFrom = clock; return r }
+const go = (x, y) => { hand.to = { x, y } }
+const press = async (id) => { const b = $(id); b.style.transform = "scale(.88)"; await wait(.12); b.style.transform = ""; b.click() }
+const at = (id) => { const b = $(id); return [parseFloat(b.style.left) + b.offsetWidth / 2, parseFloat(b.style.top) + b.offsetHeight / 2] }
+async function speak(text, you, more = {}) { const w = text.split(" "); for (let i = 2; i <= w.length + 1; i += 2) { want = { ...want, content: { ...want.content, ...more, you, text: w.slice(0, i).join(" ") } }; await wait(.17) } }
+const A1 = "The sun warms the sea. Water goes up as vapour, cools into a cloud, and falls as rain."
+const YOU = "How does rain form?"
+function reset(d = ONE) { d(); typed = ""; typing = false; calm = false; want = fresh(); held = {}; point = false; now = null; dock = { side: "right", up: true }; on = 0; lastSide = -9; $("call").textContent = ""; type(); hand.x = hand.to.x = 900; hand.y = hand.to.y = 560; inside = false; tick(0); tick(0) }
+const words = (text = A1, state = "speaking") => element({ state, size: "words", content: { kind: "words", you: YOU, text } }, "voice")
+const picture = () => { pictureFrom = clock - 9; element({ state: "speaking", size: "picture", content: { kind: "picture", you: YOU, text: A1 } }, "voice") }
+const FILMS = {
+  async talk() {
+    reset(); told("At rest there is only the ball."); await wait(1.3)
+    go(...at("ball")); await wait(.8); point = true; told("Point at it: it stretches, with the microphone and the speaker inside."); await wait(1.9)
+    told("One press starts the talk."); await press("ball"); go(900, 560); point = false; await wait(1)
+    element({ size: "words", content: { kind: "words", text: YOU } }, "voice"); told("The same shape opens for the words. The ball has not moved."); await wait(1.9)
+    ask({ state: "thinking" }, "voice"); await wait(1)
+    ask({ state: "speaking" }, "voice"); await speak(A1, YOU); await wait(.5)
+    told("The answer has a drawing: the shape grows again. No second window."); ask({ size: "picture", content: { kind: "picture", you: YOU, text: A1 } }, "agent"); await wait(4.4)
+    told("The size button shows under the pointer. Full screen, and the controls are still next to the ball."); inside = true; go(...at("grow")); await wait(1); await press("grow"); go(1000, 400); await wait(.5); inside = false; await wait(2.1)
+    told("One press on the ball ends it, in every size."); go(...at("ball")); await wait(.7); point = true; await wait(.6); await press("ball"); point = false; go(900, 500); await wait(1.8)
+  },
+  async cut() {
+    reset(); words(); await wait(.9)
+    told("Say “bigger”…"); picture(); ask({ size: "full" }, "person"); await wait(.26)
+    told("…and change your mind halfway: “no, smaller”."); ask({ size: "words" }, "person"); await wait(1.5)
+    told("It turns round from where it is. It never waits and never jumps."); ask({ size: "picture" }, "person"); await wait(.16); ask({ at: { side: "left" } }, "person"); await wait(.3); ask({ at: { side: "right" } }, "person"); await wait(.28); ask({ size: "orb" }, "person"); await wait(.2); ask({ size: "picture" }, "person"); await wait(2)
+  },
+  async mute() {
+    reset(); told("One microphone button. Always the first one beside the ball."); go(...at("ball")); await wait(.7); point = true; await wait(.8); go(...at("mic")); await wait(.5); await press("mic"); await wait(.5)
+    told("Off is red, and it stays in view when you leave."); point = false; go(900, 560); await wait(1.5); element({ mic: false }, "person")
+    told("With words: the same button, the same place."); words(); go(at("mic")[0] + 2, at("mic")[1] + 2); await wait(1); await press("mic"); await wait(1.1); await press("mic"); await wait(.3)
+    told("With a picture: the same button, the same place."); picture(); await wait(1); await press("mic"); await wait(1.1); await press("mic"); await wait(.3)
+    told("Full screen: still beside the ball. The second button is the speaker."); element({ size: "full" }, "person"); await wait(.9); go(...at("mic")); await wait(.5); await press("mic"); await wait(.7); go(...at("spk")); await wait(.4); await press("spk"); await wait(1.4)
+  },
+  async places() {
+    reset(); typed = "Water them in the evening"; type(); words(); await wait(.8)
+    for (const [side, height, t] of [["right", .5, "It rests at any height, on either side…"], ["right", 0, "…and always opens towards the inside, never off the screen."], ["left", 0, "To change side it gathers into the ball, travels, and opens there."], ["left", 1, ""]]) { if (t) told(t); ask({ at: { side, height } }, "agent"); await wait(1.7) }
+    told("A picture there would cover your text cursor: the rules pick the other side."); picture(); want.at = { ...want.at, side: "left" }; ask({ size: "picture", at: { side: "left", height: .7 } }, "side"); await wait(2.4)
+    told("You type: it makes itself small at once."); typing = true; for (const ch of ", not at noon.\nThe young trees need more.") { typed += ch; type(); await wait(.055) }
+    await wait(.5); told("You stop: it comes back."); typing = false; await wait(1.8)
+  },
+  async screens() {
+    reset(TWO); told("Two screens. It opens on the one you work on."); picture(); await wait(1.8)
+    told("To the other screen: ball, across, open."); ask({ at: { screen: 1, side: "left", height: .8 } }, "person"); await wait(2.2)
+    ask({ at: { screen: 1, side: "right", height: .2 } }, "person"); await wait(2)
+    told("And back, also when you cut in."); ask({ at: { screen: 0, side: "right", height: 1 } }, "person"); await wait(.5); ask({ at: { screen: 1, side: "left", height: .5 } }, "person"); await wait(.45); ask({ at: { screen: 0, side: "right", height: 1 } }, "person"); await wait(2.2)
+  },
+  async calm() {
+    reset(); calm = true; told("With “Reduce motion” on, nothing flies: each change is instant."); await wait(1.2); words(); await wait(1.3); picture(); await wait(1.4); element({ size: "full" }, "person"); await wait(1.3); element({ size: "words", at: { side: "left" } }, "person"); await wait(1.4); element({ state: "rest", size: "orb", content: { kind: "none" } }, "voice"); await wait(1)
+  },
+}
+window.FILMS = FILMS; window.finished = false
+async function film(n) { window.finished = false; waits = []; $("hand").style.display = ""; await FILMS[n](); window.finished = true }
+
+// --- The ball and the two buttons ---
+$("ball").onclick = () => { if (want.state === "rest") { element({ state: "listening" }, "voice"); if (!REC && !busy) { element({ size: "words", content: { kind: "words", text: YOU } }, "voice") } } else element({ state: "rest", size: "orb", content: { kind: "none" } }, "voice") }
+$("grow").onclick = () => ask({ size: want.size === "full" ? "picture" : want.size === "picture" ? "full" : want.content.kind === "picture" ? "picture" : "words" }, "person")
+$("mic").onclick = () => element({ mic: !want.mic }, "person"); $("spk").onclick = () => element({ spk: !want.spk }, "person")
+let busy = false
+if (!REC) {
+  const row = (name, list) => { const d = document.createElement("div"); d.innerHTML = `<b>${name}</b>`; for (const [t, f] of list) { const b = document.createElement("button"); b.textContent = t; b.onclick = f; d.append(b) } $("panel").append(d) }
+  const mine = (f) => () => { waits = []; busy = false; $("hand").style.display = "none"; f() }
+  const size = (s) => mine(() => { if (want.state === "rest" && s !== "orb") element({ state: "speaking" }, "voice"); if (s !== "orb" && want.content.kind !== "picture") { pictureFrom = clock; want.content = { kind: "picture", you: YOU, text: A1 } } ask({ size: s }, "person") })
+  row("Film", [["A talk", "talk"], ["Cut in", "cut"], ["Mute", "mute"], ["Places", "places"], ["Two screens", "screens"], ["Reduce motion", "calm"]].map(([t, n]) => [t, () => { busy = true; film(n).then(() => { busy = false }) }]))
+  row("Size", [["Ball", "orb"], ["Words", "words"], ["Picture", "picture"], ["Full screen", "full"]].map(([t, s]) => [t, size(s)]))
+  row("Place", ["left", "right"].flatMap((side) => [["top", 0], ["middle", .5], ["bottom", 1]].map(([n, height]) => [`${side} ${n}`, mine(() => ask({ at: { side, height } }, "person"))])))
+  row("Screens", [["One", () => { waits = []; reset(ONE); $("hand").style.display = "none" }], ["Two", () => { waits = []; reset(TWO); $("hand").style.display = "none" }], ["Go to the other", mine(() => screens[1] && ask({ at: { screen: 1 - want.at.screen } }, "person"))]])
+  const box = $("view")
+  box.onmousemove = (e) => { if (busy || !now) return; const b = $("world").getBoundingClientRect(), x = (e.clientX - b.x) / scale, y = (e.clientY - b.y) / scale, d = dock.side === "left" ? 1 : -1, dx = (x - now.x.v) * d; point = Math.abs(y - now.y.v) < 24 && dx > -24 && dx < (point ? 104 : 24); const R = $("shape").style, l = parseFloat(R.left), t = parseFloat(R.top); inside = x > l && y > t && x < l + parseFloat(R.width) && y < t + parseFloat(R.height) }
+  let last = performance.now(); const loop = (t) => { tick(Math.min(.033, (t - last) / 1000)); last = t; requestAnimationFrame(loop) }; requestAnimationFrame(loop)
+}
+reset()
+if (Q.get("film")) { busy = true; film(Q.get("film")).then(() => { busy = false }) } else if (!REC) { busy = true; film("talk").then(() => { busy = false }) }
+</script>
+</html>

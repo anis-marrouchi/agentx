@@ -1,31 +1,63 @@
 <!doctype html>
-<!-- The floating orb (#2265 PR 2, live in PR 3). One orb and one pill beside
-     it, on the side of the screen (#3920); the five states from design note v2: idle, listening, thinking,
-     speaking, call-back (call-back is fed in a follow-up).
+<!-- The floating orb (#2265). One element (#3941): the ball, its two buttons,
+     the words and the picture are one shape (#shape) that grows out of the
+     ball. #stage is the ball's centre; orb.js places everything from there.
      Icons: lucide (ISC licence, https://lucide.dev), drawn inline. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; media-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; media-src blob:; frame-src http://127.0.0.1:*">
 <title>AgentX orb</title>
 <link rel="stylesheet" href="orb.css">
 </head>
 <body>
 <main id="stage" class="stage" data-slot="orb-stage" data-state="idle" data-glow="idle" data-icon="mic" data-side="right" data-up>
-  <div class="orb-wrap">
-    <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
-    <span id="grip" class="grip" data-slot="orb-grip" data-tip="Drag to move" aria-hidden="true"></span>
-    <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" data-tip="Hold to talk">
-      <span class="orb-flow" aria-hidden="true"><span><i></i><i></i><i></i><i></i><i></i></span></span>
-      <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>
-      <svg class="icon icon-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
-      <svg class="icon icon-phone" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>
-      <svg class="icon icon-alert" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-    </button>
-    <span id="unread" class="unread" data-slot="orb-unread" hidden></span>
+  <div id="shape" class="shape" data-slot="orb-shape">
+    <!-- The picture (#3941): Lumen's own page, see offer() in orb.js. -->
+    <div id="pic" class="pic" data-slot="orb-picture" hidden></div>
+    <section id="pill" class="pill" data-slot="orb-pill" role="status" aria-live="polite" inert hidden>
+      <p id="text" class="pill-text" dir="auto"></p>
+      <div id="asked-panel" class="pill-asked" data-slot="orb-asked" hidden>
+        <p id="asked-recap" class="pill-asked-recap" dir="auto"></p>
+        <p id="asked-words" class="pill-asked-words" dir="auto"></p>
+      </div>
+      <div id="actions" class="pill-actions" hidden>
+        <button type="button" class="btn btn-primary" data-action="answer">Answer</button>
+        <button type="button" class="btn btn-ghost" data-action="later">Later</button>
+        <button type="button" class="btn btn-ghost" data-action="decline">Decline</button>
+      </div>
+      <!-- #2523: an agent call in progress. -->
+      <div id="call-actions" class="pill-actions pill-call-actions" data-slot="orb-call-actions" hidden>
+        <button type="button" class="btn btn-ghost" data-action="hangup">Hang up</button>
+      </div>
+      <!-- #2838 follow-up: a live talk says what it is doing and how to use it,
+           press M on the focused ball to mute. -->
+      <p id="hint" class="pill-hint" data-slot="orb-live-hint" hidden></p>
+    </section>
   </div>
-  <!-- Each turns only its own side off. Beside the ball, never on it (#3920). They show under the pointer
-       or the keyboard focus; one that is off stays, red with a line through. -->
+  <!-- The line in the bar: who talks or what goes on, or, while something is
+       pointed at, the words on it. The names for a screen reader are on the buttons. -->
+  <div id="chip" class="chip" aria-hidden="true"></div>
+  <div id="line" class="line" data-slot="orb-line">
+    <div id="head" class="head" role="status">
+      <!-- #2721: the answering agent; one click opens the agent list (the
+           app's menu, as the tray's "Orb talks to"), one more picks. -->
+      <button id="who" class="pill-agent" data-slot="orb-agent" type="button" aria-haspopup="menu" data-tip="Talk to another agent" hidden>
+        <span id="who-name"></span>
+        <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <!-- #2724: "What I asked" on an answer: one press shows the question's
+           one-line recap and the full words in the pill, another puts the answer back. -->
+      <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" data-tip="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
+      </button>
+      <p id="title" class="pill-title" dir="auto"></p>
+      <p id="status" class="pill-title"></p>
+    </div>
+    <p id="tip" class="tip" data-slot="orb-tip" aria-hidden="true" hidden></p>
+  </div>
+  <!-- Each turns only its own side off: the only microphone and speaker
+       buttons there are, always at the same place beside the ball. -->
   <div class="marks" data-slot="orb-marks">
     <button id="mic-mark" class="mark" data-slot="orb-mic-mark" type="button" aria-label="Mute microphone" aria-pressed="false" data-tip="Mute microphone">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/><path class="slash" d="m3 3 18 18"/></svg>
@@ -34,48 +66,28 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/><path class="slash" d="m3 3 18 18"/></svg>
     </button>
   </div>
-  <section id="pill" class="pill" data-slot="orb-pill" role="status" aria-live="polite" hidden>
-    <!-- #2721: the answering agent; one click opens the agent list (the
-         app's menu, as the tray's "Orb talks to"), one more picks. -->
-    <button id="who" class="pill-agent" data-slot="orb-agent" type="button" aria-haspopup="menu" data-tip="Talk to another agent" hidden>
-      <span id="who-name"></span>
-      <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  <button id="grow" class="mark grow" data-slot="orb-grow" type="button" aria-label="Full screen" data-tip="Full screen" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="larger" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/><path class="smaller" d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+  </button>
+  <div class="orb-wrap">
+    <!-- #2549: the ring around the orb moves it; the orb itself talks. -->
+    <span id="grip" class="grip" data-slot="orb-grip" data-tip="Drag to move" aria-hidden="true"></span>
+    <button id="orb" class="orb" data-slot="orb" type="button" aria-label="Hold to talk" data-tip="Hold to talk">
+      <span class="orb-flow" aria-hidden="true"><span><i></i><i></i><i></i><i></i><i></i></span></span>
+      <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>
+      <svg class="icon icon-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
+      <svg class="icon icon-phone" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>
+      <svg class="icon icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+      <svg class="icon icon-alert" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
     </button>
-    <!-- #2724: "What I asked" on an answer: one press shows the question's
-         one-line recap and the full words in the pill, another puts the answer back. -->
-    <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" data-tip="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
-    </button>
-    <p id="title" class="pill-title" dir="auto"></p>
-    <p id="text" class="pill-text" dir="auto"></p>
-    <div id="asked-panel" class="pill-asked" data-slot="orb-asked" hidden>
-      <p id="asked-recap" class="pill-asked-recap" dir="auto"></p>
-      <p id="asked-words" class="pill-asked-words" dir="auto"></p>
-    </div>
-    <div id="actions" class="pill-actions" hidden>
-      <button type="button" class="btn btn-primary" data-action="answer">Answer</button>
-      <button type="button" class="btn btn-ghost" data-action="later">Later</button>
-      <button type="button" class="btn btn-ghost" data-action="decline">Decline</button>
-    </div>
-    <!-- #2523: an agent call in progress. -->
-    <div id="call-actions" class="pill-actions pill-call-actions"data-slot="orb-call-actions" hidden>
-      <button type="button" class="btn btn-ghost" data-action="hangup">Hang up</button>
-    </div>
-    <!-- #2838 follow-up: a live talk says what it is doing and how to use it,
-         and the microphone can be muted. -->
-    <p id="hint" class="pill-hint" data-slot="orb-live-hint" hidden></p>
-    <div id="live-actions" class="pill-actions pill-call-actions" data-slot="orb-live-actions" hidden>
-      <button id="mute" type="button" class="btn btn-ghost" data-action="mute" aria-pressed="false">Mute</button>
-      <button type="button" class="btn btn-ghost" data-action="end">End</button>
-    </div>
-  </section>
-  <!-- The words on what is pointed at; the names for a screen reader are on the buttons. -->
-  <div id="tip" class="tip" data-slot="orb-tip" aria-hidden="true" hidden></div>
+    <span id="unread" class="unread" data-slot="orb-unread" hidden></span>
+  </div>
   <!-- Room for the #2464 assistant panel (design note v3): empty in PR 2. -->
   <div id="panel" data-slot="orb-panel" hidden></div>
 </main>
 <script src="orb-cues.js"></script>
 <script src="orb-ring.js"></script>
+<script src="orb-shape.js"></script>
 <script src="orb.js"></script>
 </body>
 </html>

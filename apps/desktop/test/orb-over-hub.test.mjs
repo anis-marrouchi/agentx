@@ -11,6 +11,8 @@ import { join } from "node:path"
 
 const require = createRequire(import.meta.url)
 const area = { x: 0, y: 25, width: 1440, height: 875 }
+const bounds = { x: 0, y: 0, width: 1440, height: 900 }
+let displays = [{ workArea: area, bounds }]
 const RIGHT = 1440 - 70 // the ball's cell against the right side
 const handlers = {}
 const screenEvents = {}
@@ -22,7 +24,7 @@ class FakeWindow extends EventEmitter {
   constructor(o) {
     super()
     this.b = { x: o.x, y: o.y, width: o.width, height: o.height }
-    this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send: (...a) => sent.push(a), isLoading: () => false })
+    this.webContents = Object.assign(new EventEmitter(), { mainFrame: {}, setWindowOpenHandler() {}, send: (...a) => sent.push(a), isLoading: () => false })
     orb = this
   }
   getBounds() { return { ...this.b } }
@@ -55,9 +57,9 @@ require.cache[electronPath] = {
     systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: calm }) },
     screen: {
       on: (ev, fn) => (screenEvents[ev] = fn),
-      getPrimaryDisplay: () => ({ workArea: area }),
-      getAllDisplays: () => [{ workArea: area }],
-      getDisplayMatching: () => ({ workArea: area }),
+      getPrimaryDisplay: () => displays[0],
+      getAllDisplays: () => displays,
+      getDisplayMatching: (r) => displays.find(({ bounds: b }) => r.x + 35 >= b.x && r.x + 35 < b.x + b.width && r.y + 35 >= b.y && r.y + 35 < b.y + b.height) ?? displays[0],
     },
   },
 }
@@ -84,7 +86,10 @@ function show(t, at, platform = "linux") {
   orb.emit("ready-to-show")
   sent = []
 }
-const drag = (...a) => handlers["orb:drag"]({ sender: orb.webContents }, ...a)
+const drag = (...a) => handlers["orb:drag"]({ sender: orb.webContents, senderFrame: orb.webContents.mainFrame }, ...a)
+const from = () => ({ sender: orb.webContents, senderFrame: orb.webContents.mainFrame })
+/** Where the page was last told the ball belongs. */
+const told = () => sent.filter((m) => m[0] === "orb:place").at(-1)[1]
 /** Drags by dx, dy and lets go after a pause, so it is not a throw. */
 function drop(dx, dy) {
   drag("start")
@@ -100,7 +105,7 @@ test("#3769: a Hub that fills the screen keeps its size while the orb is dropped
   drop(-500, -400)
   for (const ev of ["moved", "resized", "show", "restore", "maximize", "unmaximize"]) hub.emit(ev)
   mock.timers.tick(1000)
-  handlers["orb:resize"]({ sender: orb.webContents }, 400, 300) // the voice card opens
+  handlers["orb:resize"]({ sender: orb.webContents, senderFrame: orb.webContents.mainFrame }, 400, 300) // the voice card opens
   assert.deepEqual(hub.getBounds(), area)
 })
 
@@ -151,41 +156,70 @@ test("#3920: with Reduce Motion the orb is at the side at once", (t) => {
 
 test("#3920: the words open towards the inside, and the page is told which side", (t) => {
   show(t, { x: RIGHT, y: 800 })
-  const e = { sender: orb.webContents }
+  const e = { sender: orb.webContents, senderFrame: orb.webContents.mainFrame }
   handlers["orb:resize"](e, 380, 200)
   assert.deepEqual(orb.getBounds(), { x: 1440 - 380, y: 800 + 70 - 200, width: 380, height: 200 })
   handlers["orb:resize"](e, 70, 70)
   drop(-1000, -600)
   mock.timers.tick(1000)
-  assert.deepEqual(sent.filter((m) => m[0] === "orb:dock").at(-1), ["orb:dock", { side: "left", up: false }])
+  const { side, up, x, y } = told()
+  assert.deepEqual({ side, up, x, y }, { side: "left", up: false, x: 35, y: 235 })
   handlers["orb:resize"](e, 380, 200)
   assert.deepEqual(orb.getBounds(), { x: 0, y: 200, width: 380, height: 200 })
 })
 
 // On macOS a window that changes size shows the ball in the wrong place for a frame.
-test("#3920: on macOS the window never changes size, and the ball is always in its middle", (t) => {
+test("#3941: on macOS the window is the whole screen and stays so; the page is told where the ball belongs", (t) => {
   for (const at of [{ x: 0, y: 100 }, { x: RIGHT, y: 100 }, { x: 0, y: 800 }, { x: RIGHT, y: 800 }]) {
     show(t, at, "darwin")
-    const e = { sender: orb.webContents }
-    const first = orb.getBounds()
-    assert.deepEqual([first.x + first.width / 2, first.y + first.height / 2], [at.x + 35, at.y + 35])
+    assert.deepEqual(orb.getBounds(), bounds)
     assert.equal(orb.query.room, "1", "the page is told to lay itself out in it")
-    handlers["orb:resize"](e, 104, 70) // pointed at: the marks
-    handlers["orb:resize"](e, 398, 200) // and the words
-    handlers["orb:resize"](e, 70, 70)
-    assert.equal(orb.set, undefined, "pointing at it does not touch the window")
+    handlers["orb:resize"](from(), 398, 200)
+    assert.equal(orb.set, undefined, "what it shows does not touch the window")
     drop(at.x ? -1000 : 1000, 20) // across the middle of the screen
-    for (let i = 0; i < 10; i++) mock.timers.tick(100)
-    assert.ok(orb.set.length > 2)
-    for (const b of orb.set) assert.deepEqual([b.width, b.height], [first.width, first.height])
-    assert.equal(orb.getBounds().x + first.width / 2, (at.x ? 0 : RIGHT) + 35)
+    const p = told()
+    assert.deepEqual([p.x, p.y, p.side], [(at.x ? 0 : RIGHT) + 35, at.y + 20 + 35, at.x ? "left" : "right"], "its place, at once: the page moves it there")
+    assert.deepEqual([p.area, p.screen, p.win, p.held], [area, bounds, bounds, false])
+    mock.timers.tick(1000)
+    for (const b of orb.set ?? []) assert.deepEqual({ ...bounds, ...b }, bounds)
     mock.timers.reset()
   }
 })
 
+test("#3941: two screens: the ball is told its new screen at once, and the window follows when it has left the old one", (t) => {
+  const second = { workArea: { x: 1440, y: 0, width: 1920, height: 1040 }, bounds: { x: 1440, y: 0, width: 1920, height: 1080 } }
+  displays = [...displays, second]
+  t.after(() => (displays = [displays[0]]))
+  show(t, { x: RIGHT, y: 400 }, "darwin")
+  drop(300, 0)
+  const p = told()
+  assert.deepEqual([p.x, p.y, p.side, p.screens], [1440 + 35, 435, "left", 2])
+  assert.deepEqual([p.area, p.screen, p.win], [second.workArea, second.bounds, bounds])
+  handlers["orb:hop"](from())
+  assert.deepEqual(orb.getBounds(), second.bounds)
+  assert.deepEqual(told().win, second.bounds)
+  handlers["orb:go"](from(), { screen: 0, side: "left", height: 1 })
+  assert.deepEqual([told().x, told().y, told().screen], [35, 830 + 35, bounds], "and back when asked")
+  // The screen it is on is unplugged: the main one's corner.
+  displays = [displays[0]]
+  writeFileSync(file, JSON.stringify({ x: 1440, y: 400 }))
+  screenEvents["display-removed"]()
+  assert.deepEqual([told().x, told().y, told().win], [RIGHT + 35, 865, bounds])
+})
+
+test("#3941: a page shown inside the orb cannot move it or take the clicks", (t) => {
+  show(t, { x: RIGHT, y: 400 }, "darwin")
+  const other = { sender: orb.webContents, senderFrame: {} }
+  handlers["orb:hold"](other, true)
+  handlers["orb:go"](other, { side: "left" })
+  handlers["orb:full"](other, true)
+  assert.equal(orb.through, true)
+  assert.deepEqual(sent, [])
+})
+
 test("#3920: on macOS clicks go through the window except where the page takes them", (t) => {
   show(t, { x: RIGHT, y: 400 }, "darwin")
-  const hold = (on, sender = orb.webContents) => handlers["orb:hold"]({ sender }, on)
+  const hold = (on, sender = orb.webContents) => handlers["orb:hold"]({ sender, senderFrame: sender.mainFrame }, on)
   assert.equal(orb.through, true, "from the start, and the page still hears the pointer")
   hold(true)
   assert.equal(orb.through, false)

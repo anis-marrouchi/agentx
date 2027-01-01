@@ -78,7 +78,7 @@ test("#2597: the orb page fades with the same number as the rules", async () => 
   assert.match(page, new RegExp(`FADE_MS = ${PHRASE_FADE_MS}\\b`))
   const css = await readFile(new URL("../resources/orb/orb.css", import.meta.url), "utf8")
   assert.match(css, new RegExp(`transition: opacity ${PHRASE_FADE_MS}ms`))
-  assert.doesNotMatch(css, /line-clamp/, "no clamp cuts the pill text")
+  for (const m of css.matchAll(/\n([^\n{]*)\{[^}]*line-clamp/g)) assert.doesNotMatch(m[1], /pill-text|pill-asked|pill-hint/, "no clamp cuts the pill text")
 })
 
 test("the page token is read from window.AX_LOCAL_TOKEN, nothing else", () => {
@@ -190,7 +190,7 @@ test("#2597: with Reduce Motion, phrases change in place, without a fade or a bl
   const block = m[1]
   assert.match(block, /\.pill-text\s*\{\s*transition:\s*none;\s*\}/, "no fade between phrases")
   assert.match(block, /\.pill-text\.fading\s*\{\s*opacity:\s*1;\s*\}/, "the fading phrase stays visible: no blank gap")
-  assert.match(block, /--in: 120ms; --out: 100ms; --shift: 0px; --shrink: 1;/, "the pill only fades, no slide")
+  assert.doesNotMatch(block, /animation: (?!none)|transition: (?!none)/, "nothing else moves; the shape is there at once (orb-shape.test.mjs)")
 })
 
 test("the pill says when this Mac writes it down, slower, and never looks stuck (#2605 follow-up)", () => {

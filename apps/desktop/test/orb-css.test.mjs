@@ -2,6 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 
 const css = readFileSync(fileURLToPath(new URL("../resources/orb/orb.css", import.meta.url)), "utf8")
@@ -12,11 +13,13 @@ function rule(selector) {
   return m[1]
 }
 
-test("#2625: the pill sizes to its text, not to the ball-sized start window", () => {
-  const pill = rule(".pill")
-  assert.match(pill, /(?:^|\s)width:\s*max-content;/)
-  assert.match(pill, /min-width:\s*200px;/)
-  assert.match(pill, /max-width:\s*280px;/)
+test("#3941: one shape holds the words and the picture; no second window, card or floating tooltip", () => {
+  const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
+  const inside = html.slice(html.indexOf('id="shape"'), html.indexOf('id="chip"'))
+  for (const id of ["pic", "pill", "text", "hint", "call-actions"]) assert.ok(inside.includes(`id="${id}"`), `${id} is in the shape`)
+  assert.match(rule(".shape"), /overflow: hidden;/, "and nothing in it is drawn outside it")
+  assert.match(html, /id="line"[\s\S]*id="tip"[\s\S]*class="marks"/, "the words on what is pointed at are in the bar")
+  for (const part of [".pill", ".tip"]) assert.doesNotMatch(rule(part), /background|box-shadow|border:/, `${part} has no box of its own`)
 })
 
 test("#3920: each status has its own glow, and Reduce Motion stills all of it", () => {
@@ -58,16 +61,28 @@ test("#3920: the ball's colours are set in one place", () => {
   }
 })
 
-test("#3920: the marks sit beside the ball, and one that is off stays in view", () => {
+test("#3941: one microphone button and one speaker button, and one that is off stays in view", () => {
   const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
-  const at = ['id="grip"', 'class="marks"', 'id="mic-mark"', 'id="speaker-mark"', 'id="pill"'].map((s) => html.indexOf(s))
-  assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), "ball, then the marks, then the words")
-  assert.match(html.slice(at[0], at[1]), /<\/div>/, "outside the ball's box")
-  assert.doesNotMatch(rule(".mark"), /position: absolute/)
-  assert.match(rule(".mark"), /opacity: 0;/, "hidden until pointed at or focused")
+  for (const [name, n] of [["microphone", /aria-label="[^"]*microphone"/gi], ["speaker", /aria-label="[^"]*speaker"/gi]]) assert.equal(html.match(n).length, 1, `one ${name} button`)
+  assert.doesNotMatch(html, />\s*(Mute|Unmute|End)\s*</, "no second one among the words")
+  const at = ['id="shape"', 'class="marks"', 'id="mic-mark"', 'id="speaker-mark"', 'id="orb"'].map((s) => html.indexOf(s))
+  assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), "above the shape, outside what it clips")
+  assert.match(rule(".mark"), /opacity: 0;/, "hidden until they are of use")
   assert.doesNotMatch(rule(".marks") + rule(".mark"), /display: none|visibility: hidden/, "the Tab key can reach them from the ball")
-  assert.match(css, /\.marks:has\(\[aria-pressed="true"\]\)/)
-  assert.match(css, /\n\.stage \.mark\[aria-pressed="true"\] \{ opacity: 1;/)
+  const js = readFileSync(fileURLToPath(new URL("../resources/orb/orb.js", import.meta.url)), "utf8")
+  assert.match(js, /const opened = [^\n]*micOff \|\| speakerOff/)
+})
+
+test("#3941: the two buttons are where the shape's rules say, on both sides", () => {
+  const { BAR, MIC, SPEAKER, LINE } = createRequire(import.meta.url)("../resources/orb/orb-shape.js")
+  const px = (sel, k) => Number(rule(sel).match(new RegExp(`(?:^|[\\s;])${k}: (-?\\d+)px`))[1])
+  const size = px(".mark", "width")
+  assert.equal(px(".marks", "left") + size / 2, MIC)
+  assert.equal(MIC + size + px(".marks", "gap"), SPEAKER)
+  assert.equal(px(".line", "left"), LINE)
+  assert.match(css, new RegExp(`\\[data-side="right"\\] \\.marks \\{ left: auto; right: ${BAR}px;`))
+  assert.match(css, new RegExp(`\\[data-side="right"\\] \\.line \\{ left: auto; right: ${LINE}px;`))
+  assert.ok(px(".marks", "left") > 21 && SPEAKER + size / 2 < LINE, "clear of the ball and of the line")
 })
 
 test("#3920: the rim is metal, a light, a mid and a deep silver with a moving sheen; none on a call or an error", () => {
@@ -87,17 +102,12 @@ test("#3920: the words' fonts ship with the page, Arabic too, and the page may l
   for (const v of ["--ax-font", "--ax-mono"]) assert.match(rule(":root"), new RegExp(`${v}: "Geist[^;]*"IBM Plex Sans Arabic"`))
 })
 
-test("#3920: the marks, the words and the tooltip ease both ways, and faded parts take no clicks", () => {
+test("#3941: one motion moves everything; faded parts take no clicks", () => {
   const html = readFileSync(fileURLToPath(new URL("../resources/orb/orb.html", import.meta.url)), "utf8")
-  assert.doesNotMatch(html, / title="/, "the system's tooltip cannot ease")
-  for (const gone of [rule(".mark"), rule(".pill\\[hidden\\]")]) {
-    assert.match(gone, /opacity: 0;/)
-    assert.match(gone, /pointer-events: none;/)
-    assert.match(gone, /transition: [^;]*opacity var\(--out\)[^;]*transform var\(--out\)/)
-  }
-  for (const part of [rule(".pill\\[hidden\\]"), rule(".tip\\[hidden\\]")]) assert.match(part, /display [^;]*allow-discrete/, "it stays drawn until it has faded")
-  assert.match(rule(".marks"), /position: absolute;[^}]*transition: position var\(--out\) step-end allow-discrete/, "and keeps its place")
-  assert.match(css, /@starting-style \{\s*\.pill \{ opacity: 0;/)
-  const calm = css.slice(css.indexOf("prefers-reduced-motion"))
-  assert.match(calm, /--shift: 0px; --shrink: 1;/, "Reduce Motion: a fade, no move")
+  assert.doesNotMatch(html, / title="/, "no system tooltip over the shape")
+  for (const sel of [".shape", ".pill", ".mark", ".tip", ".pic"]) assert.doesNotMatch(rule(sel), /transition: [^;]*(opacity|transform|width|height|all)/, `${sel} has no second animation of its own`)
+  assert.match(css, /\.stage\[data-shut\] \.shape \{ pointer-events: none; \}/)
+  assert.match(css, /\.stage\[data-shut\] \.mark \{ pointer-events: none; \}/)
+  assert.match(rule(".pill\\[hidden\\]"), /pointer-events: none;/)
+  assert.match(rule(".leaving"), /pointer-events: none;/)
 })

@@ -49,22 +49,20 @@
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
 // press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
 // the app as 16 kHz PCM16 and the voice comes back as 24 kHz PCM16, played
-// in order; a cut-in drops what is queued. A press, the talk key, Escape or
-// End on the pill ends it. When it cannot start, the orb records turn by turn
-// as before. During the talk a hint line says listening, speaking or muted and
-// how to cut in or end; Mute (or M) sends silence instead of the microphone.
+// in order; a cut-in drops what is queued. A press, the talk key or Escape
+// ends it. When it cannot start, the orb records turn by turn as before.
+// During the talk the bar says listening, speaking or microphone off, and a
+// hint line how to cut in or end; muted (the button, or M) sends silence.
 // The words being said (#2950): the app sends each line just before its
 // audio (orb:live-said); the pill shows it when that audio starts to play,
 // the hint under it. A cut-in drops the lines not yet said.
 //
-// Words on hover (#3576): the pill opens only while the pointer is on the
-// orb and goes away when it leaves; an agent call and its ring open it by
+// Words on hover (#3576): the words open only while the pointer is on the
+// orb and go away when it leaves; an agent call and its ring open them by
 // themselves, so they are not missed. A live talk follows the setting too
-// (#3605): its words, Mute and End show on hover, and a press on the orb
-// still ends it, so the pill never covers the app beneath. The daemon's
-// voice.orbTextAlways (Settings › Voice, "Always show the orb's text") pins
-// the words open, as before; the app sends it on every change. Without the
-// app (screenshots, an older app) the words stay pinned.
+// (#3605). The daemon's voice.orbTextAlways (Settings › Voice, "Always show
+// the orb's text") pins the words open; the app sends it on every change.
+// Without the app (screenshots, an older app) the words stay pinned.
 //
 // The glow (#3920): the ball is Lumen's, and the light around it says what is
 // going on (glow() below and orb.css): idle, listening, thinking, speaking,
@@ -72,13 +70,14 @@
 // A live talk shows what really happens in it: the voice plays, an agent run
 // is under way, or it listens. Idle has no light and nothing moves. The icon
 // in the ball says the same without colour.
-// The ball rests at a side of the screen: onDock says in which corner of the
-// window it is, and the words open towards the inside. They are put away
-// while the orb is dragged.
 //
-// Coming and going (#3920): the marks, the words and the tooltip ease in and
-// out in orb.css, and turn round halfway when the pointer comes back. Faded
-// parts take no clicks, and the window shrinks only after they are gone.
+// One element (#3941): the ball, its two buttons, the line beside them, the
+// words and the picture are one shape of dark glass that grows out of the ball.
+// orb-shape.js says how large it is and how it moves, and has the one control
+// everyone uses to change it (window.agentxElement). Here it is drawn: fit()
+// says "something changed", and frame() runs until the shape has arrived.
+// There is no other window and no floating tooltip: the words on what is
+// pointed at show in the bar.
 //
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
@@ -98,49 +97,85 @@
   const bridge = window.agentxOrb || null
   const cues = window.agentxOrbCues || null
   const ringTone = window.agentxOrbRing || null
+  const shape = window.agentxOrbShape
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
   const orb = $("orb")
   const tip = $("tip")
-  // macOS: the window has room for everything, and never changes size (orb-window.ts).
+  // macOS: the window is the whole screen, and never changes size (orb-window.ts).
   const roomy = new URLSearchParams(location.search).get("room") === "1"
   if (roomy) stage.dataset.roomy = ""
   let shown = { state: "idle" }
   // Words on hover (#3576): pinned shows them always; pointed is the pointer on the orb.
   let pinned = !bridge?.textAlways
   let pointed = false
+  let focused = false // the Tab key has come to it
   let hasWords = false // the pill has something to show
   let mustShow = false // a call or its ring: shown without the pointer
-  /** The pill shows its words (or a live talk's controls) when pinned, pointed at or a call must show. */
-  function showPill() {
-    const any = hasWords || live
-    const hide = dragging || !any || !(pinned || pointed || mustShow)
-    if (!hide) stopLeaving()
-    else if (!any && !$("pill").hidden) leave()
-    $("pill").hidden = hide
+  let offered = false // there is a picture to show (#3941), see offer()
+
+  // --- The one control (#3941) ---
+  const control = shape.element({
+    has: (kind) => (kind === "picture" ? offered : hasWords || !!live),
+    put: (c) => {
+      if (c.kind === "none") render({ state: shown.state })
+      else if (c.title || c.text) render({ ...shown, phrases: undefined, spans: undefined, full: "", agent: false, title: c.title || "", text: c.text || "" })
+    },
+    go: (at) => Object.keys(at).length && bridge?.go?.(at),
+    screens: () => place.screens || 1,
+    now: () => Date.now(),
+  })
+  /** Every change of the element goes through here; see element() in orb-shape.js. */
+  function ask(what, by) {
+    const did = control.call(what, by)
+    showPill()
+    fit()
+    return did
   }
-  // The pill eases out by itself (orb.css). When its words go too, a copy of it
-  // as it was fades in its place. So call showPill() before changing the words.
-  let leaving = null
+  window.agentxElement = ask
+
+  /** The size to show now: what was asked for, and what the pointer and the setting say. */
+  let size = "orb"
+  function sizeNow() {
+    const { size: want } = control.want
+    if (dragging) return "orb"
+    if (offered && !mustShow && (want === "picture" || want === "full")) return want
+    if (!(hasWords || live)) return "orb"
+    return mustShow || pointed || want === "words" || (pinned && want !== "orb") ? "words" : "orb"
+  }
+  /** Shows or hides the words and the picture. Call it before changing the words. */
+  function showPill() {
+    const was = size
+    size = sizeNow()
+    const hide = size !== "words"
+    if (!hide) stopLeaving()
+    else if (!(hasWords || live) && !$("pill").hidden) leave()
+    $("pill").hidden = hide
+    $("pill").inert = hide
+    if (size === was) return
+    stage.dataset.size = size
+    $("grow").dataset.tip = size === "full" ? "Leave full screen" : size === "picture" ? "Full screen" : "Show the picture"
+    $("grow").setAttribute("aria-label", $("grow").dataset.tip)
+    if ((size === "full") !== (was === "full")) bridge?.full?.(size === "full")
+    if (offered) bridge?.pictureLook?.(size)
+  }
+  // When the words go too, a copy of them as they were stays until the shape
+  // has closed over it.
+  let leaving = []
   function leave() {
     stopLeaving()
-    const copy = $("pill").cloneNode(true)
-    for (const n of [copy, ...copy.querySelectorAll("[id]")]) n.removeAttribute("id")
-    const box = document.createElement("div")
-    box.className = "leaving"
-    box.dataset.state = stage.dataset.state // it keeps the look of its state
-    box.inert = true
-    box.append(copy)
-    box.addEventListener("animationend", () => {
-      stopLeaving()
-      fit()
+    leaving = ["pill", "head"].map((id) => {
+      const copy = $(id).cloneNode(true)
+      for (const n of [copy, ...copy.querySelectorAll("[id]")]) n.removeAttribute("id")
+      copy.classList.add("leaving")
+      copy.inert = true
+      $(id).after(copy)
+      return copy
     })
-    $("pill").after(box)
-    leaving = box
   }
   function stopLeaving() {
-    leaving?.remove()
-    leaving = null
+    leaving.forEach((n) => n.remove())
+    leaving = []
   }
 
   // --- The glow (#3920) ---
@@ -158,7 +193,7 @@
   /** Changes the status softly: each part goes from where it is now to where
    *  the new status has it, so going idle settles to still. Each run ends. */
   function ease(change) {
-    if (!orb.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return change()
+    if (!orb.animate || calm()) return change()
     const from = MOVING.map(([sel, pseudo]) => {
       const el = document.querySelector(sel)
       const { transform, scale, opacity } = getComputedStyle(el, pseudo)
@@ -172,15 +207,25 @@
   function glow() {
     const { state, tone } = stage.dataset
     const failed = tone === "error" || (offline && state === "idle")
-    const now = state === "callback" ? "callback" : live ? liveNow() : failed ? "error" : state
-    const set = () => (stage.dataset.glow = now)
+    const is = state === "callback" ? "callback" : live ? liveNow() : failed ? "error" : state === "idle" && drawn ? "speaking" : state
+    const set = () => (stage.dataset.glow = is)
     // A call and an error show at once.
-    if (now === "callback" || now === "error") set()
-    else if (now !== stage.dataset.glow) ease(set)
-    stage.dataset.icon = now === "callback" ? "phone" : now === "error" ? "alert" : now === "speaking" ? "lines" : "mic"
-    const label = live ? "End the live talk" : { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[state] || "Hold to talk"
-    orb.setAttribute("aria-label", now === "error" && offline ? `AgentX is not answering. ${label}` : label)
+    if (is === "callback" || is === "error") set()
+    else if (is !== stage.dataset.glow) ease(set)
+    doing = is
+    icon()
+    const label = live ? "End the live talk" : { callback: "Answer the call", speaking: "Stop", thinking: "Stop" }[is] || "Hold to talk"
+    orb.setAttribute("aria-label", is === "error" && offline ? `AgentX is not answering. ${label}` : label)
     setTip(orb, label)
+    const talk = live ? (shown.working === true || live.playing.size ? is : "listening") : state
+    $("status").textContent = live || !(shown.title || state === "idle" || state === "callback") ? (micOff && is !== "speaking" ? "Microphone off" : { listening: "Listening", thinking: "Thinking", speaking: "Speaking" }[is] || "") : ""
+    if (STATES.includes(talk) && talk !== control.want.state) control.call({ state: talk }, "voice")
+  }
+  let doing = "idle"
+  /** What the ball says without colour; pointed at while it talks or works: that a press stops it. */
+  function icon() {
+    const stops = tipOf === orb && (live || doing === "speaking" || doing === "thinking")
+    stage.dataset.icon = doing === "callback" ? "phone" : doing === "error" ? "alert" : stops ? "stop" : doing === "speaking" ? "lines" : "mic"
   }
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
@@ -471,28 +516,221 @@
     return { stop: () => cancelAnimationFrame(raf) }
   }
 
-  // The window takes the size of what is shown, no more (transparent space
-  // would still catch clicks meant for the apps beneath). On macOS it stays as
-  // it is: hold() lets those clicks through.
+  // --- The one shape (#3941) ---
+  const calm = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  const CELL = 35 // half the ball's cell (orb-place.ts): what the window keeps around its centre
+  const SHADOW = 14
+  const LOW = 24 // the words start this far below the ball's centre
+  const TIP_LINE = 175 // the line beside the buttons, at most, while there is no picture
+
+  // Where the ball belongs (orb-window.ts). Without the app: the corner of the page.
+  const box = { x: 0, y: 0, width: window.innerWidth || 480, height: window.innerHeight || 480 }
+  let place = { x: box.width - CELL, y: box.height - CELL, side: "right", up: true, area: box, screen: box, win: box, held: false }
+  let placed = !roomy // macOS: nothing is drawn until the app has said where
+  let dock = { side: place.side, up: place.up } // the corner it is drawn from now
+  let now = null // the motion: each part's value and speed
+  let raf = 0
+  let last = 0
+  let sent = [0, 0] // the window size the app was last told
+
+  /** Something to show changed: the shape goes there, from wherever it is. */
   function fit() {
-    if (!bridge || roomy) return
-    const r = stage.getBoundingClientRect()
-    let { width, height } = r
-    // The tooltip stands out of the stage, also while it fades; 8px for its shrunk start.
-    const t = tip.getBoundingClientRect()
-    if (t.width) {
-      width = Math.max(width, (stage.dataset.side === "right" ? r.right - t.left : t.right - r.left) + 8)
-      height = Math.max(height, ("up" in stage.dataset ? r.bottom - t.top : t.bottom - r.top) + 8)
+    if (!raf) raf = requestAnimationFrame(frame)
+    sizeWindow()
+  }
+  /** What is beside the ball without words: only while it is of use. */
+  const opened = () => !dragging && (pointed || focused || micOff || speakerOff || !!live || stage.dataset.state !== "idle")
+  function goalNow(as = size) {
+    const pill = $("pill")
+    const wide = shape.goal("words", place, { words: 1 })
+    pill.style.width = `${wide.fx + shape.BAR}px`
+    pill.style.maxHeight = `${shape.goal("words", place, { words: 1e4 }).fy - LOW}px`
+    const words = pill.offsetHeight > 24 ? pill.offsetHeight : 0 // 20 is its empty edge
+    const line = tip.hidden ? 0 : Math.min(tip.offsetWidth, TIP_LINE)
+    return shape.goal(as, place, { open: opened(), line, words })
+  }
+  /** Where to go now. To another side or screen it closes, goes as a ball, and opens there. */
+  function aim() {
+    const to = goalNow()
+    const b = { x: now.x.v, y: now.y.v }
+    const shut = now.fx.v < 24 && now.fy.v < 24
+    const here = inside(b, place.screen, CELL)
+    if (dock.side === place.side && dock.up === place.up && here) return to
+    const there = here && Math.hypot(place.x - b.x, place.y - b.y) < 260
+    if (!roomy || (shut && (there || place.held))) {
+      dock = { side: place.side, up: place.up }
+      return to
     }
-    bridge.resize(Math.ceil(width), Math.ceil(height))
+    const ball = { ...goalNow("orb"), fx: shape.BALL }
+    return now.fx.v > 60 || now.fy.v > 60 ? { ...ball, x: b.x, y: b.y } : ball
+  }
+  const inside = (p, r, by = 0) => p.x >= r.x + by && p.x <= r.x + r.width - by && p.y >= r.y + by && p.y <= r.y + r.height - by
+
+  function frame(t) {
+    raf = 0
+    if (!placed) return
+    const dt = last ? Math.min(0.1, (t - last) / 1000) || 1 / 60 : 1 / 60
+    last = t
+    if (!now) now = shape.rest(goalNow())
+    if (place.held || !roomy) {
+      now.x = { v: place.x, s: 0 }
+      now.y = { v: place.y, s: 0 }
+    }
+    const was = dock
+    const to = aim()
+    const moving = shape.step(now, to, dt, calm())
+    draw(to)
+    if (moving || dock !== was) raf = requestAnimationFrame(frame)
+    else {
+      last = 0
+      stopLeaving()
+      // Without the words that left, the line may be shorter; or the ball has a new side.
+      if (dock.side !== place.side || dock.up !== place.up || shape.step(now, aim(), 0, false)) raf = requestAnimationFrame(frame)
+    }
+    sizeWindow()
   }
 
-  // --- The tooltip (#3920) ---
-  // Of whatever has data-tip: after a short rest on it, at once when another
-  // one was just showing or the Tab key came to it. A press puts it away.
+  function draw(to) {
+    const { clamp, BALL, BAR, LINE } = shape
+    const v = Object.fromEntries(Object.entries(now).map(([k, q]) => [k, q.v]))
+    for (const k of ["nx", "ny", "fx", "fy"]) v[k] = Math.max(BALL, v[k])
+    const left = dock.side === "left"
+    const { up } = dock
+    stage.dataset.side = dock.side
+    if (up) stage.dataset.up = ""
+    else delete stage.dataset.up
+    if (roomy) {
+      stage.style.transform = `translate(${v.x - place.win.x}px, ${v.y - place.win.y}px)`
+      // The window follows the ball to its new screen.
+      const out = !inside(v, place.win)
+      if (out && !hopping) bridge?.hop?.()
+      hopping = out
+    }
+    const r = shape.rectOf(v, dock.side, up)
+    const s = place.win
+    if (roomy && inside(v, s, BALL)) {
+      r.left = Math.max(r.left, s.x)
+      r.right = Math.min(r.right, s.x + s.width)
+      r.top = Math.max(r.top, s.y)
+      r.bottom = Math.min(r.bottom, s.y + s.height)
+    }
+    const w = r.right - r.left
+    const h = r.bottom - r.top
+    const glass = clamp((w - 44) / 40)
+    const open = clamp((v.fy - 36) / 20)
+    const css = (el, o) => Object.assign(el.style, o)
+    css($("shape"), {
+      left: `${r.left - v.x}px`,
+      top: `${r.top - v.y}px`,
+      width: `${w}px`,
+      height: `${h}px`,
+      borderRadius: `${Math.min(v.r, w / 2, h / 2)}px`,
+      background: `rgb(14 18 32 / ${0.95 * glass})`,
+      boxShadow: `0 ${0.4 * SHADOW}px ${SHADOW}px -4px rgb(0 0 0 / ${0.4 * glass * (1 - v.full)}), inset 0 0 0 1px rgb(255 255 255 / ${0.13 * glass * (1 - v.full)})`,
+    })
+    const far = up ? "bottom" : "top"
+    css($("pill"), { [far]: `${v.ny + LOW}px`, [up ? "top" : "bottom"]: "", [dock.side]: `${v.nx - BAR}px`, [left ? "right" : "left"]: "", opacity: clamp(1 - v.pic * 2.4) * open })
+    for (const n of leaving) if (n.className.includes("pill")) n.style.cssText = $("pill").style.cssText
+    const bar = BAR * 2 * (1 - v.full)
+    drawPicture(v, { height: Math.max(0, h - bar), [up ? "top" : "bottom"]: "0px", [far]: "", opacity: clamp(v.pic * 1.6 - 0.5) * open }, to)
+    const shows = (at) => clamp((v.fx - at) / 12)
+    for (const [id, at] of [["mic-mark", 53], ["speaker-mark", 88]]) css($(id), { opacity: shows(at), pointerEvents: shows(at) > 0.5 ? "auto" : "none" })
+    // The edge of the shape uncovers the line, so its words are never outside.
+    const grow = offered && (size !== "orb" || v.fy > 90)
+    const room = Math.min(size === "full" ? 150 : 560, to.fx - LINE - 14)
+    $("line").style.width = size === "orb" && v.fy < 40 ? "" : `${Math.max(0, room)}px`
+    $("line").style.maxWidth = size === "orb" ? "" : "none"
+    const see = grow && (pointed || focused) ? clamp((v.fx - 150) / 40) : 0
+    const hidden = Math.max(0, $("line").offsetWidth - (v.fx - LINE - 8 - 38 * see))
+    $("line").style.clipPath = `inset(0 ${left ? hidden : 0}px 0 ${left ? 0 : hidden}px)`
+    const says = !tip.hidden || [...$("head").children].some((n) => !n.hidden && n.textContent.trim())
+    css($("chip"), { [dock.side]: `${-BAR}px`, [left ? "right" : "left"]: "", width: `${BAR + LINE + (says ? room + 14 : 0)}px`, opacity: clamp(v.full * 2 - 1) })
+    $("grow").hidden = !grow
+    if (see) stage.dataset.grow = ""
+    else delete stage.dataset.grow
+    css($("grow"), { [dock.side]: `${v.fx - 42}px`, [left ? "right" : "left"]: "", opacity: see, pointerEvents: see > 0.5 ? "auto" : "none" })
+    if (v.fx < 53) stage.dataset.shut = ""
+    else delete stage.dataset.shut
+  }
+  let hopping = false
+
+  // --- The picture (#3941) ---
+  // Lumen's own page, shown inside the shape. It plays its own sound and has its
+  // own buttons; it says what it wants ("small", "full"), and here that becomes
+  // a size of the one element.
+  let frameAt = { w: 520, h: 292.5 } // the size the page is laid out at; on the way it is scaled
+  let drawn = false // it plays an answer
+  function drawPicture(v, css, to) {
+    if (!offered) return
+    const pic = $("pic")
+    Object.assign(pic.style, { ...css, height: `${css.height}px`, visibility: css.opacity > 0 ? "visible" : "hidden" })
+    if (to.pic) frameAt = { w: to.nx + to.fx, h: to.ny + to.fy - shape.BAR * 2 * (1 - to.full) }
+    const w = v.nx + v.fx
+    const k = Math.max(w / frameAt.w, css.height / frameAt.h)
+    Object.assign(pic.firstElementChild.style, {
+      width: `${frameAt.w}px`,
+      height: `${frameAt.h}px`,
+      transform: `translate(${(w - frameAt.w * k) / 2}px, ${(css.height - frameAt.h * k) / 2}px) scale(${k})`,
+    })
+  }
+  /** `url`: the page with the drawings, or "" when there is none (any more). */
+  function offer(url) {
+    const pic = $("pic")
+    offered = false
+    drawn = false
+    pic.replaceChildren()
+    pic.hidden = !url
+    if (url) {
+      const page = document.createElement("iframe")
+      page.title = "Answer drawings"
+      page.addEventListener("load", () => {
+        offered = page.isConnected
+        bridge.pictureLook?.(size)
+        fit()
+      })
+      page.src = url
+      pic.append(page)
+    }
+    showPill()
+    glow()
+    fit()
+  }
+  function pictureSaid(what) {
+    const open = size === "picture" || size === "full"
+    if (what === "playing" || what === "quiet") {
+      drawn = what === "playing"
+      glow()
+    } else if (what === "small") ask({ size: "orb" }, "person")
+    else if (what === "esc" && open) ask({ size: size === "full" ? "picture" : "orb" }, "person")
+    else if (what === "full") ask({ size: size === "full" ? "picture" : "full" }, "person")
+    else if (what === "window") ask({ size: "picture" }, "person")
+    else if (what === "new" && !open) ask({ size: "picture" }, "agent")
+  }
+  bridge?.onPicture?.(offer)
+  bridge?.onPictureSaid?.(pictureSaid)
+  bridge?.picture?.().then(offer, () => {})
+
+  /** Not on macOS: the window takes the size of what is shown, no more
+   *  (transparent space would still catch clicks meant for the apps beneath).
+   *  It grows before the shape does, and shrinks once the shape has. */
+  function sizeWindow() {
+    if (!bridge || roomy) return
+    const to = goalNow()
+    // Grown at once, and shrunk only when the shape has come to rest.
+    const at = (k, was) => Math.max(Math.ceil(CELL + to[k] + SHADOW), raf ? was : 0)
+    const width = at("fx", sent[0])
+    const height = at("fy", sent[1])
+    if (sent[0] === width && sent[1] === height) return
+    sent = [width, height]
+    bridge.resize(width, height)
+  }
+
+  // --- The words on what is pointed at ---
+  // Of whatever has data-tip, in the bar: at once while the bar is free, after
+  // a short rest where they take the place of the words there. A press puts
+  // them away.
   const TIP_MS = 450
-  const TIP_NEXT_MS = 300 // from one mark to the next, over the gap between them
-  let tipGone = 0 // when the last one went
+  const TIP_NEXT_MS = 300 // over the gap between two buttons they stay
   let tipOf = null // what is pointed at
   let tipTimer = 0
   function setTip(el, words) {
@@ -500,30 +738,26 @@
     if (el === tipOf && !tip.hidden) placeTip()
   }
   function placeTip() {
+    if (!tipOf) return
     tip.textContent = tipOf.dataset.tip
     tip.hidden = false
-    // From the ball's corner of the stage: that one stays put when the window grows.
-    const s = stage.getBoundingClientRect()
-    const a = (tipOf.closest(".marks") || (tipOf === orb ? $("grip") : tipOf)).getBoundingClientRect()
-    const right = stage.dataset.side === "right"
-    const up = "up" in stage.dataset
-    const mid = (a.left + a.right) / 2
-    const x = Math.max(4, (right ? s.right - mid : mid - s.left) - tip.offsetWidth / 2)
-    const y = (up ? s.bottom - a.top : a.bottom - s.top) + 4
-    Object.assign(tip.style, { left: "", right: "", top: "", bottom: "", [right ? "right" : "left"]: `${x}px`, [up ? "bottom" : "top"]: `${y}px` })
     fit()
   }
-  function pointTip(el, now) {
+  function pointTip(el, soon) {
+    // A notice or an error is read with the pointer on the ball: it stays.
+    if (stage.dataset.tone && $("title").textContent && el?.closest(".orb-wrap")) el = null
     if (el === tipOf) return
     clearTimeout(tipTimer)
     tipOf = el
-    if (!el) hideTip()
-    else if (now || !tip.hidden || Date.now() - tipGone < TIP_NEXT_MS) placeTip()
+    icon()
+    if (!el) tipTimer = setTimeout(hideTip, TIP_NEXT_MS)
+    else if (soon || !tip.hidden || size === "orb") placeTip()
     else tipTimer = setTimeout(placeTip, TIP_MS)
   }
   function hideTip() {
-    if (!tip.hidden) tipGone = Date.now()
+    if (tip.hidden) return
     tip.hidden = true
+    fit()
   }
   /** Away, until something else is pointed at. */
   function dropTip() {
@@ -570,7 +804,7 @@
   let liveOpening = false // the app is opening the talk
   let liveHeld = false // still held while it opened: a failure goes on turn by turn
   // Off until the person turns them on again (the app holds both, for the
-  // marks on the orb, the menus and the live talk's Mute button).
+  // buttons beside the ball and the menus).
   let micOff = false // nothing is recorded; a live talk hears silence
   let speakerOff = false // every voice and sound goes on in time, unheard
   let soundsOn = true // the tray's "Orb sounds"
@@ -579,23 +813,19 @@
   let openId = 0 // bumped by every opening and every cancel: an older answer is void
   const EARLY_FRAMES = 940 // about 60 s of microphone kept while a talk opens
 
-  // The live talk's hint line and buttons (#2838 follow-up, Anis 12-01: the
-  // caption says what is going on and how to cut in, end or mute). The page
-  // owns it: only here is it known whether the voice is playing.
+  // The live talk's hint line (#2838 follow-up, Anis 12-01: how to cut in, end
+  // or unmute). The page owns it: only here is it known whether the voice is playing.
   function liveHint() {
     if (!live) return ""
-    if (micOff) return "Muted. AgentX hears nothing; unmute to talk."
-    if (live.playing.size) return "Speaking. Talk to cut in; press the orb to end."
-    return "Listening. Talk any time; press the orb to end."
+    if (micOff) return "AgentX hears nothing; unmute to talk."
+    if (live.playing.size) return "Talk to cut in; press the orb to end."
+    return "Talk any time; press the orb to end."
   }
   function liveChrome() {
     showPill()
     const hint = liveHint()
     $("hint").textContent = hint
     $("hint").hidden = !hint
-    $("live-actions").hidden = !live
-    $("mute").textContent = micOff ? "Unmute" : "Mute"
-    $("mute").setAttribute("aria-pressed", String(micOff))
     glow()
   }
   /** Redraws the hint when it changed (the voice started or stopped playing). */
@@ -633,7 +863,7 @@
       }
       if (live) liveChrome()
     }
-    fit() // a mark that is off stays beside the ball
+    fit() // a button that is off stays in sight
     if (speakerOff !== speaker) {
       cues?.enable(soundsOn && !speakerOff)
       if (player?.audio) player.audio.muted = speakerOff
@@ -1194,23 +1424,28 @@
   })
 
   // --- Moving: the ring around the orb, or Option/Alt + drag on it (#2549) ---
-  // A press there only moves the window, in any state, and never talks.
+  // A press there only moves the orb, in any state, and never talks.
   const grip = $("grip")
   let moving = null
-  /** The words step aside while the ball is dragged. */
+  /** It is a ball while it is dragged; the place it gets is the person's choice. */
   function dragged(on) {
     if (dragging === on) return
     dragging = on
     if (on) stage.classList.add("moving")
-    else stage.classList.remove("moving")
+    else {
+      stage.classList.remove("moving")
+      control.call({ at: {} }, "person")
+    }
     showPill()
     fit()
   }
+  /** macOS: a ball still on its way is caught where it is. */
+  const caught = () => (roomy && now && raf && Math.hypot(now.x.v - place.x, now.y.v - place.y) > 1 ? { x: now.x.v, y: now.y.v } : undefined)
   function moveStart(el, e) {
     el.setPointerCapture(e.pointerId)
     moving = { x: e.screenX, y: e.screenY }
     dragged(true)
-    bridge?.dragStart()
+    bridge?.dragStart(caught())
   }
   function moveTo(e) {
     if (moving) bridge?.dragMove(e.screenX - moving.x, e.screenY - moving.y)
@@ -1238,9 +1473,11 @@
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until
   // release; a press while the agent works or speaks stops it; a tap in idle
-  // while the pill shows a note puts the note away; any other tap in idle
+  // while a note or a picture shows puts it away; any other tap in idle
   // starts a live talk when Qwen Live is on (#2796).
   let press = null
+  /** What a press would stop: an answer the picture plays counts as speaking. */
+  const busy = () => (stage.dataset.state === "idle" && drawn ? "speaking" : stage.dataset.state)
   orb.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return
     if (e.altKey) return moveStart(orb, e)
@@ -1251,9 +1488,9 @@
     }
     if (cancelOpening()) return
     orb.setPointerCapture(e.pointerId)
-    const before = stage.dataset.state
+    const before = busy()
     press = { x: e.screenX, y: e.screenY, dragging: false, before, holding: false }
-    bridge?.dragStart()
+    bridge?.dragStart(caught())
     if (before === "speaking" || before === "thinking") {
       stopPlaying(true)
       press.stopped = true
@@ -1297,6 +1534,8 @@
       stopReading()
       render({ state: "idle" })
       bridge?.cancel()
+    } else if (!press.dragging && press.before === "idle" && (size === "picture" || size === "full")) {
+      ask({ size: "orb" }, "person")
     } else if (!press.dragging && press.before === "idle" && !press.stopped && !(live || liveOpening || rec || wanted)) {
       // A tap in idle starts a live talk when Qwen Live is on (#2796: "press
       // once, no need to hold"). With the classic engine a tap does nothing.
@@ -1324,7 +1563,7 @@
     }
     if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       e.preventDefault()
-      const s = stage.dataset.state
+      const s = busy()
       if (s === "speaking" || s === "thinking") stopPlaying(true)
       else if (s === "idle") startTalk()
     } else if (e.key === "Escape") {
@@ -1333,6 +1572,11 @@
   })
   orb.addEventListener("keyup", (e) => {
     if ((e.key === " " || e.key === "Enter") && (rec || wanted || liveOpening)) stopTalk()
+  })
+
+  // Escape also makes the picture smaller, then puts it away.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.defaultPrevented && !live && stage.dataset.state === "idle") pictureSaid("esc")
   })
 
   // The talk key from the app (global-key.ts): hold mode gives start then
@@ -1353,15 +1597,10 @@
       if (action) bridge?.call?.(action)
     })
   }
-  // A live talk's buttons (#2838 follow-up): Mute / Unmute, End.
-  $("live-actions").addEventListener("click", (e) => {
-    const action = e.target && e.target.dataset ? e.target.dataset.action : ""
-    if (action === "mute") mute("mic", !micOff)
-    else if (action === "end" && live) closeLive(true)
-  })
-  // The two marks on the orb: the microphone and the speaker, each off or on.
+  // The only microphone and speaker buttons, each off or on.
   $("mic-mark").addEventListener("click", () => mute("mic", !micOff))
   $("speaker-mark").addEventListener("click", () => mute("speaker", !speakerOff))
+  $("grow").addEventListener("click", () => ask({ size: size === "picture" ? "full" : "picture" }, "person"))
   // The ring tone, where the app plays no system sound itself.
   bridge?.onRing?.((on) => (on ? ringTone?.start() : ringTone?.stop()))
   // The agent finished speaking on the call: listen for the answer, no key held.
@@ -1390,12 +1629,21 @@
   applyMutes({ mic: q.get("mic") === "off", speaker: q.get("speaker") === "off" })
   bridge?.onMutes?.(applyMutes)
   bridge?.mutes?.().then(applyMutes, () => {})
-  bridge?.onDock?.((d) => {
-    stage.dataset.side = d.side
-    if (d.up) stage.dataset.up = ""
-    else delete stage.dataset.up
-    // The words open into the larger half of the screen: at least this much room.
-    if (roomy) document.documentElement.style.setProperty("--room", `${Math.min(452, screen.availHeight / 2)}px`)
+  bridge?.onPlace?.((p) => {
+    const first = !placed
+    place = p
+    placed = true
+    stage.style.visibility = ""
+    if (first || !now) {
+      dock = { side: p.side, up: p.up }
+      now = null
+    } else if (p.v) {
+      now.x.s = p.v.x
+      now.y.s = p.v.y
+    }
+    if (!roomy) dock = { side: p.side, up: p.up }
+    if (now && now.x.v && inside({ x: now.x.v, y: now.y.v }, p.win)) hopping = false
+    fit()
   })
   const away = (off) => {
     offline = off === true
@@ -1407,11 +1655,10 @@
   const pointAt = (on) => {
     if (pointed === on) return
     pointed = on
-    if (!pinned) showPill()
-    fit() // the marks too
+    showPill()
+    fit() // the two buttons too
   }
-  // macOS: the window takes the clicks only over something drawn (#3920). The
-  // stage itself is empty space; pointing at it keeps the marks and the words.
+  // macOS: the window takes the clicks only over something drawn (#3920).
   let holding = false
   const hold = (on) => {
     if (!roomy || holding === on) return
@@ -1419,24 +1666,24 @@
     bridge?.hold?.(on)
   }
   stage.addEventListener("mouseenter", () => pointAt(true))
-  stage.addEventListener("mousemove", (e) => e.buttons || hold(e.target !== stage))
+  stage.addEventListener("mousemove", (e) => e.buttons || hold(true))
   stage.addEventListener("mouseleave", () => {
     hold(false)
     pointTip(null)
     pointAt(false)
   })
-  // The keyboard focus shows the marks as well, and the tooltip.
+  // The keyboard focus opens it as well, and says what has it.
   stage.addEventListener("focusin", (e) => {
+    focused = e.target.matches(":focus-visible")
     fit()
-    if (e.target.matches(":focus-visible")) pointTip(e.target.closest("[data-tip]"), true)
+    if (focused) pointTip(e.target.closest("[data-tip]"), true)
   })
   stage.addEventListener("focusout", () => {
+    focused = false
     pointTip(null)
     fit()
   })
-  // What eases out keeps its room until it is gone (orb.css): only then may the window shrink.
-  stage.addEventListener("transitionend", (e) => (e.propertyName === "display" || e.propertyName === "position") && fit())
-  // A font that arrives after its words changes their width.
+  // A font that arrives after its words changes their size.
   document.fonts?.addEventListener("loadingdone", fit)
   // "Always show the orb's text" (voice.orbTextAlways): asked once, then told on every change.
   const pin = (yes) => {
@@ -1446,4 +1693,5 @@
   }
   bridge?.onTextAlways?.(pin)
   bridge?.textAlways?.().then(pin, () => {})
+  if (roomy) stage.style.visibility = "hidden" // until the app says where
 })()
