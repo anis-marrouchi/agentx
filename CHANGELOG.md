@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.503.0](https://github.com/anis-marrouchi/agentx/compare/v0.502.0...v0.503.0) (2027-01-01)
+
+
+### Features
+
+* **desktop:** the ball, the words and the drawing are one shape ([#3941](https://github.com/anis-marrouchi/agentx/issues/3941)) ([#3946](https://github.com/anis-marrouchi/agentx/issues/3946)) ([fd5e1fa](https://github.com/anis-marrouchi/agentx/commit/fd5e1fa8f2c17cfe3f9abc3b089fe3229d553195))
+* **phone:** mute the microphone in a live talk ([#3929](https://github.com/anis-marrouchi/agentx/issues/3929)) ([#3931](https://github.com/anis-marrouchi/agentx/issues/3931)) ([e351a82](https://github.com/anis-marrouchi/agentx/commit/e351a825066321f162d89c1ba006bc76ca6dd860))
+* **voice:** put misheard names back in recordings and voice notes ([#3945](https://github.com/anis-marrouchi/agentx/issues/3945)) ([21f110a](https://github.com/anis-marrouchi/agentx/commit/21f110ad5caf2697319be9aaf1b2ede5d08c8b0e)), closes [#3939](https://github.com/anis-marrouchi/agentx/issues/3939)
+
+
+### Bug Fixes
+
+* **voice:** a talk on the phone no longer shows on the Mac ([#3930](https://github.com/anis-marrouchi/agentx/issues/3930)) ([#3932](https://github.com/anis-marrouchi/agentx/issues/3932)) ([ced20ca](https://github.com/anis-marrouchi/agentx/commit/ced20ca3a4f5c48d259986b96e328a0f86f778ca))
+
 ## [0.502.0](https://github.com/anis-marrouchi/agentx/compare/v0.501.1...v0.502.0) (2026-12-31)
 
 
