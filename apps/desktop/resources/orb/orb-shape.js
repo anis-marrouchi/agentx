@@ -240,6 +240,11 @@
         size = "orb"
         changed.push("nothing to show: ball")
       }
+      // Dropped, not kept for later: the side model asks again once full screen is left.
+      if (by === "side" && at !== undefined && !near && full(size ?? want.size)) {
+        at = undefined
+        changed.push("place kept: full screen")
+      }
       if (state) want.state = state
       if (size) want.size = size
       if (state === "idle") {

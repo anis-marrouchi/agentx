@@ -67,7 +67,7 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 5. When you type, it becomes the ball, and comes back when you stop.
 6. A size or place you chose stays until the talk ends. That also ends following: the orb stays where it is, and does not follow again in that talk.
 7. The side model moves it at most once in 4 seconds (a first guess, to tune). Starting to follow is such a move. The small steps after it are free.
-8. Only the side model follows something, only during a talk, and never from full screen. In full screen the steps wait, and so does the way home, until you leave it.
+8. Only the side model follows something, only during a talk, and never from full screen. In full screen no choice of the side model moves it: not a step, not a freer place, not the way home. They wait until you leave it.
 
 For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses, from the words of the talk, only the size and one of three: stay, follow the pointer, or go beside the thing. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
 

@@ -288,3 +288,50 @@ test("#3942: an answer without a sure place leaves it as it was", async (t) => {
   assert.equal(answers.length, 0, "all three were asked")
   assert.deepEqual(placed(), [["start", null]], "it goes on following")
 })
+
+test("#3942: made room, then full screen, then the talk ends: it goes home once full screen is left", async (t) => {
+  const r = rig(t, { at: { side: "left", height: 0 } })
+  await r.view(answerView)
+  assert.equal(r.at.side, "left")
+  r.control.call({ size: "full" }, "person")
+  await r.pass(5_000)
+  await r.view({ state: "idle" })
+  await r.pass(20_000)
+  assert.deepEqual(r.at, { side: "left", height: 0 }, "not under the picture")
+  r.control.call({ size: "orb" }, "person")
+  await r.pass(4_000)
+  assert.deepEqual(r.at, { side: "right", height: 1 })
+  // Once: a place the person gives it after that stays.
+  r.at = { side: "left", height: 0 }
+  await r.pass(20_000)
+  assert.deepEqual(r.at, { side: "left", height: 0 })
+})
+
+test("#3942: made room, full screen, and a new talk before it is left: home is still the person's place", async (t) => {
+  const r = rig(t, { at: { side: "left", height: 0 } })
+  await r.view(answerView)
+  r.control.call({ size: "full" }, "person")
+  await r.pass(5_000)
+  await r.view({ state: "idle" })
+  await r.view({ state: "speaking", text: "Another answer." })
+  r.answer = { at: { side: "left", height: 1 } }
+  await r.pass(5_000)
+  await r.view({ state: "speaking", text: "And one more." })
+  await r.pass(5_000)
+  assert.deepEqual(r.at, { side: "left", height: 0 })
+  await r.view({ state: "idle" })
+  r.control.call({ size: "orb" }, "person")
+  await r.pass(8_000)
+  assert.deepEqual(r.at, { side: "right", height: 1 })
+})
+
+test("#3942: a place asked for in full screen is not a move: nothing to go home from", async (t) => {
+  const r = rig(t, { at: { side: "left", height: 0 } })
+  r.control.call({ size: "full" }, "person")
+  await r.view(answerView)
+  assert.ok(r.logs.some((m) => m.includes("place kept: full screen")))
+  await r.view({ state: "idle" })
+  r.control.call({ size: "orb" }, "person")
+  await r.pass(20_000)
+  assert.deepEqual(r.at, { side: "right", height: 1 })
+})
