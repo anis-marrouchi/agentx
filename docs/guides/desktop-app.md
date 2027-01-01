@@ -224,7 +224,7 @@ Point at the ball and its name for now shows inside the shape, for example **Hol
 **What you need, in order:**
 
 1. **The Lumen app.** Lumen is a separate Mac app. It is not in the AgentX release files, so installing AgentX does not give you Lumen. Ask the person who gave you this build for it. Without it, the orb works as described above and these menu items do not show.
-2. **A live talk may not feed it yet.** A live talk (the orb's "Talk live") does not send its words to Lumen until the release with the fix for [#3941](https://github.com/anis-marrouchi/agentx/issues/3941) is installed. Until then, test with a normal question (hold the ball to talk, or type to it): those answers do reach Lumen.
+2. **A live talk may not feed it yet.** A **live talk** does not send its words to Lumen until the release with the fix for [#3941](https://github.com/anis-marrouchi/agentx/issues/3941) is installed. Until then, test with a normal question (not a live talk): those answers do reach Lumen.
 3. **Tick the two settings** below, then ask something that has a drawing.
 
 Lumen shows an answer's words and drawings in a window while you hear it. When it is installed, the orb is its button:
