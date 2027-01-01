@@ -33,6 +33,8 @@ export interface TrayState {
   /** The welcome's three switches are offered (#3512): macOS only. */
   welcome?: boolean
   mutes: OrbMutes
+  /** What the side model reads and where it goes (#3942); absent: the node has it off, its row is not shown. */
+  side?: string
   /** Lumen, the answer window; absent: not installed, its rows are not shown. */
   lumen?: { on: boolean; opens: boolean; running: boolean }
 }
@@ -148,6 +150,9 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
       checked: s.settings.orbSounds,
       click: (item) => a.onSetting({ orbSounds: item.checked }),
     },
+    ...(s.side
+      ? [{ label: "Orb makes room by itself", type: "checkbox" as const, checked: s.settings.orbSide, toolTip: s.side, click: (item: { checked: boolean }) => a.onSetting({ orbSide: item.checked }) }]
+      : []),
     ...orbSwitches(s, a),
     { type: "separator" },
     { label: daemonLine(s), enabled: false },

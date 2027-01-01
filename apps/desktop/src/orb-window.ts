@@ -276,6 +276,14 @@ export function orbVisible(): boolean {
   return !!win && !win.isDestroyed() && win.isVisible()
 }
 
+/** Where the ball rests, as element() names a place, and its screen's work area; null while it is closed or held (#3942). */
+export function orbRest(): { side: "left" | "right"; height: number; area: Area } | null {
+  if (!orbVisible() || drag) return null
+  const area = areaOf(cell)
+  const height = (cell.y - area.y) / Math.max(1, area.height - CELL)
+  return { side: dock.side, height: Math.max(0, Math.min(1, height)), area }
+}
+
 /** The keyboard goes to the orb's window. */
 export function focusOrb(): void {
   if (win && !win.isDestroyed()) win.focus()

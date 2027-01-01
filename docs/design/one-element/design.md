@@ -66,7 +66,7 @@ Every field can be left out. These rules sit in code, before anyone's choice:
 6. A size or place you chose stays until the talk ends.
 7. The side model moves it at most once in 4 seconds (a first guess, to tune).
 
-For #3942 the side model makes this same call, as `side`. The talk never waits for it: if it is late or fails, the rules above decide alone.
+For #3942 the side model makes this same call, as `side`. Rules in code choose the place, where the least is covered; the model chooses only the size, from the words of the talk. Measured on 20 made-up screens, the best model only agreed with the rules on the place, so windows and pointer never leave the Mac. The talk never waits for it: if it is late or fails, the rules decide alone.
 
 ## What is left
 
