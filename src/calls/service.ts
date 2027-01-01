@@ -185,13 +185,20 @@ export interface CallDeps {
   log?: (m: string) => void
 }
 
+/** A call-back's script asks for the gaps, not only a confident result
+ *  (#2467 item 12): a call once said "live" of a page that was not. */
+const NO_CONFIDENT_RESULT =
+  "Claim no more than the proof shows; if nothing looked at the result itself, say that. " +
+  "For work that is not done after all, or when a note below it goes against what they were told, first say what they were told that was wrong, then what is true. "
+
 /** What the widget sends through /ask when the owner answers, so the
  *  agent speaks first and says why it called. */
 export function openerPrompt(call: Pick<Call, "reason" | "placedBy" | "origin">, briefs: string[] = []): string {
   if (call.origin === "callback") {
     const about = briefs.length ? briefs.map((b) => `- ${b}`).join("\n") : `- ${call.reason}`
     return "[Call answered] You called the owner back about work they asked you for:\n" + about + "\n" +
-      "Speak first: greet them in a few words. For work that is done, give the result in two or three sentences. " +
+      "Speak first: greet them in a few words. For work that is done, give the result in two or three sentences: what was checked, then what was not checked. " +
+      NO_CONFIDENT_RESULT +
       "For work that waits on them, ask the one question. For work that is stuck, say where, why, and what would unblock it. " +
       "Then let them answer."
   }
@@ -212,7 +219,8 @@ export function inTalkPrompt(call: Pick<Call, "reason" | "origin">, briefs: stri
     ? "it was calling the owner back about work they asked for:\n" + (briefs.length ? briefs : [call.reason]).map((b) => `- ${b}`).join("\n")
     : `it wanted to call the owner because: "${call.reason}"`
   return "[Call during this talk] Another run of yours tried to call the owner while they are talking with you here, so it did not ring; " +
-    about + "\nWhen it fits, tell them in a sentence or two, then go back to what you were talking about."
+    about + "\n" + (call.origin === "callback" ? `For done work, say what was checked and what was not checked. ${NO_CONFIDENT_RESULT}` : "") +
+    "When it fits, tell them in a sentence or two, then go back to what you were talking about."
 }
 
 /** The note on a call that was said in an open live talk instead of ringing. */

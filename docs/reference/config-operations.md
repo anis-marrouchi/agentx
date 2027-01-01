@@ -478,6 +478,18 @@ No setting turns it on or off. It only warns for now (week 1): an answer to the 
 
 **Check it worked.** **Terminal:** `agentx guard figures` lists flags per agent per UTC day for the last 7 days (`--days 14`, `--json` for the report).
 
+### Retract out loud (`retract-out-loud`)
+
+When you correct an agent, its reply first names what it told you that was wrong, then gives the right answer: "I said the button was fixed. That was wrong: it still opens the old page." It does the same when it finds the mistake itself. If the agent was right, it says so and shows why. Every agent's rules block, every live voice talk and every talk between agents carry this line.
+
+No setting turns it on or off. AgentX also counts how often it happens. When one of your messages reads as a correction ("that's not true", "you said it was done, but it isn't"), it writes one `gate_events` row with `gate = retraction`: `allow` when the reply starts with the retraction, `reported` when it does not. The reply goes out unchanged. The count reads your words, so it can miss a correction or count a message that is not one. It leaves out live voice talks.
+
+**Check it worked.**
+
+1. **Terminal:** run `agentx guard retractions`. It lists, per agent and UTC day, how many of its replies to a correction started with the retraction, for the last 7 days (`--days 14`, `--json` for the report).
+
+**If something is wrong.** If it prints "no corrections by the owner", nobody corrected an agent in those days, or the corrections were worded in a way the count does not know. Add days with `--days 30`.
+
 ### Rules checked in code
 
 Some Rules Registry rules are checked by AgentX itself. While a rule's check is on for an agent, that agent's rules block sends it as one line, `- <id>: <title> (checked by AgentX)`, instead of its full text. When the check is off, in `shadow` or `warn`, or the node runs an older version, the full text stays.

@@ -16,6 +16,7 @@ import {
 import { SEED_FILES } from "@/guard/seeds"
 import { openDb } from "@/storage/sqlite"
 import { UNSOURCED_FIGURE_RULE, unsourcedFigureCounts } from "@/gates/unsourced-figure"
+import { RETRACTION_RULE, readRetractionCounts } from "@/gates/retraction"
 
 // --- agentx guard ---
 //
@@ -173,6 +174,35 @@ guard
       return
     }
     for (const r of rows) console.log(`  ${r.day}  ${chalk.cyan(r.agentId.padEnd(20))} ${r.flags}`)
+  })
+
+// ---------------------------------------------------------------------------
+// agentx guard retractions   (retract out loud, per agent per day, #2467)
+// ---------------------------------------------------------------------------
+guard
+  .command("retractions")
+  .description("count the owner's corrections, and the replies that started with the retraction, per agent per day")
+  .option("--root <dir>", "AgentX install root (holds .agentx/db.sqlite)")
+  .option("--days <n>", "days back, today included", "7")
+  .option("--json", "emit JSON")
+  .action((opts) => {
+    const days = Math.max(1, parseInt(opts.days, 10) || 7)
+    const since = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - (days - 1))
+    const rows = readRetractionCounts(join(rootOf(opts), ".agentx", "db.sqlite"), since)
+    if (!rows) {
+      console.error("  no db at this root")
+      process.exitCode = 1
+      return
+    }
+    if (opts.json) {
+      console.log(JSON.stringify({ rule: RETRACTION_RULE, since: new Date(since).toISOString(), rows }, null, 2))
+      return
+    }
+    if (rows.length === 0) {
+      console.log(chalk.dim(`  (no corrections by the owner since ${new Date(since).toISOString().slice(0, 10)})`))
+      return
+    }
+    for (const r of rows) console.log(`  ${r.day}  ${chalk.cyan(r.agentId.padEnd(20))} ${r.retracted} of ${r.corrections} replies started with the retraction`)
   })
 
 // ---------------------------------------------------------------------------

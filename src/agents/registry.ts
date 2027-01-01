@@ -117,6 +117,7 @@ import { findProjectRoot } from "@/daemon/project-files-api"
 import { WorkflowStore, matchWorkflow } from "@/workflows"
 import { workflowHintText } from "@/workflows/follow-up"
 import { judgeFigures, recordUnsourcedFigure } from "@/gates/unsourced-figure"
+import { recordRetraction } from "@/gates/retraction"
 import { continuedRun, endedWithoutFailing, finishWrap, isReadOnlyToolUse, liveStep, requiredFor, shouldWrap, startWrap, TASK_WORKFLOW_ID, toolUsesOf, wrapHintText } from "@/workflows/required"
 import type { RunStore as WorkflowRunStore } from "@/workflows/run-store"
 import { randomUUID } from "crypto"
@@ -3303,6 +3304,7 @@ export class AgentRegistry {
     if (!task.jobStateAsk) response = await this.checkJobState(task, response, isStructuredTask)
     if (!task.jobStateAsk && !isStructuredTask) response = await this.checkStatusClaim(task, response)
     if (!task.jobStateAsk && !isStructuredTask) this.checkUnsourcedFigures(task, response)
+    if (!task.jobStateAsk && !isStructuredTask) this.checkRetraction(task, response)
     if (!task.jobStateAsk) this.checkDueTime(task, response, startedAt)
     if (!task.jobStateAsk) this.checkWaitingStep(task, response, startedAt)
     if (task.intentRef) {
@@ -3424,6 +3426,16 @@ export class AgentRegistry {
     if (!verdict.flag) return
     recordUnsourcedFigure({ agentId: task.agentId, surface: "reply", taskId: task.taskId, where: task.context?.channel, figures: verdict.figures })
     this.log(`[unsourced-figure] ${task.agentId} ${task.context?.channel ?? "-"} ${task.taskId ?? "-"}: ${verdict.figures.length} figure(s), no tool call, no source, no guess label (warn)`)
+  }
+
+  /** Retract out loud (#2467 item 12): a reply to an owner's correction is
+   *  counted, with or without the retraction first. The reply is unchanged. */
+  private checkRetraction(task: AgentTask, response: AgentResponse): void {
+    const reply = response.content?.trim()
+    if (!reply || response.error || response.viaMesh) return
+    if (!this.isOwnerTurn(task.context)) return
+    const found = recordRetraction({ agentId: task.agentId, taskId: task.taskId, channel: task.context?.channel, ownerText: task.ownerWords ?? task.message, reply })
+    if (found === "silent") this.log(`[retraction] ${task.agentId} ${task.context?.channel ?? "-"} ${task.taskId ?? "-"}: the owner corrected it and the reply does not start with the retraction (counted)`)
   }
 
   /**
@@ -5682,9 +5694,9 @@ export class AgentRegistry {
       selectedContext.input,
       isCodexCli
         ? {
-            totalBudget: 1800,
+            totalBudget: 1970,
             layerBudgets: {
-              channel: 180,
+              channel: 350,
               scope: 100,
               identity: 120,
               references: 250,

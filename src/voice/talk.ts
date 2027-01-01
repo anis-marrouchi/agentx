@@ -13,6 +13,7 @@
 
 import { SentenceCutter, speakable } from "./sentences"
 import { UNSOURCED_FIGURE_PROMPT } from "@/gates/unsourced-figure"
+import { RETRACTION_PROMPT } from "@/gates/retraction"
 
 /** #2646: the topic preamble repeats the rule where the talk starts. */
 export const TALK_FIGURE_REMINDER =
@@ -97,6 +98,7 @@ export function talkSystemPrompt(s: TalkSpeaker, listener: string): string {
     "",
     // #2646: talks have no tools, so a figure here carries its source or is a guess.
     UNSOURCED_FIGURE_PROMPT,
+    RETRACTION_PROMPT,
   ].join("\n")
 }
 
