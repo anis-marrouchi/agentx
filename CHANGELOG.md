@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.506.0](https://github.com/anis-marrouchi/agentx/compare/v0.505.0...v0.506.0) (2027-01-01)
+
+
+### Features
+
+* **desktop:** the orb makes room by itself during a talk ([#3942](https://github.com/anis-marrouchi/agentx/issues/3942)) ([#3957](https://github.com/anis-marrouchi/agentx/issues/3957)) ([402b371](https://github.com/anis-marrouchi/agentx/commit/402b371ccd344f97f05ae8892177bb8c5751c233))
+
 ## [0.505.0](https://github.com/anis-marrouchi/agentx/compare/v0.504.0...v0.505.0) (2027-01-01)
 
 
