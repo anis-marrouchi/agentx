@@ -418,6 +418,7 @@ import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, downloadLanguageStt, voiceSettingsView } from "@/daemon/voice-settings-api"
+import { decisionsSettingsView, saveDecisionsSettings, testDecisionService } from "./decisions-settings"
 import { hasLanguageModel } from "@/native/macos/language-model"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
 import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, fallbackSpeaker, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
@@ -3089,13 +3090,15 @@ export class AgentXDaemon {
     }
   }
 
-  /** Bring up the typed-decision seat: register in-tree backends, open the
-   *  shadow store, and hand the runtime its config. Best-effort — a seat
+  /** Bring up the typed-decision seats: register in-tree backends, open the
+   *  store, and hand the runtime its config. Runs at start and again when
+   *  `decisions` changed on a reload (#3962), so a switch in Settings works
+   *  at once. Backends are registered while decisions are off too: Settings
+   *  says which service has a key and can test it. Best-effort — a seat
    *  that cannot record still answers, and a seat that cannot answer
    *  returns null and leaves its call site's existing behaviour alone. */
-  private initDecisions(): void {
-    const cfg = this.config.decisions
-    if (!cfg?.enabled) return
+  private initDecisions(cfg: DaemonConfig["decisions"] = this.config.decisions): void {
+    if (!cfg) return
     try {
       registerBuiltinDecisionBackends({
         provider: cfg.backends.local.provider as any,
@@ -3128,23 +3131,15 @@ export class AgentXDaemon {
         maxStateChars: cfg.backends.typesafe.maxStateChars,
         maxChoiceOptions: cfg.backends.typesafe.maxChoiceOptions,
       })
-      let store: DecisionStore | null = null
-      try {
-        store = new DecisionStore({ path: cfg.dbPath })
-        // Rows whose decision_calls row is gone (#3033). No code path here
-        // deletes calls, so a count above zero means a delete from outside.
-        const orphans = Object.entries(countDecisionOrphans(store.db)).filter(([, n]) => n > 0)
-        if (orphans.length > 0) {
-          this.log(`  Decisions: orphan rows ${orphans.map(([t, n]) => `${t}=${n}`).join(" ")}; \`agentx db vacuum\` deletes them`)
-        }
-      } catch (e: any) {
-        this.log(`  Decisions: store unavailable (${e.message}) — seats answer but do not record`)
+      if (!cfg.enabled) {
+        configureDecisions({ enabled: false, seats: {} })
+        return
       }
       configureDecisions({
         enabled: true,
         defaultBackend: cfg.defaultBackend,
         redactState: cfg.redactState,
-        store,
+        store: this.openDecisionStore(cfg.dbPath),
         seats: Object.fromEntries(
           Object.entries(cfg.seats).map(([name, seat]) => [
             name,
@@ -3167,6 +3162,26 @@ export class AgentXDaemon {
       this.log(`  Decisions: init failed (${e.message})`)
     }
   }
+
+  /** One connection for the daemon's life; another path opens another one. */
+  private openDecisionStore(path: string): DecisionStore | null {
+    if (this.decisionStore?.path === path) return this.decisionStore.store
+    try {
+      const store = new DecisionStore({ path })
+      this.decisionStore = { path, store }
+      // Rows whose decision_calls row is gone (#3033). No code path here
+      // deletes calls, so a count above zero means a delete from outside.
+      const orphans = Object.entries(countDecisionOrphans(store.db)).filter(([, n]) => n > 0)
+      if (orphans.length > 0) {
+        this.log(`  Decisions: orphan rows ${orphans.map(([t, n]) => `${t}=${n}`).join(" ")}; \`agentx db vacuum\` deletes them`)
+      }
+      return store
+    } catch (e: any) {
+      this.log(`  Decisions: store unavailable (${e.message}) — seats answer but do not record`)
+      return null
+    }
+  }
+  private decisionStore: { path: string; store: DecisionStore } | null = null
 
   private startConfigWatcher(): void {
     const path = this.configPath || resolve(process.cwd(), "agentx.json")
@@ -3594,6 +3609,13 @@ export class AgentXDaemon {
       this.registry.setRouting(routing)
       const tableChanged = JSON.stringify(this.config.decisions.routing.jobModels) !== JSON.stringify(routing.jobModels)
       applied.push(tableChanged ? `decisions.routing.jobModels(${routing.jobModels.length})` : "decisions.routing")
+    }
+
+    // Seats, services and the main switch (#3962): read on each call from
+    // the runtime, so Settings › Decisions needs no restart.
+    if (JSON.stringify({ ...this.config.decisions, routing: null }) !== JSON.stringify({ ...next.decisions, routing: null })) {
+      this.initDecisions(next.decisions)
+      applied.push("decisions")
     }
 
     // Session rate limit: read by the registry per run, so standalone edits to
@@ -12141,6 +12163,28 @@ export class AgentXDaemon {
             restartRequired: reloaded.restartRequired,
             settings: voiceSettingsView(this.config, listSystemVoices(), await hasLanguageModel(), detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice))),
           })
+          break
+        }
+
+        // Settings › Decisions (#3962): who decides what, and a test question.
+        case "GET /decisions/settings": {
+          this.json(res, 200, decisionsSettingsView(this.config))
+          break
+        }
+
+        case "POST /decisions/settings": {
+          const saved = await saveDecisionsSettings((await readBody(req)) as never, this.config, this.configPath)
+          if (!saved.ok) {
+            this.json(res, saved.status, { error: saved.error, errors: saved.errors })
+            break
+          }
+          await this.reload()
+          this.json(res, 200, { ok: true, settings: decisionsSettingsView(this.config) })
+          break
+        }
+
+        case "POST /decisions/test": {
+          this.json(res, 200, await testDecisionService(((await readBody(req)) as { service?: unknown })?.service))
           break
         }
 

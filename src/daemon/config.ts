@@ -1508,6 +1508,10 @@ const decisionSeatSchema = z.object({
   /** Backend name from the decisions registry. Per-seat, so one seat can be
    *  graded against a different backend than another at the same time. */
   backend: z.string().optional(),
+  /** Asked when `backend` fails or has no key, inside the same time limit.
+   *  "none": nobody. Unset: nobody, except orb-side, whose two services
+   *  stand in for each other. */
+  second: z.string().optional(),
   model: z.string().optional(),
   /** Unset: 10 s (DEFAULT_SEAT_TIMEOUT_MS), except where a call site sets
    *  its own default, as request-gate and request-context do (3 s). Left

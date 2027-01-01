@@ -1,5 +1,7 @@
+import { statSync } from "node:fs"
 import { getDecisionBackend, listDecisionBackends } from "./backend"
 import { DecisionStore, type DecisionAction, type SeatMode } from "./store"
+import { NO_SECOND } from "./catalogue"
 import type { AnswersFor, Questions, StateValue } from "./types"
 
 // askSeat — the only entry point a call site should use.
@@ -24,6 +26,10 @@ import type { AnswersFor, Questions, StateValue } from "./types"
 export interface SeatSettings {
   mode: SeatMode
   backend?: string
+  /** Asked when `backend` fails or has no key, in what is left of the same
+   *  time. "none": nobody. Unset: the seat's built-in choice (catalogue.ts). */
+  second?: string
+  /** A model of the first service. */
   model?: string
   timeoutMs?: number
   /** Post-hoc temperature from a fit on this seat's own labeled rows.
@@ -73,17 +79,34 @@ const DEFAULT_RUNTIME: DecisionsRuntime = {
 
 let runtime: DecisionsRuntime = { ...DEFAULT_RUNTIME }
 let configured = false
+/** Set when this process configured itself from agentx.json: the file and its
+ *  time, looked at again at most every 2 s, so a long-lived process (the
+ *  dashboard, a tool server) follows a switch changed in Settings (#3962). */
+let fromFile: { path: string; mtimeMs: number; lookedAt: number } | null = null
+const LOOK_AGAIN_MS = 2_000
+
+function fileChanged(): boolean {
+  if (!fromFile || Date.now() - fromFile.lookedAt < LOOK_AGAIN_MS) return false
+  fromFile.lookedAt = Date.now()
+  try {
+    return statSync(fromFile.path).mtimeMs !== fromFile.mtimeMs
+  } catch {
+    return false
+  }
+}
 
 /** Called by the daemon after config load, and by the lazy path below for
  *  every other process. */
 export function configureDecisions(next: Partial<DecisionsRuntime>): void {
   runtime = { ...DEFAULT_RUNTIME, ...runtime, ...next }
   configured = true
+  fromFile = null
 }
 
 export function resetDecisionsRuntime(): void {
   runtime = { ...DEFAULT_RUNTIME, seats: {} }
   configured = false
+  fromFile = null
 }
 
 /**
@@ -96,12 +119,12 @@ export function resetDecisionsRuntime(): void {
  * recorded row. The failure was invisible precisely because the seat is
  * designed to fail quietly.
  *
- * Best-effort and cached, including on failure: a CLI run outside a
- * project has no config, and that must cost one failed read rather than
- * one per call.
+ * Best-effort and cached until the file changes, including on failure: a
+ * CLI run outside a project has no config, and that must cost one failed
+ * read rather than one per call.
  */
 function ensureConfigured(): void {
-  if (configured) return
+  if (configured && !fileChanged()) return
   configured = true
   try {
     // Required lazily: importing the daemon config from module scope would
@@ -109,8 +132,14 @@ function ensureConfigured(): void {
     const { loadDaemonConfig } = require("@/daemon/config") as {
       loadDaemonConfig: () => { decisions?: any }
     }
+    const { findConfigPath } = require("@/daemon/config-mutator") as { findConfigPath: () => string }
+    const path = findConfigPath()
+    fromFile = { path, mtimeMs: statSync(path).mtimeMs, lookedAt: Date.now() }
     const cfg = loadDaemonConfig()?.decisions
-    if (!cfg?.enabled) return
+    if (!cfg?.enabled) {
+      runtime = { ...DEFAULT_RUNTIME, store: runtime.store }
+      return
+    }
 
     const { registerBuiltinDecisionBackends } = require("./index") as {
       registerBuiltinDecisionBackends: (...a: any[]) => void
@@ -118,9 +147,9 @@ function ensureConfigured(): void {
     const b = cfg.backends ?? {}
     registerBuiltinDecisionBackends(b.local, b.simpleJev, b.jev, b.typesafe)
 
-    let store: DecisionStore | null = null
+    let store = runtime.store
     try {
-      store = new DecisionStore({ path: cfg.dbPath })
+      store ??= new DecisionStore({ path: cfg.dbPath })
     } catch {
       /* answer without recording rather than not answer */
     }
@@ -224,7 +253,7 @@ export interface AskSeatOptions<Q extends Questions> {
   backend?: string
   /** The backend when neither the caller nor the config names one: a seat
    *  with a short budget cannot wait for the default "local" model. It is a
-   *  default, not a second try: a failed call is not asked again elsewhere. */
+   *  default, not a second try: that is the seat's `second` setting. */
   fallbackBackend?: string
   model?: string
   /** This call's state is never written down, whatever the config says: a
@@ -285,26 +314,45 @@ export async function askSeat<Q extends Questions>(
   if (mode === "off") return null
 
   const settings = runtime.seats[seat] ?? { mode }
-  const backendName = opts.backend ?? settings.backend ?? opts.fallbackBackend ?? runtime.defaultBackend
-  const started = Date.now()
+  const named = opts.backend ?? settings.backend ?? opts.fallbackBackend ?? runtime.defaultBackend
+  const names = await whoToAsk(named, opts.backend ? undefined : settings.second)
+  // One time limit for all of them together: each gets an even share of what
+  // is left, so a slow first one cannot use up the second one's turn.
+  const limit = opts.timeoutMs ?? settings.timeoutMs ?? (runtime.seats[seat] ? DEFAULT_SEAT_TIMEOUT_MS : undefined)
+  const end = limit === undefined ? undefined : performance.now() + limit
 
+  for (const [i, backendName] of names.entries()) {
+    if (i > 0 && opts.signal?.aborted) break
+    const timeoutMs = end === undefined ? undefined : names.length === 1 ? limit : Math.max(1, Math.floor((end - performance.now()) / (names.length - i)))
+    const started = Date.now()
+    // The model belongs to the service it was chosen for.
+    const model = opts.model ?? (backendName === named ? settings.model : undefined)
+    try {
+      const backend = getDecisionBackend(backendName)
+      const response = await backend.decide({ state, questions, model, abortSignal: opts.signal, timeoutMs })
+      const callId = record(seat, mode, state, questions, response, opts, settings)
+      return { answers: response.answers, callId, mode }
+    } catch (err: any) {
+      recordFailure(seat, mode, state, questions, backendName, model, opts, settings, started, err)
+      warnThrottled(seat, backendName, err)
+    }
+  }
+  return null
+}
+
+/** The service asked first, then the second one. One without its key is left
+ *  out when the other has one; with no usable one the first is still asked,
+ *  so the missing key is recorded as a failure. */
+async function whoToAsk(first: string, second: string | undefined): Promise<string[]> {
   try {
-    await registerDefaultBackends()
-    const backend = getDecisionBackend(backendName)
-    const response = await backend.decide({
-      state,
-      questions,
-      model: opts.model ?? settings.model,
-      abortSignal: opts.signal,
-      timeoutMs: opts.timeoutMs ?? settings.timeoutMs ?? (runtime.seats[seat] ? DEFAULT_SEAT_TIMEOUT_MS : undefined),
-    })
-
-    const callId = record(seat, mode, state, questions, response, opts, settings)
-    return { answers: response.answers, callId, mode }
-  } catch (err: any) {
-    recordFailure(seat, mode, state, questions, backendName, opts, settings, started, err)
-    warnThrottled(seat, backendName, err)
-    return null
+    if (!second || second === NO_SECOND || second === first) {
+      await registerDefaultBackends()
+      return [first]
+    }
+    const usable = await usableBackends([first, second])
+    return usable.length ? usable : [first]
+  } catch {
+    return [first]
   }
 }
 
@@ -346,6 +394,7 @@ function recordFailure<Q extends Questions>(
   state: StateValue,
   questions: Q,
   backend: string,
+  model: string | undefined,
   opts: AskSeatOptions<Q>,
   settings: SeatSettings,
   started: number,
@@ -357,7 +406,7 @@ function recordFailure<Q extends Questions>(
       seat,
       mode,
       backend,
-      model: opts.model ?? settings.model ?? "unknown",
+      model: model ?? "unknown",
       meta: {
         structureMode: "text",
         answerMode: "probabilities",

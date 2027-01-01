@@ -26,6 +26,7 @@ const PANES: Record<string, ComponentType> = {
   general: lazy(() => import("./GeneralPane")),
   jobs: lazy(() => import("./JobsPane")),
   approvals: lazy(() => import("./ApprovalsPane")),
+  decisions: lazy(() => import("./DecisionsPane")),
   inbox: lazy(() => import("./InboxPane")),
   agent: lazy(() => import("./AgentPane")),
   actions: lazy(() => import("./ActionsPane")),
