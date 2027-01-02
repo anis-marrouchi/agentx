@@ -16,11 +16,21 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 24],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 24], solid: [1, 6],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
 export const LIVE_PARTS: Record<string, readonly string[]> = { hill: ["hill", "ball", "edge", "ground"] }
+
+/** Each solid with its sizes and its parts (#3988), and what a cylinder around a sphere adds. As in Lumen's solid-data.mjs. */
+export const SOLIDS: Record<string, { sizes: readonly string[]; parts: readonly string[] }> = {
+  sphere: { sizes: ["r"], parts: ["shape", "volume", "cut", "radius", "surface"] },
+  cylinder: { sizes: ["r", "h"], parts: ["shape", "volume", "cut", "radius", "height", "side", "base"] },
+  cone: { sizes: ["r", "h"], parts: ["shape", "volume", "cut", "radius", "height", "slant", "side", "base"] },
+  cube: { sizes: ["a"], parts: ["shape", "volume", "cut", "edge", "face"] },
+  pyramid: { sizes: ["a", "h"], parts: ["shape", "volume", "cut", "edge", "height", "slant", "side", "base"] },
+}
+export const SOLID_AROUND: readonly string[] = ["around", "height", "side", "band"]
 
 /** What each type of diagram holds (#3995): boxes, links, and the words for a relation. As in Lumen's diagram-data.mjs. */
 export const DIAGRAMS = {
@@ -82,6 +92,7 @@ const SPOKEN_GUIDE = [
   "- an issue, or a pull or merge request, on GitHub or GitLab that you speak about, or what is being worked on now in a project there: card",
   "- classes, tables or things with their properties and how they relate: diagram, type class; who sends what to whom, in order (a login, a payment, a call between services): diagram, type sequence",
   "- a topic with its parts and what belongs to each, ideas, a plan seen as a whole: diagram, type mind",
+  "- a sphere, cylinder, cone, cube or pyramid: its measures, its area or volume, what is inside: solid, which turns and can be cut open",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -123,6 +134,11 @@ const SPOKEN_FORMAT = [
     `Mind: 2 to 24 parts with short names and no links; the first is the topic in the middle, every other one has "in", the "id" of what it belongs to, at most ${MIND_DEEP} levels below the topic. "closed": true shows a part with only the number of what is inside. ` +
     'Example: {"kind": "diagram", "type": "mind", "items": [{"id": "move", "t": "The move", "at": "move"}, {"id": "flat", "t": "The flat", "in": "move", "at": "flat"}, {"t": "Contract", "in": "flat", "at": "contract"}, {"id": "money", "t": "The money", "in": "move", "at": "money", "closed": true}, {"t": "Rent", "in": "money"}]}. ' +
     "Show only what the answer is about, not a whole system, and say what a line means, not its sign",
+  '- solid: 1 to 6 parts; on the drawing "shape": "sphere", "cylinder", "cone", "cube" or "pyramid" (with a square base), and its sizes as numbers when the answer has them: "r" for a sphere, "r" and "h" for a cylinder or cone, "a" (the edge) for a cube, "a" and "h" for a pyramid, and "unit" such as "cm"; without sizes leave them all out. Each part has "t" and "part", each at most once: "shape", "volume", or "cut", which opens the solid down the middle at its word; ' +
+    'for a sphere also "radius", "surface"; cylinder "radius", "height", "side", "base"; cone the same and "slant"; cube "edge", "face"; pyramid "edge", "height", "slant", "side" (one of its four triangles), "base". "around": "cylinder" puts the cylinder that just fits around a sphere, with the parts "around", "height", "side" and "band" (the same slice on both, with the same area). ' +
+    'Lumen writes the sizes behind their names, and with "value": true on a part also what follows from them (an area, a volume, the slant), so never write a number in "t"; a formula such as "4πr²" is fine. It turns by itself, and they can turn it by hand. ' +
+    'Example: {"kind": "solid", "shape": "sphere", "r": 3, "unit": "cm", "around": "cylinder", "example": true, "items": [{"part": "radius", "t": "Radius", "at": "radius"}, {"part": "around", "t": "Cylinder", "at": "cylinder"}, {"part": "surface", "t": "Sphere", "value": true, "at": "skin"}, {"part": "side", "t": "Side", "value": true, "at": "same"}]}. ' +
+    "Say what it means, not only the formula",
   `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row, in a list of work the number with its sign, as #12), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
@@ -345,10 +361,32 @@ function diagramFigures(raw: Record<string, unknown>, items: DrawItem[]): boolea
   return items.some((i) => inDiagram(i.t)) || words.some((t) => !(raw.type === "class" && /^\d{1,2}$/.test(t)) && inDiagram(t))
 }
 
+const MEASURED = /\d\s*(?:$|%|(?:mm|cm|dm|m|km|ml|l)(?![a-z]))/i
+const isSized = (raw: Record<string, unknown>): boolean => ["r", "h", "a"].some((k) => raw[k] != null)
+
+/** A solid Lumen can make: all its sizes or none, and parts it really has, each once. */
+function checkSolid(raw: Record<string, unknown>, items: DrawItem[]): void {
+  const made = typeof raw.shape === "string" && Object.hasOwn(SOLIDS, raw.shape) ? SOLIDS[raw.shape] : null
+  if (!made) throw new Error(`solid: no such shape: ${String(raw.shape).slice(0, 20)}`)
+  const given = made.sizes.filter((k) => raw[k] != null)
+  if (given.length && given.length < made.sizes.length) throw new Error(`solid: a ${raw.shape} needs ${made.sizes.join(" and ")}, or no size`)
+  if (given.some((k) => !(Number(raw[k]) > 0 && Number(raw[k]) <= 1e6))) throw new Error("solid: a size is not a number above 0")
+  const high = Number(raw.h) / (raw.a != null ? Number(raw.a) : 2 * Number(raw.r))
+  if (given.length === 2 && (high < 0.15 || high > 6)) throw new Error("solid: too flat or too thin to draw")
+  const around = raw.around != null && raw.around !== false
+  if (around && (raw.around !== "cylinder" || raw.shape !== "sphere")) throw new Error("solid: only a cylinder, around a sphere")
+  const can = around ? [...made.parts, ...SOLID_AROUND] : made.parts
+  const named = items.map((i) => textOf(i.part))
+  const wrong = named.find((p, n) => !can.includes(p) || named.indexOf(p) !== n)
+  if (wrong !== undefined) throw new Error(`solid: no such part, or a second time: ${wrong.slice(0, 20)}`)
+}
+
 function hasFigures(kind: DrawKind, items: DrawItem[], raw: Record<string, unknown>): boolean {
   if (kind === "diagram") return diagramFigures(raw, items)
   if (kind === "bars" || kind === "number" || kind === "live") return true
   if (kind === "curve" || kind === "vary") return true // a formula makes figures too
+  // the numbers of a formula such as 4πr² are not figures
+  if (kind === "solid") return isSized(raw) || items.some((i) => MEASURED.test(textOf(i.t)))
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
   // Digits in code are code, and those in a calculation follow from it; a note beside it can hold a figure.
@@ -405,6 +443,7 @@ function readOne(raw: unknown, left: string[]): Drawing {
   if (kind === "vary") checkVary(raw, items)
   if (kind === "card") checkCard(raw, items)
   if (kind === "diagram") checkDiagram(raw, items)
+  if (kind === "solid") checkSolid(raw, items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)

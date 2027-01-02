@@ -40,7 +40,7 @@ const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Typ
 test("with nothing of its own it serves the page, every module and the shipped typefaces", async (t) => {
   const { url, state } = await start(t)
   assert.deepEqual([state.on, state.list], [true, []])
-  for (const p of ["/", "/engine.js", "/draw.js", "/figure.js", "/graph.js", "/graph-data.mjs", "/vary.js", "/vary-data.mjs", "/sets.js", "/pen.js", "/dua.js", "/hall.js", "/solid.js", "/split.mjs", "/drawing.mjs", "/diagram.js", "/diagram-data.mjs", "/mind.js", "/turns.js", "/change.mjs", "/spoken-draw.mjs", "/hill.mjs", "/living.mjs", "/reed.json", "/dua.json", "/latin.woff2", "/geist.woff2", "/arabic.ttf", "/amiri.ttf"]) {
+  for (const p of ["/", "/engine.js", "/draw.js", "/figure.js", "/graph.js", "/graph-data.mjs", "/vary.js", "/vary-data.mjs", "/sets.js", "/pen.js", "/dua.js", "/hall.js", "/solid.js", "/split.mjs", "/drawing.mjs", "/diagram.js", "/diagram-data.mjs", "/mind.js", "/solids.js", "/solid-data.mjs", "/turning.mjs", "/turns.js", "/change.mjs", "/spoken-draw.mjs", "/hill.mjs", "/living.mjs", "/reed.json", "/dua.json", "/latin.woff2", "/geist.woff2", "/arabic.ttf", "/amiri.ttf"]) {
     const r = await fetch(url + p)
     assert.equal(r.status, 200, p)
     assert.ok((await r.arrayBuffer()).byteLength > 0, p)

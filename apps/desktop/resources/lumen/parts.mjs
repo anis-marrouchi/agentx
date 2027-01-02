@@ -90,6 +90,7 @@ const PARTS = {
   picture: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].box && p.name), clip: () => [],
   sketch: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].s === 'label' && p.name),
   curve: d => d.items.flatMap((q, i) => graphParts(d, q, i)),
+  solid: plainItems((q, i, d) => ({value: q.say?.replace(/^= /, '') ?? '', about: q.part === 'shape' ? '' : q.part === 'around' ? 'the cylinder around it' : `${q.part} of the ${d.solid.around && ['height', 'side'].includes(q.part) ? 'cylinder around it' : d.solid.shape}`, alias: [q.part]})),
   diagram: diagramParts, vary: varyParts, code: codeParts, math: mathParts, card: cardParts,
 };
 const kept = new WeakMap();

@@ -375,6 +375,18 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 ![Four diagrams on spoken lines: the classes of an order, a login as messages, a shop with eight classes, and an Arabic class diagram](/screenshots/desktop-app/lumen-diagrams.png)
 
+**Solids.** Ask "Why is the area of a ball the same as the side of the can around it?" or "Show me a cone and cut it open". The agent can draw a sphere, a cylinder, a cone, a cube or a pyramid with a square base:
+
+- It turns slowly by itself while the agent speaks. Drag it with the mouse or a finger to turn it yourself; then it stays as you left it. If your computer is set to reduce motion, it moves only when you drag it.
+- Lines that lie behind are dashed. The radius, the height and the other parts appear when the agent names them, and their names stand beside the body.
+- Lumen works out every area, volume and length from the sizes. The agent does not write them itself.
+- It can be cut down the middle, so you see inside.
+- Click a part without dragging to choose it. To circle parts, start beside the body.
+
+![Four solids on spoken lines: a sphere in a cylinder with the same area, a cone with its measures, a cylinder cut open, and an Arabic sphere](/screenshots/desktop-app/lumen-solids.png)
+
+**Check it worked:** ask "Show me a cube with an edge of 2 metres and the area of one face". A cube appears with "Edge = 2 m" and "Face = 4 m²". Drag it: it turns.
+
 **A diagram can change while you talk about it.** Say "Open the money", "Add insurance to it", "Take the gift out", "Show only the money" or "Show all of it again". The agent changes the diagram that is on your screen: what stays moves to its new place, and nothing is drawn twice. The agent can also build a diagram up this way while it explains. If your computer is set to reduce motion, the change is there at once.
 
 ![One mind map that changes: a closed branch, the branch open, only that branch, and all of it again with a new part](/screenshots/desktop-app/lumen-mind-map.png)
