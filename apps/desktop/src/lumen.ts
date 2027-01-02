@@ -8,11 +8,10 @@
 // No Electron here, so it can be tested with plain Node (test/lumen.test.mjs).
 
 import { randomUUID } from "crypto"
-import { get } from "http"
+import { followEvents } from "./event-line.js"
 
 export const LUMEN_URL = process.env.AGENTX_LUMEN_URL || "http://127.0.0.1:18882"
 export const LUMEN_ID = process.env.AGENTX_LUMEN_ID || "tn.noqta.lumen"
-const AGAIN_MS = 3_000
 const REPLY_MS = 2_000
 /** The longest body its server takes (resources/lumen/live.mjs): a longer one would lose the words too. */
 const LINE_MAX = 60_000
@@ -75,9 +74,7 @@ export class Lumen {
   private line: { talk: string; text: string; at: number } | null = null
   /** Requests go out one after the other: an end never overtakes its start. */
   private last: Promise<unknown> = Promise.resolve()
-  private closed = false
-  private stream: { destroy: () => void } | null = null
-  private timer: NodeJS.Timeout | null = null
+  private stop: (() => void) | null = null
   private readonly url: string
 
   constructor(private readonly o: LumenOptions) {
@@ -85,49 +82,27 @@ export class Lumen {
   }
 
   /** Stays connected to it. Not running is the usual case on most Macs: one
-   *  refused connection on this machine every few seconds. Node's http and not
-   *  fetch: the stream is quiet for hours, and fetch gives up after minutes. */
+   *  refused connection on this machine every few seconds. */
   follow(): void {
-    if (this.closed) return
-    let over = false
-    const ended = (): void => {
-      if (over) return
-      over = true
-      this.stream = null
-      this.seen = ""
-      this.set(OFF)
-      if (!this.closed) this.timer = setTimeout(() => this.follow(), AGAIN_MS)
-    }
-    const req = get(`${this.url}/button`, (res) => {
-      if (res.statusCode !== 200) {
-        res.resume()
-        req.destroy()
-        return ended()
-      }
-      let rest = ""
-      res.setEncoding("utf8")
-      res.on("data", (chunk: string) => {
-        const lines = (rest + chunk).split("\n")
-        rest = lines.pop() ?? ""
-        for (const l of lines) {
-          const next = readLumen(l.trim())
-          if (next) this.set(next)
-          const now = readMoment(l.trim())
-          if (!now) continue
-          this.seen = now.text
-          if (now.why && now.text) this.o.onWhy?.()
-        }
-      })
-      res.on("close", ended)
+    this.stop ??= followEvents({
+      url: () => `${this.url}/button`,
+      onLine: (line) => {
+        const next = readLumen(line)
+        if (next) this.set(next)
+        const now = readMoment(line)
+        if (!now) return
+        this.seen = now.text
+        if (now.why && now.text) this.o.onWhy?.()
+      },
+      onEnd: () => {
+        this.seen = ""
+        this.set(OFF)
+      },
     })
-    req.on("error", ended)
-    this.stream = req
   }
 
   close(): void {
-    this.closed = true
-    if (this.timer) clearTimeout(this.timer)
-    this.stream?.destroy()
+    this.stop?.()
   }
 
   private set(next: LumenState): void {

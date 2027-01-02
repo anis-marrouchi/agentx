@@ -195,6 +195,8 @@ export function isControlPost(path: string): boolean {
     path === "/voice/side" ||
     // What a drawing on this screen shows goes into the talk's next turn (#3980).
     path === "/voice/screen" ||
+    // The switches of the app's menu (#3962).
+    path === "/voice/switches" || path === "/voice/switches/app" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).
     path === "/voice/live/test" || path === "/voice/stt-models" ||
     /^\/api\/tasks\/[^/]+\/(cancel|followup)$/.test(path) ||

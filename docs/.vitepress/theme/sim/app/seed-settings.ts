@@ -16,6 +16,7 @@ import type { BudgetView } from "../../../../../src/agents/agent-budget"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "../../../../../src/hub/layout"
 import { DECISIONS, DECISION_SERVICES, seatServices } from "../../../../../src/decisions/catalogue"
 import type { DecisionsView } from "../../../../../src/daemon/decisions-settings"
+import type { VoiceSwitchesView } from "../../../../../src/daemon/voice-switches"
 import { parseSlackIds } from "../../../../../src/channels/slack-allow"
 import type { ApprovalSettings, RequestSettings } from "../../../../../src/hub/settings/work-data"
 import type { Token } from "../../../../../src/hub/settings/system-data"
@@ -39,11 +40,13 @@ interface Visit {
   wfState: Map<string, string>
   files: Map<string, string>
   decisions: { enabled: boolean; keys: Set<string>; seats: Record<string, { mode?: DecisionsView["seats"][number]["mode"]; backend?: string; second?: string }> }
+  /** The switches of the Mac app's menu: Lumen's two and the orb's. */
+  switches: { on: boolean; opens: boolean; orbSide: boolean }
 }
 let visit: Visit | null = null
 
 function current(ctx: SeedCtx): Visit {
-  if (!visit) visit = { cfg: baseConfig(ctx), tokens: tokens(ctx), menu: baseMenu(), menuSaved: false, paused: new Set(), wfState: new Map(), files: new Map(), decisions: { enabled: false, keys: new Set(["local"]), seats: {} } }
+  if (!visit) visit = { cfg: baseConfig(ctx), tokens: tokens(ctx), menu: baseMenu(), menuSaved: false, paused: new Set(), wfState: new Map(), files: new Map(), switches: { on: true, opens: false, orbSide: true }, decisions: { enabled: false, keys: new Set(["local"]), seats: {} } }
   return visit
 }
 
@@ -213,6 +216,12 @@ function decisionsWrite({ decisions: d }: Visit, what: string, b: Record<string,
   return { ok: true }
 }
 
+/** Settings › Voice, Orb and Lumen (daemon/voice-switches.ts): a Mac with both apps open. */
+function switchesReply({ switches: s, decisions: d }: Visit): VoiceSwitchesView {
+  const mode = d.seats["orb-side"]?.mode ?? "off"
+  return { mac: true, lumen: { installed: true, running: true, on: s.on, opens: s.opens }, orb: { running: true, side: s.orbSide, decision: d.enabled && mode !== "off" } }
+}
+
 // --- The reads ---
 
 export const settingsRead: SeedRead = (path, q, ctx) => {
@@ -237,6 +246,7 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   // General and Business › the org chart (admin-panel.ts getOrg).
   if (path === "/api/admin/org") return orgReply(cfg, ctx, v.paused)
   if (path === "/api/admin/decisions/settings") return decisionsReply(v)
+  if (path === "/api/admin/voice/switches") return switchesReply(v)
   // General and Mesh › tokens (admin-panel.ts listTokens).
   if (path === "/api/admin/tokens") return v.tokens
   // Diagnostics › Doctor (commands/doctor.ts runDoctorChecks).
@@ -335,6 +345,10 @@ export const settingsWrite: SeedWrite = (method, path, body, ctx) => {
     v.menu = { ...v.menu, revision: v.menu.revision + 1, preset, items, bar: Array.isArray(b.bar) ? b.bar.map(String) : rest === "/reset" ? [] : v.menu.bar }
     v.menuSaved = true
     return { ok: true, menu: v.menu }
+  }
+  if (method === "POST" && path === "/api/admin/voice/switches") {
+    for (const k of ["on", "opens", "orbSide"] as const) if (typeof b[k] === "boolean") v.switches[k] = b[k]
+    return { ok: true, switches: switchesReply(v) }
   }
   if (method === "POST" && path.startsWith("/api/admin/decisions/")) return decisionsWrite(v, path.slice("/api/admin/decisions/".length), b)
   if (!path.startsWith(SETTINGS)) return undefined
