@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16],
+  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10],
 } as const satisfies Record<string, readonly [number, number]>
 
 export type DrawKind = keyof typeof DRAW_KINDS
@@ -26,6 +26,9 @@ export interface Drawing { kind: DrawKind; items: DrawItem[]; source?: string; e
 /** Drawings in one answer, and the size of all of them together. */
 export const DRAWINGS_MAX = 6
 export const DRAW_CHARS_MAX = 24_000
+/** Lines of code in one drawing, and letters in one line: more cannot be read on a small window. */
+export const CODE_LINES_MAX = 10
+export const CODE_LINE_MAX = 44
 
 /** When to show something. The same question on every surface. */
 export const VISUAL_RULE =
@@ -45,6 +48,7 @@ const SPOKEN_GUIDE = [
   "- two options, before and after, a small table: versus; what is done or true and what is not: check",
   "- dates and order in time: time",
   "- a shape, a place or a simple map, a scene, a comparison from daily life, a thing that moves, notes on a drawing: sketch",
+  "- code, a query or a command, explained line by line: code",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -61,6 +65,9 @@ const SPOKEN_FORMAT = [
   '- bars: 2 to 6, "v" the amount, "say" how it is written; number: 1 to 3, "v" the figure, "pre" and "post" up to 6 characters',
   '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" (also sin, cos, exp, log, sqrt, abs, pi) or "p": [x, y]',
   '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
+  `- code: on the drawing "lang" and "code": ["line", ...], best 3 to 6 lines, at most ${CODE_LINES_MAX} of ${CODE_LINE_MAX} letters, indented with spaces. It is all there from the start; each of the 1 to 10 parts moves the highlight and has no "t" but "line": 1 for the first, and if useful "part": a piece of that line copied exactly, "note": a few words beside it, "val": a value after this step such as "total = 5", "out": what it prints, "to": the new text of the whole line when it changes. ` +
+    'Example: {"kind": "code", "lang": "python", "code": ["total = 0", "for p in [2, 3]:", "    total += p"], "items": [{"line": 1, "at": "zero", "val": "total = 0"}, {"line": 3, "part": "+= p", "at": "adds", "note": "once for each price", "val": "total = 2"}]}. ' +
+    "The code is only shown, never run: work out every value yourself. Say what a line does, never read its symbols aloud",
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]
 
@@ -99,13 +106,42 @@ const NAMED = /(?<![\p{L}\p{N}])\p{Lu}{4,}-\p{N}{1,2}(?![\p{L}\p{N}%٪.,])/gu
 /** An amount where a date belongs: 40%, 40 percent, $5, 400k, 3 million, 30 people, 40 km, 12,000. */
 const AMOUNT = /[%٪‰\p{Sc}]|\p{N}[,.]\p{N}{3}(?!\p{N})|\p{N}\s?(?:k|m|bn|x|km|kg|percent|per cent|pour cent|people|persons?|personnes?|users?|thousand|millions?|billions?|milliards?|مليون|مليار|ألف)(?!\p{L})|(?:USD|EUR|GBP|TND)/iu
 
+/** Lines as they will be shown. Half a line would teach something wrong, so what does not fit is refused, not cut. */
+function codeText(v: unknown): string {
+  const t = String(v).trimEnd()
+  if (t.length > CODE_LINE_MAX) throw new Error(`code: a line longer than ${CODE_LINE_MAX} letters`)
+  if (/\p{Cc}/u.test(t)) throw new Error("code: a tab or another control character in a line")
+  return t
+}
+
+/** The same check as in Lumen's drawing.mjs; test/visual-answers.test.ts keeps both in step. */
+function checkCode(raw: Record<string, unknown>, items: DrawItem[]): void {
+  const lines = typeof raw.code === "string" ? raw.code.trimEnd().split("\n") : raw.code
+  if (!Array.isArray(lines) || !lines.every((l) => typeof l === "string") || !lines.some((l) => l.trim())) throw new Error("code: no lines of code")
+  if (lines.length > CODE_LINES_MAX) throw new Error(`code: ${lines.length} lines, more than ${CODE_LINES_MAX}`)
+  const now = lines.map(codeText)
+  for (const i of items) {
+    const line = Number(i.line)
+    if (!Number.isInteger(line) || line < 1 || line > now.length) throw new Error("code: a part without a line that is there")
+    if (i.to != null) now[line - 1] = codeText(i.to)
+    if (i.part != null && !now[line - 1].includes(String(i.part))) throw new Error("code: a part that is not in its line")
+    if (i.val != null) codeText(i.val)
+    if (i.out != null) String(i.out).trimEnd().split("\n").forEach(codeText)
+  }
+}
+
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
   if (kind === "bars" || kind === "number") return true
   if (kind === "curve") return true // a formula makes figures too
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
+  // Digits in code are code; a note beside it can hold a figure.
+  if (kind === "code") return items.some((i) => figureIn(textOf(i.note ?? i.t)))
   return items.some((i) => figureIn(textOf(i.t)))
 }
+
+/** Kinds whose parts may have no label. */
+const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code"]
 
 function readOne(raw: unknown): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
@@ -118,7 +154,8 @@ function readOne(raw: unknown): Drawing {
   if (list.length < least || list.length > most) throw new Error(`${kind}: ${list.length} parts, not ${least} to ${most}`)
   const items = list as DrawItem[]
   if (!items.some((i) => textOf(i.at))) throw new Error(`${kind}: no part names its spoken word`)
-  if (kind !== "sketch" && kind !== "curve" && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
+  if (!LABEL_FREE.includes(kind) && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
+  if (kind === "code") checkCode(raw, items)
   const source = textOf(raw.source)
   if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
   return { ...rest, kind, items, ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
