@@ -1,6 +1,6 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|turning|picks|finger|cards] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|turning|picks|finger|cards|video] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import net from "node:net"
@@ -97,7 +97,7 @@ const told = []
 let talk = false
 const agentx = http.createServer(async (q, s) => { let b = ""; for await (const d of q) b += d; if (q.url !== "/voice/screen") { s.writeHead(404); return s.end() } told.push(JSON.parse(b)); s.end(JSON.stringify({ talk: talk && told.at(-1).why })) })
 await new Promise((r) => agentx.listen(0, "127.0.0.1", r))
-const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: `http://127.0.0.1:${agentx.address().port}` }, stdio: "ignore" })
+const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_VIDEOS: `${tmp}/videos`, LUMEN_APP: "", AGENTX_DAEMON_URL: `http://127.0.0.1:${agentx.address().port}` }, stdio: "ignore" })
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
 // a check that breaks must not leave its browser running, nor its profile (about 160 MB) on the disk
 process.on("exit", () => { server.kill(); chrome.kill("SIGKILL"); try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch {} })
@@ -666,6 +666,82 @@ for (const name of ["changearabic", "cardgithub", "testpassed", "worklab", "chan
   await tap(".row button.main"); await shoot(`card-${name}-down`)
   await over(name); await sleep(400)
 }
+errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
+}
+
+if (!only || only === "video") {
+// the player for a prepared recording (#4007): by voice, by hand and by keys. The recording is made here: three public pictures of Lumen with a soft tone, 30 s
+const want = (what, ok, got) => { report[`video: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`video, ${what}: ${JSON.stringify(got)}`) }
+const VIDEO = "lumen-tour-a1b2c3", dir = `${tmp}/videos/${VIDEO}`, file = `${tmp}/lumen-tour.mp4`, shots = ["lumen-mind-map", "lumen-graphs", "lumen-solids"].map((f) => path.join(import.meta.dirname, `../../../docs/public/screenshots/desktop-app/${f}.png`))
+const fit = shots.map((_, i) => `[${i}:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=10[p${i}]`).join(";")
+await new Promise((ok, no) => execFile("ffmpeg", ["-v", "error", "-y", ...shots.flatMap((f) => ["-loop", "1", "-t", "10", "-i", f]), "-f", "lavfi", "-t", "30", "-i", "sine=220", "-filter_complex", `${fit};[p0][p1][p2]concat=n=3:v=1[v]`, "-map", "[v]", "-map", "3:a", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", file], (e, o, err) => (e ? no(new Error(err)) : ok())))
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(`${dir}/video.json`, JSON.stringify({ id: VIDEO, title: "Lumen tour", file, size: fs.statSync(file).size, seconds: 30, width: 1280, height: 720, lang: "en", stills: [], made: "2027-01-02", sentences: [{ from: 0, to: 9.5, text: "A mind map opens one branch at a time." }, { from: 10.2, to: 14, text: "A graph moves when you pull its slider." }, { from: 14.5, to: 19.5, text: "Here both lines meet at the same point." }, { from: 20.5, to: 29, text: "And a solid turns under your hand." }] }))
+const SAY = "We spoke about the graph here. Listen to this part.", draw = { kind: "video", id: VIDEO, items: [{ from: 12, t: "The graph", at: "graph" }], marks: [{ play: true, at: "listen" }] }
+const box = async (sel) => JSON.parse(await ev(`JSON.stringify((() => { const r = document.querySelector('#player ${sel}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })())`))
+const now = async () => JSON.parse(await ev(`JSON.stringify((() => { const E = document.getElementById('player'), v = E.querySelector('video'), q = (s) => E.querySelector(s), r = E.getBoundingClientRect(); return { hidden: E.hidden, paused: v.paused, at: +v.currentTime.toFixed(1), rate: v.playbackRate, name: q('.name').textContent, cap: q('.cap').textContent, time: q('.time').textContent, none: q('.none').textContent, ring: !q('.ring').hasAttribute('hidden'), ask: q('.ask').ariaLabel, inside: r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, voice: a.paused } })())`))
+const tap = async (sel) => { const [x, y, w, h] = await box(sel), p = [x + w / 2, y + h / 2]; await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(450) }
+const circle = async (x0, y0, x1, y1) => { const [x, y, w, h] = await box(".pic"), p = (a, b) => [x + w * a, y + h * b]; await mouse("mousePressed", p(x0, y0)); for (const q of [p(x1, y0), p(x1, y1), p(x0, y1), p(x0, y0 + 0.02)]) await mouse("mouseMoved", q); await mouse("mouseReleased", p(x0, y0 + 0.02)); await sleep(450) }
+const until = async (test, ms = 6000) => { let c; for (const t = Date.now(); Date.now() - t < ms; await sleep(100)) { c = await now(); if (test(c)) return c } return c }
+const asked = () => told.filter((t) => t.why).length
+
+await line({ talk: "tour", state: "start", text: SAY, startsAt: Date.now(), draw })
+await line({ talk: "tour", state: "end", ms: 3000 })
+let c = await until((q) => /graph$/.test(q.name))
+want("it goes to the moment at its word, and waits", !c.hidden && c.inside && c.paused && c.at === 12 && c.cap.startsWith("A graph moves") && c.name === "Lumen tour · The graph" && c.time === "0:12 / 0:30", c)
+await sleep(500); await shoot("video-waits")
+c = await now(); want("it is silent while the agent speaks", c.paused, c)
+c = await until((q) => !q.paused && q.at > 12.5)
+want("it plays when the voice is done", !c.paused && c.at > 12.5, c)
+// words that come just after it began are still the same breath: it goes on after them. Later ones stop it for good
+await sleep(2200)
+await line({ talk: "tour", line: 1, state: "start", text: "One more word about it.", startsAt: Date.now() })
+await line({ talk: "tour", line: 1, state: "end", ms: 1200 })
+await sleep(2600)
+c = await now(); want("the agent's next words stop it, and it stays on the screen", c.paused && !c.hidden, c)
+c = await until(() => /is at 0:1/.test(told.at(-1)?.text)); want("the agent hears where it stopped, with the words said there", /"Lumen tour" \(video lumen-tour-a1b2c3\) is at 0:1\d of 0:30\. Said in it just before.*A graph moves/.test(told.at(-1)?.text), told.at(-1))
+await tap(".go"); c = await until((q) => !q.paused); want("the button plays it", !c.paused, c); await shoot("video-plays")
+await tap(".pic"); c = await now(); want("a press on the picture stops it", c.paused, c)
+await key("ArrowRight", 39); await sleep(200); const on5 = await now(); want("the right arrow goes five seconds on", Math.abs(on5.at - c.at - 5) < 0.3, [c.at, on5.at])
+await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 }); await sleep(300); c = await now(); want("Space plays it", !c.paused, c)
+await circle(0.55, 0.3, 0.85, 0.7); c = await now()
+want("a circle stops it and marks the part", c.paused && c.ring && c.ask === "Explain this part", c)
+await sleep(300); await shoot("video-circle")
+let before = asked(); await tap(".ask"); await sleep(300)
+want("the bubble asks about that part", asked() > before && /They circled a place of the picture: from 5\d% to 8\d% from the left/.test(told.at(-1).text), [told.at(-1)])
+await key("Escape", 27); await sleep(100); c = await now(); want("Esc lets go of the circle", !c.ring && !c.hidden, c)
+await tap(".fast"); c = await now(); want("the speed button makes it faster", c.rate === 1.25, c)
+// the next answer of the talk, after a pause: the player stays, and the agent's marks reach it
+await ev("live.t0 -= 20; 0")
+await line({ talk: "tour", line: 2, state: "start", text: "Look at this corner. Now later on.", startsAt: Date.now(), draw: { kind: "same", marks: [{ to: 15, at: "look" }, { circle: "picture", box: [10, 10, 30, 30], at: "corner" }] } })
+await line({ talk: "tour", line: 2, state: "end", ms: 2000 }); await sleep(2400); c = await now()
+want("the agent jumps and circles on the player that is there", !c.hidden && c.at === 15 && c.ring && c.cap.startsWith("Here both lines"), c)
+await line({ talk: "tour", state: "cut" })
+await line({ talk: "other", state: "start", text: "Something else now, with nothing to show for it.", startsAt: Date.now(), draw: SAMPLES.number.draw }); await sleep(1200)
+c = await now(); want("another drawing puts it away, silent, and the agent hears that", c.hidden && c.paused && told.at(-1).text === "", [c, told.at(-1)])
+await line({ talk: "other", state: "cut" }); await sleep(300)
+
+// a kept answer: it plays after the last word, and stays at the end
+const wav = Buffer.alloc(44 + 8000 * 3, 128)
+wav.write("RIFF", 0); wav.writeUInt32LE(36 + 24000, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(24000, 40)
+for (const d of ["runs", "audio"]) fs.mkdirSync(`${tmp}/data/${d}`, { recursive: true })
+const KEPT = "rplvideo001"
+fs.writeFileSync(`${tmp}/data/audio/${KEPT}.m4a`, wav)
+fs.writeFileSync(`${tmp}/data/runs/${KEPT}.json`, JSON.stringify({ id: KEPT, agent: "a", question: "q", places: [{ move: "plain", set: await ev("run.places[0].set"), lines: [["Listen", "to", "this"].map((t, i) => ({ t, at: 0.2 + i * 0.5, to: 0.6 + i * 0.5 }))], draw: { kind: "video", id: VIDEO, items: [{ at: 0.2, from: 21 }], marks: [{ n: 0, how: "play", ids: [], at: 0.8 }] } }] }))
+await ev(`load("${KEPT}", true).then(() => 0)`); await sleep(1800)
+c = await now(); want("a kept answer: silent during its words", c.paused && c.at === 21 && !c.voice, c)
+c = await until((q) => !q.paused && q.at > 21.3); want("a kept answer: it plays after the last word", !c.paused, c)
+await sleep(1600); c = await now(); want("a kept answer: it stays at the end", !c.hidden && !c.paused && (await ev("$('ask').hidden")), c)
+await ev("start().then(() => 0)"); await sleep(400); c = await now(); want("playing the answer again stops the recording", c.paused && !c.voice, c)
+await ev("a.pause(); empty(); 0"); await sleep(200)
+
+// the file is gone: its words are still there
+fs.rmSync(file)
+await line({ talk: "gone", state: "start", text: SAY, startsAt: Date.now(), draw }); await line({ talk: "gone", state: "end", ms: 2000 }); await sleep(1800)
+c = await now(); want("a recording that was moved says so and keeps its words", !c.hidden && /no longer at its place/.test(c.none) && c.cap.startsWith("A graph moves"), c)
+await shoot("video-lost")
+before = asked(); await tap(".ask"); want("and can still be asked about", asked() > before, told.at(-1))
+await line({ talk: "gone", state: "cut" }); await sleep(300)
 errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
 }
 

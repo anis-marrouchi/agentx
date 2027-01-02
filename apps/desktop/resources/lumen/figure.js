@@ -34,8 +34,8 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='solid')solidFigure(d,rtl,O,{label});
- // a card is a part of the page, over the drawing (deck.mjs): here stands only its source
- else if(d.kind=='card');
+ // a card and a video are parts of the page, over the drawing (deck.mjs, player.mjs): here stands only its source
+ else if(d.kind=='card'||d.kind=='video');
  else if(d.kind=='diagram'){if(!d.states)diagramFigure(d,rtl,O,{line,mine})}
  // its model paints itself; only the names are laid out here. What has no name comes with the first
  else if(d.kind=='live'){O.push({living:d,at:I[0].at,D:.6,ats:Object.fromEntries(I.map(q=>[q.part,q.at]))});

@@ -2,6 +2,7 @@
 // Every kind of drawing gives its own list of parts; the page, the server and the agent's marks only know {id, name, value}, so a diagram or a
 // document needs only its own list here and its own places in touch.js. Pure: used by the server, the page and the check of a drawing.
 import {figure, formula} from './graph-data.mjs';
+import {videoMark} from './video-data.mjs';
 
 const given = v => v.toLocaleString('en-US', {maximumFractionDigits: 10}).replace('-', '−');
 const worked = v => { const f = figure(v); return (f.about ? '≈ ' : '') + f.text; };
@@ -93,7 +94,7 @@ const PARTS = {
   sketch: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].s === 'label' && p.name),
   curve: d => d.items.flatMap((q, i) => graphParts(d, q, i)),
   solid: plainItems((q, i, d) => ({value: q.say?.replace(/^= /, '') ?? '', about: q.part === 'shape' ? '' : q.part === 'around' ? 'the cylinder around it' : `${q.part} of the ${d.solid.around && ['height', 'side'].includes(q.part) ? 'cylinder around it' : d.solid.shape}`, alias: [q.part]})),
-  diagram: diagramParts, vary: varyParts, code: codeParts, math: mathParts, card: cardParts,
+  diagram: diagramParts, vary: varyParts, code: codeParts, math: mathParts, card: cardParts, video: () => [],
 };
 const kept = new WeakMap();
 /** The parts of a checked drawing: [{id, item, name, value, about}]. One that is played with, and photos, have their own way to be touched. */
@@ -173,6 +174,7 @@ export const MARKS_MAX = 8;
 /** Marks as an agent wrote them, {point | circle: a name or a list of names, x, at}, made ready to draw. A card also takes {open: a row} and {turn: "back" | "front"}. One that names nothing on the drawing is left out: the drawing and the words stay. `when`: the second of a word. */
 export function marksOf(draw, raw, when) {
   return (Array.isArray(raw) ? raw : []).slice(0, MARKS_MAX).flatMap((m, n) => {
+    if (draw.kind === 'video') { const did = videoMark(m); return did ? [{n, ids: [], ...did, at: when(m)}] : []; }
     if (draw.kind === 'card' && ['back', 'front'].includes(m?.turn)) return [{n, how: 'turn', ids: [], side: m.turn, at: when(m)}];
     const open = draw.kind === 'card' && m?.open != null && partNamed(draw, m.open);
     if (open) return [{n, how: 'open', ids: [open.id], at: when(m)}];

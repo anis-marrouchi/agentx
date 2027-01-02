@@ -5,7 +5,7 @@ import {between} from './living.mjs';
 import {partsOf, describe, roundX, valueAt, CHOSEN_MAX} from './parts.mjs';
 
 /** These have their own way to be touched: the hill, and photos. */
-const OTHER = new Set(['live', 'gallery', 'clip', 'picture']);
+const OTHER = new Set(['live', 'gallery', 'clip', 'picture', 'video']);
 /** How far beside a part a finger still counts, how far a press moves before it is a circle, and how long the keys rest before the agent's side hears. */
 const FINGER = 20, MOVE = 6, REST = 200;
 /** How long after the last touch a drawing is taken along into the next answer. In ms. */
