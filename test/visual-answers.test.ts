@@ -79,6 +79,12 @@ describe("readDraw", () => {
     expect(marksOf(big, [{ circle: names, at: "all" }], () => 0)[0].ids).toHaveLength(MARK_PARTS_MAX)
   })
 
+  it("opens a row of a card and turns it over, and only a card (#4012)", () => {
+    const marks = [{ open: "checks", at: "checks" }, { turn: "back", at: "facts" }]
+    expect(readDraw({ kind: "same", marks: [...marks, { turn: "round", at: "x" }, { open: " ", at: "x" }, { open: "checks" }] }).draw[0].marks).toEqual(marks)
+    expect(readDraw({ ...bars, example: true, marks }).draw[0]).not.toHaveProperty("marks")
+  })
+
   it("marks the drawing that is already there, without sending it again (#3993)", () => {
     const sample = /\{"kind": "same", "marks": \[\{.*?\}\]\}/.exec(SPOKEN_VISUAL_PROMPT)![0]
     expect(readDraw(JSON.parse(sample))).toEqual({ draw: [{ ...JSON.parse(sample), items: [] }], refused: [] })

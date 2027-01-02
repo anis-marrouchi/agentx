@@ -48,8 +48,8 @@ export const CHANGES_MAX = 8
 
 export type DrawKind = keyof typeof DRAW_KINDS
 export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
-/** The agent points at parts of a drawing, or circles them, by their names (#3993). */
-export interface DrawMark { point?: string | string[]; circle?: string | string[]; x?: number; at: string }
+/** The agent points at parts of a drawing, or circles them, by their names (#3993). On a card it also opens a row or turns it over (#4012). */
+export interface DrawMark { point?: string | string[]; circle?: string | string[]; x?: number; open?: string; turn?: "back" | "front"; at: string }
 /** One of CHANGE_WAYS with what it is about, and the spoken word it comes with (#3995). */
 export type DrawChange = { at: string; [key: string]: unknown }
 /** `same`: no new drawing, only marks on the one that is there, or changes of it. */
@@ -125,7 +125,8 @@ const SPOKEN_FORMAT = [
     "Fractions, roots, powers, sums and matrices work; words belong in the note, not in the TeX. Work out every line yourself, and say the math in words",
   '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, of one pull or merge request, or of a project (what is being worked on there now, apart from what waits), and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads it and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move); for an issue that is a test case "title", "steps", "tester" (who tested it) or "proves" (the issue it proves), and its result always shows; for a pull or merge request "title", "changes" (files and lines), "checks" or "blocks" (what holds the merge back); for a project "title" (how many), "work" (the three that moved last) or "waits" (blocked, on hold, in review); each at most once: the row your words speak about. ' +
     'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
-    "When they then ask to open it, open its address. To comment, assign, close, review or merge, first say exactly what you will write or change, and do it only after their yes; before a merge, also say what blocks it and which checks failed",
+    'The card opens into more detail and turns over, by their hand or by yours: in "marks", {"open": "checks", "at": "checks"} opens that row, and {"turn": "back", "at": "facts"} turns it over ("front" turns it again). When they ask for that on the card that is there ("open the checks", "turn it over"), send only {"kind": "same", "marks": [...]}. ' +
+    "When they then ask to open its page, open its address. To comment, assign, close, review or merge, first say exactly what you will write or change, and do it only after their yes; before a merge, also say what blocks it and which checks failed",
   `- diagram: "type": "class", "sequence" or "mind", the boxes in "items" and the lines between them in "links", at most 12. Each box has a short "id" and "t"; each link "from" and "to" (ids of boxes), "how", "t" and its own "at". Lumen places everything, so never give a place. ` +
     `Class: 1 to 8 boxes, each with "has" (its properties) and "does" (its methods), together at most ${DIAGRAM_MEMBERS_MAX} short lines; "how" is "is a", "implements", "owns" (the part cannot live without it), "has" or "uses", read from "from" to "to"; "t" may be how many ("1..*") or a word. ` +
     'Example: {"kind": "diagram", "type": "class", "items": [{"id": "order", "t": "Order", "has": ["total: number"], "does": ["pay()"], "at": "order"}, {"id": "line", "t": "OrderLine", "has": ["quantity: number"], "at": "lines"}], "links": [{"from": "order", "to": "line", "how": "owns", "t": "1..*", "at": "contains"}]}. ' +
@@ -398,14 +399,17 @@ function hasFigures(kind: DrawKind, items: DrawItem[], raw: Record<string, unkno
 const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math", "vary", "card"]
 
 /** Marks that can be drawn. Lumen finds the parts by name and leaves out a mark that names none; the drawing and the words stay. */
-function readMarks(raw: unknown): DrawMark[] {
+function readMarks(raw: unknown, kind: unknown): DrawMark[] {
   if (!Array.isArray(raw)) return []
-  return raw.filter(isObject).flatMap((m) => {
+  const card = kind === "card" || kind === "same"
+  return raw.filter(isObject).flatMap((m): DrawMark[] => {
+    const word = textOf(m.at)
+    if (card && word && (m.turn === "back" || m.turn === "front")) return [{ turn: m.turn, at: word }]
+    if (card && word && textOf(m.open)) return [{ open: textOf(m.open), at: word }]
     const how = textOf(m.circle) || Array.isArray(m.circle) ? "circle" : "point"
     const names = [m[how]].flat().map(textOf).filter(Boolean)
-    const at = textOf(m.at)
-    if (!at || !names.length || names.length > MARK_PARTS_MAX) return []
-    return [{ [how]: names.length === 1 ? names[0] : names, ...(isFigure(m.x) ? { x: Number(m.x) } : {}), at }]
+    if (!word || !names.length || names.length > MARK_PARTS_MAX) return []
+    return [{ [how]: names.length === 1 ? names[0] : names, ...(isFigure(m.x) ? { x: Number(m.x) } : {}), at: word }]
   }).slice(0, MARKS_MAX)
 }
 
@@ -417,7 +421,7 @@ function figuresFrom(raw: Record<string, unknown>): Pick<Drawing, "source" | "ex
 
 function readOne(raw: unknown, left: string[]): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
-  const marks = readMarks(raw.marks)
+  const marks = readMarks(raw.marks, raw.kind)
   const change = raw.kind === "same" || raw.kind === "diagram" ? readChanges(raw.change, left) : []
   const from = figuresFrom(raw)
   const more = { ...(marks.length ? { marks } : {}), ...(change.length ? { change } : {}), ...from }

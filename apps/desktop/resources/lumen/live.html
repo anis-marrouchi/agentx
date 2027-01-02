@@ -47,12 +47,26 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 /* what is touched on a drawing: its name and its value */
 #tag{position:fixed;display:flex;align-items:center;gap:2px;width:max-content;max-width:min(420px,calc(100% - 12px));min-height:36px;padding:0 4px 0 12px;border-radius:12px;z-index:1;pointer-events:none}#tag p{margin:0;padding:7px 8px 7px 0;font-size:clamp(13px,1.4vw,17px);line-height:1.3;overflow-wrap:anywhere}#tag b{font-weight:600;color:var(--glow)}
 #tag button{min-width:44px;height:36px;padding:0 10px;border-radius:9px;font-weight:600;pointer-events:auto}#tag button:hover{background:#ffffff1c}@media (pointer:coarse){#tag button{height:44px}}
+/* a card: more detail opens in place, and it turns over. It follows light and dark by itself, the rest of Lumen is dark */
+#deck{--card:#fff;--fg:#0a0a0a;--muted:#696969;--edge:#e5e5e5;--over:#f5f5f5;--ring:#a1a1a1;--merged:#6d4bd1;--bad:#e40014;position:fixed;left:0;top:0;z-index:1;perspective:1400px;color:var(--fg);font-weight:400;line-height:1.35}
+@media (prefers-color-scheme:dark){#deck{--card:#171717;--fg:#f0f0f0;--muted:#acacac;--edge:#ffffff12;--over:#262626;--ring:#737373;--merged:#a78bfa;--bad:#ff6568}}
+#deck .turns{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .28s cubic-bezier(.16,1,.3,1)}#deck.over .turns{transform:rotateY(180deg)}#deck.quick .turns{transition:none}
+#deck .face{position:absolute;inset:0;display:flex;flex-direction:column;padding:1em 1.1em .6em;border:1px solid var(--edge);border-radius:14px;background:var(--card);-webkit-backface-visibility:hidden;backface-visibility:hidden}#deck .back{transform:rotateY(180deg)}
+#deck svg{width:1.15em;height:1.15em;flex:none;color:var(--muted)}#deck .i-merged{color:var(--merged)}#deck .i-failure{color:var(--bad)}#deck[dir=rtl] .i-go{transform:scaleX(-1)}
+#deck .top{display:flex;align-items:center;gap:.55em}#deck .state{font-weight:500;white-space:nowrap}#deck .ref{margin-inline-start:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:400 .9em ui-monospace,monospace}
+#deck .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;flex:none;overflow:hidden;margin:.3em 0 .45em;font-size:1.4em;font-weight:600;line-height:1.25;letter-spacing:-.01em}
+#deck .path{display:flex;align-items:center;gap:.3em;margin:.4em 0 .6em;min-height:1.9em;white-space:nowrap}#deck .path bdi{overflow:hidden;text-overflow:ellipsis;font-weight:600}#deck .path button{position:relative;max-width:12em;overflow:hidden;text-overflow:ellipsis;padding:.25em .4em;margin-inline-start:-.4em;border-radius:8px;color:var(--muted)}
+#deck .rows{flex:1;min-height:0;overflow:auto;margin:0;padding:0;list-style:none;scrollbar-width:thin}#deck .row{display:flex;align-items:center;gap:.3em;border-top:1px solid var(--edge)}#deck .row.lit{background:var(--over)}
+#deck .main{flex:1;min-width:0;display:flex;align-items:center;gap:.6em;padding:.6em .5em;border-radius:8px;text-align:start}#deck .k{flex:1 1 auto;min-width:4em}#deck .v{flex:0 1 auto;color:var(--muted);text-align:end}#deck .k,#deck .v{overflow-wrap:anywhere}#deck button .k,#deck button .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#deck .ib{position:relative;display:grid;place-items:center;flex:none;width:2.2em;height:2.2em;border-radius:8px;transition:transform .12s ease-out}#deck .ib::before{content:"";position:absolute;inset:50% auto auto 50%;width:44px;height:100%;min-height:36px;translate:-50% -50%}#deck button:active{transform:scale(.97)}
+#deck :focus-visible{outline:2px solid var(--ring);outline-offset:-2px}@media (hover:hover){#deck button:hover{background:var(--over)}#deck button:hover svg:not(.i-merged,.i-failure){color:var(--fg)}}
 @media (max-width:620px){#time{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
 </style>
 <canvas id=c width=1600 height=900 role=img aria-label="The answer in words and drawings"></canvas>
 <div id=text class=glass hidden aria-label="The words of this answer"></div>
 <div id=ask hidden><h2 id=q></h2><div id=sum></div><div id=next2></div></div>
+<section id=deck hidden><div class=turns><div class="face front"></div><div class="face back" inert></div></div></section>
 <div id=grip hidden data-tip="Drag to change the hill"><svg viewBox="0 0 24 24" aria-hidden=true><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg><input type=range min=.4 max=2.2 step=.1 aria-label="Height of the hill, in metres"></div>
 <div id=play1 class=glass hidden><p role=status></p><input type=range min=.1 max=5.1 step=.1 aria-label="Your guess: where the ball lands, in metres from the edge. Enter lets it roll."><button id=why>Why?</button><button id=roll></button></div>
 <div id=tag class=glass hidden><p role=status></p><button aria-label="Explain this part (Enter)">Explain</button></div>
@@ -64,9 +78,9 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 <button id=back class=ic aria-label="Say that again" data-tip="Say that again"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" /></svg></button><button id=play class=ic aria-label=Play><svg class=p viewBox="0 0 24 24" aria-hidden=true><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg><svg class=s viewBox="0 0 24 24" aria-hidden=true><rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /></svg></button><button id=skip class=ic aria-label="Next part" data-tip="Next part"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /></svg></button><span id=time></span><span class=sp></span>
 <button id=speed data-tip=Speed class=ic aria-label=Speed>1×</button><button id=words class=ic aria-label="Read the words (T)" data-tip="Read the words (T)" aria-pressed=false><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 5H3" /> <path d="M15 12H3" /> <path d="M17 19H3" /></svg></button><button id=lost class=ic aria-label="Explain it another way" data-tip="Explain it another way"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /></svg></button><button id=more class=ic aria-label="More" data-tip="More"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" /></svg></button></div></div>
 <div id=pop class=glass hidden></div><button id=on hidden></button><audio id=a></audio>
-<script src=/engine.js></script><script src=/sets.js></script><script src=/pen.js></script><script src=/dua.js></script><script src=/solid.js></script><script src=/hall.js></script><script src=/code.js></script><script src=/equation.js></script><script src=/graph.js></script><script src=/vary.js></script><script src=/card.js></script><script src=/layered.js></script><script src=/diagram.js></script><script src=/mind.js></script><script src=/turns.js></script><script src=/touch.js></script><script src=/solids.js></script><script src=/figure.js></script><script src=/draw.js></script><script>
+<script src=/engine.js></script><script src=/sets.js></script><script src=/pen.js></script><script src=/dua.js></script><script src=/solid.js></script><script src=/hall.js></script><script src=/code.js></script><script src=/equation.js></script><script src=/graph.js></script><script src=/vary.js></script><script src=/layered.js></script><script src=/diagram.js></script><script src=/mind.js></script><script src=/turns.js></script><script src=/touch.js></script><script src=/solids.js></script><script src=/figure.js></script><script src=/draw.js></script><script>
 const $ = id => document.getElementById(id), a = $('a'), X = $('c').getContext('2d');
-let living, pick, turning, run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
+let living, pick, turning, deck, run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
 window.ST = {errs: []};
 const note = t => { $('note').textContent = t || ''; };
 const native = m => window.webkit?.messageHandlers?.win?.postMessage(m);
@@ -146,7 +160,7 @@ async function load(id, play) {
 }
 /** Nothing on the surface: when it opens, and ten minutes after an answer was last played or touched. Older answers stay in the menu. */
 let seen = 0;
-const empty = () => { asked1++; pick?.clear(); live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); living?.frame(); pick?.frame(); };
+const empty = () => { asked1++; pick?.clear(); live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); living?.frame(); pick?.frame(); deck?.frame(); };
 const start = async () => { waiting = false; clearTimeout(begin); tail = 0; if (poster) { poster = false; clock = 0; } if (a.ended) { sawAgain(0); a.currentTime = 0; clock = 0; } try { await a.play(); } catch (e) { if (e.name === 'NotAllowedError') note('Press Play to hear it.'); else if (e.name !== 'AbortError') throw e; } };
 const toggle = guard(() => !run || run.live ? undefined : a.paused ? start() : a.pause());
 const from = guard(async t => { if (!run || run.live) return; sawAgain(t); poster = false; a.currentTime = clock = Math.max(0, t - .15); await start(); });
@@ -161,7 +175,7 @@ $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localSto
 $('lost').onclick = () => tell({again: true, place: part()});
 $('on').onclick = guard(() => post('/settings', {on: !isOn}));
 $('close').onclick = () => { putAway(); native('small'); }; $('full').onclick = () => native('full');
-window.looks = l => { if (l === 'orb' && look !== 'orb') { putAway(); pick?.clear(); } look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); pick?.frame(); };
+window.looks = l => { if (l === 'orb' && look !== 'orb') { putAway(); pick?.clear(); } look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); pick?.frame(); deck?.frame(); };
 if (localStorage.font) LETTERS = localStorage.font; if (localStorage.words) { $('text').dataset.want = '1'; $('words').setAttribute('aria-pressed', true); }
 const place1 = (x, y) => { const P = $('pop'); P.hidden = false; P.style.left = Math.max(6, Math.min(innerWidth - P.offsetWidth - 6, x)) + 'px'; P.style.top = Math.max(6, Math.min(innerHeight - P.offsetHeight - 6, y)) + 'px'; };
 $('more').onclick = e => {
@@ -183,7 +197,7 @@ const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a
   else if (!a.paused) { const gap = a.currentTime - clock - d; clock += d + (Math.abs(gap) > .3 ? gap : gap * .08); dirty = true; }
   else if (!poster && !a.ended && Math.abs(a.currentTime - clock) > .02) { clock = a.currentTime; dirty = true; }
   if (pick?.light(d)) dirty = true;
-  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); living?.frame(); pick?.frame(); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
+  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); living?.frame(); pick?.frame(); deck?.frame(); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
 })(0);
 
 // --- the live voice ---
@@ -279,13 +293,13 @@ document.onmousemove = e => { seen = Date.now(); document.body.classList.add('ho
 document.documentElement.onmouseleave = () => document.body.classList.remove('hot');
 addEventListener('mousedown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && !$('more').contains(e.target) && e.target !== $('c')) $('pop').hidden = true; });
 onkeydown = e => {
-  seen = Date.now(); if (pick?.key(e)) { e.preventDefault(); return; }
+  seen = Date.now(); if (deck?.key(e) || pick?.key(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape') { if ($('pop').hidden) { if (look === 'window') putAway(); native('esc'); } else $('pop').hidden = true; return; } if (/INPUT|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = {' ': e.target.tagName === 'BUTTON' ? null : toggle, f: () => native('full'), t: () => $('words').click(), ArrowLeft: () => $('back').click(), ArrowRight: () => $('skip').click()}[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { e.preventDefault(); k(); }
 };
 
 // --- what comes in ---
-Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), import('/pick.mjs').then(m => { pick = m; }), import('/turning.mjs').then(m => { turning = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
+Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), import('/pick.mjs').then(m => { pick = m; }), import('/turning.mjs').then(m => { turning = m; }), import('/deck.mjs').then(m => { deck = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
   ids = (await (await fetch('/state')).json()).list; const id = new URLSearchParams(location.search).get('id'); if (id) await load(id, false); else empty();
   const es = new EventSource('/events'); let build;
   es.onmessage = guard(async m => { const o = JSON.parse(m.data); if (o.build) { if (build && build !== o.build) return location.reload(); /* AgentX was updated: this page is the old one */ build = o.build; } if (o.settings) { isOn = o.settings.on; opens = o.settings.opens; } if (o.do) DO[o.do](); if (o.work) doing(o.work); if (o.line) await said(o.line); if (o.play) { fresh(); await load(o.play, !o.after); if (o.after) { waiting = true; after(120000); } } });
