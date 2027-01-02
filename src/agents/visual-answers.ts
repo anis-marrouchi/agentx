@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
@@ -48,7 +48,7 @@ export const FIGURES_RULE =
 const SPOKEN_GUIDE = [
   "Which visual fits:",
   "- amounts to compare: bars; one or a few key figures: number",
-  "- how one thing changes with another, a trend: curve",
+  "- how one thing changes with another, a trend, or a function that is studied (its roots, highest point, slope, area): curve",
   "- a process: steps or flow; something that repeats: ring; parts of a whole: tree",
   "- two options, before and after, a small table: versus; what is done or true and what is not: check",
   "- dates and order in time: time",
@@ -70,7 +70,11 @@ const SPOKEN_FORMAT = [
   "- steps, flow, time: 2 to 5 (time: also \"when\"); ring, tree: 3 to 6, for tree the first part is the whole",
   '- versus: 2 to 8, "side": 0 or 1, both sides used; check: 2 to 6, "ok": true or false',
   '- bars: 2 to 6, "v" the amount, "say" how it is written; number: 1 to 3, "v" the figure, "pre" and "post" up to 6 characters',
-  '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; each part "f": a formula of x such as "2*x^2" (also sin, cos, exp, log, sqrt, abs, pi) or "p": [x, y]',
+  '- curve: on the drawing "x": [from, to], "y": [from, to], "xl" and "yl" axis names; 1 to 8 parts, each with one of these: "f": a formula of x such as "2*x^2" (also sin, cos, exp, log, sqrt, abs, pi), or "p": [x, y], a point. ' +
+    'These belong to the curve before them, and Lumen works out the exact place, so never work it out for the drawing: "mark": "root", "highest", "lowest" or "meet" (where the last two curves cross); "tangent": x; "area": [from, to] down to the x axis, or with "between": true to the curve before; "asymptote": "x = 2" or "y = x + 1". ' +
+    'A "t" that ends in "=" gets the value behind it ("Slope =", "Area ="), and a mark without "t" shows its value. Grid, numbers and colours come by themselves; best at most 3 curves. ' +
+    'Example: {"kind": "curve", "example": true, "x": [-1, 5], "y": [-2, 5], "xl": "Seconds", "yl": "Metres", "items": [{"f": "4*x - x^2", "t": "Height", "at": "ball"}, {"mark": "highest", "t": "Top", "at": "top"}, {"mark": "root", "at": "lands"}, {"tangent": 1, "t": "Slope =", "at": "speed"}]}. ' +
+    "A value you say must be right: it stands on the drawing",
   '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
   `- code: on the drawing "lang" and "code": ["line", ...], best 3 to 6 lines, at most ${CODE_LINES_MAX} of ${CODE_LINE_MAX} letters, indented with spaces. It is all there from the start; each of the 1 to 10 parts moves the highlight and has no "t" but "line": 1 for the first, and if useful "part": a piece of that line copied exactly, "note": a few words beside it, "val": a value after this step such as "total = 5", "out": what it prints, "to": the new text of the whole line when it changes. ` +
     'Example: {"kind": "code", "lang": "python", "code": ["total = 0", "for p in [2, 3]:", "    total += p"], "items": [{"line": 1, "at": "zero", "val": "total = 0"}, {"line": 3, "part": "+= p", "at": "adds", "note": "once for each price", "val": "total = 2"}]}. ' +
@@ -123,6 +127,29 @@ function codeText(v: unknown): string {
   if (t.length > CODE_LINE_MAX) throw new Error(`code: a line longer than ${CODE_LINE_MAX} letters`)
   if (/\p{Cc}/u.test(t)) throw new Error("code: a tab or another control character in a line")
   return t
+}
+
+const GRAPH_PARTS = ["f", "p", "mark", "area", "tangent", "asymptote"] as const
+const GRAPH_MARKS = ["root", "highest", "lowest", "meet"]
+const isFigure = (v: unknown): boolean => v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v))
+const arePair = (v: unknown): v is [unknown, unknown] => Array.isArray(v) && v.length === 2 && v.every(isFigure)
+
+/** What each part of a graph is made of. The formulas themselves are read by Lumen (graph-data.mjs), which refuses what it cannot draw. */
+function checkCurve(items: DrawItem[]): void {
+  let curves = 0
+  for (const i of items) {
+    const named = GRAPH_PARTS.filter((k) => i[k] != null && i[k] !== "")
+    if (named.length !== 1) throw new Error(`curve: a part is one of ${GRAPH_PARTS.join(", ")}`)
+    const kind = named[0]
+    if (kind === "f") curves++
+    if (kind === "p" && !(Array.isArray(i.p) && arePair(i.p.slice(0, 2)))) throw new Error("curve: a point without its two numbers")
+    if (kind === "asymptote" && !/^\s*[xy]\s*=\s*\S/.test(String(i.asymptote))) throw new Error('curve: an asymptote is "x = 2" or "y = x + 1"')
+    if (kind === "mark" && !GRAPH_MARKS.includes(String(i.mark))) throw new Error(`curve: no such mark: ${String(i.mark).slice(0, 20)}`)
+    if (kind === "tangent" && !isFigure(i.tangent)) throw new Error("curve: a tangent without its x")
+    if (kind === "area" && !(arePair(i.area) && Number(i.area[0]) < Number(i.area[1]))) throw new Error("curve: an area goes from one x to a larger one")
+    const needs = kind === "f" || kind === "p" || kind === "asymptote" ? 0 : i.mark === "meet" || (kind === "area" && i.between) ? 2 : 1
+    if (curves < needs) throw new Error(`curve: ${kind} before its curve`)
+  }
 }
 
 /** The same check as in Lumen's drawing.mjs; test/visual-answers.test.ts keeps both in step. */
@@ -188,6 +215,7 @@ function readOne(raw: unknown): Drawing {
   if (!items.some((i) => textOf(i.at))) throw new Error(`${kind}: no part names its spoken word`)
   if (!LABEL_FREE.includes(kind) && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
   if (kind === "code") checkCode(raw, items)
+  if (kind === "curve") checkCurve(items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)
