@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks|finger] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|turning|picks|finger] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -76,6 +76,14 @@ const SAMPLES = {
   changemind: { text: "The move has a flat, the money and people. We open the money: rent and deposit. Now we add insurance to it, we look only at the money, and then at all of it again.", looks: [2150, 2500, 3900], all: 7, draw: { kind: "diagram", type: "mind", items: [{ id: "m", t: "The move", at: "move" }, { id: "f", t: "The flat", at: "flat" }, { id: "g", t: "The money", at: "money", closed: true }, { id: "p", t: "The people", at: "people" }, { t: "Rent", in: "g", at: "money" }, { t: "Deposit", in: "g", at: "money" }], change: [{ open: "The money", at: "open" }, { add: { t: "Insurance", in: "g" }, at: "insurance" }, { zoom: "The money", at: "only" }, { zoom: "all", at: "again" }] } },
   changeclass: { text: "An order has lines. Now a product comes in, the order gets a date, and we light the product.", looks: [1000], all: 5, draw: { kind: "diagram", type: "class", items: [{ id: "o", t: "Order", has: ["total: number"], at: "order" }, { id: "l", t: "OrderLine", has: ["quantity: number"], at: "lines" }], links: [{ from: "o", to: "l", how: "owns", t: "1..*", at: "lines" }], change: [{ add: { id: "p", t: "Product", has: ["price: number"] }, links: [{ from: "l", to: "p", how: "uses" }], at: "product" }, { set: "o", has: ["total: number", "paidAt: Date"], at: "date" }, { select: "Product", at: "light" }] } },
   changesequence: { text: "The browser asks the server and gets an answer. But first the server asks the database too.", all: 6, draw: { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "browser" }, { id: "s", t: "Server", at: "server" }], links: [{ from: "b", to: "s", how: "call", t: "asks", at: "asks" }, { from: "s", to: "b", how: "reply", t: "answer", at: "answer" }], change: [{ add: { id: "d", t: "Database" }, links: [{ from: "s", to: "d", how: "call", t: "asks too" }], at: "database" }] } },
+  solidsphere: { text: "Take a ball with a radius of three. Put a cylinder around it that just fits. The skin of the ball is as large as the side of that cylinder, and every slice of them too.", draw: { kind: "solid", shape: "sphere", r: 3, unit: "cm", around: "cylinder", example: true, items: [{ part: "radius", t: "Radius", at: "radius" }, { part: "around", t: "Cylinder", at: "cylinder" }, { part: "surface", t: "Sphere 4πr²", value: true, at: "skin" }, { part: "side", t: "Side 2πr · 2r", value: true, at: "side" }, { part: "band", t: "One slice", key: true, at: "slice" }] } },
+  solidcone: { text: "A cone has a radius, a height and a slant. Its side is round, its base is flat, and its volume is a third of the cylinder.", looks: [1500], draw: { kind: "solid", shape: "cone", r: 3, h: 4, unit: "cm", example: true, items: [{ part: "radius", t: "Radius", at: "radius" }, { part: "height", t: "Height", at: "height" }, { part: "slant", t: "Slant", value: true, key: true, at: "slant" }, { part: "side", t: "Side", value: true, at: "side" }, { part: "base", t: "Base", value: true, at: "base" }, { part: "volume", t: "Volume", value: true, at: "volume" }] } },
+  solidcylinder: { text: "Here is a can with its radius and its height. Now we open it and look inside.", looks: [1500, 1800], draw: { kind: "solid", shape: "cylinder", items: [{ part: "radius", t: "Radius", at: "radius" }, { part: "height", t: "Height", at: "height" }, { part: "cut", t: "Inside: 2r times h", at: "open" }] } },
+  solidballcut: { text: "We cut the ball in the middle and find a circle inside.", looks: [700], draw: { kind: "solid", shape: "sphere", items: [{ part: "shape", t: "Ball", at: "ball" }, { part: "cut", t: "A circle", at: "middle" }, { part: "radius", t: "Radius", at: "circle" }] } },
+  solidcube: { text: "A cube has the same edge everywhere, and each of its faces is a square.", draw: { kind: "solid", shape: "cube", a: 2, unit: "m", example: true, items: [{ part: "edge", t: "Edge", at: "edge" }, { part: "face", t: "Face", value: true, at: "faces" }] } },
+  solidpyramid: { text: "The pyramid stands on a square, its height goes up in the middle and its slant runs down a side.", draw: { kind: "solid", shape: "pyramid", a: 6, h: 4, unit: "m", example: true, items: [{ part: "base", t: "Square base", at: "square" }, { part: "height", t: "Height", at: "height" }, { part: "slant", t: "Slant", value: true, at: "slant" }, { part: "side", t: "One side", value: true, at: "side" }] } },
+  solidarabic: { text: "هذه كرة ونصف قطرها ثلاثة وحولها أسطوانة ومساحة الكرة تساوي جانب الأسطوانة.", draw: { kind: "solid", shape: "sphere", r: 3, unit: "سم", around: "cylinder", example: true, items: [{ part: "radius", t: "نصف القطر", at: "قطرها" }, { part: "around", t: "أسطوانة", at: "أسطوانة" }, { part: "surface", t: "مساحة الكرة", value: true, at: "ومساحة" }, { part: "side", t: "الجانب", value: true, at: "جانب" }] } },
+  solidbroken: { text: "This cone has no height, so its words show as they always did.", draw: { kind: "solid", shape: "cone", r: 2, items: [{ part: "radius", t: "Radius", at: "cone" }] }, words: true },
   versus: { text: "Renting keeps you free to move, but buying builds something of your own.", draw: { kind: "versus", items: [{ t: "Rent", at: "renting" }, { t: "Free to move", at: "free" }, { t: "Buy", at: "buying", side: 1 }, { t: "Your own", at: "own", side: 1 }] } },
   number: { text: "Light needs about eight minutes to come from the sun.", draw: { kind: "number", source: "NASA", items: [{ t: "minutes", v: 8, at: "eight" }] } },
   arabic: { text: "نزرع البذرة ثم نسقيها كل يوم ثم تظهر الزهرة.", draw: { kind: "flow", items: [{ t: "البذرة", at: "البذرة" }, { t: "الماء", at: "نسقيها" }, { t: "الزهرة", at: "الزهرة", key: 1 }] } },
@@ -279,6 +287,51 @@ await cmd("Emulation.setEmulatedMedia", { features: [] })
 const errs = await ev("JSON.stringify(ST.errs.splice(0))")
 if (errs !== "[]") errors.push(`living: ${errs}`)
 }
+if (!only || only === "turning") {
+// a solid turned by hand (#3988): mouse and finger, a tap and a circle that still choose, and a person who wants no movement
+await ev("import('/parts.mjs').then((m) => { window.P = m; return 0 })")
+const want = (what, ok, got) => { report[`turning: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`turning, ${what}: ${JSON.stringify(got)}`) }
+const s = SAMPLES.solidcube, say = async (name) => { const ms = s.text.length * 20; await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), draw: s.draw }); await sleep(ms); await line({ talk: name, state: "end", ms }); await sleep(700) }
+const over = async (name) => { await line({ talk: name, state: "cut" }); await ev("looks('orb'); looks('window'); 0"); await sleep(200) }
+const now = async () => JSON.parse(await ev(`JSON.stringify((() => { const i = PH.findLastIndex((h, i) => h.fig && run.places[i].draw), O = PH[i].fig, out = L.between(PH[i]).out, B = O.body, mid = [0, 1].map((j) => B.reduce((n, p) => n + p[j], 0) / B.length); O.turn(clock)
+  return { view: { ...SOLID.view(run.places[i].draw) }, mid: out(...mid), left: Math.min(...B.map((p) => out(...p)[0])), top: Math.min(...B.map((p) => out(...p)[1])), right: Math.max(...B.map((p) => out(...p)[0])), low: Math.max(...B.map((p) => out(...p)[1])), body: JSON.stringify(B), tag: document.getElementById('tag').hidden ? '' : document.getElementById('tag').textContent } })())`))
+await say("turn-mouse")
+let was = await now()
+await mouse("mouseMoved", was.mid, { button: "none", buttons: 0 })
+want("the hand is open over the body", await ev("document.getElementById('c').style.cursor") === "grab", await ev("document.getElementById('c').style.cursor"))
+const drag = async (from, [dx, dy]) => { await mouse("mousePressed", from); for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", [from[0] + dx * i / 8, from[1] + dy * i / 8]); await sleep(8) } await mouse("mouseReleased", [from[0] + dx, from[1] + dy]); await sleep(200) }
+await drag(was.mid, [70, 30])
+let is = await now()
+want("a mouse turns and tips it, chooses nothing, and it then stands still", is.view.still && is.view.tilt > was.view.tilt + 0.05 && is.body !== was.body && !is.tag && (await now()).body === is.body, [was.view, is.view, is.tag])
+await shoot("turned-1-mouse")
+await drag(is.mid, [0, -900]); is = await now()
+want("it does not tip over", is.view.tilt === 0, is.view)
+await drag(is.mid, [0, 60]); is = await now()
+await mouse("mousePressed", [is.mid[0], is.top + 14]); await mouse("mouseReleased", [is.mid[0], is.top + 14]); await sleep(300)
+let g = await now()
+want("a tap on the body chooses the part there and turns nothing", /Face/.test(g.tag) && g.body === is.body, [g.tag, is.view, g.view])
+await key("Escape", 27); await sleep(200)
+const ring = Array.from({ length: 33 }, (_, i) => [(is.left + is.right) / 2 + (is.right - is.left) * 0.72 * Math.cos(i * Math.PI / 16), Math.max(3, (is.top + is.low) / 2 + (is.low - is.top) * 0.72 * Math.sin(i * Math.PI / 16))])
+await mouse("mousePressed", ring[0]); for (const p of ring) { await mouse("mouseMoved", p); await sleep(8) } await mouse("mouseReleased", ring.at(-1)); await sleep(300)
+g = await now()
+want("a circle from beside it still chooses", !!g.tag && g.body === is.body, [g.tag, g.view])
+await over("turn-mouse")
+await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 300, deviceScaleFactor: 2, mobile: false })
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: true })
+await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+await say("turn-finger")
+was = await now()
+want("who wants no movement sees it stand still", was.view.still && (await sleep(300), await now()).body === was.body, was.view)
+const touch = (type, p) => cmd("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] })
+await touch("touchStart", was.mid); for (let i = 1; i <= 8; i++) { await touch("touchMove", [was.mid[0] + i * 6, was.mid[1]]); await sleep(8) } await touch("touchEnd"); await sleep(200)
+is = await now()
+want("a finger turns it in a small window", is.view.turn !== was.view.turn && is.body !== was.body && is.left >= 0 && is.right <= 390, [was.view, is.view])
+await shoot("turned-2-finger")
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: false })
+await cmd("Emulation.setEmulatedMedia", { features: [] })
+await cmd("Emulation.setDeviceMetricsOverride", { width: 720, height: 405, deviceScaleFactor: 2, mobile: false })
+await over("turn-finger")
+}
 if (!only || only === "picks" || only === "finger") {
 // the parts of a drawing (#3993): touched, circled and chosen by keys in a talk and in a kept answer, and the agent pointing back
 pressed.length = told.length = 0
@@ -383,7 +436,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic", "mind", "mindarabic", "changemind", "changeclass"].filter((k) => which.test(k))) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic", "mind", "mindarabic", "changemind", "changeclass", "solidsphere", "solidcone", "solidcube", "solidarabic"].filter((k) => which.test(k))) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {

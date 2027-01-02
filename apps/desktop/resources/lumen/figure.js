@@ -33,6 +33,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='bars'){const c=Math.min(330,1300/n),mx=Math.max(...I.map(q=>q.v))||1;line([[-c*n/2-20,200],[c*n/2+20,200]],I[0].at-.1,AXIS);I.forEach((q,i)=>{const x=sg*(-c*n/2+c*(i+.5)),h=Math.max(6,400*q.v/mx),w=c*.54;mine(i,()=>{O.push({bar:1,x:x-w/2,w,h,y:200,at:q.at,D:.8,k:q.key});{const l=label(q.t,x,0,q.at,{max:c-24,high:88,s:52});O.at(-1).y=216+l.h/2}{const l=label(q.say||String(q.v),x,0,q.at+.55,{max:c-16,high:92,s:58,k:q.key});O.at(-1).y=200-h-10-l.h/2}})})}
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label,mine});
+ else if(d.kind=='solid')solidFigure(d,rtl,O,{label});
  else if(d.kind=='card')cardFigure(d,rtl,O,{line,label,mine});
  else if(d.kind=='diagram'){if(!d.states)diagramFigure(d,rtl,O,{line,mine})}
  // its model paints itself; only the names are laid out here. What has no name comes with the first
@@ -70,7 +71,7 @@ function drawFigure(c,O,t,S,all,rtl){O.turn?.(t);const lit=LIT.O===O&&LIT.u>0;fo
    const cap=1-Math.min(1,b.a*2.5);if(cap>0){c.globalAlpha=top*cap;c.font=`54px "${FN(b.q.t)}"`;c.textAlign='center';c.textBaseline='alphabetic';c.direction=FN(b.q.t)=='Lecture'?'rtl':'ltr';c.fillStyle=S.ink;c.fillText(b.q.t,0,b.h/2+62)}c.restore()}
   o.gal.forEach((q,i)=>{const on=i==o.gal.findLastIndex(z=>t>=z.at-.1)||!i&&t<o.gal[0].at;c.globalAlpha=top*(on?1:.35);c.fillStyle=on?S.key:S.ink;c.beginPath();c.arc(o.sg*(i-(o.gal.length-1)/2)*34,322,on?9:6,0,7);c.fill()})}
  else if(o.tag){c.font=`${o.s}px "${o.f}"`;c.textAlign='left';c.textBaseline='alphabetic';const w=c.measureText(o.tag).width;c.globalAlpha=al*e;c.fillStyle='#070a14e0';c.beginPath();c.roundRect(o.x,o.y,(w+36)*e,56,14);c.fill();c.clip();c.fillStyle='#eaf3ff';c.fillText(o.tag,o.x+18,o.y+42)}
- else if(o.P)c.fill(strokePath(o,e,rtl));else if(o.dot){c.beginPath();c.arc(o.x,o.y,o.r*e,0,7);c.fill()}else if(o.area){c.globalAlpha=al*(o.solid?1:.24)*e;c.beginPath();o.area.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.fill()}
+ else if(o.P)c.fill(strokePath(o,e,rtl));else if(o.dot){c.beginPath();c.arc(o.x,o.y,o.r*e,0,7);c.fill()}else if(o.area){c.globalAlpha*=(o.solid?1:o.tone??.24)*e;if(o.glow||o.fade)solidLight(c,o);c.beginPath();for(const P of o.tiles??[o.area])P.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.fill()}
  else if(o.bar){c.globalAlpha=al*.85;c.fillRect(o.x,o.y-o.h*e,o.w,o.h*e)}
  else{c.font=`${o.s}px "${o.f}", "${FACE}"`;c.textAlign='center';c.textBaseline='alphabetic';c.direction=FN(o.T[0])=='Lecture'?'rtl':'ltr';const r=FN(o.T[0])=='Lecture',w=o.hw+20;c.beginPath();r?c.rect(o.x+w-2*w*e,o.y-400,2*w*e,800):c.rect(o.x-w,o.y-400,2*w*e,800);if(u<1)c.clip();if(o.chip!=null)paintChip(c,o,S,r);o.T.forEach((s,i)=>c.fillText(s,o.x,o.y+(i-(o.T.length-1)/2)*o.lh+o.s*(r?.2:.34)))}
  c.restore()}

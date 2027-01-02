@@ -3,8 +3,9 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { CHANGE_WAYS, CHANGES_MAX, DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, MIND_DEEP, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { CHANGE_WAYS, CHANGES_MAX, DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, MIND_DEEP, SOLID_AROUND, SOLIDS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
 // @ts-expect-error plain JavaScript of the desktop app
+import { AROUND, SOLIDS as LUMEN_SOLIDS } from "../apps/desktop/resources/lumen/solid-data.mjs"
 import { DEEP, DIAGRAMS as LUMEN_DIAGRAMS, HOWS, MEMBERS } from "../apps/desktop/resources/lumen/diagram-data.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
@@ -617,5 +618,35 @@ describe("diagrams (#3995)", () => {
     const made = drawing({ ...d, items: d.items.map(at), change: same.change.map(at) }, [{ at: 0 }], 0, 0)
     expect(made.missed).toBeUndefined()
     expect(made.picks).toHaveLength(1)
+  })
+})
+
+describe("solids (#3988)", () => {
+  const ball = { kind: "solid", shape: "sphere", items: [{ part: "radius", t: "Radius", at: "radius" }, { part: "surface", t: "4πr²", at: "skin" }] }
+
+  it("knows the same shapes, sizes and parts as Lumen, and names each in the guide", () => {
+    expect(SOLIDS).toEqual(LUMEN_SOLIDS)
+    expect(SOLID_AROUND).toEqual(AROUND)
+    for (const word of [...Object.keys(SOLIDS), ...Object.values(SOLIDS).flatMap((s) => s.parts), ...AROUND]) expect(SPOKEN_VISUAL_PROMPT, word).toContain(`"${word}"`)
+  })
+
+  it("takes a solid without sizes, also with a formula on it", () => {
+    expect(readDraw(ball).draw).toHaveLength(1)
+  })
+
+  it.each([
+    ["no such shape", { shape: "ring" }], ["needs r and h", { shape: "cone", r: 2, example: true }], ["above 0", { r: -1, example: true }],
+    ["too flat", { shape: "cone", r: 9, h: 1, example: true, items: [ball.items[0]] }], ["around a sphere", { shape: "cube", around: "cylinder", items: [{ part: "edge", t: "Edge", at: "edge" }] }],
+    ["no such part", { items: [{ part: "slant", t: "Slant", at: "slant" }] }], ["no such part", { items: [ball.items[0], ball.items[0]] }], ["no such part", { items: [{ part: "side", t: "Side", at: "side" }] }],
+    ["figures without a source", { r: 3 }], ["figures without a source", { items: [{ part: "radius", t: "Radius 3 cm", at: "radius" }] }],
+  ])("refuses it: %s", (why, more) => {
+    const r = readDraw({ ...ball, ...more })
+    expect(r.draw).toEqual([])
+    expect(r.refused[0]).toContain(why)
+  })
+
+  it("takes the cylinder around a sphere with its parts", () => {
+    const items = ["around", "side", "height", "band"].map((part) => ({ part, t: part, at: part }))
+    expect(readDraw({ ...ball, around: "cylinder", r: 2, example: true, items }).refused).toEqual([])
   })
 })

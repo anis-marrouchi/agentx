@@ -141,9 +141,13 @@ const letGo = e => {
     if (!parts.length) { clear(); note('Nothing is inside that circle.'); return; }
     choose(d, parts, 'circled'); taken(); return;
   }
-  const hit = part(d, hitPart(d.O, d.D, there(d, e), clock, q.slack));
-  if (hit) { mine = true; choose(d, [hit], 'touched'); taken(); } else if (sel) { mine = true; clear(); }
+  tap(e, q.slack);
 };
+/** A tap at a place: the part there is chosen, and beside every part nothing is. */
+export function tap(e, finger) {
+  const d = touchable(), hit = d && part(d, hitPart(d.O, d.D, there(d, e), clock, finger ? FINGER : 0));
+  if (hit) { mine = true; choose(d, [hit], 'touched'); taken(); } else if (sel) { mine = true; clear(); }
+}
 canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
 // the click that ends it is not a click on the picture; a second one still opens the full screen
 addEventListener('click', e => { if (mine && e.target === canvas && e.detail !== 2) { e.stopImmediatePropagation(); e.preventDefault(); } mine = false; }, true);
