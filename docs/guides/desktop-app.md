@@ -387,6 +387,17 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 **Check it worked:** ask "Show me a cube with an edge of 2 metres and the area of one face". A cube appears with "Edge = 2 m" and "Face = 4 m²". Drag it: it turns.
 
+**Geometry.** Ask "Show me why the height of this triangle is 2.4" or "What is the angle on a half circle?". The agent can draw triangles, squares, rectangles, parallelograms, circles, and points with lines between them:
+
+- Lumen works out where every point goes from the sizes, so the lengths and angles on the picture are the true ones. The agent names a point by what it is: the middle of a side, the foot of a height, where two lines meet, the centre of the circle around a triangle.
+- A right angle has a small square, and any other angle has an arc. Lines that are equal have the same small ticks, and equal angles have the same number of arcs.
+- Lumen also works out the lengths, angles and areas it shows. "≈" stands before a rounded value. If you gave no sizes, it shows no lengths.
+- Each part appears when the agent speaks about it. You can touch a side, an angle or a point and ask about it.
+
+![Eight geometry drawings on spoken lines: a right triangle with its height, equal sides and angles, an angle on a half circle, two circles of a triangle, parallel lines, a parallelogram, a triangle with many lines, and an Arabic right triangle](/screenshots/desktop-app/lumen-geometry.png)
+
+**Check it worked:** ask "Draw a triangle with a right angle and sides of 3 and 4 centimetres, and show the long side". The triangle appears with a small square in its corner and "= 5 cm" at the long side.
+
 **A diagram can change while you talk about it.** Say "Open the money", "Add insurance to it", "Take the gift out", "Show only the money" or "Show all of it again". The agent changes the diagram that is on your screen: what stays moves to its new place, and nothing is drawn twice. The agent can also build a diagram up this way while it explains. If your computer is set to reduce motion, the change is there at once.
 
 ![One mind map that changes: a closed branch, the branch open, only that branch, and all of it again with a new part](/screenshots/desktop-app/lumen-mind-map.png)
@@ -397,6 +408,7 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
+- **A triangle does not show:** its sizes may not fit together. Sides of 1, 2 and 9 make no triangle, so only the words show. Check the sizes you gave.
 - **A change does not show:** the diagram may be full, or the agent named a part that is not on it. Say the name as it stands on the diagram, or ask for the part you need: "Show only the money".
 - **A large diagram is missing:** it may have more boxes or messages than fit. Ask for one part: "Only the payment classes".
 - **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.

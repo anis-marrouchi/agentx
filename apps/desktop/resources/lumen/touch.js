@@ -95,7 +95,7 @@ function placesOf(O, d, id, x) {
   const line = own.find(o => isCurve(d, o));
   if (x != null && line) return spotsOn(O, d, id, [x]).map(([a, b]) => [a - 16, b - 16, a + 16, b + 16]);
   if (line) { const name = own.find(o => o.T), P = line.P, m = P[P.length >> 1]; return [name ? boxOf(name) : [m[0] - 16, m[1] - 16, m[0] + 16, m[1] + 16]]; }
-  // a part of a solid moves while it turns: its name stands still
+  // a part of a solid moves while it turns and its name stands still; around a whole side of a triangle there is half the picture
   const named = own.find(o => o.name); if (named) return [boxOf(named)];
   // a link of a diagram is its words, or the middle of its line: around the whole line there is half the diagram
   const link = own.filter(o => o.link);

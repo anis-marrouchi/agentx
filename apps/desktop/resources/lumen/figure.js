@@ -34,6 +34,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='solid')solidFigure(d,rtl,O,{label});
+ else if(d.kind=='geometry')geometryFigure(d,rtl,O,{line,label,mine});
  else if(d.kind=='card')cardFigure(d,rtl,O,{line,label,mine});
  else if(d.kind=='diagram'){if(!d.states)diagramFigure(d,rtl,O,{line,mine})}
  // its model paints itself; only the names are laid out here. What has no name comes with the first

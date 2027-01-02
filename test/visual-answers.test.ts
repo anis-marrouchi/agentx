@@ -3,7 +3,9 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { CHANGE_WAYS, CHANGES_MAX, DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, MIND_DEEP, SOLID_AROUND, SOLIDS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { CHANGE_WAYS, CHANGES_MAX, DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, FIGURES, GEOMETRY_PARTS, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, MIND_DEEP, POINT_WAYS, POINTS_MAX, SOLID_AROUND, SOLIDS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+// @ts-expect-error plain JavaScript of the desktop app
+import { FIGURES as LUMEN_FIGURES, GEOMETRY_PARTS as LUMEN_PARTS, POINT_WAYS as LUMEN_WAYS, POINTS_MAX as LUMEN_POINTS, geometryOf } from "../apps/desktop/resources/lumen/geometry-data.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { AROUND, SOLIDS as LUMEN_SOLIDS } from "../apps/desktop/resources/lumen/solid-data.mjs"
 import { DEEP, DIAGRAMS as LUMEN_DIAGRAMS, HOWS, MEMBERS } from "../apps/desktop/resources/lumen/diagram-data.mjs"
@@ -648,5 +650,34 @@ describe("solids (#3988)", () => {
   it("takes the cylinder around a sphere with its parts", () => {
     const items = ["around", "side", "height", "band"].map((part) => ({ part, t: part, at: part }))
     expect(readDraw({ ...ball, around: "cylinder", r: 2, example: true, items }).refused).toEqual([])
+  })
+})
+
+describe("geometry (#3988)", () => {
+  const plain = { kind: "geometry", shape: "triangle", given: { B: 90 }, points: [{ name: "H", foot: "B", on: "AC" }], items: [{ angle: "B", t: "90°", at: "right" }, { line: "BH", t: "Height", at: "height" }] }
+
+  it("knows the same figures, ways and parts as Lumen, and names each in the guide", () => {
+    expect(FIGURES).toEqual(LUMEN_FIGURES)
+    expect([POINT_WAYS, GEOMETRY_PARTS, POINTS_MAX]).toEqual([LUMEN_WAYS, LUMEN_PARTS, LUMEN_POINTS])
+    for (const word of [...Object.keys(FIGURES), ...POINT_WAYS, ...GEOMETRY_PARTS]) expect(SPOKEN_VISUAL_PROMPT, word).toContain(`"${word}"`)
+  })
+
+  it("takes a right angle without a source, and a figure with the letters of the answer", () => {
+    expect(readDraw(plain).refused).toEqual([])
+    const arabic = { kind: "geometry", shape: "triangle", names: "أبج", given: { "أب": 4, "بج": 3, "ب": 90 }, example: true, items: [{ line: "أج", t: "الوتر", at: "الوتر" }] }
+    expect(readDraw(arabic).refused).toEqual([])
+    expect(geometryOf(readDraw(arabic).draw[0]).sides).toHaveLength(3)
+  })
+
+  it.each([
+    ["no such figure", { shape: "hexagon" }], ["one letter for each corner", { names: "PQ" }], ["not a size of this figure", { given: { AX: 2 }, example: true }], ["not a size above 0", { given: { AB: 0 }, example: true }],
+    ["one letter of its own", { points: [{ name: "A", mid: "BC" }] }], ["one way", { points: [{ name: "H" }] }], ["one way", { points: [{ name: "H", mid: "AB", foot: "C", on: "AB" }] }], ["at most 8", { points: "H" }],
+    ["no such point", { points: [] }], ["a part is one of", { items: [{ t: "Nothing", at: "x" }] }], ["a part is one of", { items: [{ line: "AB", angle: "B", t: "Two", at: "x" }] }],
+    ["figures without a source", { given: { AB: 4 } }], ["figures without a source", { given: { B: 60 } }], ["figures without a source", { items: [{ line: "AB", t: "Side 4 cm", at: "x" }] }], ["figures without a source", { items: [{ angle: "A", t: "35°", at: "x" }] }],
+    ["figures without a source", { shape: "points", given: {}, points: [{ name: "A", xy: [0, 0] }, { name: "B", xy: [3, 1] }], items: [{ line: "AB", t: "Line", at: "x" }] }],
+  ])("refuses it: %s", (why, more) => {
+    const r = readDraw({ ...plain, ...more })
+    expect(r.draw).toEqual([])
+    expect(r.refused[0]).toContain(why)
   })
 })

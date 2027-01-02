@@ -79,7 +79,7 @@ async function body(q) {
 
 // What happened to the drawings, one line each: when, what, which kind. Nothing else is taken, so no words of an answer can end up here.
 const DRAWN = DATA + '/drawn.jsonl', DID = ['shown', 'replayed', 'closed', 'changed'];
-const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery', 'live', 'vary', 'card', 'diagram', 'solid'];
+const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery', 'live', 'vary', 'card', 'diagram', 'solid', 'geometry'];
 function keepDrawn({did, kind}) {
   if (!DID.includes(did) || !KINDS.includes(kind)) throw fail(400, 'not a drawing');
   fs.mkdirSync(DATA, {recursive: true});
