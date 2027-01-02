@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.513.0](https://github.com/anis-marrouchi/agentx/compare/v0.512.0...v0.513.0) (2027-01-02)
+
+
+### Features
+
+* **lumen:** a card for a GitHub or GitLab issue ([#3982](https://github.com/anis-marrouchi/agentx/issues/3982), part 1) ([#4001](https://github.com/anis-marrouchi/agentx/issues/4001)) ([274bb48](https://github.com/anis-marrouchi/agentx/commit/274bb4860318646898e24e4021a3c4e062782546))
+* **lumen:** a card for a pull or merge request ([#3982](https://github.com/anis-marrouchi/agentx/issues/3982), part 2) ([#4006](https://github.com/anis-marrouchi/agentx/issues/4006)) ([0513492](https://github.com/anis-marrouchi/agentx/commit/051349270276542e97fe50bf1e2edb2f3709c02c))
+* **lumen:** a card for a test case ([#3982](https://github.com/anis-marrouchi/agentx/issues/3982), part 3) ([#4008](https://github.com/anis-marrouchi/agentx/issues/4008)) ([e52a592](https://github.com/anis-marrouchi/agentx/commit/e52a59241a729e300aee0a3eabfe21d0930b3cc0))
+* **lumen:** click, circle and point on a drawing ([#3993](https://github.com/anis-marrouchi/agentx/issues/3993), part 1) ([#4002](https://github.com/anis-marrouchi/agentx/issues/4002)) ([2eff409](https://github.com/anis-marrouchi/agentx/commit/2eff40929e6d30bd3cd539098b9b151ae3dc48b1))
+
+
+### Bug Fixes
+
+* **lumen:** start the server again by itself after an update ([#3999](https://github.com/anis-marrouchi/agentx/issues/3999)) ([#4000](https://github.com/anis-marrouchi/agentx/issues/4000)) ([4f3b941](https://github.com/anis-marrouchi/agentx/commit/4f3b941f7af7ec8a7e61c2945b639ea42d19a31c))
+
 ## [0.512.0](https://github.com/anis-marrouchi/agentx/compare/v0.511.0...v0.512.0) (2027-01-02)
 
 
