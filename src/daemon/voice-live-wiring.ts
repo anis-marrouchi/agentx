@@ -284,6 +284,8 @@ export function liveSessionFactory(all: {
   runs?: LiveSessionDeps["runs"]
   /** The drawing they play with, in words (#3980). */
   onScreen?: ClaudeVoiceDeps["onScreen"]
+  /** What stands on a card, read from GitHub or GitLab (#3982). */
+  fillCards?: ClaudeVoiceDeps["fillCards"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
   /** The front app, window title and browser tab at the time of speaking (#3779). */
@@ -840,6 +842,8 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   onLine?: ClaudeVoiceDeps["onLine"]
   runs?: ClaudeVoiceDeps["runs"]
   onScreen?: ClaudeVoiceDeps["onScreen"]
+  /** What stands on a card, read from GitHub or GitLab (#3982). */
+  fillCards?: ClaudeVoiceDeps["fillCards"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -876,6 +880,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(o.tellRun ? { tellRun: o.tellRun } : {}),
     ...(o.runs ? { runs: o.runs } : {}),
     ...(o.onScreen ? { onScreen: o.onScreen } : {}),
+    ...(o.fillCards ? { fillCards: o.fillCards } : {}),
     ...(o.onLine ? { onLine: o.onLine } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {

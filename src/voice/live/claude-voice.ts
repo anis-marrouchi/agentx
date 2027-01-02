@@ -257,6 +257,8 @@ export interface ClaudeVoiceDeps {
   tellRun?: (agent: string, message: string, chatId?: string) => RunOffer | null
   /** What the agents are running now (#3767): a turn that asks gets it. */
   runs?: () => string
+  /** Fills in the cards among the drawings (#3982): what stands on them is read by AgentX. */
+  fillCards?: (draw: Drawing[]) => Promise<TappedDraw>
   /** What the drawing they play with shows now (#3980); "" when there is none. */
   onScreen?: () => string
   /** Stops the agent's run of this talk (a cut-in). */
@@ -1925,6 +1927,16 @@ export class ClaudeVoiceSession {
   }
 
   private sendDraw(t: Turn, line: number, draw: Drawing[]): void {
+    const fill = this.d.fillCards
+    if (!fill || !draw.some((d) => d.kind === "card")) { this.passDraw(t, line, draw); return }
+    fill(draw).then((r) => {
+      this.leftOut(t.n, t.agent, r.refused)
+      // Reading took a moment: an answer cut meanwhile shows nothing any more.
+      if (r.draw.length && !t.ac.signal.aborted) this.passDraw(t, line, r.draw)
+    }).catch((e: any) => this.leftOut(t.n, t.agent, [String(e?.message ?? e)]))
+  }
+
+  private passDraw(t: Turn, line: number, draw: Drawing[]): void {
     this.d.log(`[voice-live] ${this.id} turn ${t.n} drawing sent for line ${line}: ${draw.map((d) => d.kind).join(", ")}`)
     this.line({ state: "draw", talk: this.id, line, draw })
   }

@@ -247,6 +247,7 @@ import { fetchAllowFromConfig, setFetchAllow } from "@/requests/checkers/fetch-g
 import { runDriftSweep } from "@/requests/drift/sweep"
 import { driftForge } from "@/requests/drift/forge"
 import { defaultForgeOf, forgeConnectorsOf, liveReader } from "@/requests/drift/live"
+import { fillCards, forgeCardReader } from "@/voice/forge-card"
 import { syncSourceIssue } from "@/business/backlog-sync"
 import { meshPeerNames } from "@/business/relations"
 import { checkLoops, loopChecker, parseDue } from "@/requests/loops"
@@ -6510,6 +6511,7 @@ export class AgentXDaemon {
         // "What is running?" gets the real list, not the voice's guess (#3767).
         runs: () => runsSaid(this.registry.list()),
         onScreen: () => this.screenMoment.now(),
+        fillCards: (draw) => fillCards(draw, forgeCardReader(forgeConnectorsOf(this.config))),
         // The owner's other runs ending, and his requests changing state,
         // during a Gemini (#3565) or Claude voice (#3572) talk.
         otherRuns: (on) => {
@@ -9366,6 +9368,11 @@ export class AgentXDaemon {
                 : wholeWords ? splitSpokenAnswer(wholeWords.answer(out.content))
                 // No drawing was asked for; one that came anyway is not read aloud.
                 : { text: chatAnswer(out.content), refused: [] }
+              if (answer.draw?.some((d) => d.kind === "card")) {
+                const r = await fillCards(answer.draw, forgeCardReader(forgeConnectorsOf(this.config)))
+                answer.draw = r.draw.length ? r.draw : undefined
+                answer.refused.push(...r.refused)
+              }
               if (answer.draw) this.log(`[voice] drawing ${agentId} after ${Date.now() - askedAt}ms: ${answer.draw.map((d) => d.kind).join(", ")} (assistant)`)
               for (const why of answer.refused) this.log(`[voice] drawing of ${agentId} left out: ${why} (assistant)`)
               store.resolve(thread!.id, seq, withFirstLine(answer.text, said), out.status, out.notice, answer.draw)

@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
@@ -63,6 +63,7 @@ const SPOKEN_GUIDE = [
   "- code, a query or a command, explained line by line: code",
   "- why something rolls, speeds up, falls or flies in a bow (slope, gravity, energy): live, which they play with: they draw a guess, then see what happens",
   "- a formula or a calculation worked step by step: math",
+  "- an issue on GitHub or GitLab that you speak about: card",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -93,7 +94,10 @@ const SPOKEN_FORMAT = [
   `- math: 1 to 8 parts, each one line of a calculation under the one before, at most 6 different lines. No "t" but "tex": the whole line in TeX, at most ${MATH_CHARS_MAX} letters, with every backslash written twice, and if useful "note": a few words beside it. Put \\\\hl{...} around what changes or what you speak about. A part with the same line and another \\\\hl only moves the highlight. ` +
     'Example: {"kind": "math", "items": [{"tex": "\\\\hl{2x} + 3 = 11", "at": "twice"}, {"tex": "2x = 11 \\\\hl{- 3}", "at": "subtract", "note": "both sides"}, {"tex": "x = \\\\hl{\\\\frac{8}{2}} = 4", "at": "divide"}]}. ' +
     "Fractions, roots, powers, sums and matrices work; words belong in the note, not in the TeX. Work out every line yourself, and say the math in words",
-  `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
+  '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads the issue and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move), each at most once: the row your words speak about. ' +
+    'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
+    "When they then ask to open it, open its address. To comment, assign or close, first say exactly what you will write or change, and do it only after their yes",
+  `Pointing: on any drawing except live and card, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
@@ -165,6 +169,16 @@ function checkCurve(items: DrawItem[]): void {
   }
 }
 
+const CARD_ROWS = ["title", "owner", "progress", "last"]
+
+/** A card names its issue and the rows that are spoken about. What stands on it is read by AgentX (src/voice/forge-card.ts), never written by the agent. */
+function checkCard(raw: Record<string, unknown>, items: DrawItem[]): void {
+  if (!/^https?:\/\/\S+$/.test(textOf(raw.ref))) throw new Error("card: no web address")
+  if (raw.card != null) throw new Error("card: AgentX fills it in, not the agent")
+  const rows = items.map((i) => String(i.row))
+  if (!rows.every((r) => CARD_ROWS.includes(r)) || new Set(rows).size !== rows.length) throw new Error(`card: each part is a different one of ${CARD_ROWS.join(", ")}`)
+}
+
 const VARY_ROWS = ["x", "slope", "f"]
 
 /** A variation table: one formula and its range, and the rows to show. Lumen works out the places and values (vary-data.mjs) and refuses a formula it cannot. */
@@ -223,7 +237,7 @@ function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
 }
 
 /** Kinds whose parts may have no label. */
-const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math", "vary"]
+const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math", "vary", "card"]
 
 /** Marks that can be drawn. Lumen finds the parts by name and leaves out a mark that names none; the drawing and the words stay. */
 function readMarks(raw: unknown): DrawMark[] {
@@ -257,6 +271,7 @@ function readOne(raw: unknown): Drawing {
   if (kind === "code") checkCode(raw, items)
   if (kind === "curve") checkCurve(items)
   if (kind === "vary") checkVary(raw, items)
+  if (kind === "card") checkCard(raw, items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)
