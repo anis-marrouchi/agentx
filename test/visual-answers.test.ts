@@ -475,6 +475,14 @@ describe("cards (#3982)", () => {
     expect(readDraw(card({}, "title", "steps", "tester", "proves")).refused).toEqual([])
   })
 
+  it("takes the rows of a list for the address of a project, and no others", () => {
+    for (const ref of ["https://github.com/acme/shop", "https://git.example.com/acme/shop/-/issues"]) {
+      expect(readDraw(card({ ref }, "title", "work", "waits")).refused).toEqual([])
+      expect(readDraw(card({ ref }, "owner")).refused).toHaveLength(1)
+    }
+    expect(readDraw(card({}, "work")).refused).toHaveLength(1)
+  })
+
   it("refuses a card without an address, and one whose facts the agent wrote itself", () => {
     for (const d of [card({ ref: undefined }), card({ ref: "acme/shop#12" }), card({ card: facts })]) expect(readDraw(d).refused).toHaveLength(1)
   })

@@ -5,7 +5,7 @@ import { forgeGet, forgeHeaders, parseRef, type ForgeConnectors } from "@/reques
 
 // --- The facts on a card in Lumen (#3982) ---
 //
-// An agent names an issue, or a pull or merge request, by its web address and nothing else. AgentX reads
+// An agent names an issue, a pull or merge request, or a project, by its web address and nothing else. AgentX reads
 // what stands on the card itself, here, in one shape for GitHub and GitLab:
 // no agent writes a title, a state or a figure on a card. A card that cannot
 // be read is left out, with the reason in the log.
@@ -66,7 +66,21 @@ export interface TestCard extends CardBase {
   proves?: { number: number; title?: string }
 }
 
-export type ForgeCard = IssueCard | ChangeCard | TestCard
+/** What is being worked on now in a project (on GitLab also a group), and apart from it what waits. */
+export interface ListCard extends Omit<CardBase, "number" | "title"> {
+  what: "list"
+  /** "issues": those with a label such as "Doing". "requests": no issue has one, so the open pull or merge requests. */
+  of: "issues" | "requests"
+  working: number
+  /** The ones that moved last, newest first. */
+  items: Array<{ ref: string; title: string; by?: string }>
+  waits: { blocked: number; hold: number; review: number }
+  /** At least this many: the site gave a full page. */
+  over?: true
+  waitsOver?: true
+}
+
+export type ForgeCard = IssueCard | ChangeCard | TestCard | ListCard
 
 export type CardReader = (ref: string) => Promise<ForgeCard | { error: string }>
 
@@ -223,16 +237,120 @@ async function changeOf(hub: boolean, b: any, at: { project: string; number: num
   }
 }
 
-/** Reads one issue (with its newest comment), one test (with its result and the issue it proves), or one pull or merge request (with its checks and reviews), for its card. */
+/** The project a web address is of, with or without its page of issues or requests; on GitLab also a group. */
+function projectOf(hub: boolean, ref: string): { project: string; group: boolean } | null {
+  let path: string
+  try { path = decodeURIComponent(new URL(ref).pathname).replace(/\/+$/, "") } catch { return null }
+  const m = hub
+    ? /^\/([\w.-]+\/[\w.-]+?)(?:\/(?:issues|pulls))?$/.exec(path)
+    : /^\/(?:groups\/)?([\w.-]+(?:\/[\w.-]+)*?)(?:\/-\/(?:issues|merge_requests|boards)(?:\/\d+)?)?$/.exec(path)
+  if (!m || m[1].split("/").some((p) => p === "." || p === "..")) return null
+  return { project: m[1], group: !hub && (path.startsWith("/groups/") || !m[1].includes("/")) }
+}
+
+const LIST_ROWS = 3
+const PAGE = 100
+/** What a label says about the work, "Status::Doing" like "Doing". In this order: blocked work is not being worked on, whatever else it says. */
+const WORK_LABELS = {
+  blocked: /^(?:.*::)?\s*blocked$/i,
+  hold: /^(?:.*::)?\s*(?:on[ -]?hold|parked|paused|waiting)$/i,
+  review: /^(?:.*::)?\s*(?:(?:in |needs )?review|testing|needs testing)$/i,
+  work: /^(?:.*::)?\s*(?:doing|in[ -]?progress|wip)$/i,
+}
+type WorkState = keyof typeof WORK_LABELS
+/** What to search GitLab's labels for: a part of every name above. */
+const WORK_WORDS = ["block", "hold", "parked", "paused", "waiting", "review", "testing", "doing", "progress", "wip"]
+const stateOfLabels = (labels: string[]) => (Object.keys(WORK_LABELS) as WorkState[]).find((k) => labels.some((l) => WORK_LABELS[k].test(l)))
+
+type WorkFacts = Omit<ListCard, keyof CardBase | "what">
+const wordsOf = (names: unknown[]) => [...new Set(names.map(String))].filter((n) => stateOfLabels([n]))
+
+/** GitHub: the open issues with each of the labels, joined here so that an issue with two of them counts once. */
+async function hubList(base: string, read: (url: string) => Promise<any>): Promise<WorkFacts> {
+  const get = async (path: string): Promise<any[]> => {
+    const got = await read(`${base}/${path}`)
+    if (!Array.isArray(got)) throw new Error("an answer that is not a list")
+    return got
+  }
+  const open = `state=open&per_page=${PAGE}&sort=updated`
+  const rows = (all: any[], who: (b: any) => unknown) => all
+    .sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at)).slice(0, LIST_ROWS)
+    .map((b) => { const by = nameOf(true, who(b)); return { ref: `#${Number(b.number)}`, title: oneLine(b.title), ...(by ? { by } : {}) } })
+  const pages = await Promise.all([1, 2].map((n) => get(`labels?per_page=${PAGE}&page=${n}`)))
+  const lists = await Promise.all(wordsOf(pages.flat().map((l) => l?.name)).map(async (n) => ({ n, got: await get(`issues?${open}&labels=${encodeURIComponent(n)}`) })))
+  const issues = new Map<string, any>()
+  for (const { got } of lists) for (const b of got) if (!b?.pull_request) issues.set(String(b.id), b)
+  const by: Record<WorkState, any[]> = { blocked: [], hold: [], review: [], work: [] }
+  for (const b of issues.values()) by[stateOfLabels(labelsOf(b)) ?? "work"].push(b)
+  const full = (work: boolean) => lists.some(({ n, got }) => got.length === PAGE && (stateOfLabels([n]) === "work") === work)
+  const waits = { blocked: by.blocked.length, hold: by.hold.length, review: by.review.length }, waitsOver = full(false) ? { waitsOver: true as const } : {}
+  if (by.work.length) return { of: "issues", working: by.work.length, items: rows(by.work, (b) => b.assignees?.[0]), waits, ...(full(true) ? { over: true as const } : {}), ...waitsOver }
+  const asked = await get(`pulls?${open}&direction=desc`)
+  return { of: "requests", working: asked.length, items: rows(asked, (b) => b.user), waits, ...(asked.length === PAGE ? { over: true as const } : {}), ...waitsOver }
+}
+
+/** GitLab: its pages of whole issues take seconds on a busy project, so its GraphQL finds the labels, then counts. */
+async function labList(at: { project: string; group: boolean }, site: string, read: (url: string) => Promise<any>): Promise<WorkFacts> {
+  const ask = async (parts: string[]) => {
+    const query = `{${at.group ? "group" : "project"}(fullPath:${JSON.stringify(at.project)}){${parts.join(" ")}}}`
+    const got = await read(`${site}/api/graphql?query=${encodeURIComponent(query)}`)
+    const found = got?.data?.[at.group ? "group" : "project"]
+    if (got?.errors?.length || !found) throw new Error(oneLine(got?.errors?.[0]?.message) || "not found, or not open to this connection")
+    return found
+  }
+  const deep = at.group ? "includeSubgroups:true," : ""
+  const labels = await ask(WORK_WORDS.map((w, i) => `l${i}:labels(searchTerm:"${w}",includeAncestorGroups:true${at.group ? ",includeDescendantGroups:true" : ""}){nodes{title}}`))
+  const names = wordsOf(Object.values<any>(labels).flatMap((l) => l.nodes.map((n: any) => n.title)))
+  const having = (k: WorkState) => names.filter((n) => stateOfLabels([n]) === k)
+  // an issue counts once, under the first of these it has
+  const before: string[] = [], parts: string[] = []
+  for (const k of Object.keys(WORK_LABELS) as WorkState[]) {
+    const own = having(k)
+    // without a name to look for, GitLab would count every open issue
+    if (!own.length) continue
+    const not = before.length ? `,not:{labelName:${JSON.stringify(before)}}` : ""
+    parts.push(`${k}:issues(${deep}state:opened,sort:UPDATED_DESC,first:${LIST_ROWS},or:{labelNames:${JSON.stringify(own)}}${not}){count${k === "work" ? " nodes{title reference(full:true) assignees(first:1){nodes{name}}}" : ""}}`)
+    before.push(...own)
+  }
+  const got = await ask([...parts, `asked:mergeRequests(${deep}state:opened,sort:UPDATED_DESC,first:${LIST_ROWS}){count nodes{title reference(full:true) author{name}}}`])
+  const count = (k: WorkState) => Number(got[k]?.count ?? 0)
+  const issues = count("work") > 0, shown = issues ? got.work : got.asked
+  return {
+    of: issues ? "issues" : "requests", working: Number(shown.count),
+    items: shown.nodes.map((b: any) => {
+      const by = nameOf(false, issues ? b.assignees?.nodes?.[0] : b.author), ref = String(b.reference)
+      return { ref: at.group ? ref.split("/").at(-1)! : ref.replace(/^.*(?=[#!]\d+$)/, ""), title: oneLine(b.title), ...(by ? { by } : {}) }
+    }),
+    waits: { blocked: count("blocked"), hold: count("hold"), review: count("review") },
+  }
+}
+
+/** Reads what is being worked on in a project, one issue (with its newest comment), one test (with its result and the issue it proves), or one pull or merge request (with its checks and reviews), for its card. */
 export function forgeCardReader(connectors: ForgeConnectors, doFetch: typeof fetch = fetch, now: () => number = Date.now, extraMs = EXTRA_MS): CardReader {
   return async (ref) => {
     const forge = forgeOf(ref, connectors)
-    const at = forge && parseRef(forge, ref)
-    if (!forge || !at) return { error: "not the web address of an issue or a pull or merge request on GitHub or on this computer's GitLab" }
     const hub = forge === "github"
+    const at = forge && parseRef(forge, ref)
+    const whole = forge && !at ? projectOf(hub, ref) : null
+    if (!forge || (!at && !whole)) return { error: "not the web address of a project, an issue, or a pull or merge request on GitHub or on this computer's GitLab" }
     // Public projects on GitHub need no connection.
     const all = { ...connectors, github: connectors.github ?? { apiUrl: "https://api.github.com" } }
     const headers = forgeHeaders(forge, all)
+    if (whole) {
+      const load = async (url: string) => {
+        const got = await forgeGet(doFetch, url, headers)
+        if (!got.ok) throw new Error(got.error)
+        return got.body
+      }
+      try {
+        // One part that cannot be read and there is no card: a count with a part missing is wrong.
+        const list = await (hub ? hubList(`${all.github.apiUrl.replace(/\/$/, "")}/repos/${whole.project}`, load) : labList(whole, connectors.gitlab!.url.replace(/\/$/, ""), load))
+        return { what: "list", forge, project: whole.project, url: ref, ...list, read: now() }
+      } catch (e: any) {
+        return { error: oneLine(e?.message ?? e).slice(0, 200) }
+      }
+    }
+    if (!at) return { error: "not an issue or a request" }
     const base = hub
       ? `${all.github.apiUrl.replace(/\/$/, "")}/repos/${at.project}/${at.mr ? "pulls" : "issues"}/${at.number}`
       : `${connectors.gitlab!.url.replace(/\/$/, "")}/api/v4/projects/${encodeURIComponent(at.project)}/${at.mr ? "merge_requests" : "issues"}/${at.number}`

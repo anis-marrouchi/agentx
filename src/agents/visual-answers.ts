@@ -63,7 +63,7 @@ const SPOKEN_GUIDE = [
   "- code, a query or a command, explained line by line: code",
   "- why something rolls, speeds up, falls or flies in a bow (slope, gravity, energy): live, which they play with: they draw a guess, then see what happens",
   "- a formula or a calculation worked step by step: math",
-  "- an issue, or a pull or merge request, on GitHub or GitLab that you speak about: card",
+  "- an issue, or a pull or merge request, on GitHub or GitLab that you speak about, or what is being worked on now in a project there: card",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -94,10 +94,10 @@ const SPOKEN_FORMAT = [
   `- math: 1 to 8 parts, each one line of a calculation under the one before, at most 6 different lines. No "t" but "tex": the whole line in TeX, at most ${MATH_CHARS_MAX} letters, with every backslash written twice, and if useful "note": a few words beside it. Put \\\\hl{...} around what changes or what you speak about. A part with the same line and another \\\\hl only moves the highlight. ` +
     'Example: {"kind": "math", "items": [{"tex": "\\\\hl{2x} + 3 = 11", "at": "twice"}, {"tex": "2x = 11 \\\\hl{- 3}", "at": "subtract", "note": "both sides"}, {"tex": "x = \\\\hl{\\\\frac{8}{2}} = 4", "at": "divide"}]}. ' +
     "Fractions, roots, powers, sums and matrices work; words belong in the note, not in the TeX. Work out every line yourself, and say the math in words",
-  '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue or one pull or merge request, and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads it and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move); for an issue that is a test case "title", "steps", "tester" (who tested it) or "proves" (the issue it proves), and its result always shows; for a pull or merge request "title", "changes" (files and lines), "checks" or "blocks" (what holds the merge back); each at most once: the row your words speak about. ' +
+  '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, of one pull or merge request, or of a project (what is being worked on there now, apart from what waits), and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads it and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move); for an issue that is a test case "title", "steps", "tester" (who tested it) or "proves" (the issue it proves), and its result always shows; for a pull or merge request "title", "changes" (files and lines), "checks" or "blocks" (what holds the merge back); for a project "title" (how many), "work" (the three that moved last) or "waits" (blocked, on hold, in review); each at most once: the row your words speak about. ' +
     'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
     "When they then ask to open it, open its address. To comment, assign, close, review or merge, first say exactly what you will write or change, and do it only after their yes; before a merge, also say what blocks it and which checks failed",
-  `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
+  `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row, in a list of work the number with its sign, as #12), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
@@ -174,13 +174,15 @@ export const CARD_ROWS = {
   issue: ["title", "owner", "progress", "last"],
   test: ["title", "steps", "tester", "proves"],
   change: ["title", "changes", "checks", "blocks"],
+  list: ["title", "work", "waits"],
 }
 
-/** A card names its issue, or its pull or merge request, and the rows that are spoken about. What stands on it is read by AgentX (src/voice/forge-card.ts), never written by the agent. */
+/** A card names its issue, its pull or merge request, or its project, and the rows that are spoken about. What stands on it is read by AgentX (src/voice/forge-card.ts), never written by the agent. */
 function checkCard(raw: Record<string, unknown>, items: DrawItem[]): void {
   if (!/^https?:\/\/\S+$/.test(textOf(raw.ref))) throw new Error("card: no web address")
   if (raw.card != null) throw new Error("card: AgentX fills it in, not the agent")
-  const known = /\/(pull|merge_requests)\/\d+/.test(textOf(raw.ref)) ? CARD_ROWS.change : [...new Set([...CARD_ROWS.issue, ...CARD_ROWS.test])]
+  const one = /\/(pull|merge_requests|issues)\/\d+/.exec(textOf(raw.ref))?.[1]
+  const known = !one ? CARD_ROWS.list : one !== "issues" ? CARD_ROWS.change : [...new Set([...CARD_ROWS.issue, ...CARD_ROWS.test])]
   const rows = items.map((i) => String(i.row))
   if (!rows.every((r) => known.includes(r)) || new Set(rows).size !== rows.length) throw new Error(`card: each part is a different one of ${known.join(", ")}`)
 }

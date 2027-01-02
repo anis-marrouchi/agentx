@@ -40,6 +40,7 @@ const KINDS = {
   math: setMath({ kind: "math", items: [{ tex: "\\hl{2x} + 3 = 11" }, { tex: "x = 4", note: "both sides" }] }),
   sketch: { kind: "sketch", items: [{ s: "circle", c: [25, 20], r: 8 }, { s: "label", c: [25, 40], t: "Barrel", to: [25, 27] }, { s: "path", d: [[60, 10], [90, 10]] }, { s: "label", c: [75, 38], t: "Glass" }] },
   card: { kind: "card", lang: "en", items: [{ row: "title" }, { row: "progress" }], card: { what: "issue", forge: "github", project: "acme/shop", number: 12, url: "https://github.com/acme/shop/issues/12", title: "Show prices with tax in the basket", state: "open", owners: ["Robin"], done: 3, total: 5, moved: { at: 36e5, by: "Sam" }, read: 72e5 } },
+  list: { kind: "card", lang: "en", items: [{ row: "title" }, { row: "work" }], card: { what: "list", forge: "gitlab", project: "acme/shop", url: "https://git.example.com/acme/shop", of: "issues", working: 2, items: [{ ref: "#2", title: "Prices with tax", by: "Robin" }, { ref: "#3", title: "New basket" }], waits: { blocked: 1, hold: 0, review: 0 }, read: 72e5 } },
 }
 
 for (const [kind, d] of Object.entries(KINDS)) test(`${kind}: every part has a name and a place, and a touch there finds it`, () => {
@@ -75,6 +76,8 @@ test("the values are the exact ones", () => {
   assert.deepEqual(Object.keys(curve).filter((n) => n.startsWith("where")), ["where it is 0 1", "where it is 0 2"])
   assert.deepEqual(value(KINDS.card).slice(0, 3), [["Show prices with tax in the basket", "Open", ""], ["Owner", "Robin", ""], ["Checklist", "3 of 5 done", ""]])
   assert.equal(partNamed(make(KINDS.card), "progress").name, "Checklist", "an agent may say the row itself")
+  assert.deepEqual(value(KINDS.list).slice(1), [["#2 · Prices with tax", "Robin", ""], ["#3 · New basket", "No one yet", ""], ["Waiting", "1 · 1 blocked", ""]])
+  assert.equal(partNamed(make(KINDS.list), "#3").name, "#3 · New basket", "a piece of work is found by its number")
   const vary = Object.fromEntries(value(KINDS.vary))
   assert.equal(vary["f(−1)"], "2")
   assert.equal(vary["f′(x) between −1 and 1"], "− (going down)")

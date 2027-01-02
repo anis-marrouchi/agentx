@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { checklistOf, fillCards, forgeCardReader, stepsOf, type ChangeCard, type ForgeCard, type IssueCard, type TestCard } from "../src/voice/forge-card"
+import { checklistOf, fillCards, forgeCardReader, stepsOf, type ChangeCard, type ForgeCard, type IssueCard, type ListCard, type TestCard } from "../src/voice/forge-card"
 
 const NOW = Date.parse("2027-01-02T10:00:00Z")
 const TEXT = "What is left:\n- [x] One\n- [X] Two\n- [ ] Three\n```\n- [ ] not this one\n```"
@@ -219,5 +219,93 @@ describe("the facts on the card of a test (#3982)", () => {
     const fill = async (...rows: string[]) => (await fillCards([{ kind: "card", ref: LAB, items: rows.map((row) => ({ row, at: row })) } as any], (ref) => read(ref, testIssue()))).draw[0].items
     expect(await fill("progress", "steps")).toEqual([{ row: "steps", at: "steps" }])
     expect(await fill("owner", "last")).toEqual([{ row: "title", at: "owner" }])
+  })
+})
+
+describe("the list of what is being worked on (#3982)", () => {
+  const hubBase = "https://api.github.com/repos/acme/shop"
+  const item = (n: number, hour: number, labels: string[], over: object = {}) => ({ id: n, number: n, title: `Work ${n}`, updated_at: `2027-01-02T0${hour}:00:00Z`, labels: labels.map((name) => ({ name })), assignees: [{ login: "robin" }], ...over })
+  /** A GitHub project: its issues by label, and its open pull requests. */
+  const hub = (names: string[], issues: any[], requests: any[] = []) => {
+    const open = "state=open&per_page=100&sort=updated"
+    return {
+      [`${hubBase}/labels?per_page=100&page=1`]: names.map((name) => ({ name })), [`${hubBase}/labels?per_page=100&page=2`]: [],
+      ...Object.fromEntries(names.map((n) => [`${hubBase}/issues?${open}&labels=${encodeURIComponent(n)}`, issues.filter((b) => b.labels.some((l: any) => l.name === n))])),
+      [`${hubBase}/pulls?${open}&direction=desc`]: requests,
+    }
+  }
+  /** A GitLab that gives these labels to the first question and these counts to the second. Keeps what it was asked. */
+  const lab = (url: string, labels: string[], found: object | null, errors?: object[]) => {
+    const asked: string[] = []
+    const get = (async (to: string) => {
+      const query = new URL(String(to)).searchParams.get("query")!
+      asked.push(query)
+      const whole = query.includes("labels(") ? { l0: { nodes: labels.map((title) => ({ title })) }, l1: { nodes: [{ title: labels[0] ?? "bug" }] } } : found
+      return new Response(JSON.stringify({ data: { [query.startsWith("{group") ? "group" : "project"]: whole }, ...(errors ? { errors } : {}) }), { status: 200 })
+    }) as unknown as typeof fetch
+    return { asked, card: forgeCardReader(connectors, get, () => NOW)(url) }
+  }
+  const node = (reference: string, by?: string) => ({ title: "Work", reference, assignees: { nodes: by ? [{ name: by }] : [] }, author: by ? { name: by } : null })
+  const names = ["Doing", "Status::Doing", "On Hold", "Blocked", "Review", "bug"]
+  const issues = [item(1, 1, ["Doing"]), item(2, 5, ["Status::Doing", "Doing"]), item(3, 4, ["Doing"], { assignees: [] }), item(4, 2, ["Doing", "bug"]), item(5, 6, ["Doing", "Blocked"]), item(6, 1, ["On Hold"]), item(7, 1, ["Review"]), item(8, 9, ["bug"])]
+
+  it("counts each issue on GitHub once, and keeps what waits apart", async () => {
+    const url = "https://github.com/acme/shop/issues"
+    expect(await read(url, hub(names, issues))).toEqual({
+      what: "list", forge: "github", project: "acme/shop", url, of: "issues", working: 4,
+      items: [{ ref: "#2", title: "Work 2", by: "robin" }, { ref: "#3", title: "Work 3" }, { ref: "#4", title: "Work 4", by: "robin" }],
+      waits: { blocked: 1, hold: 1, review: 1 }, read: NOW,
+    })
+  })
+
+  it("asks GitLab for the same: blocked first, and no issue under two words", async () => {
+    const url = "https://git.example.com/acme/shop/-/issues"
+    const { asked, card } = lab(url, names, { work: { count: 4, nodes: [node("acme/shop#2", "Robin"), node("acme/shop#3")] }, blocked: { count: 1 }, hold: { count: 2 }, review: { count: 3 }, asked: { count: 9, nodes: [node("acme/shop!9")] } })
+    expect(await card).toEqual({
+      what: "list", forge: "gitlab", project: "acme/shop", url, of: "issues", working: 4,
+      items: [{ ref: "#2", title: "Work", by: "Robin" }, { ref: "#3", title: "Work" }], waits: { blocked: 1, hold: 2, review: 3 }, read: NOW,
+    })
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toContain('project(fullPath:"acme/shop")')
+    expect(asked[1]).toMatch(/blocked:issues\([^)]*or:\{labelNames:\["Blocked"\]\}\)/)
+    expect(asked[1]).toContain('or:{labelNames:["Doing","Status::Doing"]},not:{labelName:["Blocked","On Hold","Review"]}')
+    expect(asked[1]).not.toContain("bug")
+  })
+
+  it("shows the open requests, with who wrote them, when no issue is marked as being worked on", async () => {
+    expect(await read("https://github.com/acme/shop", hub(["blocked"], [], [item(20, 3, [], { user: { login: "sam" } })]))).toMatchObject({ of: "requests", working: 1, items: [{ ref: "#20", by: "sam" }] })
+    const { asked, card } = lab("https://git.example.com/acme/shop", [], { asked: { count: 12, nodes: [node("acme/shop!20", "Sam")] } })
+    expect(await card).toMatchObject({ of: "requests", working: 12, items: [{ ref: "!20", by: "Sam" }], waits: { blocked: 0, hold: 0, review: 0 } })
+    // no label to look for: asking anyway would count every open issue
+    expect(asked[1]).not.toContain("issues(")
+  })
+
+  it("leaves out a pull request that GitHub gives among the issues", async () => {
+    expect(await read("https://github.com/acme/shop", hub(["Doing"], [item(1, 1, ["Doing"]), item(2, 2, ["Doing"], { pull_request: {} })]))).toMatchObject({ working: 1 })
+  })
+
+  it("reads a whole group on GitLab, and names the project of each issue", async () => {
+    for (const url of ["https://git.example.com/acme", "https://git.example.com/groups/acme/-/issues"]) {
+      const { asked, card } = lab(url, ["Doing"], { work: { count: 1, nodes: [node("acme/web/shop#1")] }, asked: { count: 0, nodes: [] } })
+      expect(await card).toMatchObject({ project: "acme", items: [{ ref: "shop#1" }] })
+      expect(asked[1]).toContain('group(fullPath:"acme")')
+      expect(asked[1]).toContain("issues(includeSubgroups:true,")
+    }
+  })
+
+  it("says that there are more when GitHub gave a full page", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => item(i + 1, 1, ["On Hold"]))
+    const card = await read("https://github.com/acme/shop", hub(["Doing", "On Hold"], [...many, item(200, 1, ["Doing"])])) as ListCard
+    expect(card).toMatchObject({ working: 1, waits: { hold: 100 }, waitsOver: true })
+    expect(card.over).toBeUndefined()
+  })
+
+  it("gives no card when a part of it cannot be read, and for an address that is no project", async () => {
+    const pages: Record<string, unknown> = hub(["Doing", "Blocked"], issues)
+    delete pages[`${hubBase}/issues?state=open&per_page=100&sort=updated&labels=Blocked`]
+    expect(await read("https://github.com/acme/shop", pages)).toHaveProperty("error")
+    expect(await lab("https://git.example.com/acme/shop", names, null).card).toHaveProperty("error")
+    expect(await lab("https://git.example.com/acme/shop", names, { asked: { count: 0, nodes: [] } }, [{ message: "too complex" }]).card).toEqual({ error: "too complex" })
+    for (const url of ["https://github.com/acme", "https://github.com/acme/shop/wiki", "https://git.example.com/acme/%2e%2e/shop", "https://elsewhere.example.com/acme/shop"]) expect(await read(url, pages)).toHaveProperty("error")
   })
 })
