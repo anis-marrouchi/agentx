@@ -267,7 +267,7 @@ Lumen shows an answer's words and drawings in a window while you hear it. When i
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
 
-An answer can bring a drawing with it: bars, a curve, steps, a comparison, a few lines of code and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
+An answer can bring a drawing with it: bars, a curve, steps, a comparison, a few lines of code, a calculation and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
 
 The agent decides for each answer, short or long, whether a drawing helps you understand it. It is asked to do so only when Lumen is on and can show it. In a live talk with **Agent voice** the drawing comes with the first line of the answer, and work the agent did in the background brings its drawing when its result is said. Live talks with another voice engine, and talks on the phone, show no drawings.
 
@@ -283,6 +283,17 @@ The agent decides for each answer, short or long, whether a drawing helps you un
 The code is only shown, never run: the values are worked out by the agent. More than 10 lines, or a line of more than 44 letters, is not shown, and you get the words only.
 
 ![Code in four spoken answers: a highlighted part with a note and a value, a changed line with its output, notes in Arabic beside code, and ten lines of JavaScript](/screenshots/desktop-app/lumen-code.png)
+
+**Math, step by step.** Ask "How do I solve 2x + 3 = 11?" and the agent can write the calculation while it talks:
+
+- Each line is written when it is spoken about, under the one before, with the equal signs under each other.
+- The part that changes has its own colour, and the highlight moves on with the words. It can also walk through one formula without writing a new line.
+- Fractions, roots, powers, sums and matrices are set as in a book, also without internet.
+- Math reads left to right, also in an Arabic answer. Notes beside it are in the language of the answer.
+
+The agent works out the lines itself, so check a result that matters. Math that cannot be set, or would be too small to read, is not shown, and you get the words only.
+
+![Math in four spoken answers: an equation solved in four lines, the highlight on one part of a formula, a sum with a note in Arabic, and matrices](/screenshots/desktop-app/lumen-math.png)
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 

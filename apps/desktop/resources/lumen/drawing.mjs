@@ -22,10 +22,22 @@ function codeStep(q, now) {
   if (q.out != null && q.out !== '') o.out = String(q.out).trimEnd().split('\n').map(codeText);
   return o;
 }
-export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],versus:[2,8],time:[2,5],bars:[2,6],curve:[1,6],sketch:[2,16],flow:[2,5],number:[1,3],check:[2,6],code:[1,10],picture:[1,4],clip:[1,1],gallery:[2,8]}[d.kind];if(!KIND||!Array.isArray(d.items)||d.items.length<KIND[0])throw new Error('kind or items');
+/** One line of a calculation, already set by the server (math.mjs). */
+function mathStep(q) {
+  if (q.bad || !q.set) throw new Error(q.bad || 'math that was not set');
+  const o = {row: q.row, set: q.set}, note = q.note ?? q.t;
+  if (note != null && String(note).trim()) o.note = String(note).trim().slice(0, 34);
+  return o;
+}
+/** Math that would be too small to read is not shown. */
+function readable(items) {
+  const rows = new Map(items.map(o => [o.row, o.set]));
+  if (Math.max(...items.map(o => o.set.w)) > 24000 || [...rows.values()].reduce((n, s) => n + s.up + s.down + 620, 0) > 14500) throw new Error('math too large to read');
+}
+export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],versus:[2,8],time:[2,5],bars:[2,6],curve:[1,6],sketch:[2,16],flow:[2,5],number:[1,3],check:[2,6],code:[1,10],math:[1,8],picture:[1,4],clip:[1,1],gallery:[2,8]}[d.kind];if(!KIND||!Array.isArray(d.items)||d.items.length<KIND[0])throw new Error('kind or items');
  const sec=n=>W[Math.max(a,Math.min(b,Math.round(num(n))))].at,tx=t=>String(t??'').slice(0,34),r={kind:d.kind};if(d.example)r.example=1;else if(d.source)r.source=String(d.source).slice(0,60);if(d.close!=null&&d.kind=='ring')r.close=sec(d.close);if(d.kind=='curve'){r.x=pt(d.x);r.y=pt(d.y);if(r.x[1]<=r.x[0]||r.y[1]<=r.y[0])throw new Error('axes');r.xl=tx(d.xl);r.yl=tx(d.yl)}
  let now;if(d.kind=='code'){r.code=codeLines(d.code);now=[...r.code];if(d.lang)r.lang=String(d.lang).toLowerCase().slice(0,20)}
- r.items=d.items.slice(0,KIND[1]).map(q=>{const o={at:sec(q.at??a)};if(now)return Object.assign(o,codeStep(q,now));if(q.t!=null)o.t=tx(q.t);if(q.key)o.key=1;if(d.kind=='versus')o.side=q.side?1:0;if(q.when)o.when=tx(q.when);
+ r.items=d.items.slice(0,KIND[1]).map(q=>{const o={at:sec(q.at??a)};if(now)return Object.assign(o,codeStep(q,now));if(d.kind=='math')return Object.assign(o,mathStep(q));if(q.t!=null)o.t=tx(q.t);if(q.key)o.key=1;if(d.kind=='versus')o.side=q.side?1:0;if(q.when)o.when=tx(q.when);
   if(d.kind=='number'){o.v=num(q.v);o.from=num(q.from??0);for(const k of['pre','post'])if(q[k])o[k]=String(q[k]).slice(0,6)}if(d.kind=='check'&&q.ok!=null)o.ok=q.ok?1:0;if(d.kind=='picture'&&q.box){if(!Array.isArray(q.box)||q.box.length!=4)throw new Error('box');o.box=q.box.map(v=>num(v,0,100))}
   if(d.kind=='gallery'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp)$/.test(q.url||''))throw new Error('no picture');o.url=q.url;o.ratio=num(q.ratio,.2,5);if(q.about)o.about=String(q.about).slice(0,600)}
   if(d.kind=='bars'){o.v=num(q.v,0);if(q.say)o.say=tx(q.say)}
@@ -33,4 +45,4 @@ export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],v
    // onto the nearest line, but only where that line is drawn: elsewhere the point would leave the drawing
    const [px,py]=o.p,step=(r.x[1]-r.x[0])/120,best=(r.fs||[]).map(l=>({...l,y:l.f(px)})).sort((m,n)=>Math.abs(m.y-py)-Math.abs(n.y-py))[0];if(best&&best.y>=r.y[0]&&best.y<=r.y[1]&&px>=best.from-step&&px<=best.to+step)o.p[1]=best.y}}
   if(d.kind=='sketch'){o.s=q.s;if(q.s=='path'||q.s=='arrow'){if(!Array.isArray(q.d)||q.d.length<2)throw new Error('path');o.d=q.d.slice(0,40).map(pt)}else if(q.s=='circle'){o.c=pt(q.c);o.r=num(q.r,.3,40)}else if(q.s=='label'){o.c=pt(q.c);o.c=[Math.max(9,Math.min(91,o.c[0])),Math.max(3,Math.min(41,o.c[1]))];if(q.to)o.to=pt(q.to)}else throw new Error('shape '+q.s);for(const k of['smooth','close','fill','dash'])if(q[k])o[k]=1;if(q.go)o.go={by:pt(q.go.by),at:sec(q.go.at??q.at),dur:num(q.go.dur??1.4,.2,20)};if(q.spin)o.spin={c:pt(q.spin.c),every:num(q.spin.every??6,1,60),at:sec(q.spin.at??q.at)}}
-  return o});if(r.kind=='picture'||r.kind=='clip'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp|mp4)$/.test(d.url||''))throw new Error('no picture');r.url=d.url;r.ratio=num(d.ratio,.2,5)}else if(r.kind!='sketch'&&r.kind!='curve'&&r.kind!='code'&&r.items.some(o=>!o.t))throw new Error('a part without a label');if(r.kind=='versus'&&!(r.items.some(o=>o.side)&&r.items.some(o=>!o.side)))throw new Error('one side only');delete r.fs;return r}
+  return o});if(r.kind=='math')readable(r.items);if(r.kind=='picture'||r.kind=='clip'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp|mp4)$/.test(d.url||''))throw new Error('no picture');r.url=d.url;r.ratio=num(d.ratio,.2,5)}else if(r.kind!='sketch'&&r.kind!='curve'&&r.kind!='code'&&r.kind!='math'&&r.items.some(o=>!o.t))throw new Error('a part without a label');if(r.kind=='versus'&&!(r.items.some(o=>o.side)&&r.items.some(o=>!o.side)))throw new Error('one side only');delete r.fs;return r}

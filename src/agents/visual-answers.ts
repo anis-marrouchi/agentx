@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10],
+  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8],
 } as const satisfies Record<string, readonly [number, number]>
 
 export type DrawKind = keyof typeof DRAW_KINDS
@@ -29,6 +29,8 @@ export const DRAW_CHARS_MAX = 24_000
 /** Lines of code in one drawing, and letters in one line: more cannot be read on a small window. */
 export const CODE_LINES_MAX = 10
 export const CODE_LINE_MAX = 44
+/** Letters of TeX in one line of a calculation. */
+export const MATH_CHARS_MAX = 160
 
 /** When to show something. The same question on every surface. */
 export const VISUAL_RULE =
@@ -49,6 +51,7 @@ const SPOKEN_GUIDE = [
   "- dates and order in time: time",
   "- a shape, a place or a simple map, a scene, a comparison from daily life, a thing that moves, notes on a drawing: sketch",
   "- code, a query or a command, explained line by line: code",
+  "- a formula or a calculation worked step by step: math",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -68,6 +71,9 @@ const SPOKEN_FORMAT = [
   `- code: on the drawing "lang" and "code": ["line", ...], best 3 to 6 lines, at most ${CODE_LINES_MAX} of ${CODE_LINE_MAX} letters, indented with spaces. It is all there from the start; each of the 1 to 10 parts moves the highlight and has no "t" but "line": 1 for the first, and if useful "part": a piece of that line copied exactly, "note": a few words beside it, "val": a value after this step such as "total = 5", "out": what it prints, "to": the new text of the whole line when it changes. ` +
     'Example: {"kind": "code", "lang": "python", "code": ["total = 0", "for p in [2, 3]:", "    total += p"], "items": [{"line": 1, "at": "zero", "val": "total = 0"}, {"line": 3, "part": "+= p", "at": "adds", "note": "once for each price", "val": "total = 2"}]}. ' +
     "The code is only shown, never run: work out every value yourself. Say what a line does, never read its symbols aloud",
+  `- math: 1 to 8 parts, each one line of a calculation under the one before, at most 6 different lines. No "t" but "tex": the whole line in TeX, at most ${MATH_CHARS_MAX} letters, with every backslash written twice, and if useful "note": a few words beside it. Put \\\\hl{...} around what changes or what you speak about. A part with the same line and another \\\\hl only moves the highlight. ` +
+    'Example: {"kind": "math", "items": [{"tex": "\\\\hl{2x} + 3 = 11", "at": "twice"}, {"tex": "2x = 11 \\\\hl{- 3}", "at": "subtract", "note": "both sides"}, {"tex": "x = \\\\hl{\\\\frac{8}{2}} = 4", "at": "divide"}]}. ' +
+    "Fractions, roots, powers, sums and matrices work; words belong in the note, not in the TeX. Work out every line yourself, and say the math in words",
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]
 
@@ -130,18 +136,39 @@ function checkCode(raw: Record<string, unknown>, items: DrawItem[]): void {
   }
 }
 
+/** What JSON makes of a backslash an agent wrote once: \frac begins with a form feed, \times with a tab. */
+const LOST = { "\f": "\\f", "\t": "\\t", "\b": "\\b", "\r": "\\r" } as const
+
+/** TeX with its backslashes back. Lumen sets it and leaves out what it cannot set; here only what is broken for sure is refused. */
+function checkTex(v: unknown): string {
+  if (typeof v !== "string" || !v.trim()) throw new Error("math: a part without its tex")
+  let t = v.replace(/[\f\t\b\r](?=[a-zA-Z])/g, (c) => LOST[c as keyof typeof LOST]).replace(/\n(?=(?:eq|e|u|abla|ot|otin|eg)(?![a-zA-Z]))/g, "\\n")
+  // a new row of a matrix, written with one backslash
+  if (/\\begin\{/.test(t)) t = t.replace(/(?<!\\)\\(?=[\s\d-]|$)/g, "\\\\")
+  t = t.replace(/\s+/g, " ").trim()
+  if (t.length > MATH_CHARS_MAX) throw new Error(`math: a line longer than ${MATH_CHARS_MAX} letters`)
+  if (/\p{Cc}/u.test(t)) throw new Error("math: a control character")
+  let deep = 0
+  for (const [c] of t.matchAll(/\\.|[{}]/g)) {
+    if (c === "{") deep++
+    else if (c === "}" && --deep < 0) break
+  }
+  if (deep) throw new Error("math: braces that do not match")
+  return t
+}
+
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
   if (kind === "bars" || kind === "number") return true
   if (kind === "curve") return true // a formula makes figures too
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
-  // Digits in code are code; a note beside it can hold a figure.
-  if (kind === "code") return items.some((i) => figureIn(textOf(i.note ?? i.t)))
+  // Digits in code are code, and those in a calculation follow from it; a note beside it can hold a figure.
+  if (kind === "code" || kind === "math") return items.some((i) => figureIn(textOf(i.note ?? i.t)))
   return items.some((i) => figureIn(textOf(i.t)))
 }
 
 /** Kinds whose parts may have no label. */
-const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code"]
+const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math"]
 
 function readOne(raw: unknown): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
@@ -156,6 +183,7 @@ function readOne(raw: unknown): Drawing {
   if (!items.some((i) => textOf(i.at))) throw new Error(`${kind}: no part names its spoken word`)
   if (!LABEL_FREE.includes(kind) && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
   if (kind === "code") checkCode(raw, items)
+  if (kind === "math") for (const i of items) i.tex = checkTex(i.tex)
   const source = textOf(raw.source)
   if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
   return { ...rest, kind, items, ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }

@@ -189,12 +189,23 @@ export function spokenWordsSoFar(text: string, end = false): string {
   return last && TAG.startsWith((last[1] ?? "").toLowerCase()) ? words.slice(0, last.index) : words
 }
 
+/** JSON, also with TeX in it whose backslashes were written once: "\sqrt" is no JSON, "\\sqrt" is. */
+function parseLoose(json: string): unknown {
+  try {
+    return JSON.parse(json)
+  } catch (e) {
+    const doubled = json.replace(/\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt]|)/g, (m) => (m === "\\" ? "\\\\" : m))
+    if (doubled === json) throw e
+    return JSON.parse(doubled)
+  }
+}
+
 /** Parse + validate the directive JSON. Returns null on any problem or when
  *  nothing renderable survives. */
 function parseDirective(json: string): UiDirective | null {
   let raw: any
   try {
-    raw = JSON.parse(json)
+    raw = parseLoose(json)
   } catch {
     return null
   }
