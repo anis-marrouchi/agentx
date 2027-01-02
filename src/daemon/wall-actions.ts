@@ -181,6 +181,8 @@ const WALL_SETTINGS_WRITES = new Set([
   // Settings › Voice (#2796): the voice settings and the Qwen Live key;
   // each provider's key (#2859); a language's speech model (#3908).
   "POST /voice/settings", "POST /voice/key", "POST /voice/test", "POST /voice/provider-key", "POST /voice/stt-models",
+  // The orb's and Lumen's switches there (#3962).
+  "POST /voice/switches",
   // Settings › Decisions (#3962).
   "POST /decisions/settings", "POST /decisions/key", "POST /decisions/test",
 ])

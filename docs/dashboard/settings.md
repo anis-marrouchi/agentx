@@ -334,6 +334,37 @@ Agent voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** 
 
 A week with no answered turns has no value, so the reading fails with a reason and is not recorded as 0.
 
+### Orb and Lumen
+
+On a Mac, **Settings › Voice** also has the group **Orb and Lumen**. These are the same switches as in the menu of the AgentX icon in the menu bar. Change one here and it changes there too, and the other way round.
+
+| Switch | On | It works |
+|---|---|---|
+| **Answers in Lumen** | The agent's answers also show as text in the Lumen window on this Mac. | From the next answer |
+| **Open when an agent speaks** | Lumen opens by itself when an agent starts to speak. Shown while **Answers in Lumen** is on. | From the next answer |
+| **Orb makes room by itself** | The orb gets smaller or moves away when you talk about the screen. | At once |
+
+None of them needs a restart.
+
+To change one:
+
+1. Open **Settings**, then **Voice** under **Connections**.
+2. Go down to **Orb and Lumen**.
+3. Select the switch. A short line under the switches says what was saved.
+
+![The Orb and Lumen group: Answers in Lumen and Orb makes room by itself are on, Open when an agent speaks is off](/screenshots/voice/settings-orb-lumen.png)
+
+**Check it worked:** right-click the orb. The same item has, or no longer has, its tick.
+
+**If a switch is grey**, the line under it says why:
+
+- **Lumen is not running:** open the Lumen app. The switch can be used a few seconds later.
+- **Lumen is not installed on this Mac:** see [Answers in Lumen](../guides/desktop-app.md#answers-in-lumen).
+- **The AgentX app is not running:** open it. If it is open, it is an older version: update it.
+- **Does nothing yet: the decision behind it is off:** select **Open Decisions** and turn on **Orb makes room for what you talk about**. See [Turn a decision on](#turn-a-decision-on).
+
+The switches are about the Mac where AgentX runs. If AgentX runs on another kind of computer, the group is not shown.
+
 ### Live talk settings
 
 These settings fine-tune how the orb listens and answers. All of them have a sensible starting value, so you can leave them alone.

@@ -23,6 +23,7 @@ import { isAt, setupPicture } from "./orb-picture.js"
 import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbBall, orbElement, orbRest, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { OrbFollow } from "./orb-follow.js"
+import { NodeSwitches } from "./node-switches.js"
 import { OrbSide } from "./orb-side.js"
 import { onArea, readWindows } from "./orb-side-look.js"
 import { askSeat, askThing, readSeat, sideNote, type SideSeat } from "./orb-side-node.js"
@@ -341,6 +342,9 @@ const side: OrbSide = new OrbSide({
   log,
 })
 
+/** The orb's switch in Settings › Voice (#3962). */
+const nodeSwitches = SIDE ? new NodeSwitches({ daemon: DAEMON.url, side: () => settings.orbSide, change: (orbSide) => changeSetting({ orbSide }), log }) : null
+
 /** The longest line the orb's page may say it is at. */
 const PHRASE_MAX = 400
 /** The words the voice says now, to mark what they name (#3942). Never written down. */
@@ -436,6 +440,7 @@ function applySetting(change: Partial<AppSettings>): void {
   } catch (err) {
     log("could not save the settings", err)
   }
+  if ("orbSide" in change) nodeSwitches?.tell()
   refreshTray()
 }
 
@@ -690,6 +695,7 @@ if (!app.requestSingleInstanceLock()) {
         lumen: lumen ?? undefined,
       })
       lumen?.follow()
+      nodeSwitches?.follow()
       // A crash or Restart AgentX leaves the daemon as it was: start with the sound on.
       void muteQueue(false)
       // Qwen Live in the orb (#2796): only with a daemon on this machine.

@@ -195,6 +195,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       // Qwen Live key goes to .env, never through that API.
       "GET /api/admin/voice/settings":  () => proxyDaemonJson("/voice/settings"),
       "POST /api/admin/voice/settings": () => saveViaDaemon("/voice/settings", body),
+      "GET /api/admin/voice/switches":  () => proxyDaemonJson("/voice/switches"),
+      "POST /api/admin/voice/switches": () => saveViaDaemon("/voice/switches", body),
       "POST /api/admin/voice/key":      () => saveQwenLiveKey(body, voiceKeyDeps()),
       // Settings › Decisions (#3962): the daemon says and saves who decides
       // what; a service's key goes to .env here.
