@@ -10,7 +10,7 @@ import { chosen, describe, partNamed, partsOf, partWords, roundX, valueAt } from
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 20 }, (_, i) => ({ at: i, to: i + 0.5 }))
@@ -39,6 +39,7 @@ const KINDS = {
   code: { kind: "code", lang: "python", code: ["total = 0", "for p in [2, 3]:", "    total += p"], items: [{ line: 1, val: "total = 0" }, { line: 3, note: "once for each price" }] },
   math: setMath({ kind: "math", items: [{ tex: "\\hl{2x} + 3 = 11" }, { tex: "x = 4", note: "both sides" }] }),
   sketch: { kind: "sketch", items: [{ s: "circle", c: [25, 20], r: 8 }, { s: "label", c: [25, 40], t: "Barrel", to: [25, 27] }, { s: "path", d: [[60, 10], [90, 10]] }, { s: "label", c: [75, 38], t: "Glass" }] },
+  card: { kind: "card", lang: "en", items: [{ row: "title" }, { row: "progress" }], card: { what: "issue", forge: "github", project: "acme/shop", number: 12, url: "https://github.com/acme/shop/issues/12", title: "Show prices with tax in the basket", state: "open", owners: ["Robin"], done: 3, total: 5, moved: { at: 36e5, by: "Sam" }, read: 72e5 } },
 }
 
 for (const [kind, d] of Object.entries(KINDS)) test(`${kind}: every part has a name and a place, and a touch there finds it`, () => {
@@ -72,6 +73,8 @@ test("the values are the exact ones", () => {
   assert.equal(curve.Slope, "2 at Seconds 1, Metres 3")
   assert.equal(curve.Here, "Seconds 3, Metres 3")
   assert.deepEqual(Object.keys(curve).filter((n) => n.startsWith("where")), ["where it is 0 1", "where it is 0 2"])
+  assert.deepEqual(value(KINDS.card).slice(0, 3), [["Show prices with tax in the basket", "Open", ""], ["Owner", "Robin", ""], ["Checklist", "3 of 5 done", ""]])
+  assert.equal(partNamed(make(KINDS.card), "progress").name, "Checklist", "an agent may say the row itself")
   const vary = Object.fromEntries(value(KINDS.vary))
   assert.equal(vary["f(−1)"], "2")
   assert.equal(vary["f′(x) between −1 and 1"], "− (going down)")

@@ -465,6 +465,14 @@ describe("cards (#3982)", () => {
     expect(lumenTakes(d)).toBe(false)
   })
 
+  it("a pull or merge request has its own rows, and not those of an issue", () => {
+    for (const ref of ["https://github.com/acme/shop/pull/12", "https://git.example.com/acme/shop/-/merge_requests/12"]) {
+      expect(readDraw(card({ ref }, "title", "changes", "checks", "blocks")).refused).toEqual([])
+      expect(readDraw(card({ ref }, "owner")).refused).toHaveLength(1)
+    }
+    expect(readDraw(card({}, "checks")).refused).toHaveLength(1)
+  })
+
   it("refuses a card without an address, and one whose facts the agent wrote itself", () => {
     for (const d of [card({ ref: undefined }), card({ ref: "acme/shop#12" }), card({ card: facts })]) expect(readDraw(d).refused).toHaveLength(1)
   })

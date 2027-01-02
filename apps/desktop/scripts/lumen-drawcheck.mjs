@@ -16,6 +16,7 @@ const plant = { kind: "flow", items: [{ t: "Seed", at: "seed" }, { t: "Water", a
 const sum = { kind: "code", lang: "python", code: ["total = 0", "for p in prices:", "    total += p", "print(total)"] }
 // As AgentX sends it: the facts it read, and the link and time under them.
 const card = (facts, said) => ({ kind: "card", ref: facts.url, lang: "en", source: `${new URL(facts.url).host} · 09:00`, card: { what: "issue", project: "acme/shop", number: 12, title: "Show prices with tax in the basket", state: "open", owners: ["Robin"], done: 3, total: 5, moved: { at: 1767340800000 - 2 * 36e5, by: "Sam" }, read: 1767340800000, ...facts }, items: Object.entries(said).map(([row, at]) => ({ row, at })) })
+const change = (facts, said) => { const d = card({ title: "Show prices with tax in the basket", ...facts }, said); d.card = { ...d.card, what: "change", number: 14, files: 6, checks: { passed: 18, failed: 0, running: 4 }, blocks: { why: "running" }, ...facts }; return d }
 const SAMPLES = {
   code: { text: "We start at zero, then we take each price and add it to the total.", draw: { ...sum, items: [{ line: 1, at: "zero", val: "total = 0" }, { line: 2, part: "p", at: "each", note: "one price at a time" }, { line: 3, part: "+= p", at: "add", note: "the total grows", val: "total = 2" }] } },
   codechange: { text: "This prints the total, but when we double each price it prints twice as much.", draw: { ...sum, example: true, items: [{ line: 4, at: "prints", out: "5" }, { line: 3, to: "    total += p * 2", part: "* 2", at: "double", note: "only this is new" }, { line: 4, at: "twice", out: "10", val: "total = 10" }] } },
@@ -32,6 +33,11 @@ const SAMPLES = {
   cardgitlab: { text: "This issue is about the prices. Robin has it, three of five points are done, and Sam wrote on it last.", draw: card({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/issues/12" }, { title: "issue", owner: "Robin", progress: "three", last: "Sam" }) },
   cardarabic: { text: "هذه المهمة عن الأسعار وعند روبن وقد أنجز ثلاث نقاط من خمس.", draw: { ...card({ forge: "github", url: "https://github.com/acme/shop/issues/12", title: "عرض الأسعار مع الضريبة في السلة" }, { title: "المهمة", owner: "روبن", progress: "ثلاث" }), lang: "ar" } },
   cardclosed: { text: "That issue is closed, and its title is a long one.", draw: card({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/issues/12", state: "closed", done: 0, total: 0, owners: [], moved: { at: 1767340800000 - 3 * 864e5 }, title: "Show the price with tax on every page of the shop, in the basket and on the bill for companies" }, { title: "issue" }) },
+  changegithub: { text: "This request changes six files. Most checks have passed, and the merge waits for the last ones.", draw: change({ forge: "github", url: "https://github.com/acme/shop/pull/14", added: 214, removed: 38 }, { title: "request", changes: "six", checks: "checks", blocks: "merge" }) },
+  changegitlab: { text: "This request changes six files. Two checks failed, and Sam asked for changes.", draw: change({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/merge_requests/14", checks: { passed: 20, failed: 2, running: 0 }, blocks: { why: "changes", by: "Sam" } }, { title: "request", changes: "six", checks: "checks", blocks: "Sam" }) },
+  changearabic: { text: "هذا الطلب يغير ستة ملفات وقد نجحت أكثر الفحوص وبقيت مراجعة.", draw: { ...change({ forge: "github", url: "https://github.com/acme/shop/pull/14", title: "عرض الأسعار مع الضريبة في السلة", added: 214, removed: 38, blocks: { why: "review", by: "Robin" } }, { title: "الطلب", changes: "ستة", checks: "الفحوص", blocks: "مراجعة" }), lang: "ar" } },
+  changemerged: { text: "That one is merged, and its title is a long one.", draw: change({ forge: "github", url: "https://github.com/acme/shop/pull/14", state: "merged", added: 1204, removed: 380, checks: { passed: 22, failed: 0, running: 0 }, blocks: { why: "none" }, ended: { at: 1767340800000 - 3 * 36e5, by: "Sam" }, title: "Show the price with tax on every page of the shop, in the basket and on the bill for companies" }, { title: "merged" }) },
+  changeclosed: { text: "That one was closed and never merged.", draw: change({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/merge_requests/14", state: "closed", files: 1, checks: { passed: 0, failed: 0, running: 0 }, blocks: { why: "none" }, ended: { at: 1767340800000 - 3 * 864e5 } }, { title: "closed" }) },
   cardbroken: { text: "This card was never filled in, so its words show as they always did.", draw: { kind: "card", ref: "https://github.com/acme/shop/issues/12", items: [{ row: "title", at: "card" }] }, words: true },
   flow: { text: "You plant the seed, you water it every day, and after some weeks comes the flower.", draw: plant },
   late: { text: "You plant the seed. Then you water it every day. After some weeks comes the flower.", draw: plant, late: 450 },
@@ -350,7 +356,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic"]) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic"]) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {

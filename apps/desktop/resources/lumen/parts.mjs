@@ -44,6 +44,11 @@ function mathParts(d) {
     return {id: `R${r}`, item: d.items.findIndex(q => q.row === r), name: `line ${r + 1}`, value: tex, show: note, about: note};
   });
 }
+/** The title and the rows of a card, as they stand on it. An agent may also use the plain name of the row. */
+function cardParts({card, items}) {
+  const one = (row, name, value) => ({id: row, item: items.findIndex(q => q.row === row), name, value, alias: [row]});
+  return [one('title', card.title, card.state), ...Object.entries(card.rows).map(([row, [name, value]]) => one(row, name, value))];
+}
 const step = (q, i, d) => ({about: `step ${i + 1} of ${d.items.length}`});
 const PARTS = {
   steps: plainItems(step), flow: plainItems(step), ring: plainItems(step),
@@ -56,7 +61,7 @@ const PARTS = {
   picture: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].box && p.name), clip: () => [],
   sketch: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].s === 'label' && p.name),
   curve: d => d.items.flatMap((q, i) => graphParts(d, q, i)),
-  vary: varyParts, code: codeParts, math: mathParts,
+  vary: varyParts, code: codeParts, math: mathParts, card: cardParts,
 };
 const kept = new WeakMap();
 /** The parts of a checked drawing: [{id, item, name, value, about}]. One that is played with, and photos, have their own way to be touched. */
