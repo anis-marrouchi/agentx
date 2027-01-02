@@ -151,5 +151,6 @@ export function changing(r, raw, when) {
     if (JSON.stringify([now.items, now.links]) !== JSON.stringify([was.items, was.links])) { if (c.done) Object.assign(was, now); else states.push({n, at: last, ...now}); }
     if (ids && !c.done) picks.push({n, at: last, ids});
   }
+  if (raw?.length > CHANGES_KEPT) missed.push({n: CHANGES_KEPT, why: `more than ${CHANGES_KEPT} changes`});
   return {type: r.type, items: M.items, links: M.links, states, ...picks.length ? {picks} : {}, ...missed.length ? {missed} : {}};
 }

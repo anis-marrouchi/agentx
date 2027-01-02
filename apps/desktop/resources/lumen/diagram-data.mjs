@@ -27,7 +27,8 @@ export function membersOk(L) {
 export function boxOfDiagram(q, i, type, sec, a) {
   const t = cut(q?.t, TEXT);
   if (!t) throw new Error('a box without a name');
-  const o = {id: String(q.id ?? t).trim(), t, at: sec(q.at ?? a), ...q.key ? {key: 1} : {}};
+  // the whole name is the id, also when what is drawn is cut: links and branches name it as it was written
+  const o = {id: String(q.id ?? q.t).trim(), t, at: sec(q.at ?? a), ...q.key ? {key: 1} : {}};
   if (q.closed && type !== 'sequence') o.closed = 1;
   if (type !== 'class') return o;
   for (const k of ['has', 'does']) {

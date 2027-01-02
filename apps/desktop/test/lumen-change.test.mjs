@@ -92,3 +92,16 @@ test("only a diagram changes: nothing is left of a change of another drawing", (
   const sent = new Sent(); sent.number({ kind: "steps", items: [{ t: "A", at: "a" }, { t: "B", at: "b" }] })
   assert.equal(sent.number({ kind: "same", change: [{ open: "A", at: "a" }] }), null)
 })
+
+test("a name too long to draw in full still holds its branches and takes changes", () => {
+  const long = "Everything we still have to settle with the landlord"
+  const d = make({ kind: "diagram", type: "mind", items: [{ t: "Move" }, { t: long }, { t: "Keys", in: long }] }, [{ close: long }, { add: { t: "Rent", in: long } }])
+  assert.deepEqual(why(d), [])
+  assert.ok(d.items[1].t.length <= 34)
+  assert.deepEqual([d.items[2].in, d.items[3].in], [1, 1])
+})
+
+test("more changes than are kept are left out with a reason", () => {
+  const d = make(MIND, Array.from({ length: 83 }, (_, i) => ({ [i % 2 ? "open" : "close"]: "Food" })))
+  assert.deepEqual(d.missed, [{ n: 80, why: "more than 80 changes" }])
+})
