@@ -41,7 +41,8 @@ async function setup(t, { take = () => {}, opening = () => {} } = {}) {
     const nth = s.told.push(d.orbSide)
     assert.equal(d.line, s.line)
     const status = (await take(nth)) ?? 200
-    if (status === 200) s.has = d.orbSide
+    if (status === 200 || status === "lost") s.has = d.orbSide
+    if (status === "lost") return req.socket.destroy()
     res.writeHead(status).end("{}")
   })
   await new Promise((r) => server.listen(0, "127.0.0.1", r))
@@ -115,4 +116,16 @@ test("two quick clicks end on the last one, also when the first is slow", async 
   await until(() => s.told.length === 2, "the second follows")
   await wait(150)
   assert.deepEqual([s.told, s.has], [[false, true], true])
+})
+
+test("a click back after the node took the change but its answer got lost", async (t) => {
+  const { s, a, line } = await setup(t, { take: (nth) => (nth === 1 ? "lost" : 200) })
+  line.follow()
+  await until(() => s.opened.length === 1, "opened")
+  await wait(50)
+  a.click(false)
+  await until(() => s.has === false, "the node took it")
+  a.click(true)
+  await until(() => s.has === true, "the node has the click back")
+  assert.deepEqual([s.told, a.side], [[false, true], true])
 })

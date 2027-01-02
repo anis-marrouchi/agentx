@@ -79,6 +79,7 @@ export class NodeSwitches {
     while (this.line && this.told !== this.o.side()) {
       const line = this.line
       const side = this.o.side()
+      this.told = null // the node may take it and its answer still get lost
       try {
         await this.post(line, side)
         if (line === this.line) this.told = side
