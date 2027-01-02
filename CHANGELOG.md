@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.511.0](https://github.com/anis-marrouchi/agentx/compare/v0.510.0...v0.511.0) (2027-01-02)
+
+
+### Features
+
+* **desktop:** a drawing to play with in Lumen, a ball on a hill ([#3980](https://github.com/anis-marrouchi/agentx/issues/3980)) ([#3985](https://github.com/anis-marrouchi/agentx/issues/3985)) ([cd107c1](https://github.com/anis-marrouchi/agentx/commit/cd107c174421e4e570314b5f2e3f8867ecbc0dee))
+* **desktop:** Lumen graphs to teach with: grid, numbers, marks, area, tangent, asymptote ([#3988](https://github.com/anis-marrouchi/agentx/issues/3988)) ([#3989](https://github.com/anis-marrouchi/agentx/issues/3989)) ([2a18756](https://github.com/anis-marrouchi/agentx/commit/2a18756ad41d8cd34a6138deafb4e9ab964eebdb))
+
 ## [0.510.0](https://github.com/anis-marrouchi/agentx/compare/v0.509.0...v0.510.0) (2027-01-02)
 
 
