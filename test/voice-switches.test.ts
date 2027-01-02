@@ -39,16 +39,16 @@ async function lumen(keeps = true) {
 }
 
 /** The app's line to `v`, over HTTP as in the daemon. */
-async function app(v: VoiceSwitches, side: boolean, answer = true) {
+async function app(v: VoiceSwitches, side: boolean, answer = true, line = "a") {
   const got: string[] = []
   const url = await listen((req, res) => {
     const r = v.join(req, res)
     if (r) { res.statusCode = r.status; res.end(JSON.stringify(r.body)) }
   })
-  const req = get(`${url}/voice/switches/app?orbSide=${side}`, (res) => res.setEncoding("utf8").on("data", (d: string) => {
+  const req = get(`${url}/voice/switches/app?line=${line}&orbSide=${side}`, (res) => res.setEncoding("utf8").on("data", (d: string) => {
     got.push(d)
     const m = /"orbSide":(true|false)/.exec(d)
-    if (m && answer) v.report({ orbSide: m[1] === "true" })
+    if (m && answer) v.report({ line, orbSide: m[1] === "true" })
   }))
   req.on("error", () => {}) // the test closes it
   await until(() => got.length > 0)
@@ -63,7 +63,7 @@ describe("the Orb and Lumen switches", () => {
     expect(await v.view()).toEqual({ mac: true, lumen: { installed: false, running: false, on: false, opens: false }, orb: { running: false, side: false, decision: false } })
     expect(await v.change({ on: true })).toEqual({ status: 409, body: { error: LUMEN_CLOSED } })
     expect(await v.change({ orbSide: false })).toEqual({ status: 409, body: { error: APP_CLOSED } })
-    expect(v.report({ orbSide: false }).status).toBe(409)
+    expect(v.report({ line: "a", orbSide: false }).status).toBe(409)
   })
 
   it("read and change Lumen's own settings, also with its window closed", async () => {
@@ -84,11 +84,23 @@ describe("the Orb and Lumen switches", () => {
     const a = await app(v, true)
     expect((await v.view()).orb).toMatchObject({ running: true, side: true })
     expect((await v.change({ orbSide: false })).body).toMatchObject({ ok: true, switches: { orb: { side: false } } })
-    v.report({ orbSide: true }) // a click in the menu
+    v.report({ line: "a", orbSide: true }) // a click in the menu
     expect((await v.view()).orb.side).toBe(true)
     a.close()
     for (let i = 0; i < 100 && (await v.view()).orb.running; i++) await new Promise((r) => setTimeout(r, 10))
     expect((await v.view()).orb.running).toBe(false)
+  })
+
+  it("keep the first app when a second one starts and quits, each with its own value", async () => {
+    const v = new VoiceSwitches(closed)
+    await app(v, true)
+    const second = await app(v, true, true, "b")
+    v.report({ line: "a", orbSide: false })
+    expect((await v.view()).orb.side).toBe(true) // the newest app's
+    second.close()
+    await until(() => v.report({ line: "b", orbSide: true }).status === 409)
+    expect((await v.view()).orb).toMatchObject({ running: true, side: false })
+    expect((await v.change({ orbSide: true })).status).toBe(200)
   })
 
   it("do not say saved when the app gives no answer", async () => {
@@ -102,7 +114,7 @@ describe("the Orb and Lumen switches", () => {
     const v = new VoiceSwitches(closed)
     const { url } = await app(v, true)
     for (const headers of [{ Origin: "http://evil.example" }, { "Sec-Fetch-Site": "cross-site" }] as Record<string, string>[]) {
-      const status = await new Promise((r) => get(`${url}/voice/switches/app?orbSide=false`, { headers }, (res) => { res.resume(); r(res.statusCode) }))
+      const status = await new Promise((r) => get(`${url}/voice/switches/app?line=web&orbSide=false`, { headers }, (res) => { res.resume(); r(res.statusCode) }))
       expect(status).toBe(403)
     }
     expect((await v.view()).orb.side).toBe(true)

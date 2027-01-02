@@ -4,8 +4,9 @@
 //   GET  /voice/switches       what each switch says now, and who is running
 //   POST /voice/switches       one change: {on} or {opens} for Lumen, {orbSide} for the orb
 //   GET  /voice/switches/app   the desktop app's line (SSE), open while it runs:
-//                              ?orbSide= is its value, a change asked here goes down it
-//   POST /voice/switches/app   {orbSide}: the app's value after a change
+//                              ?orbSide= is its value and ?line= its own name for the
+//                              line; a change asked here goes down it
+//   POST /voice/switches/app   {line, orbSide}: the app's value after a change
 //
 // Nothing is stored here. Lumen keeps its two switches in its own settings, the
 // app keeps the orb's in its own: each is asked, and each says what it kept.
@@ -16,6 +17,7 @@ import { homedir } from "os"
 import { join } from "path"
 import { getSeatMode } from "@/decisions/seat"
 import { ORB_SIDE_SEAT } from "@/decisions/seats/orb-side"
+import { isMacOS } from "@/native/macos/platform"
 
 /** The same address as the app's own (apps/desktop/src/lumen.ts). */
 const LUMEN_URL = process.env.AGENTX_LUMEN_URL || "http://127.0.0.1:18882"
@@ -45,6 +47,8 @@ export interface VoiceSwitchesDeps {
 }
 
 interface App {
+  /** The app's own name for this line: its reports carry it. */
+  line: string
   side: boolean
   res: ServerResponse
 }
@@ -57,15 +61,20 @@ export class VoiceSwitches {
   private readonly lumenUrl: string
   private readonly lumenInstalled: () => boolean
   private readonly replyMs: number
-  /** The desktop app's open line; the newest one when a second app starts. */
-  private app: App | null = null
+  /** The open lines, oldest first: a second app may start, and quit again. */
+  private apps: App[] = []
   private heard = new Set<() => void>()
 
   constructor(d: VoiceSwitchesDeps = {}) {
-    this.mac = d.mac ?? process.platform === "darwin"
+    this.mac = d.mac ?? isMacOS()
     this.lumenUrl = d.lumenUrl ?? LUMEN_URL
     this.lumenInstalled = d.lumenInstalled ?? lumenApp
     this.replyMs = d.replyMs ?? REPLY_MS
+  }
+
+  /** The app the switch is about: the one started last. */
+  private get app(): App | undefined {
+    return this.apps.at(-1)
   }
 
   async view(): Promise<VoiceSwitchesView> {
@@ -89,13 +98,15 @@ export class VoiceSwitches {
   /** The app's line. Only its main process opens it: a web page always says where it comes from. */
   join(req: IncomingMessage, res: ServerResponse): SwitchesReply | null {
     if (req.headers.origin || req.headers["sec-fetch-site"]) return { status: 403, body: { error: "Only for the AgentX app on this computer." } }
-    const side = new URL(req.url ?? "", "http://x").searchParams.get("orbSide")
-    if (side !== "true" && side !== "false") return { status: 400, body: { error: "orbSide must be true or false." } }
+    const query = new URL(req.url ?? "", "http://x").searchParams
+    const side = query.get("orbSide")
+    const line = query.get("line")
+    if (!line || (side !== "true" && side !== "false")) return { status: 400, body: { error: "Send line, and orbSide as true or false." } }
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" })
     res.write(": open\n\n")
-    const app: App = { side: side === "true", res }
-    this.app = app
-    res.on("close", () => { if (this.app === app) this.app = null })
+    const app: App = { line, side: side === "true", res }
+    this.apps.push(app)
+    res.on("close", () => { this.apps = this.apps.filter((a) => a !== app) })
     return null
   }
 
@@ -103,22 +114,24 @@ export class VoiceSwitches {
   report(body: unknown): SwitchesReply {
     const side = isObject(body) ? body.orbSide : undefined
     if (typeof side !== "boolean") return { status: 400, body: { error: "orbSide must be true or false." } }
-    if (!this.app) return { status: 409, body: { error: APP_CLOSED } }
-    this.app.side = side
+    const app = this.apps.find((a) => a.line === (body as { line?: unknown }).line)
+    if (!app) return { status: 409, body: { error: "This line is not open." } }
+    app.side = side
     for (const h of this.heard) h()
     return { status: 200, body: { ok: true } }
   }
 
   private async changeOrb(value: boolean): Promise<string | null> {
-    if (!this.app) return APP_CLOSED
-    if (this.app.side === value) return null
+    const app = this.app
+    if (!app) return APP_CLOSED
+    if (app.side === value) return null
     const kept = new Promise<boolean>((done) => {
       const end = (ok: boolean): void => { clearTimeout(timer); this.heard.delete(look); done(ok) }
-      const look = (): void => { if (this.app?.side === value) end(true) }
+      const look = (): void => { if (app.side === value) end(true) }
       const timer = setTimeout(() => end(false), this.replyMs)
       this.heard.add(look)
     })
-    this.app.res.write(`data: ${JSON.stringify({ orbSide: value })}\n\n`)
+    app.res.write(`data: ${JSON.stringify({ orbSide: value })}\n\n`)
     return (await kept) ? null : "The AgentX app did not answer. Try again."
   }
 

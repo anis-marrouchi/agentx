@@ -21,29 +21,35 @@ test("only a true or false is a change", () => {
   assert.equal(readChange('data: {"orbSide":false}'), false)
 })
 
-test("the node is told the switch, a change from the Hub goes the menu's way, and each is answered once", async (t) => {
-  const s = { opened: [], told: [], say: () => {} }
-  const server = http.createServer((req, res) => {
+/** A node that keeps the value of the open line, and an app whose switch is `a.side`. */
+async function setup(t, { take = () => {}, opening = () => {} } = {}) {
+  const s = { opened: [], told: [], has: null, say: () => {} }
+  const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
-      s.opened.push(req.url)
+      const q = new URL(req.url, "http://x").searchParams
+      s.opened.push(q.get("orbSide"))
+      s.line = q.get("line")
+      s.has = q.get("orbSide") === "true"
+      await opening()
       res.writeHead(200, { "Content-Type": "text/event-stream" })
       s.say = (d) => res.write(`data: ${JSON.stringify(d)}\n\n`)
       return res.write(": open\n\n")
     }
     let body = ""
-    req.on("data", (c) => (body += c))
-    req.on("end", () => {
-      s.told.push(JSON.parse(body))
-      res.end("{}")
-    })
+    for await (const c of req) body += c
+    const d = JSON.parse(body)
+    const nth = s.told.push(d.orbSide)
+    assert.equal(d.line, s.line)
+    const status = (await take(nth)) ?? 200
+    if (status === 200) s.has = d.orbSide
+    res.writeHead(status).end("{}")
   })
   await new Promise((r) => server.listen(0, "127.0.0.1", r))
-  let side = true
-  const clicks = []
+  const a = { side: true, changes: [], click: (v) => { a.side = v; line.tell() } }
   const line = new NodeSwitches({
     daemon: `http://127.0.0.1:${server.address().port}`,
-    side: () => side,
-    change: (v) => { clicks.push(v); side = v; line.tell() }, // as main.ts: saved, then told
+    side: () => a.side,
+    change: (v) => { a.changes.push(v); a.click(v) }, // as main.ts: saved, then told
     log: () => {},
   })
   t.after(() => {
@@ -51,21 +57,62 @@ test("the node is told the switch, a change from the Hub goes the menu's way, an
     server.closeAllConnections()
     server.close()
   })
+  return { s, a, line }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+test("the node is told the switch, a change from the Hub goes the menu's way, and each is answered once", async (t) => {
+  const { s, a, line } = await setup(t)
   line.tell()
   line.follow()
   await until(() => s.opened.length === 1, "opened")
-  assert.deepEqual(s.opened, ["/voice/switches/app?orbSide=true"])
+  await wait(50)
+  assert.deepEqual([s.opened, s.told], [["true"], []])
 
   s.say({ orbSide: false })
   await until(() => s.told.length === 1, "answered")
+  await wait(50)
   s.say({ orbSide: false }) // nothing to change, and still answered
   await until(() => s.told.length === 2, "answered again")
-  assert.deepEqual(clicks, [false])
-  assert.deepEqual(s.told, [{ orbSide: false }, { orbSide: false }])
+  await wait(50)
+  assert.deepEqual(a.changes, [false])
+  assert.deepEqual(s.told, [false, false])
 
-  side = true // a click in the menu
-  line.tell()
+  a.click(true)
   line.tell()
   await until(() => s.told.length === 3, "told of the click")
-  assert.deepEqual(s.told.at(-1), { orbSide: true })
+  await wait(50)
+  assert.deepEqual(s.told, [false, false, true])
+})
+
+test("a change the node did not take is sent again", async (t) => {
+  const { s, a, line } = await setup(t, { take: (nth) => (nth === 1 ? 500 : 200) })
+  line.follow()
+  await until(() => s.opened.length === 1, "opened")
+  await wait(50)
+  a.click(false)
+  await until(() => s.has === false, "the node has it")
+  assert.deepEqual(s.told, [false, false])
+})
+
+test("a click while the line is still opening reaches the node", async (t) => {
+  const { s, a, line } = await setup(t, { opening: () => wait(100) })
+  line.follow()
+  await until(() => s.opened.length === 1, "asked")
+  a.click(false)
+  await until(() => s.has === false, "the node has it")
+})
+
+test("two quick clicks end on the last one, also when the first is slow", async (t) => {
+  const { s, a, line } = await setup(t, { take: (nth) => (nth === 1 ? wait(100) : undefined) })
+  line.follow()
+  await until(() => s.opened.length === 1, "opened")
+  await wait(50)
+  a.click(false)
+  await until(() => s.told.length === 1, "the first is on its way")
+  a.click(true)
+  await until(() => s.told.length === 2, "the second follows")
+  await wait(150)
+  assert.deepEqual([s.told, s.has], [[false, true], true])
 })
