@@ -7,12 +7,13 @@ import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {plain} from './split.mjs';
+import {setMath} from './math.mjs';
 
 const here = import.meta.dirname, port = +process.argv[2] || 18882, DAEMON = process.env.AGENTX_DAEMON_URL || 'http://127.0.0.1:18800';
 const DATA = process.env.LUMEN_DATA || path.join(os.homedir(), '.agentx/lumen'), AUDIO = process.env.LUMEN_AUDIO || DATA + '/audio', SETTINGS = DATA + '/settings.json';
 const CLAUDE = process.env.LUMEN_CLAUDE || os.homedir() + '/.local/bin/claude';
 const TYPE = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.m4a': 'audio/mp4', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4'};
-const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js'};
+const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js'};
 /** A person's own typefaces and letter shapes, each with what is used when there is none. */
 const LATIN = '../orb/fonts/Geist-Variable.woff2', ARABIC = '../orb/fonts/IBMPlexSansArabic-500.woff2';
 const OWN = {'/latin.woff2': ['latin.woff2', LATIN], '/geist.woff2': ['Geist.woff2', LATIN], '/arabic.ttf': ['Reed.ttf', ARABIC], '/amiri.ttf': ['Amiri.ttf', ARABIC], '/reed.json': ['reed.json', {g: {}}], '/dua.json': ['dua-shapes.json', {}]};
@@ -27,6 +28,7 @@ const read = id => JSON.parse(fs.readFileSync(runFile(id), 'utf8'));
 /** on: answers come here. opens: the window opens by itself when one starts; off, it stays put away in the talk button. */
 const settings = () => ({on: true, opens: false, ...fs.existsSync(SETTINGS) && JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))});
 const list = () => (fs.existsSync(DATA + '/runs') ? fs.readdirSync(DATA + '/runs') : []).map(f => f.slice(0, -5)).filter(id => isId(id) && fs.existsSync(`${AUDIO}/${id}.m4a`)).sort();
+const pushLine = line => push({line: line.draw ? {...line, draw: setMath(line.draw)} : line});
 const push = o => { for (const w of windows) w.write(`data: ${JSON.stringify(o)}\n\n`); };
 /** What the talk button follows: whether answers open here (switched on, with the window there to show them), and whether one is playing. */
 let playing = false, heard = null, muted = false, soon;
@@ -54,7 +56,7 @@ async function body(q) {
 
 // What happened to the drawings, one line each: when, what, which kind. Nothing else is taken, so no words of an answer can end up here.
 const DRAWN = DATA + '/drawn.jsonl', DID = ['shown', 'replayed', 'closed', 'changed'];
-const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'picture', 'clip', 'gallery'];
+const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery'];
 function keepDrawn({did, kind}) {
   if (!DID.includes(did) || !KINDS.includes(kind)) throw fail(400, 'not a drawing');
   fs.mkdirSync(DATA, {recursive: true});
@@ -169,7 +171,7 @@ async function follow() {
         } else if (/^event: ?voice$/m.test(f) && settings().on) {
           // the daemon sends {time, message}, the message being the line itself as text
           const line = JSON.parse(JSON.parse(f.split('\n').find(l => l.startsWith('data:')).slice(5)).message);
-          if (line.kind === 'voice:line') push({line});
+          if (line.kind === 'voice:line') pushLine(line);
         }
       }
     } catch (e) { if (mine.stop.signal.aborted) continue; process.stderr.write(`live voice: ${e.cause?.code || e.message}\n`); }
@@ -205,7 +207,7 @@ http.createServer(async (q, s) => {
         if (o.do === 'window' && process.env.LUMEN_APP && !joined) execFile('/usr/bin/open', ['-g', process.env.LUMEN_APP], e => { if (e) console.error('window not opened: ' + e.message); });
         return send(200, {windows: windows.size}); }
       // the talk button: one line it is saying now, and "is this one still to be said?"
-      if (p === '/line') { if (typeof o.talk !== 'string' || !['start', 'draw', 'end', 'cut'].includes(o.state) || o.state === 'draw' && !o.draw || o.state === 'start' && !(typeof o.text === 'string' && o.startsAt > 0)) throw fail(400, 'not a line'); if (settings().on) push({line: o}); return send(200, {windows: windows.size}); }
+      if (p === '/line') { if (typeof o.talk !== 'string' || !['start', 'draw', 'end', 'cut'].includes(o.state) || o.state === 'draw' && !o.draw || o.state === 'start' && !(typeof o.text === 'string' && o.startsAt > 0)) throw fail(400, 'not a line'); if (settings().on) pushLine(o); return send(200, {windows: windows.size}); }
       if (p === '/heard') return send(200, {heard: alreadyHeard(String(o.text || ''))});
       // the window says when an answer it plays itself starts and stops
       if (p === '/playing') { playing = o.on === true; if (playing && isId(o.id)) heard = {id: o.id, at: Date.now()}; tellButtons(); return send(200, {ok: true}); }
