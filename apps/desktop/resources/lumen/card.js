@@ -1,4 +1,4 @@
-// A card of an issue, or of a pull or merge request: where it is and its state on top, its title, and three rows under a thin line. card-data.mjs wrote the words;
+// A card of an issue, of a test, or of a pull or merge request: where it is and its state on top, its title, and three rows under a thin line. card-data.mjs wrote the words;
 // this only lays them out. The title and each row are parts to touch (touch.js). The card is whole from its first word on; a row the agent speaks about waits for that word. In Arabic it reads from the right.
 const CARD = {edge: 690, value: -330, top: -268, title: -160, rule: -48, rows: [30, 125, 220]};
 function cardFigure(d, rtl, O, {line, label, mine}) {

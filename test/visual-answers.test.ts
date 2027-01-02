@@ -471,6 +471,8 @@ describe("cards (#3982)", () => {
       expect(readDraw(card({ ref }, "owner")).refused).toHaveLength(1)
     }
     expect(readDraw(card({}, "checks")).refused).toHaveLength(1)
+    // a test is an issue too, and only its page says so
+    expect(readDraw(card({}, "title", "steps", "tester", "proves")).refused).toEqual([])
   })
 
   it("refuses a card without an address, and one whose facts the agent wrote itself", () => {

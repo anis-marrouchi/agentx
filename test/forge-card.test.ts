@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { checklistOf, fillCards, forgeCardReader, type ChangeCard, type ForgeCard, type IssueCard } from "../src/voice/forge-card"
+import { checklistOf, fillCards, forgeCardReader, stepsOf, type ChangeCard, type ForgeCard, type IssueCard, type TestCard } from "../src/voice/forge-card"
 
 const NOW = Date.parse("2027-01-02T10:00:00Z")
 const TEXT = "What is left:\n- [x] One\n- [X] Two\n- [ ] Three\n```\n- [ ] not this one\n```"
@@ -146,5 +146,78 @@ describe("the facts on the card of a pull or merge request (#3982)", () => {
     const pages = pull()
     delete pages[`https://api.github.com/repos/acme/shop/commits/${SHA}/check-runs?per_page=100&page=1`]
     expect(await read("https://github.com/acme/shop/pull/12", pages)).toMatchObject({ title: "Prices with tax", checks: null, blocks: { why: "rules" } })
+  })
+})
+
+const STEPS = "## Steps\n- [x] Open the basket\n- [ ] Add a second thing\n\n## Result\n- [x] Pass\n- [ ] Fail"
+const testIssue = (over: object = {}, events: object[] = []): Record<string, unknown> => {
+  const hub = "https://api.github.com/repos/acme/shop/issues", lab = "https://git.example.com/api/v4/projects/acme%2Fshop/issues"
+  const { text = STEPS, labels = ["QA", "Test Case", "Pass"], ...rest } = over as any
+  const same = { title: "Test: Basket – prices with tax (for #9)", updated_at: LAST, ...rest }
+  return {
+    [`${hub}/12`]: { ...same, state: "open", html_url: HUB, body: text, labels: labels.map((name: string) => ({ name })), assignees: [{ login: "robin" }] },
+    [`${hub}/9`]: { title: "Show prices with tax" },
+    [`${hub}/12/events?per_page=100`]: events.map((e: any) => ({ event: e.action === "add" ? "labeled" : "unlabeled", created_at: e.at, actor: { login: e.by }, label: { name: e.label } })),
+    [`${lab}/12`]: { ...same, state: "opened", web_url: LAB, description: text, labels, assignees: [{ name: "robin" }], project_id: 1 },
+    [`${lab}?iids[]=9`]: [{ title: "Show prices with tax" }],
+    [`${lab}/12/resource_label_events?per_page=100`]: events.map((e: any) => ({ action: e.action, created_at: e.at, user: { name: e.by }, label: { name: e.label } })),
+  }
+}
+const set = (label: string, by = "sam", at = LAST, action = "add") => ({ label, by, at, action })
+const readTest = async (...a: Parameters<typeof testIssue>) => await read(LAB, testIssue(...a)) as TestCard
+
+describe("the facts on the card of a test (#3982)", () => {
+  it("reads the same card from GitHub and from GitLab", async () => {
+    const pages = testIssue({}, [set("Pass")]), hub = await read(HUB, pages)
+    expect(hub).toEqual({
+      what: "test", forge: "github", project: "acme/shop", number: 12, title: "Basket – prices with tax", url: HUB, result: "passed", done: 1, steps: 2,
+      tested: { at: Date.parse(LAST), by: "sam" }, owners: ["robin"], proves: { number: 9, title: "Show prices with tax" }, read: NOW,
+    })
+    expect(await read(LAB, pages)).toEqual({ ...hub, forge: "gitlab", url: LAB })
+  })
+
+  it("knows a test by its label or its title, and leaves other issues alone", async () => {
+    const what = async (title: string, labels: string[]) => ((await readTest({ title, labels })) as ForgeCard).what
+    expect(await Promise.all([what("Basket", ["test-case"]), what("Test Case: Basket", []), what("Test: Basket", ["QA"])])).toEqual(["test", "test", "test"])
+    expect(await Promise.all([what("test: cover the basket", ["Dev"]), what("Basket test", ["QA"])])).toEqual(["issue", "issue"])
+  })
+
+  it("takes the result from the label set last, else from the ticked box, else says there is none", async () => {
+    const both = { labels: ["Test Case", "Pass", "Fail"] }
+    expect(await readTest(both, [set("Pass"), set("Fail", "robin", "2027-01-02T09:00:00Z"), set("QA", "robin", "2027-01-02T09:30:00Z")])).toMatchObject({ result: "failed", tested: { by: "robin" } })
+    expect((await readTest(both)).result).toBe("none")
+    const ticked = await readTest({ labels: ["Test Case"] }, [set("Fail"), set("Fail", "sam", LAST, "remove")])
+    expect(ticked.result).toBe("passed")
+    expect(ticked.tested).toBeUndefined()
+    expect((await readTest({ labels: ["Test Case", "Done"], text: "- [ ] Pass\n- [ ] Fail" })).result).toBe("none")
+  })
+
+  it("counts the steps, not what must be ready first, what is expected or the result", () => {
+    expect(stepsOf(STEPS)).toEqual({ done: 1, steps: 2 })
+    expect(stepsOf("**Preconditions**\n- [x] Signed in\n\n**Test Steps**\n1. Open\n2. Add\n   - one\n3. Look\n\n**Expected Results**\n- [x] No errors")).toEqual({ done: 0, steps: 3 })
+    expect(stepsOf("### Ready\n1. Log in\n### Step-by-Step\n#### First\n1. Open\n#### Then\n1. Look\n## Expected\n1. Fine")).toEqual({ done: 0, steps: 2 })
+    expect(stepsOf("Try it:\n- [x] One\n- [ ] Two\n- [x] **Pass**")).toEqual({ done: 1, steps: 2 })
+    expect(stepsOf("Just look at it")).toEqual({ done: 0, steps: 0 })
+  })
+
+  it("finds the issue it proves in its text, or among its links, and keeps its number when that cannot be read", async () => {
+    const title = "Test Case: Basket", links = "https://git.example.com/api/v4/projects/acme%2Fshop/issues/12/links"
+    expect((await readTest({ title, text: "Test case for #9." })).proves).toEqual({ number: 9, title: "Show prices with tax" })
+    const linked = [{ iid: 4, project_id: 2, title: "Elsewhere" }, { iid: 5, project_id: 1, title: "Test Case: another" }, { iid: 7, project_id: 1, title: "Tax" }]
+    expect(await read(LAB, { ...testIssue({ title, text: "" }), [links]: linked })).toMatchObject({ proves: { number: 7, title: "Tax" } })
+    expect((await readTest({ title: "Test Case: #88 — Basket" }))).toMatchObject({ title: "Basket", proves: { number: 88 } })
+    expect((await readTest({ title, text: "" })).proves).toBeUndefined()
+  })
+
+  it("does not wait for the title of an issue that is slow to read", async () => {
+    const pages = serve(testIssue({}, [set("Pass")]))
+    const site = ((url: any) => String(url).endsWith("=9") ? new Promise(() => {}) : pages(url)) as typeof fetch
+    expect(await forgeCardReader(connectors, site, () => NOW, 20)(LAB)).toMatchObject({ result: "passed", tested: { by: "sam" }, proves: { number: 9 } })
+  })
+
+  it("keeps the card when the agent speaks of a row that only another issue has", async () => {
+    const fill = async (...rows: string[]) => (await fillCards([{ kind: "card", ref: LAB, items: rows.map((row) => ({ row, at: row })) } as any], (ref) => read(ref, testIssue()))).draw[0].items
+    expect(await fill("progress", "steps")).toEqual([{ row: "steps", at: "steps" }])
+    expect(await fill("owner", "last")).toEqual([{ row: "title", at: "owner" }])
   })
 })

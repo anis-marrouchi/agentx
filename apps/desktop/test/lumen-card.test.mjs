@@ -12,6 +12,8 @@ const facts = (over = {}) => ({ what: "issue", forge: "github", project: "acme/s
 
 const change = (over = {}) => ({ what: "change", forge: "github", project: "acme/shop", number: 14, title: "Prices with tax", url: "https://github.com/acme/shop/pull/14", state: "open", files: 3, added: 40, removed: 9, checks: { passed: 4, failed: 0, running: 1 }, blocks: { why: "review", by: "sam" }, read: READ, ...over })
 
+const tested = (over = {}) => ({ what: "test", forge: "gitlab", project: "acme/shop", number: 15, title: "Basket, prices with tax", url: "https://git.example.com/acme/shop/-/issues/15", result: "passed", done: 4, steps: 5, tested: { at: READ - 2 * HOUR, by: "sam" }, owners: ["robin"], proves: { number: 12, title: "Show prices with tax" }, read: READ, ...over })
+
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
 for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
@@ -50,6 +52,18 @@ test("the words of a pull or merge request", () => {
   for (const lang of ["fr", "ar"]) for (const why of ["none", "draft", "conflicts", "behind", "changes", "failed", "running", "review", "threads", "rules", "unknown"]) assert.ok(cardFacts(change({ blocks: { why } }), lang).rows.blocks[1])
 })
 
+test("the words of a test", () => {
+  const c = cardFacts(tested(), "en")
+  assert.deepEqual(c.rows, { steps: ["Steps", "4 of 5 done"], tester: ["Tested by", "sam · 2 hours ago"], proves: ["Proves", "#12 · Show prices with tax"] })
+  assert.deepEqual([c.place, c.state, c.mark, c.bar, c.share], ["GitLab · acme/shop · Test 15", "Passed", "tick", "steps", 0.8])
+  const of = (over) => { const t = cardFacts(tested(over), "en"); return [t.state, t.mark, t.rows.steps[1], t.rows.tester[1], t.rows.proves[1]] }
+  assert.deepEqual(of({ result: "none", done: 0, tested: undefined, proves: { number: 12 } }), ["No result yet", "ring", "5 steps", "No one yet · given to robin", "#12"])
+  assert.deepEqual(of({ result: "failed", done: 0, steps: 0, tested: undefined, proves: undefined }), ["Failed", "cross", "None written", "Not known", "No issue named"])
+  assert.equal(of({ result: "none", owners: [] })[3], "No one yet")
+  assert.equal(of({ proves: { number: 12, title: "x".repeat(90) } })[4].length, 50)
+  for (const lang of ["fr", "ar"]) for (const result of ["passed", "failed", "none"]) assert.ok(cardFacts(tested({ result }), lang).state)
+})
+
 test("a row of the other kind of card is refused", () => {
   assert.throws(() => lay(change(), { rows: ["owner"] }))
   assert.throws(() => lay(facts(), { rows: ["checks"] }))
@@ -57,13 +71,15 @@ test("a row of the other kind of card is refused", () => {
 })
 
 test("a card nobody filled in, or with a wrong fact, is refused", () => {
-  for (const bad of [undefined, {}, facts({ what: "song" }), facts({ url: "javascript:alert(1)" }), facts({ title: " " }), facts({ done: 4 }), facts({ total: 2.5 }), facts({ read: undefined }), facts({ moved: null }), change({ state: "odd" }), change({ blocks: { why: "toString" } }), change({ checks: { passed: -1, failed: 0, running: 0 } }), change({ files: "3" })]) assert.throws(() => cardFacts(bad, "en"))
+  for (const bad of [undefined, {}, facts({ what: "song" }), facts({ url: "javascript:alert(1)" }), facts({ title: " " }), facts({ done: 4 }), facts({ total: 2.5 }), facts({ read: undefined }), facts({ moved: null }), change({ state: "odd" }), change({ blocks: { why: "toString" } }), change({ checks: { passed: -1, failed: 0, running: 0 } }), change({ files: "3" }), tested({ result: "maybe" }), tested({ done: 6 }), tested({ proves: { number: "12" } })]) assert.throws(() => cardFacts(bad, "en"))
 })
 
 for (const rtl of [false, true]) test(`a long card stays inside the window with nothing on top of anything${rtl ? ", from the right" : ""}`, () => {
   const long = facts({ title: "Show the price with tax on every page of the shop and in the basket, for people who buy as a company and", project: "a-long-group-name/with-a-long-project-name", owners: ["a-person-with-a-long-name", "another-person-with-one"], done: 12, total: 14 })
   const wide = change({ title: long.title, project: long.project, files: 1234, added: 123456, removed: 98765, checks: { passed: 120, failed: 0, running: 3 }, blocks: { why: "behind", by: "a-person-with-a-long-name" } })
-  for (const card of [long, wide]) {
+  const proof = tested({ title: long.title, project: long.project, done: 12, steps: 16, tested: { at: READ - 3 * 864e5, by: "a-person-with-a-long-name" }, proves: { number: 12345, title: long.title } })
+  const waits = tested({ title: long.title, project: long.project, result: "none", tested: undefined, owners: long.owners })
+  for (const card of [long, wide, proof, waits]) {
   const B = lay(card, { rows: ["title"], rtl, lang: rtl ? "ar" : "en" }).filter((o) => o.T).map(box)
   // the line with the source stands under every drawing, lower than the drawing itself
   for (const b of B) assert.ok(b.l >= -701 && b.r <= 701 && b.t >= -301 && b.b <= (b.at === 0.4 && b.name.includes("10:24") ? 340 : 301), `${b.name} ${JSON.stringify(b)}`)
