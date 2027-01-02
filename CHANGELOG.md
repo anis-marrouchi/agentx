@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.515.0](https://github.com/anis-marrouchi/agentx/compare/v0.514.0...v0.515.0) (2027-01-02)
+
+
+### Features
+
+* **lumen:** mind maps, and a diagram that changes while they talk ([#3995](https://github.com/anis-marrouchi/agentx/issues/3995), part 2) ([#4011](https://github.com/anis-marrouchi/agentx/issues/4011)) ([ab40c9b](https://github.com/anis-marrouchi/agentx/commit/ab40c9bdbe09d2c2c0482e1b8bcd9b2b4925b81d))
+* **lumen:** plane geometry, placed by calculation ([#3988](https://github.com/anis-marrouchi/agentx/issues/3988), part 2) ([#4016](https://github.com/anis-marrouchi/agentx/issues/4016)) ([a821e92](https://github.com/anis-marrouchi/agentx/commit/a821e9293d4b842055934c47f667df777644b943))
+* **lumen:** solids that turn, show their measures and open ([#3988](https://github.com/anis-marrouchi/agentx/issues/3988), part 1) ([#4014](https://github.com/anis-marrouchi/agentx/issues/4014)) ([d858972](https://github.com/anis-marrouchi/agentx/commit/d85897218593a0f39a75e0cf088900a40d746687))
+
 ## [0.514.0](https://github.com/anis-marrouchi/agentx/compare/v0.513.0...v0.514.0) (2027-01-02)
 
 
