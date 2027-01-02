@@ -14,7 +14,7 @@ const here = import.meta.dirname, port = +process.argv[2] || 18882, DAEMON = pro
 const DATA = process.env.LUMEN_DATA || path.join(os.homedir(), '.agentx/lumen'), AUDIO = process.env.LUMEN_AUDIO || DATA + '/audio', SETTINGS = DATA + '/settings.json';
 const CLAUDE = process.env.LUMEN_CLAUDE || os.homedir() + '/.local/bin/claude';
 const TYPE = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.m4a': 'audio/mp4', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4'};
-const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js', '/graph.js': 'graph.js', '/graph-data.mjs': 'graph-data.mjs', '/vary.js': 'vary.js', '/vary-data.mjs': 'vary-data.mjs', '/hill.mjs': 'hill.mjs', '/living.mjs': 'living.mjs'};
+const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js', '/graph.js': 'graph.js', '/graph-data.mjs': 'graph-data.mjs', '/vary.js': 'vary.js', '/vary-data.mjs': 'vary-data.mjs', '/card.js': 'card.js', '/card-data.mjs': 'card-data.mjs', '/hill.mjs': 'hill.mjs', '/living.mjs': 'living.mjs'};
 /** A person's own typefaces and letter shapes, each with what is used when there is none. */
 const LATIN = '../orb/fonts/Geist-Variable.woff2', ARABIC = '../orb/fonts/IBMPlexSansArabic-500.woff2';
 const OWN = {'/latin.woff2': ['latin.woff2', LATIN], '/geist.woff2': ['Geist.woff2', LATIN], '/arabic.ttf': ['Reed.ttf', ARABIC], '/amiri.ttf': ['Amiri.ttf', ARABIC], '/reed.json': ['reed.json', {g: {}}], '/dua.json': ['dua-shapes.json', {}]};
@@ -72,7 +72,7 @@ async function body(q) {
 
 // What happened to the drawings, one line each: when, what, which kind. Nothing else is taken, so no words of an answer can end up here.
 const DRAWN = DATA + '/drawn.jsonl', DID = ['shown', 'replayed', 'closed', 'changed'];
-const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery', 'live', 'vary'];
+const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery', 'live', 'vary', 'card'];
 function keepDrawn({did, kind}) {
   if (!DID.includes(did) || !KINDS.includes(kind)) throw fail(400, 'not a drawing');
   fs.mkdirSync(DATA, {recursive: true});

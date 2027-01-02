@@ -318,10 +318,23 @@ Lumen can draw formulas with plus, minus, times, divide, powers, roots, sine, co
 
 **Check it worked:** ask "Draw the variation table of x cubed minus 3x". Rows for x, f′(x) and f(x) appear, with turns at −1 and 1.
 
+**Issue cards.** An issue is one written piece of work on GitHub or GitLab, the sites where teams keep their code and tasks. Ask "Show me issue 12 of the shop" and the agent can show it as a card while it talks:
+
+- The card has the title, open or closed, who it is given to, how much of its checklist is ticked, and the last thing that happened.
+- AgentX reads these facts from GitHub or GitLab at that moment; the agent does not write them. Under the card stand the site and the time it was read.
+- To open the issue, write a comment, give it to someone or close it, say so. The agent is told to say first exactly what it will write or change, and to do it only after your yes.
+
+Cards work for github.com and for the one GitLab this AgentX is connected to. For private projects AgentX needs the GitHub or GitLab connection set up: see [GitHub](../reference/config-channels.md#github) and [GitLab](../reference/config-channels.md#gitlab). Pull requests and merge requests have no card yet.
+
+![Four issue cards: an open issue on GitHub, one on GitLab, one in Arabic, and a closed one with a long title](/screenshots/desktop-app/lumen-issue-cards.png)
+
+**Check it worked:** ask about an issue you know: "Show me issue 12 of the shop on GitHub". The card shows the same title and the same number of ticked boxes as the page on GitHub.
+
 **If something is wrong:**
 
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
+- **No card shows for an issue:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 

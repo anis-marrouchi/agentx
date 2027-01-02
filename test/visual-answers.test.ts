@@ -417,3 +417,37 @@ describe("variation tables (#3988)", () => {
     expect(lumenTakes(sample)).toBe(true)
   })
 })
+
+describe("cards (#3982)", () => {
+  const card = (over: object = {}, ...rows: string[]) => ({ kind: "card", ref: "https://github.com/acme/shop/issues/12", lang: "en", items: (rows.length ? rows : ["title", "owner", "progress", "last"]).map((row) => ({ row, at: "a" })), ...over })
+  const facts = { what: "issue", forge: "github", project: "acme/shop", number: 12, title: "Prices", url: "https://github.com/acme/shop/issues/12", state: "open", owners: [], done: 0, total: 0, moved: { at: 1 }, read: 2 }
+  const lumenTakes = (d: any, filled: object = { card: facts, source: "github.com" }) => {
+    try {
+      drawing({ ...d, ...filled, items: d.items.map((i: object, n: number) => ({ ...i, at: n })) }, [{ at: 0 }, { at: 1 }], 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each<[string, object]>([["all rows", card()], ["one row", card({}, "progress")]])("takes %s, and so does Lumen once AgentX filled it in", (_name, d) => {
+    expect(readDraw(d)).toEqual({ draw: [structuredClone(d)], refused: [] })
+    expect(lumenTakes(d)).toBe(true)
+    expect(lumenTakes(d, {})).toBe(false)
+  })
+
+  it.each<[string, object]>([["a row nobody knows", card({}, "price")], ["a row twice", card({}, "title", "title")]])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d)).toBe(false)
+  })
+
+  it("refuses a card without an address, and one whose facts the agent wrote itself", () => {
+    for (const d of [card({ ref: undefined }), card({ ref: "acme/shop#12" }), card({ card: facts })]) expect(readDraw(d).refused).toHaveLength(1)
+  })
+
+  it("the example in the guide passes the check", () => {
+    const sample = JSON.parse(/Example: (\{"kind": "card".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(sample).refused).toEqual([])
+    expect(lumenTakes(sample)).toBe(true)
+  })
+})

@@ -727,6 +727,45 @@ describe("ClaudeVoiceSession", () => {
       expect(logs.some((l) => l.includes("drawing of pm-agent left out:"))).toBe(true)
     })
 
+    const CARD = '```agentx:ui\n{"draw":{"kind":"card","ref":"https://github.com/acme/shop/issues/12","items":[{"row":"title","at":"issue"}]}}\n```'
+
+    it("a card is filled in before it is sent; one that cannot be read is left out with its reason (#3982)", async () => {
+      for (const ok of [true, false]) {
+        const lines: LiveLine[] = []
+        const { s, orb, logs } = session({
+          onLine: (l) => lines.push(l),
+          fillCards: async (draw) => ok ? { draw: draw.map((d) => ({ ...d, card: { title: "Prices" } })), refused: [] } : { draw: [], refused: ["card: not found"] },
+          ask: async (_a, _m, on) => { on.onText("This issue is open.\n" + CARD); return "" },
+        })
+        await s.start()
+        talk(orb)
+        if (ok) {
+          await until(() => shown(lines).length === 1, 2000)
+          expect(shown(lines)[0]).toMatchObject({ line: 1, draw: [{ kind: "card", card: { title: "Prices" } }] })
+        } else {
+          await until(() => logs.some((l) => l.includes("left out: card: not found")), 2000)
+          expect(shown(lines)).toEqual([])
+        }
+      }
+    })
+
+    it("an answer cut while its card is read shows no card (#3982)", async () => {
+      const lines: LiveLine[] = []
+      let give: (() => void) | undefined
+      const { s, orb } = session({
+        onLine: (l) => lines.push(l),
+        fillCards: (draw) => new Promise((r) => { give = () => r({ draw, refused: [] }) }),
+        ask: async (_a, _m, on, signal) => { on.onText("This issue is open.\n" + CARD); await new Promise((r) => signal.addEventListener("abort", r)); return "" },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => !!give, 2000)
+      s.stop("close_requested")
+      give!()
+      await tick()
+      expect(shown(lines)).toEqual([])
+    })
+
     it("a turn cut before its first line was heard sends no drawing", async () => {
       const lines: LiveLine[] = []
       let asked = false
