@@ -24,7 +24,7 @@ function graphParts(d, q, i) {
 }
 function varyParts(d) {
   const row = Object.fromEntries(d.items.map((q, i) => [q.row, i])), {places, runs} = d.vary, x = i => places[i].x.text, out = [];
-  if (row.x != null) places.forEach((p, i) => out.push({id: `x${i}`, item: row.x, name: `x = ${p.x.text}`, value: (p.x.about ? '≈ ' : '') + p.x.text}));
+  if (row.x != null) places.forEach((p, i) => out.push({id: `x${i}`, item: row.x, name: `x = ${p.x.text}`, value: (p.x.about ? '≈ ' : '') + p.x.text, ...p.x.about ? {} : {show: ''}}));
   if (row.slope != null || row.f != null) runs.forEach((s, i) => out.push({id: `s${i}`, item: row.slope ?? row.f, name: `f′(x) between ${x(i)} and ${x(i + 1)}`, value: s > 0 ? '+ (going up)' : '− (going down)'}));
   if (row.slope != null) for (let i = 1; i < places.length - 1; i++) out.push({id: `z${i}`, item: row.slope, name: `f′(${x(i)})`, value: '0 (it turns here)'});
   if (row.f != null) places.forEach((p, i) => out.push({id: `v${i}`, item: row.f, name: `f(${p.x.text})`, value: (p.v.about ? '≈ ' : '') + p.v.text}));

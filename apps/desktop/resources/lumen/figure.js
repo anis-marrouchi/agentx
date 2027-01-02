@@ -55,7 +55,7 @@ function strokePath(o,u,rtl){if(u>=1&&o.full)return o.full;const p=new Path2D(),
 // a gallery at one moment: the photo being talked about in the middle, its neighbours small at the sides; the nearest comes last
 function galleryAt(o,t){let p=0;for(let i=1;i<o.gal.length;i++){const v=Math.max(0,Math.min(1,(t-o.gal[i].at+.35)/.8));p+=v*v*(3-2*v)}
  return o.gal.map((q,i)=>{const d=i-p,a=Math.min(1,Math.abs(d)),k=1-.52*a,far=Math.abs(d);return{q,i,x:o.sg*Math.sign(d)*(a*560+Math.max(0,far-1)*260),y:-30+20*a,w:q.w*k,h:q.h*k,a,al:(1-.45*a)*Math.max(0,Math.min(1,2.1-far))}}).filter(b=>b.al>.02).sort((a,b)=>b.a-a.a)}
-function drawFigure(c,O,t,S,all,rtl){const lit=LIT.O===O&&LIT.u>0;if(lit)paintLight(c,S,all);for(const o of O){const al=lit?all*lightOf(o):all,u=(t-o.at)/o.D;if(u<=0)continue;if(o.living){c.save();LIVING.paint(c,o,t,S,al);c.restore();continue}const way=o.part?LIVING.name(o):null;if(o.part&&!way)continue;const e=1-(1-Math.min(1,u))**2;c.save();c.globalAlpha=al*(o.off?Math.max(0,1-Math.max(0,t-o.off)/.4):1);c.fillStyle=o.hue!=null?graphColour(S,o.hue):o.k?S.key:S.ink;if(way)c.translate(...way);
+function drawFigure(c,O,t,S,all,rtl){const lit=LIT.O===O&&LIT.u>0;for(const o of O){const al=lit?all*lightOf(o):all,u=(t-o.at)/o.D;if(u<=0)continue;if(o.living){c.save();LIVING.paint(c,o,t,S,al);c.restore();continue}const way=o.part?LIVING.name(o):null;if(o.part&&!way)continue;const e=1-(1-Math.min(1,u))**2;c.save();c.globalAlpha=al*(o.off?Math.max(0,1-Math.max(0,t-o.off)/.4):1);c.fillStyle=o.hue!=null?graphColour(S,o.hue):o.k?S.key:S.ink;if(way)c.translate(...way);
  if(o.go&&t>o.go.at){const v=Math.min(1,(t-o.go.at)/(o.go.dur||1.4)),q=v*v*(3-2*v);c.translate(o.go.by[0]*q,o.go.by[1]*q)}
  if(o.spin&&t>o.spin.at){const [x,y]=o.spin.c,a=(t-o.spin.at)*2*Math.PI/(o.spin.every||6);if(o.T){const dx=o.x-x,dy=o.y-y;c.translate(dx*Math.cos(a)-dy*Math.sin(a)-dx,dx*Math.sin(a)+dy*Math.cos(a)-dy)}else{c.translate(x,y);c.rotate(a);c.translate(-x,-y)}}
  if(o.run){for(let i=0;i<3;i++){const v=((t-o.at)/2.1+i/3)%1,n=(o.run.length-1)*v,j=Math.floor(n),a=o.run[j],b=o.run[j+1]||a;c.globalAlpha=al*Math.min(1,u)*Math.sin(Math.PI*v);c.fillStyle=S.key;c.beginPath();c.arc(a[0]+(b[0]-a[0])*(n-j),a[1]+(b[1]-a[1])*(n-j),13,0,7);c.fill()}}
@@ -71,4 +71,6 @@ function drawFigure(c,O,t,S,all,rtl){const lit=LIT.O===O&&LIT.u>0;if(lit)paintLi
  else if(o.P)c.fill(strokePath(o,e,rtl));else if(o.dot){c.beginPath();c.arc(o.x,o.y,o.r*e,0,7);c.fill()}else if(o.area){c.globalAlpha=al*.24*e;c.beginPath();o.area.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.fill()}
  else if(o.bar){c.globalAlpha=al*.85;c.fillRect(o.x,o.y-o.h*e,o.w,o.h*e)}
  else{c.font=`${o.s}px "${o.f}", "${FACE}"`;c.textAlign='center';c.textBaseline='alphabetic';c.direction=FN(o.T[0])=='Lecture'?'rtl':'ltr';const r=FN(o.T[0])=='Lecture',w=o.hw+20;c.beginPath();r?c.rect(o.x+w-2*w*e,o.y-400,2*w*e,800):c.rect(o.x-w,o.y-400,2*w*e,800);if(u<1)c.clip();if(o.chip!=null)paintChip(c,o,S,r);o.T.forEach((s,i)=>c.fillText(s,o.x,o.y+(i-(o.T.length-1)/2)*o.lh+o.s*(r?.2:.34)))}
- c.restore()}}
+ c.restore()}
+ // last: the panel behind code would cover it
+ if(lit)paintLight(c,S,all)}

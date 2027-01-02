@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks|finger]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -358,6 +358,15 @@ for (const name of ["flow", "versus", "number", "code", "math", "varytable", "gr
   await key("Escape", 27)
   await tap((await where(all[0])).at)
   want(`${name}: the first part by hand`, (await tag()).up && told.at(-1).text, [await tag(), (await where(all[0]))])
+  // the light must be on top: a part of code sits on a dark panel
+  if (/^(code|math)/.test(name)) {
+    const b = (await where(all[0])).box, colour = () => ev(`JSON.stringify((() => { const k = document.getElementById('c'), r = k.getBoundingClientRect(), at = (v, a, n, m) => Math.round((v - a) * m / n); return [...k.getContext('2d').getImageData(at(${Math.min(b[0], b[2]) + 4}, r.left, r.width, k.width), at(${(b[1] + b[3]) / 2}, r.top, r.height, k.height), 1, 1).data] })())`)
+    const on = JSON.parse(await colour())
+    await key("Escape", 27); await sleep(500)
+    const off = JSON.parse(await colour())
+    want(`${name}: the chosen line is seen to be lit`, on.some((v, i) => Math.abs(v - off[i]) > 12), [on, off])
+    await tap((await where(all[0])).at)
+  }
   await shoot(`picks-kind-${name}`)
   await over(`pick-${name}`)
 }

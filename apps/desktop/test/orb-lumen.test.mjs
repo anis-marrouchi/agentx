@@ -201,3 +201,12 @@ test("Why? pressed beside the drawing is asked and answered aloud", async () => 
   assert.deepEqual([posted[0].message, posted[0].spoken, posted[0].context], ["Why?", true, { drawing: moment }])
   assert.equal(plays(), 1)
 })
+
+test("Explain pressed beside a part of a drawing is asked and answered aloud (#3993)", async () => {
+  moment = "The ball is rolling down."
+  await voice.askWhy(true)
+  await settle(() => plays())
+  assert.equal(posted.length, 1)
+  assert.deepEqual([posted[0].message, posted[0].spoken, posted[0].context], ["Explain this.", true, { drawing: moment }])
+  assert.equal(plays(), 1)
+})
