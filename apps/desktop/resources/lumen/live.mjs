@@ -9,12 +9,14 @@ import {execFile} from 'node:child_process';
 import {plain} from './split.mjs';
 import {inWords} from './hill.mjs';
 import {setMath} from './math.mjs';
+import {endWhenChanged, keeping} from './fresh.mjs';
 
 const here = import.meta.dirname, port = +process.argv[2] || 18882, DAEMON = process.env.AGENTX_DAEMON_URL || 'http://127.0.0.1:18800';
 const DATA = process.env.LUMEN_DATA || path.join(os.homedir(), '.agentx/lumen'), AUDIO = process.env.LUMEN_AUDIO || DATA + '/audio', SETTINGS = DATA + '/settings.json';
 const CLAUDE = process.env.LUMEN_CLAUDE || os.homedir() + '/.local/bin/claude';
 const TYPE = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.m4a': 'audio/mp4', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4'};
-const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js', '/graph.js': 'graph.js', '/graph-data.mjs': 'graph-data.mjs', '/vary.js': 'vary.js', '/vary-data.mjs': 'vary-data.mjs', '/card.js': 'card.js', '/card-data.mjs': 'card-data.mjs', '/hill.mjs': 'hill.mjs', '/living.mjs': 'living.mjs'};
+/** The page, or a module beside this file. Looked up on disk each time, so a new one needs no list here. */
+const pageFile = p => { const f = p === '/' ? 'live.html' : /^\/[a-z-]+\.m?js$/.test(p) ? p.slice(1) : ''; return f && fs.existsSync(path.join(here, f)) ? f : ''; };
 /** A person's own typefaces and letter shapes, each with what is used when there is none. */
 const LATIN = '../orb/fonts/Geist-Variable.woff2', ARABIC = '../orb/fonts/IBMPlexSansArabic-500.woff2';
 const OWN = {'/latin.woff2': ['latin.woff2', LATIN], '/geist.woff2': ['Geist.woff2', LATIN], '/arabic.ttf': ['Reed.ttf', ARABIC], '/amiri.ttf': ['Amiri.ttf', ARABIC], '/reed.json': ['reed.json', {g: {}}], '/dua.json': ['dua-shapes.json', {}]};
@@ -203,10 +205,9 @@ function sendFile(q, s, f, type) {
   fs.createReadStream(f, {start: a, end: b}).pipe(s);
 }
 
-// Lumen.app holds the other end of our input: when the app ends, however it ends, so do we.
-if (process.env.LUMEN_APP) process.stdin.on('end', () => process.exit()).on('error', () => process.exit()).resume();
+const kept = !!process.env.LUMEN_APP && keeping(), BUILD = process.env.LUMEN_KEPT ? endWhenChanged(here, () => playing) : '';
 
-http.createServer(async (q, s) => {
+if (!kept) http.createServer(async (q, s) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname;
   const send = (c, b, t = TYPE['.json']) => { s.writeHead(c, {'content-type': t, 'cache-control': 'no-store'}); s.end(t === TYPE['.json'] && !Buffer.isBuffer(b) ? JSON.stringify(b) : b); };
   try {
@@ -232,7 +233,7 @@ http.createServer(async (q, s) => {
       if (p === '/ask') { await ask(o); return send(200, {ok: true}); }
       throw fail(404, 'not found');
     }
-    if (FILES[p]) return send(200, fs.readFileSync(path.join(here, FILES[p])), TYPE[path.extname(FILES[p])]);
+    const file = pageFile(p); if (file) return send(200, fs.readFileSync(path.join(here, file)), TYPE[path.extname(file)]);
     if (OWN[p]) { const [own, or] = OWN[p], f = fs.existsSync(path.join(DATA, own)) ? path.join(DATA, own) : or; return typeof f === 'string' ? send(200, fs.readFileSync(path.resolve(here, f)), TYPE[path.extname(f)]) : send(200, f); }
     if (/^\/bg\/[a-z]+-\d\.jpg$/.test(p) && fs.existsSync(DATA + p)) return send(200, fs.readFileSync(DATA + p), TYPE['.jpg']);
     if (p === '/drawn') return send(200, drawnCounts());
@@ -249,7 +250,7 @@ http.createServer(async (q, s) => {
     }
     if (p === '/events') {
       s.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-store'});
-      s.write(`data: ${JSON.stringify({settings: settings(), do: muted ? 'mute' : 'unmute'})}\n\n`);
+      s.write(`data: ${JSON.stringify({settings: settings(), do: muted ? 'mute' : 'unmute', build: BUILD})}\n\n`);
       windows.add(s); tellButtons();
       // a page that loads again is back within a second: only then is it gone
       q.on('close', () => { windows.delete(s); clearTimeout(soon); soon = setTimeout(() => { if (!windows.size) { playing = false; setMoment(''); } tellButtons(); }, 1000); });

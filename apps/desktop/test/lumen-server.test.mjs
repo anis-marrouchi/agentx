@@ -40,7 +40,7 @@ const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Typ
 test("with nothing of its own it serves the page, every module and the shipped typefaces", async (t) => {
   const { url, state } = await start(t)
   assert.deepEqual([state.on, state.list], [true, []])
-  for (const p of ["/", "/engine.js", "/draw.js", "/figure.js", "/graph.js", "/graph-data.mjs", "/sets.js", "/pen.js", "/dua.js", "/hall.js", "/solid.js", "/split.mjs", "/drawing.mjs", "/spoken-draw.mjs", "/hill.mjs", "/living.mjs", "/reed.json", "/dua.json", "/latin.woff2", "/geist.woff2", "/arabic.ttf", "/amiri.ttf"]) {
+  for (const p of ["/", "/engine.js", "/draw.js", "/figure.js", "/graph.js", "/graph-data.mjs", "/vary.js", "/vary-data.mjs", "/sets.js", "/pen.js", "/dua.js", "/hall.js", "/solid.js", "/split.mjs", "/drawing.mjs", "/spoken-draw.mjs", "/hill.mjs", "/living.mjs", "/reed.json", "/dua.json", "/latin.woff2", "/geist.woff2", "/arabic.ttf", "/amiri.ttf"]) {
     const r = await fetch(url + p)
     assert.equal(r.status, 200, p)
     assert.ok((await r.arrayBuffer()).byteLength > 0, p)
@@ -180,4 +180,54 @@ test("an open talk answers Why? itself, and the talk button does not ask it agai
   const seen = []
   await next((s) => (seen.push(s), seen.length > 1 && s.moment === ""))
   assert.ok(seen.every((s) => !s.why))
+})
+
+test("after an update under it, the server starts again by itself and serves the new modules", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-update-"))
+  const code = path.join(dir, "resources/lumen")
+  fs.cpSync(path.dirname(SCRIPT), code, { recursive: true })
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const keeper = spawn(process.execPath, [path.join(code, "live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: path.join(dir, "data"), LUMEN_APP: "/nowhere.app", LUMEN_KEPT: "", LUMEN_LOOK_MS: "50", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: ["pipe", "ignore", "ignore"] })
+  t.after(() => {
+    keeper.kill()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const build = async () => {
+    for (let i = 0; i < 400; i++) {
+      const r = await fetch(`${url}/events`).catch(() => null)
+      if (r) {
+        const page = r.body.getReader()
+        const first = JSON.parse(new TextDecoder().decode((await page.read()).value).slice(6))
+        await page.cancel()
+        return first.build
+      }
+      await new Promise((ok) => setTimeout(ok, 20))
+    }
+    assert.fail("the server did not start")
+  }
+  const was = await build()
+  assert.ok(was)
+  // the way an update does it: the whole folder goes, and a new one with one more module takes its place
+  fs.cpSync(code, `${code}-new`, { recursive: true })
+  fs.writeFileSync(path.join(`${code}-new`, "later.mjs"), "export const later = 1\n")
+  fs.appendFileSync(path.join(`${code}-new`, "live.mjs"), "\n// newer\n")
+  fs.rmSync(code, { recursive: true })
+  fs.renameSync(`${code}-new`, code)
+  let now = was
+  for (let i = 0; i < 200 && now === was; i++) {
+    await new Promise((ok) => setTimeout(ok, 50))
+    now = await build()
+  }
+  assert.notEqual(now, was)
+  assert.equal((await fetch(`${url}/later.mjs`)).status, 200)
+  // the app closes: both end
+  keeper.stdin.end()
+  await new Promise((ok) => (keeper.exitCode === null ? keeper.on("exit", ok) : ok()))
+  let up = true
+  for (let i = 0; i < 200 && up; i++) {
+    up = await fetch(`${url}/state`).then(() => true, () => false)
+    if (up) await new Promise((ok) => setTimeout(ok, 20))
+  }
+  assert.equal(up, false)
 })
