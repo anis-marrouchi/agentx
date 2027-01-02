@@ -1,5 +1,5 @@
 // A variation table: a row of places, a row for the way the function runs between them (+ up, − down), a row for its value at each place with an arrow up or down
-// between. vary-data.mjs works out every figure; this only lays them out. A row shows when the agent's word for it is spoken.
+// between. The columns always run left to right in x order, also in Arabic (`rtl` is taken but not used): x is a number line and reads the same both ways. vary-data.mjs works out every figure; this only lays them out. A row shows when the agent's word for it is spoken.
 const VARY = {left: -660, head: 230, right: 660, rows: {x: -170, slope: 0, f: 170}, high: 170};
 const VARY_HEAD = {x: 'x', slope: "f′(x)", f: 'f(x)'};
 function varyFigure(d, rtl, O, {line, arrow, label}) {
