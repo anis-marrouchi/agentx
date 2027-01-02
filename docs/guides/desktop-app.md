@@ -270,11 +270,22 @@ Lumen shows an answer's words and drawings in a window while you hear it. When i
 2. Ask the orb something. You hear the answer once, and Lumen shows its words in step.
 3. To see the window, right-click the orb and choose **Open Lumen**.
 
-An answer can bring a drawing with it: bars, a curve, steps, a comparison and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
+An answer can bring a drawing with it: bars, a curve, steps, a comparison, a few lines of code and so on. Each part of it appears with the word it belongs to, and the words run under it. A drawing with numbers says under it where they come from, or **Example** when they are made up to explain something. A drawing that comes too late or is not valid is left out, and the words show as usual: the voice never waits for it.
 
 The agent decides for each answer, short or long, whether a drawing helps you understand it. It is asked to do so only when Lumen is on and can show it. In a live talk with **Agent voice** the drawing comes with the first line of the answer, and work the agent did in the background brings its drawing when its result is said. Live talks with another voice engine, and talks on the phone, show no drawings.
 
 ![Four drawings an agent sent with its spoken answers: a snowball for compound interest, a half-lit ball for the moon, a pot with steam for rain in Arabic, and the first step of a sum marked Example](/screenshots/desktop-app/lumen-agent-drawings.png)
+
+**Code, line by line.** Ask "Explain a loop in Python" and the agent can show a few lines of code while it talks:
+
+- A highlight moves to the line, or the part of a line, it is speaking about.
+- A short note, or the value of a variable after that step, stands beside the line until the next step.
+- What the code prints shows under it. A line can also change into a new one in front of you.
+- Code always reads left to right, also in an Arabic answer.
+
+The code is only shown, never run: the values are worked out by the agent. More than 10 lines, or a line of more than 44 letters, is not shown, and you get the words only.
+
+![Code in four spoken answers: a highlighted part with a note and a value, a changed line with its output, notes in Arabic beside code, and ten lines of JavaScript](/screenshots/desktop-app/lumen-code.png)
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 

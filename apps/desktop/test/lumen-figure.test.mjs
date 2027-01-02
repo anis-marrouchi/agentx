@@ -9,7 +9,7 @@ import { drawing } from "../resources/lumen/drawing.mjs"
 // A canvas that only measures: every letter is half as wide as it is high.
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen/figure.js"), "utf8"), context)
+for (const file of ["code.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i }))
 const lay = (d) => context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), false)
@@ -83,4 +83,76 @@ test("a point stays where it was sent when its line has already left the drawing
   assert.deepEqual(at([8, 6], "(x-3)*(x-5)*(x-8)+5"), [8, 6]) // back inside, but only its first part is drawn
   assert.deepEqual(at([5.71, 7.41], "x^2/2.8", "x*0.1"), [5.71, 7.41]) // nor onto a line farther away
   assert.deepEqual(at([2, 3], "x^2/1.6"), [2, 2.5]) // still moved onto a line that is there
+})
+
+// --- code (#3978) ---
+const CODE = ["total = 0", "for p in prices:", "    total += p", "print(total)"]
+const code = (items, more = {}) => lay({ kind: "code", lang: "python", code: CODE, items, ...more })
+const panel = (O) => O.find((o) => o.code)
+/** What stands on the canvas at second t: [{s, x, y, a}]. */
+function written(O, t) {
+  const out = [], c = new Proxy({ globalAlpha: 1, fillText(s, x, y) { if (this.globalAlpha > 0.01) out.push({ s, x, y, a: this.globalAlpha }) } }, { get: (o, k) => k in o ? o[k] : () => {} })
+  context.paintCode(c, panel(O), t, 1)
+  return out
+}
+const row = (O, t, i) => { const K = panel(O).code, y = K.mid(i) + K.s * 0.34; return written(O, t).filter((w) => Math.abs(w.y - y) < 1).sort((a, b) => a.x - b.x).map((w) => w.s).join("") }
+
+test("code stands there whole from the first step, with its spaces", () => {
+  const O = code([{ line: 1 }, { line: 3 }])
+  assert.deepEqual(CODE.map((_, i) => row(O, 1, i)), CODE)
+})
+
+test("the highlight glides to the line or to the part of a line of its step", () => {
+  const O = code([{ line: 1 }, { line: 3, part: "+= p" }]), K = panel(O).code, letter = K.s * 0.5, at = (t) => context.codeMark(K.marks, t)
+  assert.ok(at(0.9).y < K.mid(0) && at(0.9).w === K.w - 20)
+  const half = at(1.2), there = at(2)
+  assert.ok(half.y > at(0.9).y && half.y < there.y)
+  assert.ok(Math.abs(there.x + 7 - (K.tx + 10 * letter)) < 0.01 && Math.abs(there.w - 14 - 4 * letter) < 0.01)
+  assert.ok(there.y < K.mid(2) && there.y + there.h > K.mid(2))
+})
+
+test("a part is found as a word of its own before it is found inside another word", () => {
+  assert.equal(context.codePart("max(x)", "x"), 4)
+  assert.equal(context.codePart("prefix", "fix"), 3)
+})
+
+test("a line turns into its new text, and later parts are looked for there", () => {
+  const O = code([{ line: 3 }, { line: 3, to: "    total += p * 2" }, { line: 3, part: "* 2" }])
+  assert.equal(row(O, 0.9, 2), CODE[2])
+  assert.equal(row(O, 1.6, 2), "    total += p * 2")
+  const swap = code([{ line: 1, to: "count = 0" }])
+  assert.match(row(swap, 0.25, 0), /total/)
+  assert.match(row(swap, 0.25, 0), /count/)
+  assert.equal(row(swap, 1, 0), "count = 0")
+})
+
+test("a note and a value go when the next step comes, output stays and keeps its last three lines", () => {
+  const O = code([{ line: 1, note: "Start", val: "total = 0" }, { line: 4, out: "1\n2" }, { line: 4, out: "3\n4" }]), has = (t, s) => written(O, t).some((w) => w.s === s)
+  assert.ok(has(0.9, "total = 0") && !has(1.6, "total = 0"))
+  assert.equal(O.find((o) => o.T?.[0] === "Start").off, 1)
+  assert.ok(has(1.5, "1") && !has(0.9, "1"))
+  assert.ok(!has(2.5, "1") && has(2.5, "2") && has(2.5, "4"))
+})
+
+test("the longest code stays inside the drawing, with its notes beside it", () => {
+  const O = code([{ line: 1, note: "A note that is long enough", val: "x".repeat(44) }, { line: 10, note: "Another long note stands here", val: "x = 1", out: "1\n2\n3" }], { code: Array(10).fill("x".repeat(44)) }), K = panel(O).code
+  assert.ok(K.x >= -700.01 && K.y >= -300 && K.y + K.h <= 300)
+  for (const b of names(O).filter((b) => b.name !== "Example")) assert.ok(b.l >= K.x + K.w && b.r <= 701 && b.t >= -300 && b.b <= 300, b.name)
+  for (const v of K.vals) assert.ok(v.x - v.w / 2 >= K.x + K.w && v.x + v.w / 2 <= 701 && v.y >= -300 && v.y + v.h <= 300, v.t)
+})
+
+test("steps whose words come in another order still build on each other", () => {
+  const O = context.figure(drawing({ kind: "code", code: CODE, items: [{ line: 1, at: 5 }, { line: 2, at: 2 }, { line: 3, at: 7 }] }, words, 0, 11), false)
+  assert.deepEqual([...panel(O).code.marks.map((m) => m.at)], [5, 5, 7])
+})
+
+test("colours never change the text, and a comment is one in its own language only", () => {
+  const colours = (t, lang) => { const P = context.codePieces(t, lang); assert.equal(P.map((p) => p.s).join(""), t); return Object.fromEntries(P.map((p) => [p.s.trim(), p.c])) }
+  assert.equal(colours("x = 7 // 2  # half", "python")["# half"], "dim")
+  assert.equal(colours("x = 7 // 2  # half", "python")["2"], "number")
+  assert.equal(colours("run(1) // now", "js")["// now"], "dim")
+  assert.equal(colours("run(1) // now", "js").run, "call")
+  assert.equal(colours('say("if")', "js")['"if"'], "string")
+  assert.equal(colours("SELECT name FROM shops -- all", "sql").SELECT, "word")
+  for (const lang of ["", "html", "sh", "nonsense"]) for (const t of ["", "  ", "it's <b>bold</b> $5 `a", 'f"{x}" + \'\\\'\'', "اسم = 'تونس' # مدينة"]) colours(t, lang)
 })

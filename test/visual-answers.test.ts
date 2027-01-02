@@ -4,6 +4,8 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
 import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+// @ts-expect-error plain JavaScript of the desktop app
+import { drawing } from "../apps/desktop/resources/lumen/drawing.mjs"
 import { chatAnswer, splitSpokenAnswer } from "../src/channels/ui-directive"
 import { watchWholeWords } from "../src/voice/whole-words"
 
@@ -94,6 +96,58 @@ describe("figures that only name, and amounts in a time line (#3967)", () => {
   })
   it.each([["3 million", 1], ["40 percent", 1], ["30 people", 1], ["2M", 1], ["40 km", 1], ["12,000", 1], ["3 March", 0], ["1 May 2026", 0], ["9 am", 0], ["5 min", 0]])("time line at %s", (when, n) => {
     expect(reasons({ kind: "time", items: [{ t: "Start", when, at: "a" }, { t: "End", when: "2026", at: "b" }] })).toHaveLength(n as number)
+  })
+})
+
+describe("code to teach with (#3978)", () => {
+  const lines = ["total = 0", "for p in [2, 3]:", "    total += p"]
+  const code = (items: object[], more: object = {}) => ({ kind: "code", lang: "python", code: lines, items, ...more })
+  const words = [{ at: 0 }, { at: 1 }]
+  const lumenTakes = (d: { items: object[] }) => {
+    try {
+      drawing({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })) }, words, 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each<[string, ReturnType<typeof code>]>([
+    ["a line and a part of a line", code([{ line: 1, at: "zero" }, { line: 3, part: "+= p", at: "adds", val: "total = 2", out: "5" }])],
+    ["one step", code([{ line: 2, at: "each" }])],
+    ["a text with line ends", code([{ line: 3, at: "adds" }], { code: lines.join("\n") + "\n" })],
+    ["a part of the new text", code([{ line: 3, to: "    total += p * 2", part: "* 2", at: "double" }])],
+  ])("takes %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d)).toEqual({ draw: [d], refused: [] })
+    expect(lumenTakes(d)).toBe(true)
+  })
+
+  it.each<[string, ReturnType<typeof code>]>([
+    ["no code", code([{ line: 1, at: "a" }], { code: undefined })],
+    ["empty code", code([{ line: 1, at: "a" }], { code: ["", " "] })],
+    ["too many lines", code([{ line: 1, at: "a" }], { code: Array(11).fill("x") })],
+    ["a line that is too long", code([{ line: 1, at: "a" }], { code: ["x".repeat(45)] })],
+    ["a tab", code([{ line: 1, at: "a" }], { code: ["\tx"] })],
+    ["a line that is not there", code([{ line: 4, at: "a" }])],
+    ["a step without a line", code([{ at: "a" }])],
+    ["a part that is not in its line", code([{ line: 1, part: "price", at: "a" }])],
+    ["a part of the text before it changed", code([{ line: 1, to: "sum = 0", at: "a" }, { line: 1, part: "total", at: "b" }])],
+    ["a new line that is too long", code([{ line: 1, to: "x".repeat(45), at: "a" }])],
+    ["a value with a line end", code([{ line: 1, val: "1\n2", at: "a" }])],
+  ])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d)).toBe(false)
+  })
+
+  it("digits in code are no figures, a figure in a note is one", () => {
+    expect(readDraw(code([{ line: 1, note: "40% of shops", at: "a" }])).refused.join()).toContain("without a source")
+    expect(readDraw(code([{ line: 1, note: "40% of shops", at: "a" }], { example: true })).refused).toEqual([])
+  })
+
+  it("the example in the guide passes the check", () => {
+    const sample = JSON.parse(/Example: (\{"kind": "code".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(sample).refused).toEqual([])
+    expect(lumenTakes(sample)).toBe(true)
   })
 })
 
