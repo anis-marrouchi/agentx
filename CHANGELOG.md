@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.512.0](https://github.com/anis-marrouchi/agentx/compare/v0.511.0...v0.512.0) (2027-01-02)
+
+
+### Features
+
+* **lumen:** variation table drawing ([#3988](https://github.com/anis-marrouchi/agentx/issues/3988), part 1) ([#3990](https://github.com/anis-marrouchi/agentx/issues/3990)) ([dcbdfea](https://github.com/anis-marrouchi/agentx/commit/dcbdfea65d73d24a97ff2af6f20b12d4216834c5))
+
+
+### Bug Fixes
+
+* **lumen:** mark a rounded turn with ≈ in the variation table ([#3991](https://github.com/anis-marrouchi/agentx/issues/3991)) ([#3992](https://github.com/anis-marrouchi/agentx/issues/3992)) ([e00a5dd](https://github.com/anis-marrouchi/agentx/commit/e00a5dd55aac0a5d6eb6f6dc1dfb0fcd090c763d))
+
 ## [0.511.0](https://github.com/anis-marrouchi/agentx/compare/v0.510.0...v0.511.0) (2027-01-02)
 
 
