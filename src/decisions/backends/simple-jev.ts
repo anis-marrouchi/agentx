@@ -147,7 +147,12 @@ export function createSimpleJevBackend(opts: SimpleJevOptions = {}): DecisionBac
           throw new Error(`${name} answered with status ${res.status}`)
         }
 
-        const body = (await raceSignal(res.json(), signal)) as {
+        const body = (await raceSignal(res.json(), signal).catch((e) => {
+          // A parse error quotes the answer, which can repeat the key too.
+          // A timeout or an abort goes on as it is.
+          if (e?.name === "SyntaxError") throw new Error(`${name} sent an answer that is not JSON`)
+          throw e
+        })) as {
           model?: string
           answers?: unknown
           usage?: { input_tokens?: number; output_tokens?: number }

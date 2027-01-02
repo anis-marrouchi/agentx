@@ -6,7 +6,6 @@ vi.mock("v8", async (load) => {
   const setFlagsFromString = (flag: string) => { calls.push(flag) }
   return { ...real, setFlagsFromString, default: { ...real, setFlagsFromString } }
 })
-vi.mock("../src/utils/workspace-env", () => ({ loadEnvFileIntoProcess: () => {} }))
 vi.mock("../src/daemon/board-dashboard", () => ({ startBoardDashboard: () => { calls.push("start") } }))
 
 import { board } from "../src/commands/board"

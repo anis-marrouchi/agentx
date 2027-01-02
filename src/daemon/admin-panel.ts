@@ -203,7 +203,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "POST /api/admin/decisions/test":     () => proxyDaemonPostJson("/decisions/test", body),
       "POST /api/admin/decisions/key":      () => saveDecisionKey(body, {
         ...secretDeps(decisionKeyNames(readConfigRaw())),
-        setOutside: (name) => setOutsideDotEnv(name, readDotenv(resolve(process.cwd(), ".env"))),
+        setOutside: (name) => setOutsideDotEnv(name),
       }),
       // Voice providers (#2859): one key per provider, to .env like Qwen's;
       // a provider's models and voices for a job, read by the daemon,

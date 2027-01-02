@@ -155,23 +155,50 @@ describe("a service's key", () => {
     expect(d.writeSecret).not.toHaveBeenCalled()
   })
 
-  it("counts as set where AgentX starts when that value differs from .env, also when both have one", () => {
+  it("counts as set where AgentX starts, also when .env holds the same value", () => {
     const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
     try {
-      const env: NodeJS.ProcessEnv = { FROM_SHELL_3962: "a" }
-      writeFileSync(join(dir, ".env"), "FROM_SHELL_3962=b\nFROM_FILE_3962=c\n")
+      const env: NodeJS.ProcessEnv = { SHELL_3962: "a", SAME_3962: "s" }
+      writeFileSync(join(dir, ".env"), "SHELL_3962=b\nSAME_3962=s\nexport FILE_3962='c'\n")
       loadDotEnv(dir, env)
-      expect(setOutsideDotEnv("FROM_SHELL_3962", { FROM_SHELL_3962: "b" }, env)).toBe(true)
-      // Taken from .env: a newer value there is not "outside".
-      expect(setOutsideDotEnv("FROM_FILE_3962", { FROM_FILE_3962: "d" }, env)).toBe(false)
-      expect(setOutsideDotEnv("NOT_SET_3962", {}, env)).toBe(false)
+      expect(setOutsideDotEnv("SHELL_3962", env)).toBe(true)
+      expect(setOutsideDotEnv("SAME_3962", env)).toBe(true)
+      expect(setOutsideDotEnv("NOT_SET_3962", env)).toBe(false)
+      // Taken from .env, so it can be replaced there, again and again.
+      for (const value of ["d", "e"]) {
+        expect(setOutsideDotEnv("FILE_3962", env)).toBe(false)
+        writeFileSync(join(dir, ".env"), `FILE_3962=${value}\n`)
+        loadDotEnv(dir, env)
+        expect(env.FILE_3962).toBe(value)
+      }
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("written twice in .env, the first line with a value counts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
+    try {
+      const env: NodeJS.ProcessEnv = {}
+      writeFileSync(join(dir, ".env"), "TWICE_3962=\nTWICE_3962=one\nTWICE_3962=two\n")
+      loadDotEnv(dir, env)
+      expect(env.TWICE_3962).toBe("one")
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("has one way into the daemon and the dashboard, or a replaced key is never used", () => {
+    for (const file of ["daemon", "board"]) {
+      const source = readFileSync(new URL(`../../src/commands/${file}.ts`, import.meta.url), "utf-8")
+      expect(source).toContain("loadDotEnv(process.cwd())")
+      expect(source).not.toMatch(/process\.env\[[^\]]+\] = /)
+    }
   })
 
   it("is not in a failed test's answer", async () => {
     const failing = (message: string) => registerDecisionBackend("typesafe", () => ({ name: "typesafe", hasKey: () => true, decide: async () => { throw new Error(message) } }) as never)
     failing("typesafe answered with status 401")
     expect(await testDecisionService("typesafe")).toEqual({ ok: false, error: "TypeSafe refused the key." })
+    _resetDecisionBackendsForTesting()
+    failing("typesafe sent an answer that is not JSON")
+    expect(await testDecisionService("typesafe")).toEqual({ ok: false, error: "TypeSafe sent an answer AgentX cannot read." })
     _resetDecisionBackendsForTesting()
     failing(`fetch failed ${KEY}`)
     expect(await testDecisionService("typesafe")).toEqual({ ok: false, error: "Could not reach TypeSafe." })

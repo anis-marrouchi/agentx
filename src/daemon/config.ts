@@ -31,28 +31,26 @@ import { sensorProblems, sensorsConfigSchema } from "@/sensors/config"
 import { allowedHostJobsSchema } from "@/crons/host-jobs"
 import { neverMatches } from "@/publish-stop/command"
 import { machineTimeZone } from "@/utils/time-zone"
+import { parseDotEnv } from "@/utils/workspace-env"
 
-/**
- * Load .env file into process.env (simple, no dependency).
- */
 /** Keys this process took from .env, with the value it took (#2487 C1). */
 const fromDotEnv = new Map<string, string>()
 
 /** Load .env into process.env. A key the shell set wins. A key that came
  *  from .env earlier takes the file's new value when it changed, so a token
- *  replaced in Settings (or by hand) works at the next reload (#2487 C1). */
+ *  replaced in Settings (or by hand) works at the next reload (#2487 C1).
+ *  The daemon and the dashboard must load .env with this and nothing else:
+ *  a key another loader took looks set by the shell, and a replaced one
+ *  would never be used (#3962). */
 export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): void {
   const envPath = resolve(dir, ".env")
   if (!existsSync(envPath)) return
 
-  const content = readFileSync(envPath, "utf-8")
-  for (const line of content.split("\n")) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith("#")) continue
-    const eqIdx = trimmed.indexOf("=")
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    const value = trimmed.slice(eqIdx + 1).trim()
+  const done = new Set<string>()
+  for (const [key, value] of parseDotEnv(readFileSync(envPath, "utf-8"))) {
+    // Written twice: the first line with a value counts.
+    if (done.has(key)) continue
+    if (value) done.add(key)
     const ours = fromDotEnv.get(key)
     if (!env[key] || (ours !== undefined && env[key] === ours)) {
       env[key] = value
@@ -62,10 +60,11 @@ export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): v
 }
 
 /** True when a variable was set where AgentX is started, not by .env: that
- *  value wins, so one saved to .env would change nothing. */
-export function setOutsideDotEnv(key: string, dotEnv: Record<string, string>, env: NodeJS.ProcessEnv = process.env): boolean {
-  const now = env[key]
-  return !!now && now !== dotEnv[key] && now !== fromDotEnv.get(key)
+ *  value wins, so one saved to .env would change nothing. Also when both
+ *  hold the same value today. Only right in a process that loaded .env with
+ *  loadDotEnv. */
+export function setOutsideDotEnv(key: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return !!env[key] && env[key] !== fromDotEnv.get(key)
 }
 
 // --- Daemon configuration schema & loader ---

@@ -173,6 +173,7 @@ function whyItFailed(label: string, message: string): string {
   if (status === 402) return `${label} says the account has no credit.`
   if (status === 429) return `${label} says there are too many requests. Try again later.`
   if (status) return `${label} answered with error ${status}.`
+  if (/^\S+ sent an answer that is not JSON$/.test(message)) return `${label} sent an answer AgentX cannot read.`
   return /timed? ?out|abort/i.test(message) ? `${label} did not answer in time.` : `Could not reach ${label}.`
 }
 
