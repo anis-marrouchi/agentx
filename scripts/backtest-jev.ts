@@ -42,7 +42,7 @@ import { WAKE_GATE_SEAT, SKIP_BELOW } from "../src/decisions/seats/wake-gate"
 import { TASK_TIER_SEAT } from "../src/decisions/seats/task-tier"
 import { DOWNGRADE_BELOW, cheapModelForEngine } from "../src/agents/routing"
 import { loadPricingWithOverrides } from "../src/daemon/token-tracker"
-import { loadEnvFileIntoProcess } from "../src/utils/workspace-env"
+import { parseDotEnv } from "../src/utils/workspace-env"
 import {
   buildReport,
   decideTraces,
@@ -190,8 +190,12 @@ async function main() {
   let config: any = null
   try {
     // loadDaemonConfig reads .env from the current folder only; with
-    // --config the keys sit next to agentx.json instead.
-    if (home !== process.cwd()) loadEnvFileIntoProcess(resolve(home, ".env"))
+    // --config the keys sit next to agentx.json instead. Not loadDotEnv: it
+    // would let the current folder's .env replace these.
+    const envPath = resolve(home, ".env")
+    if (home !== process.cwd() && existsSync(envPath)) {
+      for (const [key, value] of parseDotEnv(readFileSync(envPath, "utf-8"))) process.env[key] ??= value
+    }
     const { loadDaemonConfig } = await import("../src/daemon/config")
     config = loadDaemonConfig(configPath)
   } catch (e: unknown) {

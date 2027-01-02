@@ -18,9 +18,8 @@
 // write the file is read back; if it is not exactly what was meant, the
 // previous text is put back.
 
-import { readFileSync, writeFileSync } from "fs"
 import type { DaemonConfig } from "@/daemon/config"
-import { applyConfigMutation, findConfigPath } from "@/daemon/config-mutator"
+import { queueSave, writeConfig, type SaveResult, type SettingsError } from "@/daemon/config-save"
 import { presenceLook } from "@/voice/presence"
 import { ORB_PALETTES, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS, agentPalette, type VoiceAnimations, type VoiceLook, type VoiceReadySound } from "@/voice/orb-palettes"
 import { resolveAgentVoice, voiceRef, label } from "@/voice/agent-voice"
@@ -135,7 +134,7 @@ type EndOfTurn = "vad" | "volume"
 export const WORK_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 type WorkEffort = (typeof WORK_EFFORTS)[number]
 
-export interface SettingsError { path: string; message: string }
+export type { SettingsError } from "@/daemon/config-save"
 
 export interface VoiceSettingsView {
   general: {
@@ -685,17 +684,9 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
   }
 }
 
-export type SaveResult =
-  | { ok: true; path: string }
-  | { ok: false; status: number; error: string; errors: SettingsError[] }
-
-let saving: Promise<unknown> = Promise.resolve()
-
 /** Check, write agentx.json in place, and read it back. One save at a time. */
 export function saveVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConfig, configPath?: string, talkModels = readTalkModels): Promise<SaveResult> {
-  const run = saving.then(() => save(patch, config, configPath, talkModels))
-  saving = run.catch(() => {})
-  return run
+  return queueSave(() => save(patch, config, configPath, talkModels))
 }
 
 async function save(patch: VoiceSettingsPatch, config: DaemonConfig, configPath: string | undefined, talkModels: typeof readTalkModels): Promise<SaveResult> {
@@ -708,38 +699,7 @@ async function save(patch: VoiceSettingsPatch, config: DaemonConfig, configPath:
   }
   if (errors.length) return { ok: false, status: 400, error: errors.map((e) => e.message).join("\n"), errors }
 
-  const path = findConfigPath(configPath)
-  let before: string
-  try { before = readFileSync(path, "utf8") } catch (e: any) {
-    return { ok: false, status: 500, error: `Cannot read ${path}: ${e.message}`, errors: [] }
-  }
-  const result = await applyConfigMutation((raw) => applyVoiceSettings(raw, patch), { configPath: path, reload: false })
-  if (!result.success) {
-    const schema = (result.error ?? "").startsWith("Validation failed")
-    const issues = schema
-      ? (result.error ?? "").split("\n").slice(1).map((l) => l.trim()).filter(Boolean)
-        .map((l) => { const i = l.indexOf(": "); return { path: l.slice(0, i), message: l.slice(i + 2) } })
-      : []
-    // A failed write may have cut the file short: put the old text back.
-    if (!schema) restore(path, before)
-    return {
-      ok: false, status: schema ? 400 : 500,
-      error: schema ? `agentx.json would not be valid:\n${issues.map((i) => `${i.path}: ${i.message}`).join("\n")}` : result.error ?? "Save failed",
-      errors: issues,
-    }
-  }
-  const meant = JSON.stringify(result.after, null, 2) + "\n"
-  let now = ""
-  try { now = readFileSync(path, "utf8") } catch { /* compared below */ }
-  if (now !== meant) {
-    restore(path, before)
-    return { ok: false, status: 500, error: "agentx.json did not save as expected; the previous version was put back", errors: [] }
-  }
-  return { ok: true, path }
-}
-
-function restore(path: string, text: string): void {
-  try { writeFileSync(path, text) } catch { /* nothing more to do */ }
+  return writeConfig((raw) => applyVoiceSettings(raw, patch), configPath)
 }
 
 export interface PreviewRequest {

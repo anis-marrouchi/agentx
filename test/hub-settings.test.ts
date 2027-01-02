@@ -9,6 +9,9 @@ import { HUB_REACT_PAGES, hubReactPageIds } from "../src/hub/pages"
 import { SETTINGS_PAGE, settingsHash } from "../src/hub/settings/address"
 import { activeTokens, channelSummary, initials, needsYou, orgNode } from "../src/hub/settings/data"
 import ApprovalsPane from "../src/hub/settings/ApprovalsPane"
+import DecisionsPane from "../src/hub/settings/DecisionsPane"
+import { decisionsSettingsView } from "../src/daemon/decisions-settings"
+import { daemonConfigSchema } from "../src/daemon/config"
 import GeneralPane from "../src/hub/settings/GeneralPane"
 import MenuPane from "../src/hub/settings/MenuPane"
 import {
@@ -67,7 +70,7 @@ describe("Settings panes: one list, five groups", () => {
     expect(SETTINGS_PANES.every((p) => groups.has(p.group))).toBe(true)
     expect(new Set(SETTINGS_PANES.map((p) => p.id)).size).toBe(SETTINGS_PANES.length)
     expect(SETTINGS_PANES.map((p) => p.id)).toEqual([
-      "general", "agent", "menu", "inbox", "jobs", "actions", "approvals", "business", "guests", "channels", "whatsapp", "mesh", "voice", "machine", "diagnostics",
+      "general", "agent", "menu", "inbox", "jobs", "actions", "approvals", "decisions", "business", "guests", "channels", "whatsapp", "mesh", "voice", "machine", "diagnostics",
     ])
     expect(paneDef("general").built).toBe(true)
     expect(paneDef("menu").built).toBe(true)
@@ -314,11 +317,18 @@ const reqSettings = {
   checkers: { enabled: ["url", "issue"], checkEveryMinutes: 10 },
 }
 
+/** TypeSafe has no key; the orb asks OpenRouter first, screen-done the other. */
+const decisionsView = decisionsSettingsView(
+  daemonConfigSchema.parse({ node: { id: "n", name: "n" }, decisions: { enabled: true, seats: { "orb-side": { mode: "active" }, "task-tier": { mode: "shadow", backend: "jev" } } } }),
+  (id) => id !== "typesafe", {},
+)
+
 function renderPane(Pane: () => unknown, open: string[] = []): string {
   const client = new QueryClient()
   client.setQueryData(["settings", "state"], workState)
   client.setQueryData(["settings", "approvals"], apvSettings)
   client.setQueryData(["settings", "requests"], reqSettings)
+  client.setQueryData(["settings", "decisions"], decisionsView)
   client.setQueryData(["settings", "wiki-notes"], { notes: [{ id: "n-7f2c", status: "open", from: "@cx", date: "25 Nov", change: "Support hours moved." }] })
   const disclosure = { isOpen: (id: string) => open.includes(id), setOpen: () => {} }
   return renderToStaticMarkup(
@@ -330,8 +340,44 @@ function renderPane(Pane: () => unknown, open: string[] = []): string {
 /** Every pane, every tab: what it draws as data-row is in search. */
 const WORK_SHOTS: [string, () => unknown, string[]][] = [
   ["jobs", JobsPane, []], ["jobs", JobsPane, ["jobs-tab-webhooks"]], ["jobs", JobsPane, ["jobs-tab-wiki", "wn-adv"]],
-  ["approvals", ApprovalsPane, []], ["inbox", InboxPane, []],
+  ["approvals", ApprovalsPane, []], ["decisions", DecisionsPane, []], ["inbox", InboxPane, []],
 ]
+
+describe("Settings › Decisions (#3962)", () => {
+  const html = renderPane(DecisionsPane)
+  /** One row's HTML, up to the next row. */
+  const row = (id: string) => html.split(`data-row="${id}"`)[1]!.split('data-slot="settings-row"')[0]!
+
+  it("sits under Work, right after Approvals", () => {
+    const at = SETTINGS_PANES.findIndex((p) => p.id === "decisions")
+    expect(SETTINGS_PANES[at]!.group).toBe("work")
+    expect(SETTINGS_PANES[at - 1]!.id).toBe("approvals")
+  })
+
+  it("draws every decision and service as its own row", () => {
+    const drawn = [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1]).sort()
+    expect(drawn).toEqual(paneDef("decisions").rows.map((r) => r.id).sort())
+  })
+
+  it("says what each row sends and to whom, before it is on", () => {
+    expect(row("seat-orb-side")).toContain("Sends to OpenRouter, then TypeSafe if needed:")
+    expect(row("seat-orb-side")).toContain("the words of the talk and the answer")
+    expect(row("seat-status-claim")).toContain("Sends nothing. Runs on this Mac.")
+  })
+
+  it("keeps a switch off and names the key when nobody can answer", () => {
+    const done = row("seat-screen-done")
+    expect(done).toContain("Needs the TypeSafe key.")
+    expect(done.match(/<button[^>]*role="radio"[^>]*disabled=""/g)).toHaveLength(2)
+    expect(row("seat-orb-side")).not.toMatch(/role="radio"[^>]*disabled=""/)
+    expect(row("svc-typesafe")).toContain("No key yet. Nothing is sent to TypeSafe.")
+  })
+
+  it("says what is still missing for On to do something, and counts what a fold holds", () => {
+    expect(html).toContain("1 watch only, 6 off")
+    expect(row("seat-tool-set").match(/role="radio"[^>]*disabled=""/g)).toHaveLength(1)
+  })
+})
 
 describe("Settings › Work panes: every row drawn is in search (condition 1)", () => {
   const index = buildSettingsIndex()

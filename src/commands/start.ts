@@ -5,7 +5,7 @@ import { spawn } from "child_process"
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "fs"
 import { hostname } from "os"
 import { dirname, join, resolve } from "path"
-import { loadDaemonConfig } from "@/daemon/config"
+import { envWithoutDotEnv, loadDaemonConfig } from "@/daemon/config"
 import { runWizard } from "@/daemon/setup-wizard"
 import { modelReadiness } from "@/daemon/model-ready"
 import { findBinary } from "@/voice/transcribe"
@@ -174,7 +174,7 @@ function port(value: string | undefined, flag: string): number | undefined {
 
 function spawnDetached(cli: string, args: string[], cwd: string, logPath: string): number | undefined {
   const fd = openSync(logPath, "a")
-  const child = spawn(process.execPath, [cli, ...args], { cwd, detached: true, stdio: ["ignore", fd, fd] })
+  const child = spawn(process.execPath, [cli, ...args], { cwd, env: envWithoutDotEnv(), detached: true, stdio: ["ignore", fd, fd] })
   child.unref()
   return child.pid
 }

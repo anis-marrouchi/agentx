@@ -1,4 +1,5 @@
 import { readDotenv, setDotenvKey } from "@/utils/dotenv"
+import { useDotEnvValue } from "./config"
 
 // --- A secret typed in Settings goes to .env (#2487 C1) ---
 //
@@ -38,7 +39,7 @@ export function writeEnvSecret(input: EnvSecretInput, deps: EnvSecretDeps): { na
     if (!deps.referenced.has(name)) throw new EnvSecretError(`${name} is not used by agentx.json, so Settings does not change it.`, 403)
   }
   setDotenvKey(deps.envPath, name, value)
-  env[name] = value
+  useDotEnvValue(name, value, env)
   return { name, set: true, replaced: exists }
 }
 

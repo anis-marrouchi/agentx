@@ -10,6 +10,7 @@
 
 import { BUSINESS_ROWS } from "./rows/business"
 import { CHANNELS_ROWS, WHATSAPP_ROWS } from "./rows/channels"
+import { DECISIONS_ROWS } from "./rows/decisions"
 import { MENU_ROWS } from "./rows/menu"
 import { MESH_ROWS } from "./rows/mesh"
 import { DIAGNOSTICS_ROWS, MACHINE_ROWS } from "./rows/system"
@@ -203,6 +204,11 @@ export const SETTINGS_PANES: readonly SettingsPaneDef[] = [
     id: "approvals", label: "Approvals", icon: "shield-check", group: "work", oldSection: "inbox", built: true,
     help: "Where approval cards reach you and how long they wait, and how agents follow what you ask them for. Changes save at once.",
     rows: APPROVALS_ROWS,
+  },
+  {
+    id: "decisions", label: "Decisions", icon: "list-checks", group: "work", oldSection: "advanced", built: true,
+    help: "Small, quick choices AgentX makes with an outside service. Each one is off until you turn it on.",
+    rows: DECISIONS_ROWS,
   },
   {
     id: "business", label: "Business", icon: "building-2", group: "people", oldSection: "business", built: true,

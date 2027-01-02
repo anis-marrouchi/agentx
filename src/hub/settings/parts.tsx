@@ -67,12 +67,13 @@ export function SettingsGroup({ pane, row, title, help, action, children }: {
  *  its own column and the control stays on the line. `label` replaces the text only (a status dot, a mono name). */
 export function SettingsRow({ pane, row, label, help, control, layout = "inline" }: {
   pane: string; row: string; label?: ReactNode; help?: ReactNode; control?: ReactNode
-  /** `stack` puts the control under the label (a list of chips, checks). */
-  layout?: "inline" | "stack"
+  /** `stack` puts the control under the label (a list of chips, checks);
+   *  `top` keeps it at the top beside several lines of help. */
+  layout?: "inline" | "stack" | "top"
 }) {
   const def = rowDef(pane, row)
   return (
-    <div data-slot="settings-row" data-row={def.id} data-layout={layout} className={cn("flex min-h-11 scroll-mt-6 py-[9px]", layout === "stack" ? "flex-col gap-2" : "items-center justify-between gap-x-4 gap-y-2 max-sm:flex-wrap")}>
+    <div data-slot="settings-row" data-row={def.id} data-layout={layout} className={cn("flex min-h-11 scroll-mt-6 py-[9px]", layout === "stack" ? "flex-col gap-2" : cn(layout === "top" ? "items-start" : "items-center", "justify-between gap-x-4 gap-y-2 max-sm:flex-wrap"))}>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-sm">{label ?? def.label}</span>
         {(help ?? def.help) && <span className="text-[12.5px] text-muted-foreground">{help ?? def.help}</span>}
@@ -148,24 +149,43 @@ export const DisclosureContext = createContext<{ isOpen: (id: string) => boolean
 })
 
 /** The Advanced fold (rule B): closed by default, kept mounted (`hidden`) so
- *  search can open it and scroll to a row inside. */
-export function Disclosure({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+ *  search can open it and scroll to a row inside. `group` is a whole group
+ *  that folds: its title outside, its rows in a card, and `count` says at a
+ *  glance what is inside. `more` is the rest of a list, in line with it. */
+export function Disclosure({ id, label, help, count, variant = "advanced", children }: {
+  id: string; label: string; help?: string; count?: string; variant?: "advanced" | "group" | "more"; children: ReactNode
+}) {
   const { isOpen, setOpen } = useContext(DisclosureContext)
   const open = isOpen(id)
-  const onOpenChange = (v: boolean) => setOpen(id, v)
+  const group = variant === "group", more = variant === "more"
   return (
-    <div data-slot="settings-disclosure" data-disclosure={id} data-state={open ? "open" : "closed"}>
+    <div data-slot="settings-disclosure" data-disclosure={id} data-state={open ? "open" : "closed"} data-variant={variant} className={group ? "flex flex-col gap-2.5" : undefined}>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={"st-dis-" + id}
-        onClick={() => onOpenChange(!open)}
-        className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => setOpen(id, !open)}
+        className={cn(
+          "flex min-h-11 w-full cursor-pointer gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          group ? "items-start rounded-md px-1 text-left" : "items-center", more && "font-medium text-muted-foreground hover:text-foreground",
+        )}
       >
-        <Icon name="chevron-right" className={cn("size-3.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} />
-        {label}
+        <Icon name="chevron-right" className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none", group && "mt-1", open && "rotate-90")} />
+        {group ? (
+          <span className="flex min-w-0 flex-1 justify-between gap-x-4 max-sm:flex-col">
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[15px]">{label}</span>
+              {help && <span className="text-xs font-normal text-muted-foreground">{help}</span>}
+            </span>
+            {count && <span className="shrink-0 pt-0.5 text-xs font-normal tabular-nums text-muted-foreground">{count}</span>}
+          </span>
+        ) : more && open ? "Show fewer" : label}
       </button>
-      <div id={"st-dis-" + id} hidden={!open} className="pl-5 [&>*+*]:border-t [&>*+*]:border-border">
+      <div
+        id={"st-dis-" + id} hidden={!open}
+        data-slot={group ? "settings-card" : undefined}
+        className={cn("[&>*+*]:border-t [&>*+*]:border-border", group ? "overflow-hidden rounded-xl border border-border bg-card/50 px-5 shadow-xs" : more ? "border-t border-border" : "pl-5")}
+      >
         {children}
       </div>
     </div>

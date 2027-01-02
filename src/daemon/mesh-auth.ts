@@ -190,7 +190,7 @@ export function isControlPost(path: string): boolean {
     // An agent's standing listener, which can wake it (#3194 B3).
     /^\/agents\/[^/]+\/listeners$/.test(path) ||
     // AgentX Voice's settings window: rewrites agentx.json, and speaks.
-    path === "/voice/settings" || path === "/voice/preview" ||
+    path === "/decisions/settings" || path === "/decisions/test" || path === "/voice/settings" || path === "/voice/preview" ||
     // The orb's side model (#3942): a post is a paid model call.
     path === "/voice/side" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).

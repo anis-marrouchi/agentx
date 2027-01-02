@@ -1,10 +1,8 @@
 import { Command } from "commander"
 import chalk from "chalk"
 import { readFileSync } from "fs"
-import { resolve } from "path"
 import { setFlagsFromString } from "v8"
-import { loadEnvFileIntoProcess } from "@/utils/workspace-env"
-import { daemonConfigSchema, loadDaemonConfig } from "@/daemon/config"
+import { daemonConfigSchema, loadDaemonConfig, loadDotEnv } from "@/daemon/config"
 import { mutateAgentxConfig } from "@/daemon/config-mutate"
 
 export const board = new Command()
@@ -26,7 +24,7 @@ board
       // Must precede loadDaemonConfig(): agentx.json expands ${VAR} at load
       // time, so without .env the dashboard's peer tokens resolve to "" and
       // every proxied mesh call is rejected 401. Same load the daemon does.
-      try { loadEnvFileIntoProcess(resolve(process.cwd(), ".env")) } catch { /* best effort */ }
+      try { loadDotEnv(process.cwd()) } catch { /* best effort */ }
       const config = resolveServerConfig(opts.port, opts.bind)
       const { startBoardDashboard } = await import("@/daemon/board-dashboard")
       startBoardDashboard(config)

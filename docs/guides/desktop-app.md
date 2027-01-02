@@ -183,17 +183,20 @@ What it reads: where your windows are, which one is in front, and where the poin
 
 Which services are asked depends on your keys and your settings:
 
-- With both keys, OpenRouter goes first and TypeSafe stands in. To swap them, add `"backend": "typesafe"` to the seat.
+- With both keys, OpenRouter goes first and TypeSafe stands in. To swap them, pick **TypeSafe** as the service on the page below.
 - A service without a key gets nothing. To use only one of the two, set up only its key.
 - Another backend, such as `local` or a server of your own, is asked alone. The words then go to neither service.
 
 The note on the **Orb makes room by itself** row in the icon's menu names every service that may get the words.
 
-To turn it on, add the seat to `agentx.json`, put the keys (`OPENROUTER_API_KEY`, `TYPESAFE_API_KEY`) in `.env` (see [Jev decisions](/architecture/jev)), and restart AgentX:
+To turn it on:
 
-```json
-{ "decisions": { "enabled": true, "seats": { "orb-side": { "mode": "active" } } } }
-```
+1. Open **Settings**, then **Decisions** under **Work**.
+2. Under **Services**, paste the key of OpenRouter, TypeSafe or both, and select **Save**.
+3. On **Orb makes room for what you talk about**, select **On**.
+4. Turn on **Fast decisions** at the top of the page.
+
+It works from the next talk, with no restart. The page is described in [Decisions](../dashboard/settings.md#decisions).
 
 To turn it off on one Mac, untick **Orb makes room by itself** in the icon's menu. If the row is not in the menu, the seat is off.
 
