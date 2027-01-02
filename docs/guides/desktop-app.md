@@ -299,6 +299,33 @@ To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the to
 
 ![Six drawings on spoken lines: steps, a curve, two sides, bars, a number and steps in Arabic](/screenshots/desktop-app/lumen-spoken-drawings.png)
 
+**A drawing you can play with.** Some things are easier to understand when you try them. Ask "Why does a ball roll faster down a steep hill?" and the agent can show a ball on a hill that you play with. You guess first, then you see what really happens.
+
+1. Wait until Lumen shows **Draw where the ball will land**.
+2. With the mouse or a finger, draw a line from the edge down to the ground, to the place where you think the ball will land.
+
+   ![A ball on top of a hill, with the question Draw where the ball will land](/screenshots/desktop-app/lumen-living-guess.png)
+
+3. The ball rolls by itself. Its real path is drawn beside your dashed line, and the gap between the two is shown in metres.
+
+   ![The ball has landed 0.87 metres further than the dashed guess, and the gap is marked on the ground](/screenshots/desktop-app/lumen-living-gap.png)
+
+4. Pull the blue handle at the top of the hill up or down to make the hill steeper or flatter. You can do this while the ball rolls: it changes speed at once. A ball that is already in the air keeps its flight.
+5. Once the ball rolls, press **Why?**. The ball stops, and the agent tells you aloud what is happening at that moment. Press **Go on** to let it roll on. You can also ask "Why?" with your voice; in a live talk that needs **Agent voice**.
+6. Press the round arrow to roll the ball again with the same guess.
+
+Without a mouse: press **Tab** to reach the drawing, and use the arrow keys to set the guess and the height of the hill. When **Reduce motion** is on in the Mac's settings, the ball does not run: the real path and the gap show at once.
+
+The ball is a worked example, without air or slipping. Your guess is not saved. What the drawing shows is sent in words to AgentX on your own computer while it is open, and to the agent together with your question, so the answer is about what you see.
+
+**Check it worked:** after your guess the ball rolls, and Lumen says how much further or less far it went than you guessed.
+
+**If something is wrong:**
+
+- **Lumen says "Draw on, down to the ground":** your line stopped in the air. Draw again, down to the ground.
+- **The agent shows an ordinary drawing:** it chooses. Ask "Let me play with a ball on a hill".
+- **Nobody answers Why?:** the AgentX app is not open. Open it and press **Why?** again.
+
 **Which drawings help.** Lumen keeps a small count on your own computer, so the drawings can be made better from facts. For each drawing it notes the time, its kind (bars, a curve, steps and so on) and what happened: it was shown, you played it again, you closed it before the end, or you asked for another kind of drawing or another explanation. Correcting a word is not counted. While an agent is talking live, only shown and closed are counted. No words, no question and no answer are kept, and nothing is sent anywhere. The count changes nothing by itself.
 
 1. While Lumen is open, see the count: `curl http://127.0.0.1:18882/drawn`
