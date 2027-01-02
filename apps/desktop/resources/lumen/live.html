@@ -279,8 +279,8 @@ onkeydown = e => {
 // --- what comes in ---
 Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
   ids = (await (await fetch('/state')).json()).list; const id = new URLSearchParams(location.search).get('id'); if (id) await load(id, false); else empty();
-  const es = new EventSource('/events');
-  es.onmessage = guard(async m => { const o = JSON.parse(m.data); if (o.settings) { isOn = o.settings.on; opens = o.settings.opens; } if (o.do) DO[o.do](); if (o.work) doing(o.work); if (o.line) await said(o.line); if (o.play) { fresh(); await load(o.play, !o.after); if (o.after) { waiting = true; after(120000); } } });
+  const es = new EventSource('/events'); let build;
+  es.onmessage = guard(async m => { const o = JSON.parse(m.data); if (o.build) { if (build && build !== o.build) return location.reload(); /* AgentX was updated: this page is the old one */ build = o.build; } if (o.settings) { isOn = o.settings.on; opens = o.settings.opens; } if (o.do) DO[o.do](); if (o.work) doing(o.work); if (o.line) await said(o.line); if (o.play) { fresh(); await load(o.play, !o.after); if (o.after) { waiting = true; after(120000); } } });
   ST.ready = true;
-})).catch(e => { ST.errs.push(e.message); note('The screen could not load: ' + e.message); });
+})).catch(e => { ST.errs.push(e.message); note('The screen could not load: ' + e.message); setTimeout(() => location.reload(), 5000); /* an update may be under way */ });
 </script></html>
