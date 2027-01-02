@@ -48,6 +48,7 @@ import { team } from "@/commands/team"
 import { sales } from "@/commands/sales"
 import { approvals } from "@/commands/approvals"
 import { people } from "@/commands/people"
+import { videoCmd } from "@/commands/video"
 import { requests } from "@/commands/requests"
 import { coord } from "@/commands/coord"
 import { precedents } from "@/commands/precedents"
@@ -205,6 +206,8 @@ const ADVANCED = [
   whatsapp, demo,
   // Posts drafted in your voice (the content team)
   content,
+  // Videos an agent shows, searches and explains in Lumen
+  videoCmd,
   // A Mirage Studio's typed-change tracker: the log, and typing off per address or browser
   mirage,
   // One-shot task for scripts and benchmarks
