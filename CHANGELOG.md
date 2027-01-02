@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.514.0](https://github.com/anis-marrouchi/agentx/compare/v0.513.0...v0.514.0) (2027-01-02)
+
+
+### Features
+
+* **lumen:** a card for what is being worked on ([#3982](https://github.com/anis-marrouchi/agentx/issues/3982), part 4) ([#4009](https://github.com/anis-marrouchi/agentx/issues/4009)) ([a5c221f](https://github.com/anis-marrouchi/agentx/commit/a5c221fae0d8a384f9d502e0a7ec860ffd8f5501))
+* **lumen:** class and sequence diagrams on spoken lines ([#3995](https://github.com/anis-marrouchi/agentx/issues/3995), part 1) ([#4005](https://github.com/anis-marrouchi/agentx/issues/4005)) ([9096e6d](https://github.com/anis-marrouchi/agentx/commit/9096e6d02c7e594345e15f8bc515d1daf00d63ed))
+
 ## [0.513.0](https://github.com/anis-marrouchi/agentx/compare/v0.512.0...v0.513.0) (2027-01-02)
 
 
