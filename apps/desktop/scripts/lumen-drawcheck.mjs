@@ -240,7 +240,7 @@ await cmd("Emulation.setEmulatedMedia", { features: [] })
 const errs = await ev("JSON.stringify(ST.errs.splice(0))")
 if (errs !== "[]") errors.push(`living: ${errs}`)
 }
-if (!only || only === "picks") {
+if (!only || only === "picks" || only === "finger") {
 // the parts of a drawing (#3993): touched, circled and chosen by keys in a talk and in a kept answer, and the agent pointing back
 pressed.length = told.length = 0
 talk = false
@@ -253,17 +253,20 @@ const where = async (id, x) => JSON.parse(await ev(`JSON.stringify((() => { cons
 const ids = async () => JSON.parse(await ev("JSON.stringify(P.partsOf(run.places.findLast((p) => p.draw).draw).map((p) => p.id))"))
 const tag = async () => JSON.parse(await ev("JSON.stringify((() => { const g = document.getElementById('tag'), r = g.getBoundingClientRect(); return { up: !g.hidden, says: g.textContent.replace('Explain', '').trim(), ask: !g.querySelector('button').hidden, box: [r.left, r.top, r.right, r.bottom], lit: LIT.u } })())"))
 const tap = async (p) => { await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(400) }
-/** A loop around a box on the screen. */
-const loop = ([l, t, r, b], more = 14) => { const c = [(l + r) / 2, (t + b) / 2], w = (Math.abs(r - l) / 2 + more) * 1.42, h = (Math.abs(b - t) / 2 + more) * 1.42; return Array.from({ length: 33 }, (_, i) => [c[0] + w * Math.cos(i * Math.PI / 16), c[1] + h * Math.sin(i * Math.PI / 16)]) }
+let innerW = 720
+/** A loop around a box on the screen, inside the window. */
+const loop = ([l, t, r, b], more = 14) => { const c = [(l + r) / 2, (t + b) / 2], w = (Math.abs(r - l) / 2 + more) * 1.42, h = (Math.abs(b - t) / 2 + more) * 1.42; return Array.from({ length: 33 }, (_, i) => [Math.max(2, Math.min(innerW - 2, c[0] + w * Math.cos(i * Math.PI / 16))), c[1] + h * Math.sin(i * Math.PI / 16)]) }
 const circle = async (pts) => { await mouse("mousePressed", pts[0]); for (const p of pts) { await mouse("mouseMoved", p); await sleep(8) } await mouse("mouseReleased", pts.at(-1)); await sleep(400) }
 const apart = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 
 const wine = { text: "Red wine rests six years, white wine two, and a sweet wine rests forty.", draw: { kind: "bars", example: true, items: [{ t: "Red", v: 6, at: "red" }, { t: "White", v: 2, at: "white" }, { t: "Sweet", v: 40, at: "sweet" }] } }
+let [red, white, sweet] = [], w, g
+if (only !== "finger") {
 await say("pick-bars", wine)
-const [red, white, sweet] = await ids()
-let w = await where(sweet)
+;[red, white, sweet] = await ids()
+w = await where(sweet)
 await tap(w.at)
-let g = await tag()
+g = await tag()
 want("a touched bar says its name and value", g.up && /Sweet/.test(g.says) && /40/.test(g.says) && g.lit === 1, g)
 want("the agent hears which one", /Sweet/.test(told.at(-1)?.text) && /40/.test(told.at(-1)?.text) && /example/i.test(told.at(-1)?.text) && !told.at(-1)?.why, told.at(-1))
 await shoot("picks-1-bar")
@@ -274,7 +277,7 @@ want("Explain asks about the part", told.at(-1)?.why === true && told.at(-1).par
 const a1 = (await where(red)).box, a2 = (await where(white)).box
 await circle(loop([Math.min(a1[0], a2[0]), Math.min(a1[1], a2[1]), Math.max(a1[2], a2[2]), Math.max(a1[3], a2[3])], 6))
 g = await tag()
-want("a circle takes what is inside, and nothing else", g.up && /^2 parts/.test(g.says) && /Red 6/.test(g.says) && /White 2/.test(g.says) && !/Sweet/.test(g.says) && !/Sweet/.test(told.at(-1).text.split("(")[0]), [g, told.at(-1)])
+want("a circle takes what is inside, and nothing else", g.up && /^2 parts/.test(g.says) && /Red 6/.test(g.says) && /White 2/.test(g.says) && !/Sweet/.test(g.says) && !/Sweet/.test(told.at(-1).text.split("Also on it")[0]), [g, told.at(-1)])
 await shoot("picks-2-circle")
 await ev("document.activeElement?.blur(); 0")
 await key("Escape", 27)
@@ -306,6 +309,18 @@ await shoot("picks-3-agent")
 await tap((await where(red)).at)
 g = await tag()
 want("and a hand takes it back, by the same names", g.up && /Red/.test(g.says) && /Red/.test(told.at(-1).text), [g, told.at(-1)])
+// an answer after a pause: the touched drawing is still there, whole, and the agent can circle on it
+await sleep(8000)
+await line({ talk: "pick-bars", line: 3, state: "start", text: "The red one needs its time, and the white one does not.", startsAt: Date.now() })
+await sleep(300)
+const kept = JSON.parse(await ev("JSON.stringify({ lines: live.lines.length, all: run.places[0].draw?.items.every((q) => q.at <= clock) })"))
+want("an answer after a pause keeps what was touched", kept.lines === 1 && kept.all && /Red/.test((await tag()).says) && (await tag()).up, [kept, await tag()])
+await line({ talk: "pick-bars", line: 3, state: "draw", draw: { kind: "same", marks: [{ circle: "White", at: "white" }] } })
+await line({ talk: "pick-bars", line: 3, state: "end", ms: 1100 })
+await sleep(1500)
+want("and the agent circles on that one", await ev("run.places[0].draw?.marks?.length === 1 && run.places[0].draw.marks[0].at <= clock && ST.errs.length === 0") && !(await tag()).up, [await ev("JSON.stringify([run.places.map((p) => p.draw?.marks), ST.errs])"), await tag()])
+await shoot("picks-3b-after-pause")
+await tap((await where(red)).at)
 // a press on empty paper belongs to the window
 const empty = await ev("(() => { window.took = null; addEventListener('mousedown', (e) => { took = e.defaultPrevented }, { once: true }); return 1 })()")
 await mouse("mousePressed", [4, 60]); await mouse("mouseReleased", [4, 60])
@@ -347,16 +362,19 @@ for (const name of ["flow", "versus", "number", "code", "math", "varytable", "gr
   await over(`pick-${name}`)
 }
 
+}
 // a finger in a small window, and a person who wants no movement
 await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 300, deviceScaleFactor: 2, mobile: false })
 await cmd("Emulation.setTouchEmulationEnabled", { enabled: true })
 await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+innerW = 390
 await say("pick-finger", wine)
+;[red, white, sweet] = await ids()
 const touch = (type, p) => cmd("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] })
 w = await where(white)
 await touch("touchStart", [w.at[0] + 4, w.at[1] + 4]); await touch("touchEnd")
-await sleep(60)
-g = await tag()
+// the first frame that shows the tag has the whole light: nothing fades in
+for (let i = 0; i < 100 && !(g = await tag()).up; i++) await sleep(10)
 want("a finger near a small bar takes it, lit at once", g.up && /White/.test(g.says) && g.lit === 1, g)
 const button2 = await middle("tag")
 want("the tag is inside a small window", g.box[0] >= 0 && g.box[2] <= 390 && g.box[1] >= 0 && g.box[3] <= 300, [g, button2])

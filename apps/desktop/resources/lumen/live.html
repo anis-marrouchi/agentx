@@ -161,7 +161,7 @@ $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localSto
 $('lost').onclick = () => tell({again: true, place: part()});
 $('on').onclick = guard(() => post('/settings', {on: !isOn}));
 $('close').onclick = () => { putAway(); native('small'); }; $('full').onclick = () => native('full');
-window.looks = l => { if (l === 'orb' && look !== 'orb') putAway(); look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); pick?.frame(); };
+window.looks = l => { if (l === 'orb' && look !== 'orb') { putAway(); pick?.clear(); } look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); pick?.frame(); };
 if (localStorage.font) LETTERS = localStorage.font; if (localStorage.words) { $('text').dataset.want = '1'; $('words').setAttribute('aria-pressed', true); }
 const place1 = (x, y) => { const P = $('pop'); P.hidden = false; P.style.left = Math.max(6, Math.min(innerWidth - P.offsetWidth - 6, x)) + 'px'; P.style.top = Math.max(6, Math.min(innerHeight - P.offsetHeight - 6, y)) + 'px'; };
 $('more').onclick = e => {
@@ -193,6 +193,7 @@ let live = null, talked, split, draws, opens = false;
 const fresh = () => { if (opens) native('new'); };
 const spread = (L, ms) => { const w = L.words, n = w.reduce((s, x) => s + x.t.length + 2, 0); let at = L.at; for (const x of w) { x.at = at; at += ms / 1000 * (x.t.length + 2) / n; x.to = at; } L.end = at; };
 const redraw = () => {
+  for (const D of live.draws) D.held = pick.holds(D.raw.no);
   run.places = draws.withDrawings(live.lines.flatMap(L => L.places.map(p => ({...p, n: L.n}))), live.draws, Date.now() / 1000 - live.t0, live.over);
   for (const D of live.draws) if (D.failed && !D.told) { D.told = true; ST.errs.push('drawing: ' + D.failed); console.warn('drawing not shown: ' + D.failed); }
   setPlaces(run.places); dirty = true;
@@ -202,17 +203,17 @@ const redraw = () => {
 const PAUSE = 6; let quiet = 0;
 const talkOver = s => { const L = live; clearTimeout(quiet); if (!s) live.over = true; else quiet = setTimeout(() => { if (live === L) { live.over = true; redraw(); } }, s * 1000); };
 /** A drawing for this talk, with a line or after it. Its words never wait for it. */
-const addDraw = (m, since) => { if (m.draw) live.draws.push(...draws.keep(m.draw, m.line ?? 0, since)); };
+const addDraw = (m, since) => { if (m.draw) draws.add(live.draws, m.draw, m.line ?? 0, since); };
 async function said(m) {
   // the agent's own words do not push away an answer that waits for them to end, or photos just opened to be tapped
   if (waiting) { if (m.state === 'start') { said.from = m.startsAt; clearTimeout(begin); } else after(Math.max(0, (said.from || 0) + (m.ms || 0) - Date.now()) + 4000); return; }
   if (run && !run.live && photoPart() >= 0 && Date.now() - opened < 180000) return;
-  if (m.state === 'start') { let stay;
+  if (m.state === 'start') { let stay, chose;
     closer(); if (!live && (!a.paused || !$('pop').hidden)) return;
-    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { stay = m.draw ? null : living.stay(); live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
+    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { stay = m.draw ? null : living.stay(); chose = m.draw ? null : pick.stay(); live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
     const L = {n: m.line, at: m.startsAt / 1000 - live.t0, words: []};
     L.places = split(m.text, live.mood).places.map(p => ({move: 'plain', set: p.set, lines: p.say.map(l => l.split(' ').map(t => { const w = {t, k: t === p.key ? 1 : 0}; L.words.push(w); return w; }))}));
-    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); if (stay) living.carry(stay, m, draws.keep); redraw();
+    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); if (stay) living.carry(stay, m, draws.keep); if (chose) live.draws.push(draws.carried(chose, m.line ?? 0)); redraw();
   } else if (live?.talk === m.talk) {
     if (m.state === 'draw') { addDraw(m, Math.max(.001, Date.now() / 1000 - live.t0)); if (live.lines.length) redraw(); }
     else if (m.state === 'end') { const i = live.lines.findIndex(L => L.n === m.line); if (i >= 0) { spread(live.lines[i], m.ms); if (i === live.lines.length - 1) talkOver(m.over ? 0 : PAUSE + Math.max(0, live.t0 + live.lines[i].end - Date.now() / 1000)); redraw(); } }

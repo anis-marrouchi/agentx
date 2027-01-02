@@ -3,9 +3,11 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
 // @ts-expect-error plain JavaScript of the desktop app
 import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
+// @ts-expect-error plain JavaScript of the desktop app
+import { marksOf, MARKS_MAX as LUMEN_MARKS } from "../apps/desktop/resources/lumen/parts.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { setMath } from "../apps/desktop/resources/lumen/math.mjs"
 import { chatAnswer, splitSpokenAnswer } from "../src/channels/ui-directive"
@@ -54,6 +56,28 @@ describe("readDraw", () => {
     expect(readDraw(steps)).toEqual({ draw: [steps], refused: [] })
     expect(readDraw({ kind: "steps", parts: steps.items }).draw).toEqual([steps]) // the other name agents use
     expect(readDraw([steps, { ...bars, source: "City timetable" }]).draw).toHaveLength(2)
+  })
+
+  it("takes marks that point at parts, and leaves out the broken ones but not the drawing (#3993)", () => {
+    const marks = [{ circle: ["Bus", "Bike"], at: "both" }, { point: "Bike", at: "bike" }]
+    const marked = { ...bars, example: true, marks }
+    expect(readDraw(marked)).toEqual({ draw: [marked], refused: [] })
+    const broken = [null, "Bus", { at: "bus" }, { point: "Bus" }, { point: " ", at: "bus" }, { circle: [], at: "bus" }, { circle: Array(MARK_PARTS_MAX + 1).fill("Bus"), at: "bus" }]
+    expect(readDraw({ ...marked, marks: [...broken, marks[1]] })).toEqual({ draw: [{ ...marked, marks: [marks[1]] }], refused: [] })
+    for (const none of [broken, "Bus", {}]) expect(readDraw({ ...marked, marks: none }).draw[0]).not.toHaveProperty("marks")
+    expect(readDraw({ ...marked, marks: Array(20).fill(marks[1]) }).draw[0].marks).toHaveLength(MARKS_MAX)
+    expect(readDraw({ ...marked, marks: [{ point: "Bus", x: "2", at: "bus" }] }).draw[0].marks).toEqual([{ point: "Bus", x: 2, at: "bus" }])
+    expect(MARKS_MAX).toBe(LUMEN_MARKS)
+    // as many parts as Lumen takes in one mark
+    const names = Array.from({ length: MARK_PARTS_MAX }, (_, i) => `Part ${"abcdef"[i]}`)
+    const big = { ...drawing({ kind: "bars", example: true, items: names.map((t) => ({ t, v: 1 })) }, [{ at: 0, to: 1 }], 0, 1) }
+    expect(marksOf(big, [{ circle: names, at: "all" }], () => 0)[0].ids).toHaveLength(MARK_PARTS_MAX)
+  })
+
+  it("marks the drawing that is already there, without sending it again (#3993)", () => {
+    const sample = /\{"kind": "same", "marks": \[\{.*?\}\]\}/.exec(SPOKEN_VISUAL_PROMPT)![0]
+    expect(readDraw(JSON.parse(sample))).toEqual({ draw: [{ ...JSON.parse(sample), items: [] }], refused: [] })
+    expect(readDraw({ kind: "same" }).refused).toEqual(["same: no mark with a part and its spoken word"])
   })
 
   it("refuses figures with neither a source nor the label example", () => {

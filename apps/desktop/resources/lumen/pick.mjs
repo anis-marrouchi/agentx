@@ -8,6 +8,8 @@ import {partsOf, describe, roundX, valueAt, CHOSEN_MAX} from './parts.mjs';
 const OTHER = new Set(['live', 'gallery', 'clip', 'picture']);
 /** How far beside a part a finger still counts, how far a press moves before it is a circle, and how long the keys rest before the agent's side hears. */
 const FINGER = 20, MOVE = 6, REST = 200;
+/** How long after the last touch a drawing is taken along into the next answer. In ms. */
+const HOLD = 180000;
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const G = $('tag'), says = G.querySelector('p'), more = G.querySelector('button'), canvas = $('c');
 
@@ -34,7 +36,7 @@ function room(d) {
 
 // --- choosing ---
 function choose(d, parts, how) {
-  sel = {key: d.key, no: d.no, place: d.place, how, parts: parts.slice(0, CHOSEN_MAX), at: wall(clock), quiet: false, asked: false};
+  sel = {key: d.key, no: d.no, place: d.place, how, parts: parts.slice(0, CHOSEN_MAX), at: wall(clock), since: Date.now(), quiet: false, asked: false};
   fresh = dirty = true; seen = Date.now(); note();
 }
 /** Nothing is chosen any more. quiet: what came instead tells the agent's side itself. */
@@ -42,6 +44,9 @@ export function clear(quiet) {
   clearTimeout(resting); if (!sel) return; sel = null; dirty = true;
   if (told && !quiet) post('/moment', {gone: true}).catch(e => ST.errs.push(e.message)); told = false;
 }
+/** In a talk the drawing with what is chosen stays for the answer, also for one that starts after a pause: its words pass under it. */
+export const holds = no => no != null && sel?.no === no;
+export const stay = () => { const d = on(); return sel && run.live && d?.key === sel.key && Date.now() - sel.since < HOLD ? live.draws[run.places[d.place].drawn].raw : null; };
 const body = () => ({parts: sel.parts, how: sel.how});
 /** In a talk the agent's side hears what was touched, so "why is this one so long?" can just be said. */
 const tellTalk = guard(async why => { clearTimeout(resting); told = true; await post('/moment', {no: sel.no, ...body(), ...why ? {why: true} : {}}); });
@@ -87,8 +92,10 @@ export function frame() {
   const at = over > 6 ? [x, over] : b + gap + h < innerHeight - 6 ? [x, b + gap] : [side, (t + b) / 2 - h / 2];
   G.style.left = Math.max(6, Math.min(innerWidth - w - 6, at[0])) + 'px'; G.style.top = Math.max(6, Math.min(innerHeight - h - 6, at[1])) + 'px';
 }
+/** How far beside the drawing a circle may begin: at least this many px on the window, also where the drawing is small. */
+const beside = (d, px) => { const {out} = between(d.h), a = out(0, 0), b = out(100, 0); return Math.max(30, px * 100 / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 100)); };
 /** The pointer over a drawing: a hand on a part, a cross where a circle can be drawn. */
-export const over = e => { const d = touchable(), p = d && there(d, e); return !p || !inBox(room(d) ?? [0, 0, 0, 0], p, 30) ? '' : part(d, hitPart(d.O, d.D, p, clock)) ? 'pointer' : 'crosshair'; };
+export const over = e => { const d = touchable(), p = d && there(d, e); return !p || !inBox(room(d) ?? [0, 0, 0, 0], p, beside(d, 14)) ? '' : part(d, hitPart(d.O, d.D, p, clock)) ? 'pointer' : 'crosshair'; };
 
 // --- the hand ---
 const there = (d, e) => between(d.h).into(e.clientX, e.clientY);
@@ -102,7 +109,7 @@ function part(d, hit) {
 let press = null, mine = false;
 canvas.addEventListener('pointerdown', e => {
   mine = false; const d = touchable(); if (e.button || press || !e.isPrimary || !d || !$('pop').hidden) return;
-  const box = room(d), p = there(d, e), slack = e.pointerType === 'touch' ? FINGER : 0; if (!box || !inBox(box, p, 30 + slack)) return;
+  const box = room(d), p = there(d, e), slack = e.pointerType === 'touch' ? FINGER : 0; if (!box || !inBox(box, p, beside(d, slack ? 28 : 14))) return;
   // no mouse events follow: a circle here does not move the window
   e.preventDefault(); canvas.setPointerCapture(e.pointerId); press = {id: e.pointerId, key: d.key, slack, P: [[e.clientX, e.clientY]], round: false};
 });
