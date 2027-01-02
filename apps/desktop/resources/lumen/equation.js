@@ -24,6 +24,7 @@ function equationFigure(d, O, label) {
   steps.forEach((q, k) => {
     if (!q.note) return;
     const high = label(q.note, x + w * s + gap + side / 2, 0, q.at + .25, {max: side, high: 168, rows: 3, s: 54, off: steps[k + 1]?.at}).h;
+    O.at(-1).i = `R${q.row}`;
     O.at(-1).y = Math.max(-286 + high / 2, Math.min(286 - high / 2, rows[q.row].mid));
   });
 }

@@ -38,6 +38,26 @@ test("each part comes with its word and no word of the answer is lost", () => {
   assert.equal(places[0].draw, undefined) // the sentence before it stays words
 })
 
+test("a mark of the agent comes with its own word, and one whose word is not said is not shown", () => {
+  const raw = { ...steps(["Plant", "plant"], ["Water", "water"]), marks: [{ circle: "Water", at: "here" }, { point: "Plant", at: "nowhere" }] }
+  const draws = keep(raw), text = "Plant it and water it well, and look just here now."
+  const early = drawnIn(withDrawings(line("Plant it and water it well."), keep(raw), 1))[0].draw
+  assert.deepEqual(early.marks, [], "it waits for its word")
+  const d = drawnIn(withDrawings(line(text), draws, 0, true))[0].draw
+  assert.deepEqual(d.marks.map((m) => [m.ids, m.at]), [[["1"], 4.5]])
+  assert.deepEqual(d.items.map((q) => q.at), [0, 1.5])
+})
+
+test("the same drawing once more is all there at once, with only the marks still to come", () => {
+  const raw = { ...steps(["Plant", "plant"], ["Water", "water"]), still: 1, marks: [{ circle: "Water", at: "this" }] }
+  const places = withDrawings(line("Good question. You mean this one, it needs water each day.", 0, 20), keep(raw), 0, true), d = drawnIn(places)[0].draw
+  assert.ok(d.items.every((q) => q.at < 15))
+  assert.equal(d.marks[0].at, 22)
+  const wrong = keep({ ...raw, marks: [{ circle: "Sun", at: "this" }] })
+  assert.equal(drawnIn(withDrawings(line("You mean this one."), wrong, 0, true)).length, 0)
+  assert.match(wrong[0].failed, /no part/)
+})
+
 test("a part whose word is not said comes with the one before it", () => {
   const places = withDrawings(line("Plant the seed and wait for the flower."), keep(steps(["Plant", "plant"], ["Soil", "earth"], ["Flower", "flower"])))
   assert.deepEqual(drawnIn(places)[0].draw.items.map((q) => q.at), [0, 0, 3.5])

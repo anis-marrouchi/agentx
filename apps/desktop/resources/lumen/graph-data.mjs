@@ -125,7 +125,7 @@ export function graphPart(q, r, fs) {
     const own = formula(q.f), runs = branches(own, r.x, r.y);
     if (!runs.length) throw new Error('curve outside its axes');
     fs.push({f: own, runs});
-    return {runs, hue: fs.length - 1};
+    return {f: String(q.f), runs, hue: fs.length - 1};
   }
   if (kind === 'p') {
     if (!Array.isArray(q.p) || q.p.length < 2) throw new Error('no point');

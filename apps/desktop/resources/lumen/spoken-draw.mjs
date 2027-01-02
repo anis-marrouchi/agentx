@@ -4,6 +4,8 @@ import {drawing} from './drawing.mjs';
 
 /** How long a drawing stays after its last part, and how far apart parts come that are all late. In seconds. */
 const STAY = 5, APART = .25, NEVER = 1e9;
+/** How long ago the parts of a drawing that is shown again came: longer than any of them takes to appear. */
+const BEFORE = 12;
 const ROW = 6;
 const bare = t => String(t).toLowerCase().normalize('NFKC').match(/[\p{L}\p{M}\p{N}]+/gu)?.join('') || '';
 
@@ -24,6 +26,11 @@ function partsIn(items, words) {
   return at;
 }
 
+/** The place in the talk of each mark of the agent, in the order they are said. -1: its word is not said (yet), then it is not shown. */
+function marksIn(marks, words, from) {
+  return marks.map(m => { const i = find(words, m?.at, from); if (i >= from) from = i; return i; });
+}
+
 const rows = place => {
   const w = place.lines.flat().map(x => ({...x, k: 0})), size = Math.ceil(w.length / Math.ceil(w.length / ROW)), r = [];
   for (let i = 0; i < w.length; i += size) r.push(w.slice(i, i + size));
@@ -32,18 +39,19 @@ const rows = place => {
 
 /** One drawing's span: the first scene it may take. null: it waits for a line that may still come. */
 function open(D, places, all, after, over) {
-  const words = all.map(o => places[o.p].n >= D.from ? bare(o.w.t) : ''), at = partsIn(D.raw.items, words), said = at.filter(i => i >= 0);
+  const words = all.map(o => places[o.p].n >= D.from ? bare(o.w.t) : ''), at = D.raw.still ? [] : partsIn(D.raw.items, words), first = at.filter(i => i >= 0);
+  const marks = marksIn(D.raw.marks, words, first.length ? Math.min(...first) : 0), said = D.raw.still ? marks.filter(i => i >= 0) : first;
   if (!said.length) return null;
   let p = D.start ? all.find(o => o.w === D.start)?.p ?? places.length : all[Math.min(...said)].p;
   // a drawing that came after its words starts with the next scene after it came, it never changes the one being read
   if (!D.start && D.since > 0) { const next = places.findIndex(q => q.lines[0][0].at > D.since); p = Math.max(p, next < 0 ? places.length : next); }
   p = Math.max(p, after + 1);
   if (p >= places.length) { if (!over) return null; throw new Error('the drawing came after its words'); }
-  return {D, words, at, p, lastSaid: Math.max(...said)};
+  return {D, words, at, marks, p, lastSaid: Math.max(...said, ...marks)};
 }
 
-function build({D, words, at, p, lastSaid}, end, places, all, now, over) {
-  const waits = at.includes(-1), lastAt = all[lastSaid].w.at;
+function build({D, words, at, marks, p, lastSaid}, end, places, all, now, over) {
+  const waits = at.includes(-1) || marks.includes(-1), still = D.raw.still, lastAt = all[lastSaid].w.at;
   let q = Math.max(p, all[lastSaid].p);
   // one that is played with stays: the words after it pass under it
   while (q + 1 < places.length && (D.raw.kind === 'live' || waits || places[q + 1].lines[0][0].at < lastAt + STAY)) q++;
@@ -52,21 +60,27 @@ function build({D, words, at, p, lastSaid}, end, places, all, now, over) {
   const cue = (v, or) => { const i = find(words, v); return i < 0 ? or : i; };
   const items = D.raw.items.map((o, i) => ({...o, at: at[i] < 0 ? b : at[i],
     ...o.go ? {go: {...o.go, at: cue(o.go.at, at[i] < 0 ? b : at[i])}} : {}, ...o.spin ? {spin: {...o.spin, at: cue(o.spin.at, at[i] < 0 ? b : at[i])}} : {}}));
-  const draw = drawing({...D.raw, items, close: D.raw.close == null ? undefined : cue(D.raw.close, b)}, W, a, b);
+  if (still) for (const o of items) { o.at = a; for (const k of ['go', 'spin']) if (o[k]) o[k].at = a; }
+  const draw = drawing({...D.raw, items, marks: D.raw.marks.map((m, i) => ({...m, at: Math.max(0, marks[i])})), close: D.raw.close == null ? undefined : still ? a : cue(D.raw.close, b)}, W, a, b);
+  if (still && !draw.marks) throw new Error('no part of the drawing before it is named');
   let late = 0;
-  draw.items.forEach((o, i) => {
+  const shown = (o, i) => { if (D.seen[i] != null) o.at = Math.min(o.at, D.seen[i]); if (o.at <= now) D.seen[i] = o.at; };
+  // the same drawing once more is there at once, with all its parts
+  if (still) { for (const o of draw.items) for (const q of [o, o.go, o.spin]) if (q) q.at -= BEFORE; if (draw.close != null) draw.close -= BEFORE; }
+  else draw.items.forEach((o, i) => {
     if (at[i] < 0) o.at = over ? W[b].to - .2 : NEVER;
     else if (at[i] < a) o.at += APART * late++;
     // what is on the screen stays there
-    if (D.seen[i] != null) o.at = Math.min(o.at, D.seen[i]);
-    if (o.at <= now) D.seen[i] = o.at;
+    shown(o, i);
   });
+  draw.marks = draw.marks?.filter(m => marks[m.n] >= 0);
+  draw.marks?.forEach(m => { if (marks[m.n] < a) m.at += APART * late++; shown(m, draw.items.length + m.n); });
   D.start ??= W[a];
   return {p, q, place: {move: 'plain', set: places[p].set, draw, drawn: D.n, lines: places.slice(p, q + 1).flatMap(rows)}};
 }
 
 /** A drawing as it came, kept with the talk. from: the first line it belongs to. since: when it came, in the talk's seconds (0: with its line). */
-export const keep = (raw, from = 0, since = 0) => (Array.isArray(raw) ? raw : [raw]).map(r => ({raw: {...r, items: Array.isArray(r?.items) ? r.items : []}, from, since, seen: []}));
+export const keep = (raw, from = 0, since = 0) => (Array.isArray(raw) ? raw : [raw]).map(r => ({raw: {...r, items: Array.isArray(r?.items) ? r.items : [], marks: Array.isArray(r?.marks) ? r.marks : []}, from, since, seen: []}));
 
 /**
  * The scenes of a talk with its drawings in them. places: word scenes ({set, lines, n: line}), draws: from keep(), now: the talk's second,

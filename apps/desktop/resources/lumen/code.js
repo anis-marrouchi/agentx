@@ -80,7 +80,7 @@ function codeFigure(d, rtl, O, label) {
   steps.forEach((q, k) => {
     const off = steps[k + 1]?.at, chip = q.val ? 66 : 0;
     let high = 0, note;
-    if (q.note) { high = label(q.note, cx, 0, q.at + .25, {max: side, high: 168, rows: 3, s: 54, off}).h; note = O.at(-1); }
+    if (q.note) { high = label(q.note, cx, 0, q.at + .25, {max: side, high: 168, rows: 3, s: 54, off}).h; note = O.at(-1); note.i = `L${q.i + 1}`; }
     const all = high + chip + (high && chip ? 14 : 0), top = Math.max(-286, Math.min(286 - all, mid(q.i) - all / 2));
     if (note) note.y = top + high / 2;
     if (chip) { const size = Math.min(40, 40 * (side - 40) / codeWide(q.val, 40)); code.vals.push({t: q.val, s: size, at: q.at + .25, off, x: cx, y: top + all - chip, w: codeWide(q.val, size) + 40, h: chip}); }
