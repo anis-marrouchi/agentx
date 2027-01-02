@@ -40,7 +40,7 @@ function still(o, [x, y], t) {
   }
   return [x, y];
 }
-const shownAt = (o, t) => o.at <= t && !(o.off && o.off + .4 <= t);
+const isThere = (o, t) => o.at <= t && !(o.off && o.off + .4 <= t);
 const isCurve = (d, o) => d.kind === 'curve' && o.P && o.hue != null;
 const toX = (d, px) => d.x[0] + Math.max(0, Math.min(1, (px - GRAPH.left) / (GRAPH.right - GRAPH.left))) * (d.x[1] - d.x[0]);
 const fromX = (d, x) => GRAPH.left + (x - d.x[0]) / (d.x[1] - d.x[0]) * (GRAPH.right - GRAPH.left);
@@ -50,7 +50,7 @@ function hitPart(O, d, p, t, slack = 0) {
   let best = null;
   const offer = (rank, far, id, x) => { if (!best || rank < best.rank || rank === best.rank && far < best.far) best = {rank, far, id, x}; };
   for (const o of O) {
-    if (!shownAt(o, t)) continue;
+    if (!isThere(o, t)) continue;
     for (const l of linesIn(o)) if ((l.at ?? o.at) <= t && inBox(l.box, p)) offer(3, 0, l.i);
     if (o.i == null) continue;
     const q = still(o, p, t), box = boxOf(o);
@@ -70,7 +70,7 @@ function hitPart(O, d, p, t, slack = 0) {
 function inLoop(O, d, loop, t) {
   const found = new Map(), put = (id, x) => { const was = found.get(id); found.set(id, x && was ? [Math.min(x[0], was[0]), Math.max(x[1], was[1])] : x ?? was); };
   for (const o of O) {
-    if (!shownAt(o, t)) continue;
+    if (!isThere(o, t)) continue;
     for (const {i, at, box: [l, a, r, b]} of linesIn(o)) { const y = (a + b) / 2, held = [.02, .1, .2, .3, .4, .5, .6, .7, .8].filter(k => inShape(loop, [l + (r - l) * k, y])); if ((at ?? o.at) <= t && held.length > 1) put(i); }
     if (o.i == null) continue;
     const box = boxOf(o), has = p => inShape(loop, o.go || o.spin ? moved(o, p, t) : p);

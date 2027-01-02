@@ -61,10 +61,10 @@ test("a line brings its drawing to the page, and a late one may follow it", asyn
   const draw = { kind: "steps", items: [{ t: "One", at: "one" }, { t: "Two", at: "two" }] }
   const line = { talk: "t", line: 0, state: "start", text: "One and two.", startsAt: Date.now(), draw }
   assert.equal((await post(`${url}/line`, line)).status, 200)
-  assert.deepEqual((await next()).line, line)
+  assert.deepEqual((await next()).line, { ...line, draw: { ...draw, no: 1 } }) // the server numbers the drawing, so a touch can name it (#3993)
   const late = { talk: "t", line: 0, state: "draw", draw }
   assert.equal((await post(`${url}/line`, late)).status, 200)
-  assert.deepEqual((await next()).line, late)
+  assert.deepEqual((await next()).line, { ...late, draw: { ...draw, no: 2 } })
   assert.equal((await post(`${url}/line`, { talk: "t", state: "draw" })).status, 400)
   await page.cancel()
 })

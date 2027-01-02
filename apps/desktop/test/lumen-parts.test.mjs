@@ -163,3 +163,11 @@ test("a mark that names nothing on the drawing is left out and the drawing stays
   const c = make({ ...CURVE, marks: [{ circle: "Height", x: 3, at: 8 }, { circle: "Height", x: 77, at: 9 }] })
   assert.deepEqual(c.marks.map((m) => m.x), [3, undefined])
 })
+
+test("the page's own scripts share one scope: no name is declared twice", () => {
+  const html = fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen/live.html"), "utf8")
+  const scripts = [...html.matchAll(/<script(?![^>]*module)(?:[^>]*src="?\/?([\w.-]+)"?)?[^>]*>([\s\S]*?)<\/script>/g)]
+  assert.ok(scripts.length > 3)
+  // together as one script, which the engine refuses when two of them declare the same const, let or class
+  new vm.Script(scripts.map(([, src, text]) => (src ? fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", src), "utf8") : text)).join("\n;\n"))
+})
