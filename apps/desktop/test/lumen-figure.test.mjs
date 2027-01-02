@@ -12,7 +12,7 @@ import { outlines, setMath } from "../resources/lumen/math.mjs"
 // A canvas that only measures: every letter is half as wide as it is high.
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i }))
 const lay = (d) => context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), false)
@@ -309,4 +309,60 @@ test("a variation table marks a rounded turn and a rounded value with ≈, and a
   const rows = [{ row: "x" }, { row: "f" }], shown = (f, x) => [...lay({ kind: "vary", f, x, items: rows }).filter((o) => o.T).map((o) => o.T[0])]
   assert.deepEqual(shown("sin(x)", [0, 6]), ["x", "f(x)", "0", "≈ 1.57", "≈ 4.71", "6", "0", "1", "−1", "≈ −0.28", "Example"])
   assert.deepEqual(shown("x^3-3*x", [-3, 3]), ["x", "f(x)", "−3", "−1", "1", "3", "−18", "2", "−2", "18", "Example"])
+})
+
+// --- diagrams (#3995) ---
+const inside = (O) => { for (const o of O) for (const [x, y] of o.P ?? []) assert.ok(Math.abs(x) <= 721 && y >= -321 && y <= 301, `a line leaves the drawing at ${x}, ${y}`); for (const b of names(O).filter((b) => b.name !== "Example")) assert.ok(b.l >= -721 && b.r <= 721 && b.t >= -321 && b.b <= 301, `"${b.name}" leaves the drawing`) }
+const classes = (items, links = []) => ({ kind: "diagram", type: "class", items, links })
+const layout = (d, rtl = false) => JSON.parse(JSON.stringify(context.diagramLayout(drawing({ ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), rtl)))
+/** The same numbers on every run. */
+const dice = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647
+function someClasses(seed) {
+  const next = dice(seed), pick = (L) => L[Math.floor(next() * L.length)], n = 1 + Math.floor(next() * 8)
+  const items = Array.from({ length: n }, (_, i) => ({ id: String(i), t: pick(["Order", "OrderLine", "Payment provider", "AbstractInvoiceRepository", "Box"]), has: Array.from({ length: Math.floor(next() * 4) }, () => pick(["id: UUID", "quantity: number", "a rather long property: string"])), does: Array.from({ length: Math.floor(next() * 3) }, () => pick(["pay()", "charge(amount: Money)"])) }))
+  const links = Array.from({ length: Math.floor(next() * 12) }, () => ({ from: String(Math.floor(next() * n)), to: String(Math.floor(next() * n)), how: pick(["is a", "implements", "owns", "has", "uses"]), ...(next() > 0.5 ? { t: pick(["1..*", "pays with"]) } : {}) }))
+  return classes(items, links)
+}
+
+test("class diagrams of any size: no box on another, everything inside, no line that can go around runs through a box", () => {
+  let through = 0, all = 0
+  for (let seed = 1; seed <= 120; seed++) {
+    const d = someClasses(seed), { P, lines } = layout(d, seed % 2 === 0)
+    for (const [i, a] of P.entries()) for (const b of P.slice(i + 1)) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `seed ${seed}: two boxes meet`)
+    inside(lay(d))
+    for (const L of lines) {
+      all++
+      if (L.some(([x, y], i) => i && P.some((q) => { const [u, v] = L[i - 1]; return Math.max(x, u) > q.x + 1 && Math.min(x, u) < q.x + q.w - 1 && Math.max(y, v) > q.y + 1 && Math.min(y, v) < q.y + q.h - 1 }))) through++
+    }
+  }
+  assert.ok(through <= all * 0.01, `${through} of ${all} lines run through a box`)
+})
+
+test("a link joins its two boxes, straight where they stand side by side, and one to itself runs outside", () => {
+  const on = ([x, y], q) => (Math.abs(x - q.x) < 1 || Math.abs(x - q.x - q.w) < 1) && y >= q.y - 1 && y <= q.y + q.h + 1 || (Math.abs(y - q.y) < 1 || Math.abs(y - q.y - q.h) < 1) && x >= q.x - 1 && x <= q.x + q.w + 1
+  const { P, lines } = layout(classes([{ id: "a", t: "Order", has: ["total: number", "paidAt: Date"] }, { id: "b", t: "OrderLine" }], [{ from: "a", to: "b", how: "owns", t: "1..*" }, { from: "a", to: "a", how: "has" }]))
+  assert.equal(lines[0].length, 2)
+  assert.ok(on(lines[0][0], P[0]) && on(lines[0][1], P[1]))
+  assert.ok(lines[1].length > 3 && on(lines[1][0], P[0]) && on(lines[1].at(-1), P[0]))
+})
+
+test("an Arabic class diagram begins at the right", () => {
+  const d = classes([{ id: "a", t: "الطلب", has: ["المجموع", "التاريخ", "الحالة", "الزبون", "العنوان", "الدفع"] }, { id: "b", t: "السطر" }], [{ from: "a", to: "b", how: "owns" }])
+  assert.ok(layout(d).P[0].x < layout(d).P[1].x && layout(d, true).P[0].x > layout(d, true).P[1].x)
+})
+
+test("a sequence keeps its messages in order and its words apart, up to the largest", () => {
+  for (let n = 2; n <= 6; n++) for (let m = 1; m <= 12; m++) {
+    const next = dice(n * 100 + m), links = Array.from({ length: m }, () => ({ from: String(Math.floor(next() * n)), to: String(Math.floor(next() * n)), t: ["createOrder(cart)", "ok", "ask for the approval"][Math.floor(next() * 3)], ...(next() > 0.5 ? { how: "reply" } : {}) }))
+    const d = { kind: "diagram", type: "sequence", items: Array.from({ length: n }, (_, i) => ({ id: String(i), t: ["Customer", "Web shop", "Payment provider"][i % 3] + (i > 2 ? " B" : "") })), links }
+    const O = lay(d), rows = layout(d).rows.map((r) => r.y)
+    assert.deepEqual(rows, [...rows].sort((a, b) => a - b))
+    inside(O)
+    apart(names(O).filter((b) => b.name !== "Example"))
+  }
+})
+
+test("a line comes with its word, never before the two boxes it joins", () => {
+  const d = drawing(classes([{ id: "a", t: "A", at: 1 }, { id: "b", t: "B", at: 6 }], [{ from: "a", to: "b", how: "uses", at: 2 }, { from: "a", to: "b", how: "has", at: 9 }]), words, 0, 11)
+  assert.deepEqual(d.links.map((l) => l.at), [6.3, 9])
 })

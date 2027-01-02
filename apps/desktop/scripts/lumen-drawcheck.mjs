@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks|finger]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks|finger] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -7,7 +7,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 
-const out = path.resolve(process.argv[2] || "lumen-drawcheck"), only = process.argv[3]
+const out = path.resolve(process.argv[2] || "lumen-drawcheck"), only = process.argv[3], which = new RegExp(process.argv[4] || "")
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)) }) })
@@ -62,6 +62,14 @@ const SAMPLES = {
   varyrounded: { text: "The sine goes up, then down, then up again, and at each place it has this value.", draw: { kind: "vary", example: true, f: "sin(x)", x: [0, 6], items: [{ row: "x", at: "sine" }, { row: "slope", at: "down" }, { row: "f", at: "value" }] } },
   varyarabic: { text: "يرتفع ثم ينخفض ثم يرتفع، وهذه قيمته في كل نقطة.", draw: { kind: "vary", example: true, f: "x^2-4*x+3", x: [0, 5], items: [{ row: "x", at: "يرتفع" }, { row: "slope", at: "ينخفض" }, { row: "f", at: "قيمته" }] } },
   varybroken: { text: "This table is for a formula with a gap in it, so its words show as they always did.", draw: { kind: "vary", example: true, f: "1/x", x: [-1, 1], items: [{ row: "x", at: "table" }] }, words: true },
+  classorder: { text: "An order contains lines, each line points to a product, and a gift order is an order too.", draw: { kind: "diagram", type: "class", items: [{ id: "order", t: "Order", has: ["total: number", "paidAt: Date"], does: ["pay()", "cancel()"], at: "order" }, { id: "line", t: "OrderLine", has: ["quantity: number"], at: "lines" }, { id: "product", t: "Product", has: ["name: string", "price: number"], at: "product" }, { id: "gift", t: "GiftOrder", does: ["wrap()"], at: "gift" }], links: [{ from: "order", to: "line", how: "owns", t: "1..*", at: "contains" }, { from: "line", to: "product", how: "has", t: "1", at: "points" }, { from: "gift", to: "order", how: "is a", at: "is" }] } },
+  classlarge: { text: "Here is the whole shop, with its people, its orders, its payments and its stores.", draw: { kind: "diagram", type: "class", items: [{ id: "user", t: "User", has: ["id: UUID", "email: string"], does: ["signIn()"], at: "people" }, { id: "customer", t: "Customer", has: ["address: Address"], at: "people" }, { id: "order", t: "Order", has: ["id: UUID", "total: Money", "state: OrderState"], does: ["pay()", "cancel()", "refund()"], at: "orders" }, { id: "line", t: "OrderLine", has: ["quantity: number"], at: "orders" }, { id: "pay", t: "PaymentProvider", does: ["charge(amount: Money)", "refund(id: UUID)"], at: "payments" }, { id: "card", t: "CardPayment", does: ["charge(amount: Money)"], at: "payments" }, { id: "store", t: "Store", has: ["name: string"], at: "stores" }, { id: "stock", t: "StockItem", has: ["count: number", "reserved: number"], at: "stores" }], links: [{ from: "customer", to: "user", how: "is a" }, { from: "customer", to: "order", how: "has", t: "0..*" }, { from: "order", to: "line", how: "owns", t: "1..*" }, { from: "order", to: "pay", how: "uses", t: "pays with" }, { from: "card", to: "pay", how: "implements" }, { from: "store", to: "stock", how: "owns", t: "0..*" }, { from: "line", to: "stock", how: "uses", t: "reserves" }, { from: "order", to: "store", how: "uses" }] } },
+  classself: { text: "A folder holds files, and a folder can hold other folders.", draw: { kind: "diagram", type: "class", items: [{ id: "f", t: "Folder", has: ["name: string"], does: ["open()"], at: "folder" }, { id: "x", t: "File", has: ["size: number"], at: "files" }], links: [{ from: "f", to: "x", how: "owns", t: "0..*", at: "files" }, { from: "f", to: "f", how: "has", t: "0..*", at: "other" }] } },
+  classarabic: { text: "الطلب يملك سطورا وكل سطر يشير إلى منتج والهدية نوع من الطلب.", draw: { kind: "diagram", type: "class", items: [{ id: "a", t: "الطلب", has: ["المجموع", "التاريخ"], does: ["ادفع"], at: "الطلب" }, { id: "b", t: "السطر", has: ["الكمية"], at: "سطورا" }, { id: "c", t: "المنتج", has: ["الاسم", "السعر"], at: "منتج" }, { id: "d", t: "هدية", at: "والهدية" }], links: [{ from: "a", to: "b", how: "owns", t: "1..*", at: "يملك" }, { from: "b", to: "c", how: "has", t: "1", at: "يشير" }, { from: "d", to: "a", how: "is a", at: "نوع" }] } },
+  classbroken: { text: "This diagram has a link to a box that is not there, so its words show as they always did.", draw: { kind: "diagram", type: "class", items: [{ id: "a", t: "Order", at: "diagram" }], links: [{ from: "a", to: "b", how: "owns", at: "link" }] }, words: true },
+  sequencelogin: { text: "The browser sends the password, the server asks the database, gets the user back, checks it and returns a token.", draw: { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "browser" }, { id: "s", t: "Server", at: "server" }, { id: "d", t: "Database", at: "database" }], links: [{ from: "b", to: "s", t: "POST /login", at: "sends" }, { from: "s", to: "d", t: "findUser(email)", at: "asks" }, { from: "d", to: "s", how: "reply", t: "the user", at: "user" }, { from: "s", to: "s", t: "check password", at: "checks" }, { from: "s", to: "b", how: "reply", t: "200 OK, token", key: true, at: "token" }] } },
+  sequencelarge: { text: "Here is the whole payment from the first click to the message that says it is paid.", draw: { kind: "diagram", type: "sequence", items: ["Customer", "Web shop", "Order service", "Payment provider", "Bank", "Mail"].map((t, i) => ({ id: String(i), t, at: "payment" })), links: [[0, 1, "click Pay"], [1, 2, "createOrder(cart)"], [2, 2, "reserve the stock"], [2, 3, "charge(order)"], [3, 4, "ask for approval"], [4, 3, "approved", "reply"], [3, 2, "payment id", "reply"], [2, 5, "send the receipt"], [5, 0, "Your order is paid"], [2, 1, "order is paid", "reply"], [1, 0, "show the thank you page", "reply"], [0, 1, "close"]].map(([from, to, t, how]) => ({ from: String(from), to: String(to), t, ...(how ? { how } : {}) })) } },
+  sequencearabic: { text: "الزبون يطلب والمتجر يسأل المخزن ثم يعود الجواب ويصل التأكيد.", draw: { kind: "diagram", type: "sequence", items: [{ id: "a", t: "الزبون", at: "الزبون" }, { id: "b", t: "المتجر", at: "والمتجر" }, { id: "c", t: "المخزن", at: "المخزن" }], links: [{ from: "a", to: "b", t: "أريد هذا الكتاب", at: "يطلب" }, { from: "b", to: "c", t: "هل هو موجود؟", at: "يسأل" }, { from: "c", to: "b", how: "reply", t: "نعم", at: "الجواب" }, { from: "b", to: "a", how: "reply", t: "تم الطلب", at: "التأكيد", key: true }] } },
   versus: { text: "Renting keeps you free to move, but buying builds something of your own.", draw: { kind: "versus", items: [{ t: "Rent", at: "renting" }, { t: "Free to move", at: "free" }, { t: "Buy", at: "buying", side: 1 }, { t: "Your own", at: "own", side: 1 }] } },
   number: { text: "Light needs about eight minutes to come from the sun.", draw: { kind: "number", source: "NASA", items: [{ t: "minutes", v: 8, at: "eight" }] } },
   arabic: { text: "نزرع البذرة ثم نسقيها كل يوم ثم تظهر الزهرة.", draw: { kind: "flow", items: [{ t: "البذرة", at: "البذرة" }, { t: "الماء", at: "نسقيها" }, { t: "الزهرة", at: "الزهرة", key: 1 }] } },
@@ -109,7 +117,7 @@ const mouse = (type, [x, y], more = {}) => cmd("Input.dispatchMouseEvent", { typ
 const click = async (id) => { const p = await middle(id); await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(150) }
 const key = async (k, code) => { for (const type of ["keyDown", "keyUp"]) await cmd("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }) }
 if (!only || only === "pictures") {
-for (const [name, s] of Object.entries(SAMPLES)) {
+for (const [name, s] of Object.entries(SAMPLES).filter(([k]) => which.test(k))) {
   const ms = s.text.length * 20 // about three times as fast as speech
   await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
   if (s.late) { await sleep(s.late); await line({ talk: name, state: "draw", draw: s.draw }) }
@@ -117,10 +125,10 @@ for (const [name, s] of Object.entries(SAMPLES)) {
   await line({ talk: name, state: "end", ms })
   await sleep(800)
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
-  const got = JSON.parse(await ev(`JSON.stringify({drawn: run.places.filter(p => p.draw).length, shown: run.places.filter(p => p.draw).flatMap(p => p.draw.items).filter(q => q.at <= clock).length, text: run.places.flatMap(p => p.lines.flat()).map(w => w.t).join(' '), errs: ST.errs.splice(0)})`))
+  const got = JSON.parse(await ev(`JSON.stringify({drawn: run.places.filter(p => p.draw).length, shown: run.places.filter(p => p.draw).flatMap(p => [...p.draw.items, ...p.draw.links ?? []]).filter(q => q.at <= clock).length, text: run.places.flatMap(p => p.lines.flat()).map(w => w.t).join(' '), errs: ST.errs.splice(0)})`))
   report[name] = got
   if (got.text !== s.text) errors.push(`${name}: the words changed`)
-  if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== s.draw.items.length || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
+  if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== s.draw.items.length + (s.draw.links?.length ?? 0) || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
 }
 // two lines with a pause between them: a part waits for its word in the next line, and so does a drawing sent late
 for (const late of [false, true]) {
@@ -365,7 +373,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab"]) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic"]) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {
@@ -378,6 +386,8 @@ for (const name of ["flow", "versus", "number", "code", "math", "varytable", "gr
   }
   want(`${name}: every part by keys`, all.length && !bad.length, bad)
   await key("Escape", 27)
+  // the tag of the last part fades away first: until then it can lie over the place
+  await sleep(300)
   await tap((await where(all[0])).at)
   want(`${name}: the first part by hand`, (await tag()).up && told.at(-1).text, [await tag(), (await where(all[0]))])
   // the light must be on top: a part of code sits on a dark panel

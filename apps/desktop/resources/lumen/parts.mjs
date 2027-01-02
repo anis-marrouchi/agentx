@@ -52,6 +52,24 @@ function cardParts({card, items}) {
   return [one('title', card.title, card.state), ...Object.entries(card.rows).map(([row, [name, value]]) => one(row, name, value))];
 }
 const step = (q, i, d) => ({about: `step ${i + 1} of ${d.items.length}`});
+const ARABIC = /[\u0600-\u06ff]/;
+const RELATION = {is: ['is a', 'نوع من'], implements: ['implements', 'ينفّذ'], owns: ['owns', 'يملك'], has: ['has', 'لديه'], uses: ['uses', 'يستخدم']};
+/** The name of a member without its type or its brackets: "total: number" is also "total". */
+const bareMember = t => t.replace(/\(.*$|\s*:.*$/, '').replace(/^[+#~-]\s*/, '').trim();
+/** The boxes of a diagram, the lines in them, and the links between them. */
+function diagramParts(d) {
+  const boxes = d.items.flatMap((q, i) => {
+    const lines = [...(q.has ?? []), ...(q.does ?? [])], about = d.type === 'class' ? '' : `taking part, ${i + 1} of ${d.items.length}`;
+    return [{id: String(i), item: i, name: q.t, value: '', alias: [q.id], about: lines.length ? `it holds: ${lines.join(', ')}` : about},
+      ...lines.map((t, k) => ({id: `${i}.${k}`, item: i, name: t, value: '', alias: [bareMember(t), `${q.t}.${bareMember(t)}`, `${q.id}.${bareMember(t)}`], about: `in ${q.t}`}))];
+  });
+  const links = d.links.map((l, k) => {
+    const [a, b] = [d.items[l.from].t, d.items[l.to].t], id = `l${k}`, sides = [`${a} ${b}`, `${a} to ${b}`, `${a} → ${b}`];
+    if (d.type === 'sequence') return {id, name: l.t, value: '', alias: sides, about: `${l.how === 'reply' ? 'reply' : 'message'} ${k + 1} of ${d.links.length}, from ${a} to ${b}`};
+    return {id, name: `${a} ${RELATION[l.how][ARABIC.test(a + b) ? 1 : 0]} ${b}`, value: l.t ?? '', alias: [...sides, `${a} ${RELATION[l.how][0]} ${b}`]};
+  });
+  return [...boxes, ...links];
+}
 const PARTS = {
   steps: plainItems(step), flow: plainItems(step), ring: plainItems(step),
   tree: plainItems((q, i, d) => ({about: i ? `a part of ${d.items[0].t}` : 'the whole'})),
@@ -63,7 +81,7 @@ const PARTS = {
   picture: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].box && p.name), clip: () => [],
   sketch: d => plainItems(() => ({}))(d).filter((p, i) => d.items[i].s === 'label' && p.name),
   curve: d => d.items.flatMap((q, i) => graphParts(d, q, i)),
-  vary: varyParts, code: codeParts, math: mathParts, card: cardParts,
+  diagram: diagramParts, vary: varyParts, code: codeParts, math: mathParts, card: cardParts,
 };
 const kept = new WeakMap();
 /** The parts of a checked drawing: [{id, item, name, value, about}]. One that is played with, and photos, have their own way to be touched. */

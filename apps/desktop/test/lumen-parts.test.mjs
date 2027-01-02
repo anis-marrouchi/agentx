@@ -10,7 +10,7 @@ import { chosen, describe, partNamed, partsOf, partWords, roundX, valueAt } from
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 20 }, (_, i) => ({ at: i, to: i + 0.5 }))
@@ -41,6 +41,8 @@ const KINDS = {
   sketch: { kind: "sketch", items: [{ s: "circle", c: [25, 20], r: 8 }, { s: "label", c: [25, 40], t: "Barrel", to: [25, 27] }, { s: "path", d: [[60, 10], [90, 10]] }, { s: "label", c: [75, 38], t: "Glass" }] },
   card: { kind: "card", lang: "en", items: [{ row: "title" }, { row: "progress" }], card: { what: "issue", forge: "github", project: "acme/shop", number: 12, url: "https://github.com/acme/shop/issues/12", title: "Show prices with tax in the basket", state: "open", owners: ["Robin"], done: 3, total: 5, moved: { at: 36e5, by: "Sam" }, read: 72e5 } },
   list: { kind: "card", lang: "en", items: [{ row: "title" }, { row: "work" }], card: { what: "list", forge: "gitlab", project: "acme/shop", url: "https://git.example.com/acme/shop", of: "issues", working: 2, items: [{ ref: "#2", title: "Prices with tax", by: "Robin" }, { ref: "#3", title: "New basket" }], waits: { blocked: 1, hold: 0, review: 0 }, read: 72e5 } },
+  "class diagram": { kind: "diagram", type: "class", items: [{ id: "o", t: "Order", has: ["total: number"], does: ["pay()"] }, { id: "l", t: "OrderLine", has: ["quantity: number"] }, { id: "g", t: "Gift" }], links: [{ from: "o", to: "l", how: "owns", t: "1..*" }, { from: "g", to: "o", how: "is a" }] },
+  "sequence diagram": { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser" }, { id: "s", t: "Server" }], links: [{ from: "b", to: "s", t: "POST /login" }, { from: "s", to: "s", t: "check" }, { from: "s", to: "b", how: "reply", t: "200 OK" }] },
 }
 
 for (const [kind, d] of Object.entries(KINDS)) test(`${kind}: every part has a name and a place, and a touch there finds it`, () => {

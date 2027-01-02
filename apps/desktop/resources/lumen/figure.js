@@ -34,6 +34,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='card')cardFigure(d,rtl,O,{line,label,mine});
+ else if(d.kind=='diagram')diagramFigure(d,rtl,O,{line,arrow,mine});
  // its model paints itself; only the names are laid out here. What has no name comes with the first
  else if(d.kind=='live'){O.push({living:d,at:I[0].at,D:.6,ats:Object.fromEntries(I.map(q=>[q.part,q.at]))});
   const spot={hill:[-505,205,300],ball:[-480,200,240],edge:[-150,-70,240],ground:[330,312,420]};for(const q of I){const [x,y,max]=spot[q.part];label(q.t,x,y,q.at+.15,{max,high:80,s:56,k:q.key,part:q.part})}}
@@ -52,7 +53,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  return O}
 // flat pen for the Arabic letter, round pen for the Latin one
 const nibOf=(w,r)=>{const a=64*Math.PI/180,x=9*w,y=2.6*w,c=Math.cos(a),s=-Math.sin(a);return r?[[-x,-y],[x,-y],[x,y],[-x,y]].map(([p,q])=>[p*c-q*s,p*s+q*c]):Array.from({length:8},(_,i)=>[5.5*w*Math.cos(i*Math.PI/4),5.5*w*Math.sin(i*Math.PI/4)])};
-function strokePath(o,u,rtl){if(u>=1&&o.full)return o.full;const p=new Path2D(),N=nibOf(o.w,rtl&&!o.plain);let left=o.len*Math.min(1,u),run=0;for(let i=1;i<o.P.length&&left>0;i++){const a=o.P[i-1];let b=o.P[i];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<.01)continue;if(l>left){const f=left/l;b=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}left-=l;run+=l;if(o.dash&&run%46>24)continue;poly(p,hull([a,b].flatMap(c=>N.map(v=>[c[0]+v[0],c[1]+v[1]]))))}if(u>=1)o.full=p;return p}
+function strokePath(o,u,rtl){if(u>=1&&o.full)return o.full;const p=new Path2D(),N=nibOf(o.w,rtl&&!o.plain);let left=o.len*Math.min(1,u),run=0;for(let i=1;i<o.P.length&&left>0;i++){const a=o.P[i-1];let b=o.P[i];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<.01)continue;if(l>left){const f=left/l;b=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}left-=l;run+=l;if(o.dash&&(o.dash>1?run%o.dash>o.dash/2:run%46>24))continue;poly(p,hull([a,b].flatMap(c=>N.map(v=>[c[0]+v[0],c[1]+v[1]]))))}if(u>=1)o.full=p;return p}
 // a gallery at one moment: the photo being talked about in the middle, its neighbours small at the sides; the nearest comes last
 function galleryAt(o,t){let p=0;for(let i=1;i<o.gal.length;i++){const v=Math.max(0,Math.min(1,(t-o.gal[i].at+.35)/.8));p+=v*v*(3-2*v)}
  return o.gal.map((q,i)=>{const d=i-p,a=Math.min(1,Math.abs(d)),k=1-.52*a,far=Math.abs(d);return{q,i,x:o.sg*Math.sign(d)*(a*560+Math.max(0,far-1)*260),y:-30+20*a,w:q.w*k,h:q.h*k,a,al:(1-.45*a)*Math.max(0,Math.min(1,2.1-far))}}).filter(b=>b.al>.02).sort((a,b)=>b.a-a.a)}
@@ -69,7 +70,7 @@ function drawFigure(c,O,t,S,all,rtl){const lit=LIT.O===O&&LIT.u>0;for(const o of
    const cap=1-Math.min(1,b.a*2.5);if(cap>0){c.globalAlpha=top*cap;c.font=`54px "${FN(b.q.t)}"`;c.textAlign='center';c.textBaseline='alphabetic';c.direction=FN(b.q.t)=='Lecture'?'rtl':'ltr';c.fillStyle=S.ink;c.fillText(b.q.t,0,b.h/2+62)}c.restore()}
   o.gal.forEach((q,i)=>{const on=i==o.gal.findLastIndex(z=>t>=z.at-.1)||!i&&t<o.gal[0].at;c.globalAlpha=top*(on?1:.35);c.fillStyle=on?S.key:S.ink;c.beginPath();c.arc(o.sg*(i-(o.gal.length-1)/2)*34,322,on?9:6,0,7);c.fill()})}
  else if(o.tag){c.font=`${o.s}px "${o.f}"`;c.textAlign='left';c.textBaseline='alphabetic';const w=c.measureText(o.tag).width;c.globalAlpha=al*e;c.fillStyle='#070a14e0';c.beginPath();c.roundRect(o.x,o.y,(w+36)*e,56,14);c.fill();c.clip();c.fillStyle='#eaf3ff';c.fillText(o.tag,o.x+18,o.y+42)}
- else if(o.P)c.fill(strokePath(o,e,rtl));else if(o.dot){c.beginPath();c.arc(o.x,o.y,o.r*e,0,7);c.fill()}else if(o.area){c.globalAlpha=al*.24*e;c.beginPath();o.area.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.fill()}
+ else if(o.P)c.fill(strokePath(o,e,rtl));else if(o.dot){c.beginPath();c.arc(o.x,o.y,o.r*e,0,7);c.fill()}else if(o.area){c.globalAlpha=al*(o.solid?1:.24)*e;c.beginPath();o.area.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.fill()}
  else if(o.bar){c.globalAlpha=al*.85;c.fillRect(o.x,o.y-o.h*e,o.w,o.h*e)}
  else{c.font=`${o.s}px "${o.f}", "${FACE}"`;c.textAlign='center';c.textBaseline='alphabetic';c.direction=FN(o.T[0])=='Lecture'?'rtl':'ltr';const r=FN(o.T[0])=='Lecture',w=o.hw+20;c.beginPath();r?c.rect(o.x+w-2*w*e,o.y-400,2*w*e,800):c.rect(o.x-w,o.y-400,2*w*e,800);if(u<1)c.clip();if(o.chip!=null)paintChip(c,o,S,r);o.T.forEach((s,i)=>c.fillText(s,o.x,o.y+(i-(o.T.length-1)/2)*o.lh+o.s*(r?.2:.34)))}
  c.restore()}

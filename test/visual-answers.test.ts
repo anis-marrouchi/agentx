@@ -3,7 +3,9 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+// @ts-expect-error plain JavaScript of the desktop app
+import { DIAGRAMS as LUMEN_DIAGRAMS, HOWS, MEMBERS } from "../apps/desktop/resources/lumen/diagram-data.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
@@ -491,5 +493,75 @@ describe("cards (#3982)", () => {
     const sample = JSON.parse(/Example: (\{"kind": "card".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
     expect(readDraw(sample).refused).toEqual([])
     expect(lumenTakes(sample)).toBe(true)
+  })
+})
+
+describe("diagrams (#3995)", () => {
+  type Diagram = { items: object[]; links?: object[] }
+  const classes = (over: object = {}) => ({ kind: "diagram", type: "class", items: [{ id: "o", t: "Order", has: ["total: number"], does: ["pay()"], at: "a" }, { id: "l", t: "OrderLine", at: "a" }], links: [{ from: "o", to: "l", how: "owns", t: "1..*", at: "a" }], ...over })
+  const sequence = (over: object = {}) => ({ kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "a" }, { id: "s", t: "Server", at: "a" }], links: [{ from: "b", to: "s", t: "POST /login", at: "a" }, { from: "s", to: "b", how: "reply", t: "200 OK, token", at: "a" }], ...over })
+  const lumenTakes = (d: Diagram) => {
+    try {
+      drawing({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })), ...(Array.isArray(d.links) ? { links: d.links.map((l) => ({ ...l, at: 1 })) } : {}) }, [{ at: 0 }, { at: 1 }], 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const box = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), t: `Box ${"abcdefghi"[i]}`, at: "a" }))
+
+  it("knows the types, limits and relations Lumen can draw", () => {
+    const own = Object.fromEntries(Object.entries(DIAGRAMS).map(([k, { items, links }]) => [k, { items, links }]))
+    expect(own).toEqual(LUMEN_DIAGRAMS)
+    for (const [type, { hows }] of Object.entries(DIAGRAMS)) expect([...hows]).toEqual(Object.keys(HOWS[type]))
+    expect(DIAGRAM_MEMBERS_MAX).toBe(MEMBERS)
+  })
+
+  it.each<[string, object]>([
+    ["a class diagram", classes()],
+    ["one class without links", classes({ items: box(1), links: undefined })],
+    ["a box named by its title", classes({ items: [{ t: "Order", at: "a" }], links: [{ from: "Order", to: "Order", how: "has" }] })],
+    ["a relation in other words", classes({ links: [{ from: "l", to: "o", how: "Depends on" }] })],
+    ["a sequence", sequence()],
+  ])("takes %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d)).toEqual({ draw: [d], refused: [] })
+    expect(lumenTakes(d as Diagram)).toBe(true)
+  })
+
+  it.each<[string, object]>([
+    ["an unknown type", classes({ type: "cloud" })],
+    ["a link to a box that is not there", classes({ links: [{ from: "o", to: "x", how: "owns" }] })],
+    ["an unknown relation", classes({ links: [{ from: "o", to: "l", how: "likes" }] })],
+    ["two boxes with one id", classes({ items: [{ id: "o", t: "A", at: "a" }, { id: "o", t: "B" }] })],
+    ["links that are no list", classes({ links: "o to l" })],
+    ["more than 12 links", classes({ links: Array(13).fill({ from: "o", to: "l" }) })],
+    ["more than 6 lines in a box", classes({ items: [{ id: "o", t: "Order", has: Array(7).fill("x"), at: "a" }], links: [] })],
+    ["a sequence of seven", sequence({ items: box(7), links: [{ from: "0", to: "1", t: "hi" }] })],
+    ["a sequence of one", sequence({ items: box(1), links: [{ from: "0", to: "0", t: "hi" }] })],
+    ["a sequence without messages", sequence({ links: [] })],
+    ["a message without words", sequence({ links: [{ from: "b", to: "s" }] })],
+  ])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d as Diagram)).toBe(false)
+  })
+
+  it("counts of a relation, answers of a server, paths and calls are no figures; amounts are", () => {
+    const says = (t: string) => readDraw(sequence({ links: [{ from: "b", to: "s", t }] })).refused.length === 0
+    const joins = (t: string) => readDraw(classes({ links: [{ from: "o", to: "l", how: "has", t }] })).refused.length === 0
+    for (const t of ["200 OK", "HTTP 404", "POST /v2/login", "sha256(body)", "404 Not Found"]) expect(says(t), t).toBe(true)
+    for (const t of ["pay 40 dinars", "40 %", "charge(40)", "200 orders", "1"]) expect(says(t), t).toBe(false)
+    for (const t of ["1", "0..1", "1..*", "2..10"]) expect(joins(t), t).toBe(true)
+    for (const t of ["40 %", "1000"]) expect(joins(t), t).toBe(false)
+    expect(readDraw(classes({ items: [{ id: "o", t: "500 orders", at: "a" }, { id: "l", t: "B" }] })).refused).toHaveLength(1)
+    expect(readDraw(sequence({ example: true, links: [{ from: "b", to: "s", t: "pay 40 dinars" }] })).refused).toEqual([])
+  })
+
+  it("both examples in the guide pass the check", () => {
+    const samples = [...SPOKEN_VISUAL_PROMPT.matchAll(/Example: (\{"kind": "diagram".*?\]\})\. /g)].map((m) => JSON.parse(m[1]))
+    expect(samples.map((s) => s.type)).toEqual(["class", "sequence"])
+    for (const s of samples) {
+      expect(readDraw(s).refused).toEqual([])
+      expect(lumenTakes(s)).toBe(true)
+    }
   })
 })

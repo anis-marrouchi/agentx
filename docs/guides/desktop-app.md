@@ -365,10 +365,22 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 **Check it worked:** ask about a pull request you know. The card shows the same title and the same number of files as its page.
 
+**Diagrams.** Ask "Draw a class diagram of an order" or "Show me step by step what happens when I log in", and the agent can draw it while it talks:
+
+- **A class diagram** shows boxes with what each one holds and what it can do, and the links between them: is a, implements, owns, has and uses. Each has its own line and end, as in UML. At most 8 boxes with 6 lines each.
+- **A sequence diagram** shows who takes part, side by side, and the messages between them from top to bottom. A reply has a dashed line. At most 6 taking part and 12 messages.
+- Every box and every link appears when the agent speaks about it. Lumen places them itself, so lines go around boxes and words stay readable. In Arabic a diagram begins at the right.
+- You can touch a box, one line in it or a link, and ask about exactly that part. See [Point at a part of a drawing](#answers-in-lumen).
+
+![Four diagrams on spoken lines: the classes of an order, a login as messages, a shop with eight classes, and an Arabic class diagram](/screenshots/desktop-app/lumen-diagrams.png)
+
+**Check it worked:** ask "Draw a class diagram with an order, its lines and a product". Three boxes appear one after the other, with lines between them.
+
 **If something is wrong:**
 
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
+- **A large diagram is missing:** it may have more boxes or messages than fit. Ask for one part: "Only the payment classes".
 - **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.
 - **A test shows as a plain issue card:** give the issue the label **Test Case**.
 - **A test says "No result yet" though somebody tested it:** nobody set the label **Pass** or **Fail**, or both are set and AgentX cannot tell which came last. Set the right one.

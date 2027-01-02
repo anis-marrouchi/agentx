@@ -26,7 +26,8 @@ export class Sent {
     const raw = this.#all.get(no); if (!raw) throw new Error('no such drawing');
     // only its parts matter here, not when they are said
     const at = o => ({...o, at: 0}), items = raw.items.map(q => ({...at(q), ...q.go ? {go: at(q.go)} : {}, ...q.spin ? {spin: at(q.spin)} : {}}));
-    const D = drawing({...raw, items, marks: undefined, close: undefined}, [{at: 0, to: 1}], 0, 0), text = partWords(D, chosen(D, parts), how);
+    const links = raw.links?.map(at);
+    const D = drawing({...raw, items, ...links ? {links} : {}, marks: undefined, close: undefined}, [{at: 0, to: 1}], 0, 0), text = partWords(D, chosen(D, parts), how);
     this.#last = no;
     return text;
   }

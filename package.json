@@ -72,6 +72,7 @@
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.typecheck.json",
     "typecheck:ts5": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit",
     "gen:state-words": "tsx scripts/gen-state-words.ts",
+    "gen:lumen-layout": "tsx scripts/gen-lumen-layout.ts",
     "gen:openui-prompt": "tsx scripts/gen-openui-prompt.ts",
     "bench:context": "tsx bench/context-size.ts",
     "bench:profiles": "tsx bench/context-profiles.ts",
