@@ -110,6 +110,7 @@ const shots = [
   { name: "hub/home-dark", path: "/hub#status=open&view=feed", wait: "body", dark: true },
   { name: "hub/settings-general", path: "/hub#page=settings-preview&section=general", wait: "body" },
   { name: "hub/settings-channels", path: "/hub#page=settings-preview&section=channels", wait: "body" },
+  { name: "hub/settings-decisions", path: "/hub#page=settings-preview&section=decisions", wait: '[data-row="dec-on"]', tall: 1000 },
   // Hub Settings sections, which /admin opens since #1447.
   { name: "settings-channels", path: "/hub#page=settings&section=channels", wait: "#wall-settings [data-st-form=tg]" },
   { name: "settings-crons", path: "/hub#page=settings&section=schedules", wait: "#wall-settings [data-st-form=cron]" },

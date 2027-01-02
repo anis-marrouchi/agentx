@@ -467,6 +467,42 @@ A key is never written in `agentx.json`: it goes to `.env`, and `agentx.json` re
 
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 
+## Decisions
+
+A decision is a small, quick choice AgentX makes while you work, such as "does this short message need an answer?" or "where should the orb go?". A fast outside service makes the choice. Every decision is off until you turn it on. This page is only in [the new Settings](#the-new-settings), under **Work**.
+
+![Settings › Decisions: the main switch, the three services with their keys, and the first choices, each with Off, Watch only and On](/screenshots/hub/settings-decisions.png)
+
+Each row says what the decision does, **what it sends and to whom**, and has three positions:
+
+| Position | What happens |
+|---|---|
+| **Off** | Nothing runs and nothing is sent. |
+| **Watch only** | The service is asked and its answer is recorded, but nothing changes. It still sends the words. |
+| **On** | The service is asked and AgentX uses the answer. |
+
+### Turn a decision on
+
+1. **Browser:** open **Settings**, then **Decisions** under **Work**.
+2. Under **Services**, paste the key of the service you want and select **Save**. OpenRouter keys come from [openrouter.ai/keys](https://openrouter.ai/keys). **Claude Haiku** needs no key: it uses the Claude sign-in of the computer that runs AgentX.
+3. Select **Test**. It sends one made-up question, none of your words, and says **Connected** or what went wrong.
+4. Find the decision and read its **Sends to** line.
+5. Optional: pick another **Service**, and a **Second choice** that is asked when the first fails or is late. With a second choice, both may get the words.
+6. Select **Watch only** to try it, or **On** to use it.
+7. Turn on **Fast decisions** at the top. While it is off, nothing on this page runs, whatever the rows say. One exception: a decision switched on in the environment AgentX was started with. The page then names it under the switch.
+
+A change works at once, with no restart. The switches are saved in `agentx.json` ([all the settings](../reference/config-operations.md#decisions)). The keys are saved in `.env`, next to it, and are never shown again.
+
+A decision whose service has no key cannot be turned on: the row names the missing key. Some decisions say **Watch only for now**: their answer is not used yet, so **On** is not offered. A few need another setting first, and the row names it.
+
+### Check a decision works
+
+1. **Browser:** reload the page. Your choices are still there and the service says **Set**.
+2. Use the thing the decision is about. For **Orb makes room for what you talk about**, start a talk with the orb.
+3. **Terminal:** run `agentx decisions stats --since 1h`. The decision is in the list, with its calls and failures.
+
+If something on this page is wrong, see the **Decisions** lines under [If something is wrong](#if-something-is-wrong).
+
 ## Boards
 
 **Boards** sets up task boards. The dashboard has no board page: the Hub's [Projects](./hub.md#see-every-project-at-once) view shows the work per project, and old links to the board page open it; the board API (`/api/boards`) still serves these boards. A board shows the issues of one or more GitLab projects as cards in columns. Moving a card to a column adds that column's GitLab label, for example `Status::Doing`. See the [boards settings reference](../reference/config-operations.md#boards).
@@ -617,6 +653,10 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 - **A board shows an error:** check that GitLab is set up on **Channels** with a token, and that the project paths are spelled as in GitLab.
 - **An action shows Failed:** read the output under **Run now**. For `shell` actions, run the same command in a terminal on the daemon's machine to see the full error.
 - **Advanced says the text is not valid JSON:** the text has a typo, often a missing comma or quote. Fix it, or select **Reload from disk** to start again.
+- **Decisions: Watch only and On are grey:** the service has no key. Select **Add the key** on the row, or pick a service that has one.
+- **Decisions: Test says the service refused the key:** select **Replace** and paste the key again. Check that it is the key of that service.
+- **Decisions: "set where AgentX is started":** this key or switch comes from the environment AgentX was started with, not from `.env` or `agentx.json`. Change it there and restart AgentX.
+- **Decisions: a row is On but nothing happens:** check that **Fast decisions** at the top is on.
 - **Voice says Qwen Live needs its key and workspace:** paste the key from Model Studio and type the workspace. The line goes away once both are saved.
 - **Test says Qwen Live refused the key:** the key must come from the same region as the one picked. Paste it again with **Replace**, or change the region.
 - **Saving the Qwen key says it is already set:** select **Replace** first. The old key is overwritten.

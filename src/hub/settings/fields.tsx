@@ -212,3 +212,80 @@ export function AgentSelect({ agents, none, ...props }: Omit<Parameters<typeof C
   ]
   return <Choice {...props} options={options} />
 }
+
+/** Asks the server to try the saved settings and says whether it worked. */
+export function TestButton({ path, body = {}, label, disabled }: { path: string; body?: unknown; label?: string; disabled?: boolean }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; text?: string }>({})
+  const run = async () => {
+    setState({ busy: true })
+    try {
+      const r = await apiFetch<{ ok: boolean; error?: string }>(SETTINGS_API + path, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } })
+      setState(r.ok ? { ok: true, text: "Connected" } : { ok: false, text: r.error ?? "Could not connect" })
+    } catch (e) {
+      setState({ ok: false, text: (e as Error).message })
+    }
+  }
+  return <>
+    {state.text && <span role="status" className={state.ok ? "text-[13px] text-muted-foreground" : "text-[13px] text-destructive"}>{state.text}</span>}
+    <Button variant="outline" size="sm" aria-label={label} disabled={disabled || state.busy} onClick={() => void run()}>{state.busy ? "Testing…" : "Test"}</Button>
+  </>
+}
+
+/** A key is typed, saved, and never shown again. With one set, Replace
+ *  opens the field. */
+export function KeyField({ label, keySet, disabled, onSave }: { label: string; keySet: boolean; disabled: boolean; onSave: (value: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(!keySet)
+  const [text, setText] = useState("")
+  if (!open) {
+    return <>
+      <span className="text-[13px] text-muted-foreground">Set</span>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setOpen(true)}>Replace</Button>
+    </>
+  }
+  const submit = async () => {
+    if (!text.trim()) return
+    if (await onSave(text.trim())) { setText(""); setOpen(false) }
+  }
+  return <>
+    <input
+      type="password" value={text} onChange={(e) => setText(e.target.value)} aria-label={label} placeholder="Paste the key"
+      autoComplete="off" spellCheck={false} disabled={disabled}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit() } else if (e.key === "Escape" && keySet) { e.preventDefault(); setText(""); setOpen(false) } }}
+      className={`${INPUT} w-[200px] max-w-full font-mono`}
+    />
+    {keySet && <Button variant="ghost" size="sm" disabled={disabled} onClick={() => { setText(""); setOpen(false) }}>Cancel</Button>}
+    <Button size="sm" disabled={disabled || !text.trim()} onClick={() => void submit()}>Save</Button>
+  </>
+}
+
+/** One of a few choices, all in view: a row of pills. One Tab stop; the
+ *  arrow keys move to the next choice that can be picked, and pick it. */
+export function Segmented({ label, value, options, onChange, disabled }: {
+  label: string; value: string; options: readonly { value: string; label: string; disabled?: boolean }[]; onChange: (v: string) => void; disabled?: boolean
+}) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const radios = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
+    const at = radios.indexOf(document.activeElement as HTMLButtonElement)
+    const next = radios[(at + step + radios.length) % radios.length]
+    next?.focus()
+    next?.click()
+  }
+  return (
+    <div role="radiogroup" aria-label={label} data-slot="segmented" onKeyDown={onKeyDown} className="inline-flex h-8 items-center gap-0.5 rounded-md bg-muted p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value} type="button" role="radio" aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1}
+          disabled={o.disabled && o.value !== value} aria-disabled={disabled || undefined}
+          onClick={() => { if (!disabled && !o.disabled && o.value !== value) onChange(o.value) }}
+          className={cn(
+            "h-7 cursor-pointer whitespace-nowrap rounded-sm px-2.5 text-[13px] font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+            o.value === value ? "bg-background text-foreground shadow-sm" : "enabled:hover:text-foreground", disabled && "cursor-default",
+          )}
+        >{o.label}</button>
+      ))}
+    </div>
+  )
+}

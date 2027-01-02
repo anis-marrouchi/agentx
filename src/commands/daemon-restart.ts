@@ -10,6 +10,7 @@ import {
 import { detectService, launchdLoaded, launchdPlistPath, pidListeningOn } from "@/daemon/restart-host"
 import { bootstrapJob } from "@/native/macos/launchd"
 import { daemonBase, drainLimitMs as drainLimit, getJson, readInflight } from "./daemon-http"
+import { envWithoutDotEnv } from "@/daemon/config"
 import { SHUTDOWN_REQUEST_FILE, writeShutdownRequest } from "@/daemon/shutdown"
 import { sleep } from "@/utils/sleep"
 
@@ -226,7 +227,7 @@ async function runStep(
       if (!cli || !existsSync(cli)) return false
       const args = [cli, "daemon", "start", "--detach", ...(ctx.configPath ? ["-c", ctx.configPath] : [])]
       return new Promise((ok) => {
-        const child = spawn(process.execPath, args, { cwd: ctx.daemonCwd, stdio: "inherit" })
+        const child = spawn(process.execPath, args, { cwd: ctx.daemonCwd, env: envWithoutDotEnv(), stdio: "inherit" })
         child.on("error", () => ok(false))
         child.on("exit", (code) => ok(code === 0))
       })

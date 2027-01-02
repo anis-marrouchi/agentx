@@ -31,34 +31,54 @@ import { sensorProblems, sensorsConfigSchema } from "@/sensors/config"
 import { allowedHostJobsSchema } from "@/crons/host-jobs"
 import { neverMatches } from "@/publish-stop/command"
 import { machineTimeZone } from "@/utils/time-zone"
+import { parseDotEnv } from "@/utils/workspace-env"
 
-/**
- * Load .env file into process.env (simple, no dependency).
- */
 /** Keys this process took from .env, with the value it took (#2487 C1). */
 const fromDotEnv = new Map<string, string>()
 
 /** Load .env into process.env. A key the shell set wins. A key that came
  *  from .env earlier takes the file's new value when it changed, so a token
- *  replaced in Settings (or by hand) works at the next reload (#2487 C1). */
+ *  replaced in Settings (or by hand) works at the next reload (#2487 C1).
+ *  The daemon and the dashboard must load .env with this and nothing else:
+ *  a key another loader took looks set by the shell, and a replaced one
+ *  would never be used (#3962). */
 export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): void {
   const envPath = resolve(dir, ".env")
   if (!existsSync(envPath)) return
 
-  const content = readFileSync(envPath, "utf-8")
-  for (const line of content.split("\n")) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith("#")) continue
-    const eqIdx = trimmed.indexOf("=")
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    const value = trimmed.slice(eqIdx + 1).trim()
+  const done = new Set<string>()
+  for (const [key, value] of parseDotEnv(readFileSync(envPath, "utf-8"))) {
+    // Written twice: the first line with a value counts.
+    if (done.has(key)) continue
+    if (value) done.add(key)
     const ours = fromDotEnv.get(key)
     if (!env[key] || (ours !== undefined && env[key] === ours)) {
       env[key] = value
       fromDotEnv.set(key, value)
     }
   }
+}
+
+/** True when a variable was set where AgentX is started, not by .env: that
+ *  value wins, so one saved to .env would change nothing. Also when both
+ *  hold the same value today. Only right in a process that loaded .env with
+ *  loadDotEnv. */
+export function setOutsideDotEnv(key: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return !!env[key] && env[key] !== fromDotEnv.get(key)
+}
+
+/** Use a value just written to .env in this process too, as loadDotEnv would.
+ *  A key set where AgentX is started stays marked as such. */
+export function useDotEnvValue(key: string, value: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!setOutsideDotEnv(key, env)) fromDotEnv.set(key, value)
+  env[key] = value
+}
+
+/** The environment for a daemon or dashboard this process starts: without the
+ *  keys it took from .env. The child loads .env itself; an inherited key would
+ *  look set by the shell there, and a replaced one would never be used (#3962). */
+export function envWithoutDotEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key, value]) => !value || fromDotEnv.get(key) !== value))
 }
 
 // --- Daemon configuration schema & loader ---
@@ -1508,6 +1528,10 @@ const decisionSeatSchema = z.object({
   /** Backend name from the decisions registry. Per-seat, so one seat can be
    *  graded against a different backend than another at the same time. */
   backend: z.string().optional(),
+  /** Asked when `backend` fails or has no key, inside the same time limit.
+   *  "none": nobody. Unset: nobody, except orb-side, whose two services
+   *  stand in for each other. */
+  second: z.string().optional(),
   model: z.string().optional(),
   /** Unset: 10 s (DEFAULT_SEAT_TIMEOUT_MS), except where a call site sets
    *  its own default, as request-gate and request-context do (3 s). Left

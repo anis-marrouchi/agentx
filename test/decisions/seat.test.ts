@@ -235,3 +235,55 @@ describe("seat timeout", () => {
     expect(seen).toEqual([10_000, 2500, 700])
   })
 })
+
+describe("a second service (#3962)", () => {
+  const asked: { name: string; model?: string; timeoutMs?: number }[] = []
+  const service = (name: string, more: { fail?: boolean; hasKey?: boolean; before?: () => void } = {}) =>
+    registerDecisionBackend(name, () => {
+      const mock = createMockDecisionBackend()
+      return {
+        ...mock, name, hasKey: () => more.hasKey !== false,
+        decide: async (r: any) => {
+          asked.push({ name, model: r.model, timeoutMs: r.timeoutMs })
+          more.before?.()
+          if (more.fail) throw new Error("down")
+          return mock.decide(r)
+        },
+      } as never
+    })
+  const ask = (settings: object, opts: object = {}) => {
+    configureDecisions({ enabled: true, store, seats: { [SEAT]: { mode: "active", backend: "one", second: "two", ...settings } } })
+    return askSeat(SEAT, "text", questions, opts)
+  }
+  beforeEach(() => { asked.length = 0; vi.spyOn(console, "error").mockImplementation(() => {}); vi.spyOn(console, "warn").mockImplementation(() => {}) })
+
+  it("is not asked when the first answers", async () => {
+    service("one"); service("two")
+    expect(await ask({})).not.toBeNull()
+    expect(asked.map((a) => a.name)).toEqual(["one"])
+  })
+
+  it("is asked when the first fails, without the first one's model, inside the same time", async () => {
+    service("one", { fail: true }); service("two")
+    expect(await ask({ model: "m1", timeoutMs: 1000 })).not.toBeNull()
+    expect(asked.map((a) => [a.name, a.model])).toEqual([["one", "m1"], ["two", undefined]])
+    expect(asked[0]!.timeoutMs).toBeLessThanOrEqual(500)
+    expect(asked[1]!.timeoutMs).toBeLessThanOrEqual(1000)
+  })
+
+  it("takes the whole turn when the first has no key", async () => {
+    service("one", { hasKey: false }); service("two")
+    expect(await ask({})).not.toBeNull()
+    expect(asked.map((a) => a.name)).toEqual(["two"])
+  })
+
+  it("is not asked when it is none, or when the caller gave up", async () => {
+    service("one", { fail: true }); service("two")
+    expect(await ask({ second: "none" })).toBeNull()
+    const stop = new AbortController()
+    _resetDecisionBackendsForTesting()
+    service("one", { fail: true, before: () => stop.abort() }); service("two")
+    expect(await ask({}, { signal: stop.signal })).toBeNull()
+    expect(asked.map((a) => a.name)).toEqual(["one", "one"])
+  })
+})

@@ -96,10 +96,12 @@ export function createSimpleJevBackend(opts: SimpleJevOptions = {}): DecisionBac
     images: false,
   }
 
+  const hasKey = () => (!opts.apiKeyEnv && !opts.apiKeyFile) || resolveKey(opts.apiKeyEnv, opts.apiKeyFile) !== undefined
+
   return {
     name,
     capabilities,
-    hasKey: () => (!opts.apiKeyEnv && !opts.apiKeyFile) || resolveKey(opts.apiKeyEnv, opts.apiKeyFile) !== undefined,
+    hasKey,
     async decide<Q extends Questions>(
       request: DecisionRequest<Q>,
     ): Promise<DecisionResponse<Q>> {
@@ -109,6 +111,8 @@ export function createSimpleJevBackend(opts: SimpleJevOptions = {}): DecisionBac
       const started = Date.now()
       const model = request.model ?? opts.model
       if (!model) throw new Error("simple-jev backend needs a model id")
+      // A service without its key gets nothing, not even the question.
+      if (!hasKey()) throw new Error(`${name} has no key, so nothing was sent`)
 
       const rendered = renderState(request.state, maxStateChars)
       const doFetch = opts.fetchImpl ?? fetch
@@ -138,11 +142,17 @@ export function createSimpleJevBackend(opts: SimpleJevOptions = {}): DecisionBac
         }), signal)
 
         if (!res.ok) {
-          const detail = await res.text().catch(() => "")
-          throw new Error(`${name} ${res.status}: ${detail.slice(0, 300)}`)
+          // Its own text can repeat the key or the words sent, and this
+          // message is logged and stored: the status only.
+          throw new Error(`${name} answered with status ${res.status}`)
         }
 
-        const body = (await raceSignal(res.json(), signal)) as {
+        const body = (await raceSignal(res.json(), signal).catch((e) => {
+          // A parse error quotes the answer, which can repeat the key too.
+          // A timeout or an abort goes on as it is.
+          if (e?.name === "SyntaxError") throw new Error(`${name} sent an answer that is not JSON`)
+          throw e
+        })) as {
           model?: string
           answers?: unknown
           usage?: { input_tokens?: number; output_tokens?: number }

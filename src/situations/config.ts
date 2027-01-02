@@ -75,8 +75,8 @@ export const situationsConfigSchema = z.object({
     enabled: z.boolean().default(false),
   }).default({}),
   /** The `situation-phase` decision seat (phase 5). Its mode is the seat's
-   *  own setting, `decisions.seats.situation-phase.mode`: unset, it runs in
-   *  shadow (asks and records, changes nothing) once `decisions.enabled`.
+   *  own setting, `decisions.seats.situation-phase.mode` (Settings ›
+   *  Decisions): unset, it is off. In shadow it asks and records only.
    *  It is asked only about a message the word list is unsure of, after
    *  the talk is ending or has ended. In active mode it holds such a
    *  message only when it says no reply is needed AND its calibration

@@ -70,6 +70,8 @@ The decision API uses typed questions, including categorical choices and yes/no 
 
 Decisions are disabled by default. Each seat supports `off`, `shadow`, and `active`. Shadow mode records decisions while keeping the existing behavior authoritative.
 
+The easy way is **Settings › Decisions**: keys, services and one switch per seat, with no file to edit and no restart. See [Decisions](../dashboard/settings.md#decisions). The steps below do the same by hand.
+
 Turn a seat on in three stages: watch it, check it, then let it act.
 
 1. Put the backend's key in the `.env` file next to `agentx.json`. The `jev` adapter reads `OPENROUTER_API_KEY` (it uses OpenRouter's decisions endpoint); the `typesafe` adapter reads `TYPESAFE_API_KEY` for the direct endpoint. These are the backend defaults in this code, not a promise that the external service is available. The local and `simple-jev` adapters are separate alternatives.

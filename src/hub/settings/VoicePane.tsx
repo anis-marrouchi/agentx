@@ -8,12 +8,11 @@
 // .env (POST …/voice/provider-key, …/voice/key for Qwen) and are never
 // read back: the pane only knows whether one is set.
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
-import { apiFetch, apiGet } from "../api"
-import { Button, Switch } from "../ui"
-import { Choice, NumberField, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
+import { apiGet } from "../api"
+import { Switch } from "../ui"
+import { Choice, KeyField, NumberField, TestButton, TextField, WriteNote, useWrite } from "./fields"
 import { LanguageStt, type LanguageSttView } from "./LanguageStt"
-import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
+import { Disclosure, ErrorLine, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
 import { TalkEffortRow, TalkModelRow } from "./TalkModel"
 import { JobRows, type JobChoice, type ProviderView, type VoiceJob } from "./VoiceJobs"
@@ -279,7 +278,7 @@ export default function VoicePane() {
               pane={PANE} row="qw-region"
               control={<Choice label={rowDef(PANE, "qw-region").label} value={g.qwen.region} options={REGIONS} disabled={off} className="h-8 w-[220px]" onChange={(region) => save({ qwen: { region } })} />}
             />
-            <SettingsRow pane={PANE} row="qw-test" control={<TestButton disabled={off || !g.qwen.keySet || !g.qwen.workspace} />} />
+            <SettingsRow pane={PANE} row="qw-test" control={<TestButton path="voice/test" disabled={off || !g.qwen.keySet || !g.qwen.workspace} />} />
             <Disclosure id="qwen-advanced" label="Advanced">
               <SettingsRow
                 pane={PANE} row="qw-model"
@@ -291,49 +290,4 @@ export default function VoicePane() {
       </div>
     </>
   )
-}
-
-/** Opens a session with the saved settings and says whether it worked. */
-function TestButton({ disabled }: { disabled: boolean }) {
-  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; text?: string }>({})
-  const run = async () => {
-    setState({ busy: true })
-    try {
-      const r = await apiFetch<{ ok: boolean; error?: string }>(SETTINGS_API + "voice/test", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } })
-      setState(r.ok ? { ok: true, text: "Connected" } : { ok: false, text: r.error ?? "Could not connect" })
-    } catch (e) {
-      setState({ ok: false, text: (e as Error).message })
-    }
-  }
-  return <>
-    {state.text && <span role="status" className={state.ok ? "text-[13px] text-muted-foreground" : "text-[13px] text-destructive"}>{state.text}</span>}
-    <Button variant="outline" size="sm" disabled={disabled || state.busy} onClick={() => void run()}>{state.busy ? "Testing…" : "Test"}</Button>
-  </>
-}
-
-/** A key is typed, saved, and never shown again. With one set, Replace
- *  opens the field. */
-function KeyField({ label, keySet, disabled, onSave }: { label: string; keySet: boolean; disabled: boolean; onSave: (value: string) => Promise<boolean> }) {
-  const [open, setOpen] = useState(!keySet)
-  const [text, setText] = useState("")
-  if (!open) {
-    return <>
-      <span className="text-[13px] text-muted-foreground">Set</span>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setOpen(true)}>Replace</Button>
-    </>
-  }
-  const submit = async () => {
-    if (!text.trim()) return
-    if (await onSave(text.trim())) { setText(""); setOpen(false) }
-  }
-  return <>
-    <input
-      type="password" value={text} onChange={(e) => setText(e.target.value)} aria-label={label} placeholder="Paste the key"
-      autoComplete="off" spellCheck={false} disabled={disabled}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit() } else if (e.key === "Escape" && keySet) { e.preventDefault(); setText(""); setOpen(false) } }}
-      className={`${INPUT} w-[200px] max-w-full font-mono`}
-    />
-    {keySet && <Button variant="ghost" size="sm" disabled={disabled} onClick={() => { setText(""); setOpen(false) }}>Cancel</Button>}
-    <Button size="sm" disabled={disabled || !text.trim()} onClick={() => void submit()}>Save</Button>
-  </>
 }

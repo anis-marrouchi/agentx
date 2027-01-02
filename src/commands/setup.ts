@@ -5,7 +5,7 @@ import { existsSync } from "fs"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { wizardState } from "@/daemon/setup-wizard"
-import { loadDaemonConfig } from "@/daemon/config"
+import { envWithoutDotEnv, loadDaemonConfig } from "@/daemon/config"
 import { openBrowser } from "@/utils/open-browser"
 
 // --- agentx setup: launch the web setup wizard ---
@@ -39,6 +39,7 @@ export const setup = new Command()
       console.log(chalk.dim(`  Starting dashboard server on port ${port} (Ctrl-C to quit)…`))
       const cli = resolveCliEntry()
       const child = spawn(process.execPath, [cli, "board", "serve", "--port", String(port)], {
+        env: envWithoutDotEnv(),
         stdio: "inherit",
         detached: false,
       })

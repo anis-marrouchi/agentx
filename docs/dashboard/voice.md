@@ -1452,7 +1452,7 @@ Some safety rules always apply:
 - `act` starts only when your words name the screen ("on my screen", "in this tab") or give a screen command at the start of a sentence: click, tap, scroll, type, fill in, draw, press a key or button, or open a named control ("open the Settings menu"). A question, a "yes, go ahead" or "run two agents" goes to the agent as `talk`, so the agent gets the ask instead of a screen session.
 - If the seat is unsure (below 55% confidence), takes longer than 2.5 seconds, or fails, the answer is `talk`.
 
-To switch presence mode on:
+To switch presence mode on, select **On** for **Talk, act or watch** in [Settings › Decisions](./settings.md#decisions). Or do it by hand:
 
 1. **Terminal:** open `agentx.json` in a text editor.
 2. Add the seat under `decisions`:

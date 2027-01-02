@@ -18,7 +18,7 @@ import { addWatchRule, deleteWatchRule, editWatchRule, updateWhatsappTriage, wha
 import { TokenStore } from "./token-store"
 import { providerFor } from "@/integrations/providers"
 import { integrationStatus } from "@/integrations/status"
-import { crossFieldProblems, daemonConfigSchema, expandEnvVars, loadDaemonConfig } from "./config"
+import { crossFieldProblems, daemonConfigSchema, expandEnvVars, loadDaemonConfig, setOutsideDotEnv } from "./config"
 import { localSettings, patchLocal } from "@/notify/local"
 import { patchScreen, screenSettings } from "@/computer-use/capture-settings"
 import { patchWikiNotes, wikiNotesSettings, type WikiNotesPatch } from "@/wiki/notes-settings"
@@ -33,6 +33,7 @@ import { leadKey, projectWriteProblem } from "@/business/org-projects"
 import { applyOrgEdit, orgChoices, readOrgSetup } from "@/business/org-edit"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "@/hub/layout"
 import { LiveKeyError, saveQwenLiveKey } from "@/voice/live-settings"
+import { decisionKeyNames, saveDecisionKey } from "./decisions-settings"
 import { saveProviderKey, type ProviderKeyDeps } from "@/voice/providers/keys"
 import { parseSlackIds } from "@/channels/slack-allow"
 
@@ -193,8 +194,17 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       // (voice-settings-api.ts), which the Mac Voice window uses too. The
       // Qwen Live key goes to .env, never through that API.
       "GET /api/admin/voice/settings":  () => proxyDaemonJson("/voice/settings"),
-      "POST /api/admin/voice/settings": () => saveVoiceSettingsVia(body),
+      "POST /api/admin/voice/settings": () => saveViaDaemon("/voice/settings", body),
       "POST /api/admin/voice/key":      () => saveQwenLiveKey(body, voiceKeyDeps()),
+      // Settings › Decisions (#3962): the daemon says and saves who decides
+      // what; a service's key goes to .env here.
+      "GET /api/admin/decisions/settings":  () => proxyDaemonJson("/decisions/settings"),
+      "POST /api/admin/decisions/settings": () => saveViaDaemon("/decisions/settings", body),
+      "POST /api/admin/decisions/test":     () => proxyDaemonPostJson("/decisions/test", body),
+      "POST /api/admin/decisions/key":      () => saveDecisionKey(body, {
+        ...secretDeps(decisionKeyNames(readConfigRaw())),
+        setOutside: (name) => setOutsideDotEnv(name),
+      }),
       // Voice providers (#2859): one key per provider, to .env like Qwen's;
       // a provider's models and voices for a job, read by the daemon,
       // which holds the keys.
@@ -894,12 +904,12 @@ function telegramSaveDeps(): TelegramSaveDeps {
   }
 }
 
-/** A voice settings save, forwarded to the daemon that owns agentx.json's
- *  voice block. Its refusal ("The region must be …") reaches the page as
+/** A voice or decisions save, forwarded to the daemon, which checks and
+ *  writes agentx.json. Its refusal ("The region must be …") reaches the page as
  *  the daemon wrote it, with its status. */
-async function saveVoiceSettingsVia(body: any): Promise<any> {
+async function saveViaDaemon(path: string, body: any): Promise<any> {
   const { url, headers } = daemonTarget()
-  const r = await fetch(url + "/voice/settings", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+  const r = await fetch(url + path, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
   const data = await r.json().catch(() => ({}))
   if (!r.ok) throw Object.assign(new Error(typeof data?.error === "string" ? data.error : `The daemon refused the save (${r.status}).`), { status: r.status })
   return data
@@ -907,7 +917,11 @@ async function saveVoiceSettingsVia(body: any): Promise<any> {
 
 /** Settings › Voice saves the Qwen Live key (#2796) as a Telegram token is
  *  saved: to .env, never echoed. */
-function voiceKeyDeps(): ProviderKeyDeps {
+const voiceKeyDeps = (): ProviderKeyDeps => secretDeps()
+
+/** `names`: keys agentx.json uses by name rather than as `${NAME}`, which
+ *  Replace may change too. */
+function secretDeps(names: readonly string[] = []): ProviderKeyDeps {
   return {
     readConfig: readConfigRaw,
     has: (name) => !!readDotenv(resolve(process.cwd(), ".env"))[name] || !!process.env[name],
@@ -917,7 +931,7 @@ function voiceKeyDeps(): ProviderKeyDeps {
     },
     writeSecret: (name, value, replace) => {
       try {
-        return writeEnvSecret({ name, value, replace }, { envPath: resolve(process.cwd(), ".env"), referenced: referencedEnvNames(readConfigRaw()) }).replaced
+        return writeEnvSecret({ name, value, replace }, { envPath: resolve(process.cwd(), ".env"), referenced: new Set([...referencedEnvNames(readConfigRaw()), ...names]) }).replaced
       } catch (e) {
         if (e instanceof EnvSecretError) throw new LiveKeyError(e.message, e.status)
         throw new LiveKeyError("Could not write the key to .env.", 500)

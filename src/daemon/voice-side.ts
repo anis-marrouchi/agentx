@@ -18,6 +18,7 @@
 
 import { askSeat, decisionsRuntime, getSeatMode, usableBackends, type SeatResult } from "@/decisions/seat"
 import { ORB_SIDE_SEAT, parseLook, sideQuestions, sideState, toSideAsk, type SideLook } from "@/decisions/seats/orb-side"
+import { seatServices } from "@/decisions/catalogue"
 import type { Questions } from "@/decisions/types"
 import type { SaidThing } from "@/computer-use/said-thing"
 
@@ -37,16 +38,17 @@ export interface SideReply {
 }
 
 /**
- * Who may get the talk's words, in order. The service the config names goes
- * first, and the other one stands in for it. A backend outside that pair (a
- * local one, a server of your own) is asked alone: whoever chose it did not
- * choose to send the words to these services. One without a key is left out.
+ * Who may get the talk's words, in order: the service the settings name, then
+ * its second choice. Unset, the two services stand in for each other. A
+ * backend outside that pair (a local one, a server of your own) is asked
+ * alone unless a second is named: whoever chose it did not choose to send the
+ * words to these services. One without a key is left out.
  */
 async function sideBackends(): Promise<string[]> {
-  const named = decisionsRuntime().seats[ORB_SIDE_SEAT]?.backend
-  const services: readonly string[] = SIDE_BACKENDS
-  if (named && !services.includes(named)) return [named]
-  return usableBackends(named ? [named, ...services.filter((b) => b !== named)] : services)
+  const settings = decisionsRuntime().seats[ORB_SIDE_SEAT]
+  const { first, second } = seatServices(ORB_SIDE_SEAT, settings, SIDE_BACKENDS[0])
+  if (!second && !(SIDE_BACKENDS as readonly string[]).includes(first)) return [first]
+  return usableBackends(second ? [first, second] : [first])
 }
 
 /** The first answer, all tries together inside SIDE_TIMEOUT_MS; null: nobody
