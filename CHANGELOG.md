@@ -2,6 +2,17 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.510.0](https://github.com/anis-marrouchi/agentx/compare/v0.509.0...v0.510.0) (2027-01-02)
+
+
+### Features
+
+* **desktop:** Lumen teaches with code, a highlight moves with the spoken word ([#3978](https://github.com/anis-marrouchi/agentx/issues/3978)) ([9e24d4a](https://github.com/anis-marrouchi/agentx/commit/9e24d4a685c2406a8f4f03099591d0ed2d7c4c64))
+* **desktop:** Lumen teaches with code, a highlight moves with the spoken word ([#3978](https://github.com/anis-marrouchi/agentx/issues/3978)) ([9369d80](https://github.com/anis-marrouchi/agentx/commit/9369d80605f8d26856df6bd5d5e0afbd995f97e4))
+* **desktop:** Lumen works math step by step, the changed part lights up with the spoken word ([#3978](https://github.com/anis-marrouchi/agentx/issues/3978)) ([#3983](https://github.com/anis-marrouchi/agentx/issues/3983)) ([2f180bd](https://github.com/anis-marrouchi/agentx/commit/2f180bd719bbf807361b37588f74861414faa607))
+* **hub:** Settings › Decisions, one switch per decision, with keys and services ([#3962](https://github.com/anis-marrouchi/agentx/issues/3962)) ([#3976](https://github.com/anis-marrouchi/agentx/issues/3976)) ([1aa2b6b](https://github.com/anis-marrouchi/agentx/commit/1aa2b6b64bcaf3c6cd15bafccf981d20d5141202))
+* **hub:** Settings › Voice, the Orb and Lumen switches ([#3962](https://github.com/anis-marrouchi/agentx/issues/3962)) ([#3977](https://github.com/anis-marrouchi/agentx/issues/3977)) ([85a2f3f](https://github.com/anis-marrouchi/agentx/commit/85a2f3fb858a7cef8d1a24c5bb2fdfb6b7695fcc))
+
 ## [0.509.0](https://github.com/anis-marrouchi/agentx/compare/v0.508.0...v0.509.0) (2027-01-01)
 
 
