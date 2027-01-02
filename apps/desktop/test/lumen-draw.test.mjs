@@ -63,6 +63,15 @@ test("a part whose word is not said comes with the one before it", () => {
   assert.deepEqual(drawnIn(places)[0].draw.items.map((q) => q.at), [0, 0, 3.5])
 })
 
+test("a diagram changes at its spoken words, and the same one later starts as it stood (#3995)", () => {
+  const raw = { kind: "diagram", type: "mind", items: [{ id: "p", t: "Plan", at: "plan" }, { id: "f", t: "Food", at: "food", closed: true }, { t: "Apples", in: "f", at: "food" }] }
+  const open = { open: "Food", at: "inside" }, d = drawnIn(withDrawings(line("The plan has food and inside it there are apples."), keep({ ...raw, change: [open] }), 0, true))[0].draw
+  assert.deepEqual(d.states.map((s) => [s.at, s.items.length]), [[-1e9, 2], [2.5, 3]])
+  const again = keep({ ...raw, still: 1, change: [{ ...open, done: 1 }, { add: { t: "Milk", in: "f" }, at: "milk" }] })
+  const e = drawnIn(withDrawings(line("And now we put milk next to them.", 0, 20), again, 0, true))[0].draw
+  assert.deepEqual(e.states.map((s) => [s.at, s.items.length]), [[-1e9, 3], [22, 4]])
+})
+
 test("a part of a line still to come waits, and stays once it is shown", () => {
   const draws = keep(steps(["Plant", "plant"], ["Flower", "flower"]))
   const first = line("Plant the seed.")

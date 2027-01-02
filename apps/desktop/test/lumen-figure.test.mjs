@@ -12,7 +12,7 @@ import { outlines, setMath } from "../resources/lumen/math.mjs"
 // A canvas that only measures: every letter is half as wide as it is high.
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i }))
 const lay = (d) => context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), false)
@@ -312,7 +312,7 @@ test("a variation table marks a rounded turn and a rounded value with ≈, and a
 })
 
 // --- diagrams (#3995) ---
-const inside = (O) => { for (const o of O) for (const [x, y] of o.P ?? []) assert.ok(Math.abs(x) <= 721 && y >= -321 && y <= 301, `a line leaves the drawing at ${x}, ${y}`); for (const b of names(O).filter((b) => b.name !== "Example")) assert.ok(b.l >= -721 && b.r <= 721 && b.t >= -321 && b.b <= 301, `"${b.name}" leaves the drawing`) }
+const inside = (O) => { for (const o of O) for (const [x, y] of o.P ?? []) assert.ok(Math.abs(x) <= 721 && y >= -321 && y <= 301, `a line leaves the drawing at ${x}, ${y}`); for (const b of names(O).filter((b) => !["Example", "مثال"].includes(b.name))) assert.ok(b.l >= -721 && b.r <= 721 && b.t >= -321 && b.b <= 301, `"${b.name}" leaves the drawing`) }
 const classes = (items, links = []) => ({ kind: "diagram", type: "class", items, links })
 const layout = (d, rtl = false) => JSON.parse(JSON.stringify(context.diagramLayout(drawing({ ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), rtl)))
 /** The same numbers on every run. */
@@ -365,4 +365,68 @@ test("a sequence keeps its messages in order and its words apart, up to the larg
 test("a line comes with its word, never before the two boxes it joins", () => {
   const d = drawing(classes([{ id: "a", t: "A", at: 1 }, { id: "b", t: "B", at: 6 }], [{ from: "a", to: "b", how: "uses", at: 2 }, { from: "a", to: "b", how: "has", at: 9 }]), words, 0, 11)
   assert.deepEqual(d.links.map((l) => l.at), [6.3, 9])
+})
+
+// --- mind maps and changes (#3995, part 2) ---
+const mind = (items, change) => ({ kind: "diagram", type: "mind", items, ...(change ? { change } : {}) })
+function someMind(seed) {
+  const next = dice(seed), n = 2 + Math.floor(next() * 23), deep = [0]
+  const items = [{ id: "0", t: "The plan for this year" }]
+  while (items.length < n) { const on = Math.floor(next() * items.length); if (deep[on] >= 4) continue; deep.push(deep[on] + 1); items.push({ id: String(items.length), in: String(on), t: ["Food", "A longer name here", "Work and travel", "Rest", "Money for the whole family"][Math.floor(next() * 5)], ...(next() > 0.85 ? { closed: true } : {}) }) }
+  return mind(items.map((q, i) => q.closed && !items.some((k) => k.in === String(i)) ? { ...q, closed: undefined } : q))
+}
+const on = (O, t) => O.filter((o) => o.at <= t && !(o.off && o.off + 0.4 <= t))
+const nameOf = (O, name) => O.find((o) => o.T?.join(" ") === name && !o.off)
+
+test("mind maps of any size: every name apart from the others, everything inside", () => {
+  for (let seed = 1; seed <= 150; seed++) for (const rtl of [false, true]) {
+    const d = someMind(seed), O = context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), rtl)
+    O.turn(30); inside(O); apart(names(O).filter((b) => !["Example", "مثال"].includes(b.name)))
+  }
+})
+
+test("a mind map has its first branches on both sides, and begins at the right in Arabic", () => {
+  const d = drawing(mind([{ t: "Plan", at: 0 }, { t: "Food", at: 1 }, { t: "Work", at: 2 }, { t: "Fruit", in: "Food", at: 3 }]), words, 0, 11)
+  const x = (rtl, name) => nameOf(context.figure(d, rtl), name).x
+  assert.ok(x(false, "Fruit") > x(false, "Food") && x(false, "Food") > x(false, "Plan") && x(false, "Work") < x(false, "Plan"))
+  assert.ok(x(true, "Food") < x(true, "Plan") && x(true, "Work") > x(true, "Plan"))
+})
+
+test("a closed branch says how much is inside; open, its branches come and the others glide", () => {
+  const d = drawing(mind([{ t: "Plan", at: 0 }, { t: "Food", at: 1 }, { t: "Work", closed: true, at: 2 }, { t: "Mail", in: "Work", at: 2 }, { t: "Calls", in: "Work", at: 2 }], [{ open: "Work", at: 6 }]), words, 0, 11)
+  const O = context.figure(d, false), at = (t) => { O.turn(t); return on(O, t) }, plan = (t) => nameOf(at(t), "Plan").x
+  assert.ok(nameOf(at(5), "+2") && !nameOf(at(5), "Mail"))
+  const [before, halfway, after] = [plan(5.9), plan(6.35), plan(7)]
+  assert.ok(Math.abs(before - after) > 10 && halfway > Math.min(before, after) && halfway < Math.max(before, after), `${before} ${halfway} ${after}`)
+  assert.ok(nameOf(at(8), "Mail") && !nameOf(at(8), "+2"))
+  assert.ok(Math.abs(plan(5) - before) < 0.01, "going back shows it as it was")
+})
+
+const shop = [{ id: "a", t: "Order", has: ["total: number"], does: ["pay()"], at: 0 }, { id: "b", t: "OrderLine", at: 1 }]
+const shopLinks = [{ from: "a", to: "b", how: "owns", t: "1..*", at: 2 }]
+test("a class diagram that changes keeps the ids of its parts, in the same array", () => {
+  const d = drawing({ ...classes(shop, shopLinks), change: [{ add: { id: "c", t: "Product", has: ["price"] }, links: [{ from: "b", to: "c", how: "uses" }], at: 4 }, { set: "a", has: ["id", "total: number"], at: 6 }, { remove: "b", at: 9 }] }, words, 0, 11)
+  const O = context.figure(d, false), ids = (t) => { O.turn(t); return [...new Set(on(O, t).map((o) => o.i).filter(Boolean))].sort() }
+  assert.deepEqual(ids(3.5), ["0", "0.0", "0.1", "1", "l0"])
+  assert.deepEqual(ids(5.8), ["0", "0.0", "0.1", "1", "2", "2.0", "l0", "l1"])
+  assert.deepEqual(ids(8.5), ["0", "0.0", "0.1", "0.2", "1", "2", "2.0", "l0", "l1"])
+  assert.equal(nameOf(O, "total: number").i, "0.0")
+  assert.deepEqual(ids(11), ["0", "0.0", "0.1", "0.2", "2", "2.0"])
+  assert.equal(O.filter((o) => o.life != null).length, 0)
+})
+
+test("every state of a changing diagram is whole and inside, also in the middle of two changes", () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const next = dice(seed), d = seed % 2 ? someMind(seed) : someClasses(seed), name = () => d.items[Math.floor(next() * d.items.length)].id
+    const change = Array.from({ length: 6 }, (_, i) => ({ ...[() => ({ open: name() }), () => ({ close: name() }), () => ({ zoom: next() > 0.5 ? name() : "all" }), () => ({ remove: name() }), () => ({ set: name(), t: "New name" }), () => ({ add: { id: `n${i}`, t: "Something new" } })][Math.floor(next() * 6)](), at: 4 + i * 0.4 }))
+    const r = drawing({ ...d, change, example: true, items: d.items.map((q) => ({ ...q, at: 0 })), links: (d.links ?? []).map((q) => ({ ...q, at: 1 })) }, words, 0, 11), O = context.figure(r, false)
+    for (let t = 0; t < 9; t += 0.15) { O.turn(t); for (const o of O) { assert.ok(!o.T || [o.x, o.y, o.s].every(Number.isFinite)); for (const p of o.P ?? o.area ?? []) assert.ok(p.every(Number.isFinite)) } }
+    inside(O); assert.ok(O.every((o) => !o.was || o.at <= 9 + 5))
+  }
+})
+
+test("a mark stands on the state it was said in, and goes with it", () => {
+  const d = drawing({ ...classes(shop, shopLinks), marks: [{ point: "OrderLine", at: 4 }, { point: "Order", at: 8 }], change: [{ zoom: "a", at: 5 }, { close: "a", at: 6 }] }, words, 0, 11), O = context.figure(d, false)
+  const marks = (t) => { O.turn(t); return on(O, t).filter((o) => o.mark) }
+  assert.deepEqual([4.5, 7, 9].map((t) => marks(t).length > 0), [true, false, true])
 })

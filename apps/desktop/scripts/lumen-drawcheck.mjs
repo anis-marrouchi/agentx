@@ -70,6 +70,12 @@ const SAMPLES = {
   sequencelogin: { text: "The browser sends the password, the server asks the database, gets the user back, checks it and returns a token.", draw: { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "browser" }, { id: "s", t: "Server", at: "server" }, { id: "d", t: "Database", at: "database" }], links: [{ from: "b", to: "s", t: "POST /login", at: "sends" }, { from: "s", to: "d", t: "findUser(email)", at: "asks" }, { from: "d", to: "s", how: "reply", t: "the user", at: "user" }, { from: "s", to: "s", t: "check password", at: "checks" }, { from: "s", to: "b", how: "reply", t: "200 OK, token", key: true, at: "token" }] } },
   sequencelarge: { text: "Here is the whole payment from the first click to the message that says it is paid.", draw: { kind: "diagram", type: "sequence", items: ["Customer", "Web shop", "Order service", "Payment provider", "Bank", "Mail"].map((t, i) => ({ id: String(i), t, at: "payment" })), links: [[0, 1, "click Pay"], [1, 2, "createOrder(cart)"], [2, 2, "reserve the stock"], [2, 3, "charge(order)"], [3, 4, "ask for approval"], [4, 3, "approved", "reply"], [3, 2, "payment id", "reply"], [2, 5, "send the receipt"], [5, 0, "Your order is paid"], [2, 1, "order is paid", "reply"], [1, 0, "show the thank you page", "reply"], [0, 1, "close"]].map(([from, to, t, how]) => ({ from: String(from), to: String(to), t, ...(how ? { how } : {}) })) } },
   sequencearabic: { text: "الزبون يطلب والمتجر يسأل المخزن ثم يعود الجواب ويصل التأكيد.", draw: { kind: "diagram", type: "sequence", items: [{ id: "a", t: "الزبون", at: "الزبون" }, { id: "b", t: "المتجر", at: "والمتجر" }, { id: "c", t: "المخزن", at: "المخزن" }], links: [{ from: "a", to: "b", t: "أريد هذا الكتاب", at: "يطلب" }, { from: "b", to: "c", t: "هل هو موجود؟", at: "يسأل" }, { from: "c", to: "b", how: "reply", t: "نعم", at: "الجواب" }, { from: "b", to: "a", how: "reply", t: "تم الطلب", at: "التأكيد", key: true }] } },
+  mind: { text: "The move has three parts: the flat, the money and the people. The flat needs a contract and keys, the money is rent and a deposit, and the people are friends and a driver.", draw: { kind: "diagram", type: "mind", items: [{ id: "m", t: "The move", at: "move" }, { id: "f", t: "The flat", at: "flat" }, { id: "g", t: "The money", at: "money" }, { id: "p", t: "The people", at: "people" }, { t: "Contract", in: "f", at: "contract" }, { t: "Keys", in: "f", at: "keys" }, { t: "Rent", in: "g", at: "rent", key: 1 }, { t: "Deposit", in: "g", at: "deposit" }, { t: "Friends", in: "p", at: "friends" }, { t: "Driver", in: "p", at: "driver" }] } },
+  mindarabic: { text: "السفر فيه ثلاثة أمور: الطريق والمال والوقت، وفي الطريق القطار والحافلة.", draw: { kind: "diagram", type: "mind", items: [{ id: "s", t: "السفر", at: "السفر" }, { id: "r", t: "الطريق", at: "الطريق" }, { id: "m", t: "المال", at: "والمال" }, { id: "w", t: "الوقت", at: "والوقت", closed: true }, { t: "القطار", in: "r", at: "القطار" }, { t: "الحافلة", in: "r", at: "والحافلة" }, { t: "الصباح", in: "w", at: "والوقت" }, { t: "المساء", in: "w", at: "والوقت" }] } },
+  mindlarge: { text: "Here is the whole year with everything that we want to do in it, at home, at work and far away.", draw: { kind: "diagram", type: "mind", items: [{ id: "y", t: "Our year", at: "year" }, ...["Home", "Work", "Travel", "Health"].flatMap((t, i) => [{ id: t, t, at: "everything" }, ...["Plan it together", "Pay for it", "Do it in spring", "Look back", "Ask Robin"].slice(0, 4 + (i < 3)).map((n, k) => ({ id: t + k, t: n, in: t, at: k > 2 ? "away" : "home" }))])] } },
+  changemind: { text: "The move has a flat, the money and people. We open the money: rent and deposit. Now we add insurance to it, we look only at the money, and then at all of it again.", looks: [2150, 2500, 3900], all: 7, draw: { kind: "diagram", type: "mind", items: [{ id: "m", t: "The move", at: "move" }, { id: "f", t: "The flat", at: "flat" }, { id: "g", t: "The money", at: "money", closed: true }, { id: "p", t: "The people", at: "people" }, { t: "Rent", in: "g", at: "money" }, { t: "Deposit", in: "g", at: "money" }], change: [{ open: "The money", at: "open" }, { add: { t: "Insurance", in: "g" }, at: "insurance" }, { zoom: "The money", at: "only" }, { zoom: "all", at: "again" }] } },
+  changeclass: { text: "An order has lines. Now a product comes in, the order gets a date, and we light the product.", looks: [1000], all: 5, draw: { kind: "diagram", type: "class", items: [{ id: "o", t: "Order", has: ["total: number"], at: "order" }, { id: "l", t: "OrderLine", has: ["quantity: number"], at: "lines" }], links: [{ from: "o", to: "l", how: "owns", t: "1..*", at: "lines" }], change: [{ add: { id: "p", t: "Product", has: ["price: number"] }, links: [{ from: "l", to: "p", how: "uses" }], at: "product" }, { set: "o", has: ["total: number", "paidAt: Date"], at: "date" }, { select: "Product", at: "light" }] } },
+  changesequence: { text: "The browser asks the server and gets an answer. But first the server asks the database too.", all: 6, draw: { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "browser" }, { id: "s", t: "Server", at: "server" }], links: [{ from: "b", to: "s", how: "call", t: "asks", at: "asks" }, { from: "s", to: "b", how: "reply", t: "answer", at: "answer" }], change: [{ add: { id: "d", t: "Database" }, links: [{ from: "s", to: "d", how: "call", t: "asks too" }], at: "database" }] } },
   versus: { text: "Renting keeps you free to move, but buying builds something of your own.", draw: { kind: "versus", items: [{ t: "Rent", at: "renting" }, { t: "Free to move", at: "free" }, { t: "Buy", at: "buying", side: 1 }, { t: "Your own", at: "own", side: 1 }] } },
   number: { text: "Light needs about eight minutes to come from the sun.", draw: { kind: "number", source: "NASA", items: [{ t: "minutes", v: 8, at: "eight" }] } },
   arabic: { text: "نزرع البذرة ثم نسقيها كل يوم ثم تظهر الزهرة.", draw: { kind: "flow", items: [{ t: "البذرة", at: "البذرة" }, { t: "الماء", at: "نسقيها" }, { t: "الزهرة", at: "الزهرة", key: 1 }] } },
@@ -121,14 +127,17 @@ for (const [name, s] of Object.entries(SAMPLES).filter(([k]) => which.test(k))) 
   const ms = s.text.length * 20 // about three times as fast as speech
   await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
   if (s.late) { await sleep(s.late); await line({ talk: name, state: "draw", draw: s.draw }) }
-  await sleep(ms - (s.late ?? 0) - 100)
+  // `looks`: pictures in the middle of a change
+  let slept = s.late ?? 0
+  for (const [n, t] of (s.looks ?? []).entries()) { await sleep(t - slept); await shoot(`${name}-${n + 1}`); slept = t }
+  await sleep(ms - slept - 100)
   await line({ talk: name, state: "end", ms })
   await sleep(800)
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
   const got = JSON.parse(await ev(`JSON.stringify({drawn: run.places.filter(p => p.draw).length, shown: run.places.filter(p => p.draw).flatMap(p => [...p.draw.items, ...p.draw.links ?? []]).filter(q => q.at <= clock).length, text: run.places.flatMap(p => p.lines.flat()).map(w => w.t).join(' '), errs: ST.errs.splice(0)})`))
   report[name] = got
   if (got.text !== s.text) errors.push(`${name}: the words changed`)
-  if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== s.draw.items.length + (s.draw.links?.length ?? 0) || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
+  if (s.words ? got.drawn || !got.errs.length : got.drawn !== 1 || got.shown !== (s.all ?? s.draw.items.length + (s.draw.links?.length ?? 0)) || got.errs.length) errors.push(`${name}: ${JSON.stringify(got)}`)
 }
 // two lines with a pause between them: a part waits for its word in the next line, and so does a drawing sent late
 for (const late of [false, true]) {
@@ -280,7 +289,7 @@ const say = async (name, s, more = {}) => { const ms = s.text.length * 20; await
 const over = async (name) => { await line({ talk: name, state: "cut" }); await ev("looks('orb'); looks('window'); 0"); await sleep(200) }
 /** Where a part is on the screen: its middle, and its corners. */
 const where = async (id, x) => JSON.parse(await ev(`JSON.stringify((() => { const i = PH.findLastIndex((h, i) => h.fig && run.places[i].draw), b = boxAround(PH[i].fig, run.places[i].draw, [${JSON.stringify({ id, x })}]), out = L.between(PH[i]).out; return { at: out((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), box: [...out(b[0], b[1]), ...out(b[2], b[3])] } })())`))
-const ids = async () => JSON.parse(await ev("JSON.stringify(P.partsOf(run.places.findLast((p) => p.draw).draw).map((p) => p.id))"))
+const ids = async () => JSON.parse(await ev("JSON.stringify(P.partsOf(run.places.findLast((p) => p.draw).draw).filter((p) => !p.hidden && !p.gone).map((p) => p.id))"))
 const tag = async () => JSON.parse(await ev("JSON.stringify((() => { const g = document.getElementById('tag'), r = g.getBoundingClientRect(); return { up: !g.hidden, says: g.textContent.replace('Explain', '').trim(), ask: !g.querySelector('button').hidden, box: [r.left, r.top, r.right, r.bottom], lit: LIT.u } })())"))
 const tap = async (p) => { await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(400) }
 let innerW = 720
@@ -296,13 +305,14 @@ await say("pick-bars", wine)
 ;[red, white, sweet] = await ids()
 w = await where(sweet)
 await tap(w.at)
-g = await tag()
+for (let i = 0; i < 40 && !((g = await tag()).lit === 1 && told.length); i++) await sleep(50) // on a busy computer it comes later
 want("a touched bar says its name and value", g.up && /Sweet/.test(g.says) && /40/.test(g.says) && g.lit === 1, g)
 want("the agent hears which one", /Sweet/.test(told.at(-1)?.text) && /40/.test(told.at(-1)?.text) && /example/i.test(told.at(-1)?.text) && !told.at(-1)?.why, told.at(-1))
 await shoot("picks-1-bar")
 await sleep(5000)
 want("it stays while they think", (await tag()).up, await tag())
 await tap(await ev("(() => { const r = document.querySelector('#tag button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()"))
+for (let i = 0; i < 40 && !(told.at(-1)?.why && pressed.at(-1)?.why); i++) await sleep(50) // on a busy computer it comes later
 want("Explain asks about the part", told.at(-1)?.why === true && told.at(-1).part === true && pressed.at(-1)?.why === true && pressed.at(-1).part === true && /Sweet/.test(pressed.at(-1).moment), [told.at(-1), pressed.at(-1)])
 const a1 = (await where(red)).box, a2 = (await where(white)).box
 await circle(loop([Math.min(a1[0], a2[0]), Math.min(a1[1], a2[1]), Math.max(a1[2], a2[2]), Math.max(a1[3], a2[3])], 6))
@@ -373,7 +383,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic"]) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic", "mind", "mindarabic", "changemind", "changeclass"].filter((k) => which.test(k))) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {
@@ -403,6 +413,32 @@ for (const name of ["flow", "versus", "number", "code", "math", "varytable", "gr
   await over(`pick-${name}`)
 }
 
+// a diagram that the agent changes in a later line (#3995): the one on the screen glides into its next state, or is there at once for a person who wants no movement
+if (which.test("changelive")) for (const calm of [false, true]) {
+  await cmd("Emulation.setEmulatedMedia", { features: calm ? [{ name: "prefers-reduced-motion", value: "reduce" }] : [] })
+  const t = `pick-live-${calm}`, how = calm ? "with no movement" : "gliding"
+  await say(t, { text: "The plan has food, work and money.", draw: { kind: "diagram", type: "mind", items: [{ id: "p", t: "Plan", at: "plan" }, { id: "f", t: "Food", closed: true, at: "food" }, { id: "w", t: "Work", at: "work" }, { id: "m", t: "Money", at: "money" }, { t: "Apples", in: "f", at: "food" }, { t: "Bread", in: "f", at: "food" }] } })
+  const before = await ids()
+  await tap((await where(before[1])).at)
+  want(`a closed branch says it is closed, ${how}`, /Food/.test((await tag()).says) && (await tag()).up, await tag())
+  await line({ talk: t, line: 1, state: "start", text: "Now we open food and then add milk to it.", startsAt: Date.now(), draw: { kind: "same", change: [{ open: "Food", at: "open" }, { add: { t: "Milk", in: "Food" }, at: "milk" }, { remove: "Cinema", at: "it" }] } })
+  await sleep(60)
+  want(`the same diagram is there at once, ${how}`, await ev("run.places.findLast((p) => p.draw).draw.items.slice(0, 4).every((q) => q.at <= clock)"), await ids())
+  const xs = []
+  for (let i = 0; i < 70; i++) { const at = (await where(before[2])).at; if (!xs.length || Math.hypot(at[0] - xs.at(-1)[0], at[1] - xs.at(-1)[1]) > 2) xs.push(at.map(Math.round)); await sleep(16) }
+  await line({ talk: t, line: 1, state: "end", ms: 1400 })
+  await sleep(1500)
+  const after = await ids(), own = xs.filter((p) => Math.abs(p[1] - xs.at(-1)[1]) <= 1), step = Math.max(...own.slice(1).map((p, i) => Math.abs(p[0] - own[i][0]))) // not the way the whole picture comes in
+  want(`what stays moves to its new place, ${how}`, calm ? step >= 25 : step < 25 && own.length > 4, xs)
+  want(`the new parts are there and the others keep their ids, ${how}`, after.length === before.length + 3 && before.every((id) => after.includes(id)), [before, after])
+  const left = JSON.parse(await ev("JSON.stringify([...live.left ?? []])"))
+  want(`a change that cannot be made is left out, and its reason is said once, ${how}`, left.length === 1 && /Cinema/.test(left[0]), left)
+  await tap((await where(after.at(-1))).at)
+  want(`an added part is touched by its name, ${how}`, /Milk/.test((await tag()).says) && /Milk/.test(told.at(-1).text), [await tag(), told.at(-1)])
+  await shoot(`picks-live-${calm ? "calm" : "glide"}`)
+  await over(t)
+}
+await cmd("Emulation.setEmulatedMedia", { features: [] })
 }
 // a finger in a small window, and a person who wants no movement
 await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 300, deviceScaleFactor: 2, mobile: false })

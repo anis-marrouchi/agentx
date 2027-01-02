@@ -34,7 +34,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label,mine});
  else if(d.kind=='card')cardFigure(d,rtl,O,{line,label,mine});
- else if(d.kind=='diagram')diagramFigure(d,rtl,O,{line,arrow,mine});
+ else if(d.kind=='diagram'){if(!d.states)diagramFigure(d,rtl,O,{line,mine})}
  // its model paints itself; only the names are laid out here. What has no name comes with the first
  else if(d.kind=='live'){O.push({living:d,at:I[0].at,D:.6,ats:Object.fromEntries(I.map(q=>[q.part,q.at]))});
   const spot={hill:[-505,205,300],ball:[-480,200,240],edge:[-150,-70,240],ground:[330,312,420]};for(const q of I){const [x,y,max]=spot[q.part];label(q.t,x,y,q.at+.15,{max,high:80,s:56,k:q.key,part:q.part})}}
@@ -49,7 +49,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
   const own=q.s=='label'?I.indexOf(q):q.of;for(const o of O.slice(from))Object.assign(o,m,own==null?{}:{i:String(own)})}
  // where its figures come from, small under it
  const from=d.example?(rtl?'مثال':'Example'):d.source?(rtl?'المصدر: ':'Source: ')+d.source:'';if(from){label(from,0,318,I[0].at+.4,{max:d.kind=='curve'?460:900,s:36});const l=O.at(-1);l.x=-sg*(FW/2-l.hw)}
- if(d.marks?.length)layMarks(d,O,{arrow,loop});
+ if(d.states)turnFigure(d,rtl,O,{line,mine,arrow,loop});else if(d.marks?.length)layMarks(d,O,{arrow,loop});
  return O}
 // flat pen for the Arabic letter, round pen for the Latin one
 const nibOf=(w,r)=>{const a=64*Math.PI/180,x=9*w,y=2.6*w,c=Math.cos(a),s=-Math.sin(a);return r?[[-x,-y],[x,-y],[x,y],[-x,y]].map(([p,q])=>[p*c-q*s,p*s+q*c]):Array.from({length:8},(_,i)=>[5.5*w*Math.cos(i*Math.PI/4),5.5*w*Math.sin(i*Math.PI/4)])};
@@ -57,7 +57,7 @@ function strokePath(o,u,rtl){if(u>=1&&o.full)return o.full;const p=new Path2D(),
 // a gallery at one moment: the photo being talked about in the middle, its neighbours small at the sides; the nearest comes last
 function galleryAt(o,t){let p=0;for(let i=1;i<o.gal.length;i++){const v=Math.max(0,Math.min(1,(t-o.gal[i].at+.35)/.8));p+=v*v*(3-2*v)}
  return o.gal.map((q,i)=>{const d=i-p,a=Math.min(1,Math.abs(d)),k=1-.52*a,far=Math.abs(d);return{q,i,x:o.sg*Math.sign(d)*(a*560+Math.max(0,far-1)*260),y:-30+20*a,w:q.w*k,h:q.h*k,a,al:(1-.45*a)*Math.max(0,Math.min(1,2.1-far))}}).filter(b=>b.al>.02).sort((a,b)=>b.a-a.a)}
-function drawFigure(c,O,t,S,all,rtl){const lit=LIT.O===O&&LIT.u>0;for(const o of O){const al=lit?all*lightOf(o):all,u=(t-o.at)/o.D;if(u<=0)continue;if(o.living){c.save();LIVING.paint(c,o,t,S,al);c.restore();continue}const way=o.part?LIVING.name(o):null;if(o.part&&!way)continue;const e=1-(1-Math.min(1,u))**2;c.save();c.globalAlpha=al*(o.off?Math.max(0,1-Math.max(0,t-o.off)/.4):1);c.fillStyle=o.hue!=null?graphColour(S,o.hue):o.k?S.key:S.ink;if(way)c.translate(...way);
+function drawFigure(c,O,t,S,all,rtl){O.turn?.(t);const lit=LIT.O===O&&LIT.u>0;for(const o of O){const al=lit?all*lightOf(o):all,u=(t-o.at)/o.D;if(u<=0)continue;if(o.living){c.save();LIVING.paint(c,o,t,S,al);c.restore();continue}const way=o.part?LIVING.name(o):null;if(o.part&&!way)continue;const e=1-(1-Math.min(1,u))**2;c.save();c.globalAlpha=al*(o.off?Math.max(0,1-Math.max(0,t-o.off)/.4):1);c.fillStyle=o.hue!=null?graphColour(S,o.hue):o.k?S.key:S.ink;if(way)c.translate(...way);
  if(o.go&&t>o.go.at){const v=Math.min(1,(t-o.go.at)/(o.go.dur||1.4)),q=v*v*(3-2*v);c.translate(o.go.by[0]*q,o.go.by[1]*q)}
  if(o.spin&&t>o.spin.at){const [x,y]=o.spin.c,a=(t-o.spin.at)*2*Math.PI/(o.spin.every||6);if(o.T){const dx=o.x-x,dy=o.y-y;c.translate(dx*Math.cos(a)-dy*Math.sin(a)-dx,dx*Math.sin(a)+dy*Math.cos(a)-dy)}else{c.translate(x,y);c.rotate(a);c.translate(-x,-y)}}
  if(o.run){for(let i=0;i<3;i++){const v=((t-o.at)/2.1+i/3)%1,n=(o.run.length-1)*v,j=Math.floor(n),a=o.run[j],b=o.run[j+1]||a;c.globalAlpha=al*Math.min(1,u)*Math.sin(Math.PI*v);c.fillStyle=S.key;c.beginPath();c.arc(a[0]+(b[0]-a[0])*(n-j),a[1]+(b[1]-a[1])*(n-j),13,0,7);c.fill()}}

@@ -56,19 +56,28 @@ const ARABIC = /[\u0600-\u06ff]/;
 const RELATION = {is: ['is a', 'نوع من'], implements: ['implements', 'ينفّذ'], owns: ['owns', 'يملك'], has: ['has', 'لديه'], uses: ['uses', 'يستخدم']};
 /** The name of a member without its type or its brackets: "total: number" is also "total". */
 const bareMember = t => t.replace(/\(.*$|\s*:.*$/, '').replace(/^[+#~-]\s*/, '').trim();
-/** The boxes of a diagram, the lines in them, and the links between them. */
+const listed = L => L.slice(0, 8).join(', ') + (L.length > 8 ? ` and ${L.length - 8} more` : '');
+/** What can be said about a box beside its name. */
+function boxAbout(d, q, i, lines) {
+  if (d.type === 'sequence') return `taking part, ${d.items.slice(0, i + 1).filter(o => !o.gone).length} of ${d.items.filter(o => !o.gone).length}`;
+  const on = d.type === 'mind' ? d.items.filter(o => !o.gone && o.in === i).map(o => o.t) : lines;
+  return [d.type === 'mind' && (i ? `a branch of ${d.items[q.in].t}` : 'the centre of the map'), on.length > 0 && `${q.closed ? 'closed, ' : ''}it holds: ${listed(on)}`].filter(Boolean).join('; ');
+}
+/** The boxes of a diagram, the lines in them, and the links between them. One that was removed comes last, with `gone`; one that is not on the screen at the end has `hidden`. */
 function diagramParts(d) {
+  const end = d.states?.at(-1), seen = end && new Set(end.items.flatMap(q => [`${q.i}`, ...(q.m ?? []).map(k => `${q.i}.${k}`)]).concat(end.links.map(l => `l${l.k}`))), gone = (id, yes) => yes ? {gone: 1} : seen && !seen.has(id) ? {hidden: 1} : {};
   const boxes = d.items.flatMap((q, i) => {
-    const lines = [...(q.has ?? []), ...(q.does ?? [])], about = d.type === 'class' ? '' : `taking part, ${i + 1} of ${d.items.length}`;
-    return [{id: String(i), item: i, name: q.t, value: '', alias: [q.id], about: lines.length ? `it holds: ${lines.join(', ')}` : about},
-      ...lines.map((t, k) => ({id: `${i}.${k}`, item: i, name: t, value: '', alias: [bareMember(t), `${q.t}.${bareMember(t)}`, `${q.id}.${bareMember(t)}`], about: `in ${q.t}`}))];
+    const all = q.all?.map(o => o.t) ?? [...(q.has ?? []), ...(q.does ?? [])], now = q.now ?? all.map((_, k) => k);
+    return [{id: String(i), item: i, name: q.t, value: '', alias: [q.id, ...q.was ?? []], about: boxAbout(d, q, i, now.map(k => all[k])), ...gone(`${i}`, q.gone)},
+      ...all.map((t, k) => ({id: `${i}.${k}`, item: i, name: t, value: '', alias: [bareMember(t), `${q.t}.${bareMember(t)}`, `${q.id}.${bareMember(t)}`], about: `in ${q.t}`, ...gone(`${i}.${k}`, q.gone || !now.includes(k))}))];
   });
   const links = d.links.map((l, k) => {
-    const [a, b] = [d.items[l.from].t, d.items[l.to].t], id = `l${k}`, sides = [`${a} ${b}`, `${a} to ${b}`, `${a} → ${b}`];
-    if (d.type === 'sequence') return {id, name: l.t, value: '', alias: sides, about: `${l.how === 'reply' ? 'reply' : 'message'} ${k + 1} of ${d.links.length}, from ${a} to ${b}`};
-    return {id, name: `${a} ${RELATION[l.how][ARABIC.test(a + b) ? 1 : 0]} ${b}`, value: l.t ?? '', alias: [...sides, `${a} ${RELATION[l.how][0]} ${b}`]};
+    const [a, b] = [d.items[l.from].t, d.items[l.to].t], id = `l${k}`, sides = [`${a} ${b}`, `${a} to ${b}`, `${a} → ${b}`, ...l.was ?? []];
+    if (d.type === 'sequence') return {id, name: l.t, value: '', alias: sides, about: `${l.how === 'reply' ? 'reply' : 'message'} ${k + 1} of ${d.links.length}, from ${a} to ${b}`, ...gone(id, l.gone)};
+    return {id, name: `${a} ${RELATION[l.how][ARABIC.test(a + b) ? 1 : 0]} ${b}`, value: l.t ?? '', alias: [...sides, `${a} ${RELATION[l.how][0]} ${b}`], ...gone(id, l.gone)};
   });
-  return [...boxes, ...links];
+  const all = [...boxes, ...links];
+  return [...all.filter(p => !p.gone), ...all.filter(p => p.gone)];
 }
 const PARTS = {
   steps: plainItems(step), flow: plainItems(step), ring: plainItems(step),
@@ -135,10 +144,11 @@ const quoted = p => `"${p.name}"${p.value ? `: ${p.value}` : ''}${p.about ? ` ($
 const WORDS = 950;
 /** The chosen parts in words for the agent, as data: names, exact values, where the figures come from, and the other parts to compare with. */
 export function partWords(draw, sel, how = 'touched') {
-  const mine = sel.map(s => describe(draw, s)), ids = new Set(sel.map(s => s.id)), rest = partsOf(draw).filter(p => !ids.has(p.id));
+  const mine = sel.map(s => describe(draw, s)), ids = new Set(sel.map(s => s.id)), rest = partsOf(draw).filter(p => !ids.has(p.id) && !p.gone && !p.hidden);
   const from = draw.example ? ' The figures are an example, made up to explain.' : draw.source ? ` The figures come from: ${draw.source}.` : '';
   const end = ` "This", "that", "it", "here" and "this one" mean ${mine.length > 1 ? 'these parts' : 'this part'}.`, room = WORDS - from.length - end.length;
-  const head = `They ${how === 'circled' ? 'circled' : 'touched'} ${mine.length > 1 ? `these ${mine.length} parts` : 'this part'} of the drawing: `;
+  const what = `${mine.length > 1 ? `these ${mine.length} parts` : 'this part'} of the drawing`;
+  const head = how === 'selected' ? `You lit ${what} for them: ` : `They ${how === 'circled' ? 'circled' : 'touched'} ${what}: `;
   let text = head, left = mine.length;
   for (const p of mine) { const next = quoted(p); if (text.length + next.length > room - 30) break; text += `${next}${--left ? '; ' : '.'}`; }
   if (left) text += `and ${left} more.`;
