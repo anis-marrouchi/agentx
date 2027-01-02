@@ -6,11 +6,12 @@ import path from "node:path"
 import vm from "node:vm"
 import { drawing } from "../resources/lumen/drawing.mjs"
 import { HEIGHT, Hill, nameAt } from "../resources/lumen/hill.mjs"
+import { outlines, setMath } from "../resources/lumen/math.mjs"
 
 // A canvas that only measures: every letter is half as wide as it is high.
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i }))
 const lay = (d) => context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), false)
@@ -163,5 +164,46 @@ test("the names on a hill stay apart where the page puts them, on the lowest and
   for (const h of HEIGHT) {
     const hill = new Hill(h)
     apart(names(O.flatMap((o) => { const by = o.part ? nameAt(hill, o.part) : [0, 0]; return by ? [{ ...o, x: o.x + by[0], y: o.y + by[1] }] : [] })))
+  }
+})
+
+// --- math (#3978) ---
+const math = (items) => context.figure(drawing(setMath({ kind: "math", items: items.map((q, i) => ({ at: i, ...(typeof q === "string" ? { tex: q } : q) })) }), words, 0, 11), false)
+const sheet = (O) => O.find((o) => o.math).math
+
+test("fractions, roots, powers, sums and matrices are set as outlines", () => {
+  for (const tex of ["\\frac{1}{2}", "\\sqrt[3]{x}", "x^{2}", "\\sum_{k=1}^{n} k", "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "\\int_0^1 x\\,dx", "a \\le b \\Rightarrow \\pi \\ne 3"]) {
+    const o = outlines(tex)
+    assert.ok(o.shapes.length && o.w > 0 && o.up > 0, tex)
+    assert.ok(o.shapes.every((g) => /^M/.test(g.d) && g.m.every(Number.isFinite)), tex)
+  }
+})
+
+test("what cannot be set says why, and the drawing is left out", () => {
+  for (const tex of ["\\nonsense", "\\frac{1", "\\text{مرحبا}", "\\hl 2", "", "x".repeat(161), undefined]) assert.throws(() => math([{ tex }]), /math|brace/, String(tex))
+  assert.throws(() => drawing({ kind: "math", items: [{ tex: "x", at: 0 }] }, words, 0, 11), /not set/)
+  assert.throws(() => math(Array(6).fill(0).map((_, i) => `\\frac{\\frac{1}{2}}{\\frac{3}{${i}}}`)), /too large/)
+})
+
+test("marking a part moves nothing: only the highlight goes on", () => {
+  const plain = (o) => o.shapes.map(({ d, m }) => ({ d, m }))
+  for (const [a, b] of [["2x+3=11", "2x\\hl{+3}=11"], ["a\\cdot b", "a\\cdot\\hl{b}"], ["x^{12}", "x^\\hl{12}"], ["\\sqrt{b^2-4ac}", "\\sqrt{b^2\\hl{-4ac}}"]]) assert.deepEqual(plain(outlines(b)), plain(outlines(a)), b)
+  const M = sheet(math(["\\hl{x} + 1 = 2", "x + \\hl{1} = 2", "x = \\hl{1}"]))
+  assert.deepEqual([M.rows.length, ...M.marks.map((m) => m.row)], [2, 0, 0, 1])
+  const at = (t) => context.equationLight(M.marks, t)[0].x
+  assert.ok(at(0.9) < at(1.2) && at(1.2) < at(1.9))
+})
+
+test("the lines of a calculation stand with their = under each other", () => {
+  const M = sheet(math(["2x + 3 = 11", "2x = 8", "x = 4"]))
+  assert.equal(new Set(M.rows.map((r) => (r.x + r.all[0].set.eq * M.s).toFixed(3))).size, 1)
+  assert.ok(M.rows.every((r, i) => !i || r.y > M.rows[i - 1].y))
+})
+
+test("the widest and the highest calculation stay inside the drawing, with their notes beside them", () => {
+  for (const tex of [["x".repeat(36) + " = 1", "x = 2"], ["\\frac{1}{2} = 1", "\\frac{1}{3} = 1", "\\frac{1}{4} = 1", "\\frac{1}{5} = 1"]]) {
+    const O = math(tex.map((t) => ({ tex: t, note: "A note that is long enough here" }))), { rows, s } = sheet(O), right = Math.max(...rows.map((r) => r.x + r.w * s))
+    for (const r of rows) assert.ok(r.x >= -700.01 && r.y - r.up * s >= -300 && r.y + r.down * s <= 300)
+    for (const b of names(O)) assert.ok(b.l >= right && b.r <= 701 && b.t >= -300 && b.b <= 300, b.name)
   }
 })

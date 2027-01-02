@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest"
 import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
 // @ts-expect-error plain JavaScript of the desktop app
 import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
+// @ts-expect-error plain JavaScript of the desktop app
+import { setMath } from "../apps/desktop/resources/lumen/math.mjs"
 import { chatAnswer, splitSpokenAnswer } from "../src/channels/ui-directive"
 import { watchWholeWords } from "../src/voice/whole-words"
 
@@ -269,5 +271,60 @@ describe("watchWholeWords", () => {
     const b = run()
     b.write("Only words.")
     expect([...a.said, ...b.said]).toEqual([])
+  })
+})
+
+describe("math to teach with (#3978)", () => {
+  const math = (...tex: unknown[]) => ({ kind: "math", items: tex.map((t) => ({ tex: t, at: "a" })) })
+  const words = [{ at: 0 }, { at: 1 }]
+  const lumenTakes = (d: { items: object[] }) => {
+    try {
+      drawing(setMath({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })) }), words, 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each<[string, ReturnType<typeof math>]>([
+    ["steps of an equation", math("\\hl{2x} + 3 = 11", "x = \\hl{\\frac{8}{2}}")],
+    ["a matrix", math("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}")],
+    ["a brace that is shown", math("\\{1, 2\\}")],
+  ])("takes %s, and so does Lumen", (_name, d) => {
+    const copy = structuredClone(d)
+    expect(readDraw(d)).toEqual({ draw: [copy], refused: [] })
+    expect(lumenTakes(d)).toBe(true)
+  })
+
+  it.each<[string, ReturnType<typeof math>]>([
+    ["a part without math", math(undefined)],
+    ["empty math", math(" ")],
+    ["a line that is too long", math("x+".repeat(81))],
+    ["an open brace", math("\\frac{1}{2")],
+    ["a brace too many", math("2}{")],
+  ])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d)).toBe(false)
+  })
+
+  it("gives back the backslashes an agent wrote only once", () => {
+    const sent = (tex: string) => splitSpokenAnswer('Look at a.\n```agentx:ui\n{"draw": {"kind": "math", "items": [{"tex": "' + tex + '", "at": "a"}]}}\n```').draw?.[0].items[0].tex
+    for (const tex of ["\\frac{1}{2} \\times \\sqrt{2}", "\\beta \\ne \\rho + \\nabla \\theta", "\\hl{2} \\cdot \\underline{x}"]) {
+      expect(sent(tex)).toBe(tex)
+      expect(sent(tex.replaceAll("\\", "\\\\"))).toBe(tex)
+    }
+    expect(sent("\\\\begin{matrix} 1 \\\\ 2 \\\\end{matrix}")).toBe("\\begin{matrix} 1 \\\\ 2 \\end{matrix}")
+  })
+
+  it("a figure in a note needs its source, the numbers of a calculation do not", () => {
+    const d = { ...math("2x = 8"), items: [{ tex: "2x = 8", at: "a", note: "40% of shops" }] }
+    expect(readDraw(d).refused.join()).toContain("without a source")
+    expect(readDraw({ ...d, example: true }).refused).toEqual([])
+  })
+
+  it("the example in the guide passes the check", () => {
+    const sample = JSON.parse(/Example: (\{"kind": "math".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(sample).refused).toEqual([])
+    expect(lumenTakes(sample)).toBe(true)
   })
 })
