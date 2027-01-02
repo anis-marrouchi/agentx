@@ -59,6 +59,16 @@ orca-design is the default skill for every Hub and app page, component and user 
 - Queued UI work older than 24 hours (an issue, a review note, a follow-up): check its screen's row in `screens.md` before you build. If the screen was superseded since, say so on the issue with the row and stop until the requester confirms. Rebase UI PRs on current main before review.
 - A PR that changes a screen updates its row in `screens.md`. A frozen old page is changed only with a PR body line `Old page change: <reason, with the issue number>` (the Hub screen gate checks it).
 
+## Card Rule (Anis 2026-01-02, #4012)
+
+Anything that holds a lot of information is shown as a card that opens into more detail and turns over for another view. It applies to every card, now and later: GitHub and GitLab, people, news, tests, social posts.
+
+- One shared card base (#4012). A card type only says what its front, back and detail rows are; a new type needs no new card code.
+- The arrow opens more detail in place (about three levels, path shown, Esc goes back). The speech bubble asks the agent about that row. The round button turns the card over to a second view of the same thing.
+- Colour only where it carries meaning (merged, failed). Works by voice, keyboard, Arabic and reduced motion.
+- Social posts share one post card for every network (who, words, media, time, link to the original); only the icon and name differ. A network with extra views (X: trends, stats, messages, followers, reminders) adds them on the same parts (#4013). What a network does not give is left out, never shown as 0. Nothing is posted or sent without a yes.
+- A review fails when a new information card is built outside the shared base.
+
 ## Documentation Rule
 
 Applies to every change under `docs/` and to any code change that adds or renames a feature, setting or command. Full text and screenshot tooling: [CONTRIBUTING.md › Docs conventions](CONTRIBUTING.md#docs-conventions).
