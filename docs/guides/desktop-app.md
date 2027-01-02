@@ -330,6 +330,19 @@ Cards work for github.com and for the one GitLab this AgentX is connected to. Fo
 
 **Check it worked:** ask about an issue you know: "Show me issue 12 of the shop on GitHub". The card shows the same title and the same number of ticked boxes as the page on GitHub.
 
+**Test cards.** A test case is an issue that says how to try something and what should happen. Ask "Show me test 15 of the shop":
+
+- At the top right stands the result: passed, failed, or no result yet. AgentX takes it from the label **Pass** or **Fail** on the issue, or else from the ticked box **Pass** or **Fail** in its text.
+- **Steps** is how many steps the test has. When some are ticked, it says how many.
+- **Tested by** is who set the result label, and when. Before there is a result, it says who the test is given to.
+- **Proves** is the issue the test was written for: the one named in its title or its text, or else linked to it.
+
+AgentX knows a test by the label **Test Case**, by a title that begins with "Test Case:", or by a title that begins with "Test:" together with the label **QA**.
+
+![Four test cards: one that passed on GitLab, one that failed on GitHub, one in Arabic, and one without a result yet](/screenshots/desktop-app/lumen-test-cards.png)
+
+**Check it worked:** ask about a test you know. The card shows the same result as the label on its page.
+
 **Cards for changes that wait to go in.** A pull request (GitHub) or merge request (GitLab) is a set of changes that somebody wants to add to a project; adding them is called merging. Ask "Show me pull request 14 of the shop":
 
 - **Changes** is how many files it touches. On GitHub it also says how many lines are added and removed.
@@ -346,6 +359,8 @@ Cards work for github.com and for the one GitLab this AgentX is connected to. Fo
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
 - **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.
+- **A test shows as a plain issue card:** give the issue the label **Test Case**.
+- **A test says "No result yet" though somebody tested it:** nobody set the label **Pass** or **Fail**, or both are set and AgentX cannot tell which came last. Set the right one.
 - **No card shows for an issue, a pull request or a merge request:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
