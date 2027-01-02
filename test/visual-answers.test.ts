@@ -3,9 +3,9 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
 // @ts-expect-error plain JavaScript of the desktop app
-import { drawing } from "../apps/desktop/resources/lumen/drawing.mjs"
+import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { setMath } from "../apps/desktop/resources/lumen/math.mjs"
 import { chatAnswer, splitSpokenAnswer } from "../src/channels/ui-directive"
@@ -35,6 +35,11 @@ describe("the rule", () => {
     expect(lumen).toEqual(DRAW_KINDS)
   })
 
+  it("knows the models of a drawing to play with, and their parts (#3980)", () => {
+    expect(Object.fromEntries(Object.entries(LIVE as Record<string, { parts: string[] }>).map(([k, v]) => [k, v.parts]))).toEqual(LIVE_PARTS)
+    for (const [model, parts] of Object.entries(LIVE_PARTS)) for (const word of [model, ...parts]) expect(SPOKEN_VISUAL_PROMPT, word).toContain(`"${word}"`)
+  })
+
   it("is on by default, off for all or one agent, and off without rich replies", () => {
     expect(visualsOn(undefined)).toBe(true)
     expect(visualsOn(false)).toBe(false)
@@ -60,6 +65,15 @@ describe("readDraw", () => {
     expect(refused({ kind: "curve", items: [{ p: [1, 2], at: "here" }] })).toContain("without a source")
     expect(readDraw({ ...bars, example: true }).refused).toEqual([])
     for (const t of ["H2O", "CO₂ rises", "CaCO3"]) expect(refused({ ...steps, items: [{ t, at: "water" }, { t: "Steam", at: "steam" }] }), t).toBe("")
+  })
+
+  it("takes a drawing to play with only with a model it knows, its parts, and a word on its figures (#3980)", () => {
+    const live = { kind: "live", model: "hill", example: true, set: { height: 1.2 }, items: [{ part: "hill", t: "Hill", at: "hill" }] }
+    expect(readDraw(live)).toEqual({ draw: [live], refused: [] })
+    const refused = (d: unknown) => readDraw(d).refused.join()
+    for (const model of ["rocket", "constructor", 4, undefined]) expect(refused({ ...live, model }), String(model)).toContain("no such model")
+    expect(refused({ ...live, items: [{ part: "wing", t: "Wing", at: "wing" }] })).toContain("no such part")
+    expect(refused({ ...live, example: undefined })).toContain("without a source")
   })
 
   it("finds figures after a letter, in a curve made by a formula, and amounts on a time line", () => {

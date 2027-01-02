@@ -342,6 +342,24 @@ function session(over: Partial<ClaudeVoiceDeps> = {}) {
 const talk = (orb: FakeOrb) => orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)]))
 
 describe("ClaudeVoiceSession", () => {
+  it("gives the agent what the drawing on the screen shows, before the words (#3980)", async () => {
+    const asked: string[] = []
+    let seen = "The ball is rolling down."
+    const { s, orb } = session({ onScreen: () => seen, ask: async (_a, m, on) => { asked.push(m); on.onText("Done."); return "Done." } })
+    await s.start()
+    talk(orb)
+    await until(() => asked.length === 1)
+    expect(asked[0]).toContain("On their screen now")
+    expect(asked[0].indexOf("The ball is rolling down.")).toBeLessThan(asked[0].indexOf("what is on my list"))
+    s.stop("closed")
+    seen = ""
+    const again = session({ onScreen: () => seen, ask: async (_a, m, on) => { asked.push(m); on.onText("Done."); return "Done." } })
+    await again.s.start()
+    talk(again.orb)
+    await until(() => asked.length === 2)
+    expect(asked[1]).toBe("what is on my list")
+  })
+
   it("says each sentence as the agent writes it, in order, and logs the timings", async () => {
     const asked: string[] = []
     const { s, orb, said, logs } = session({ ask: async (a, m, on) => { asked.push(`${a}:${m}`); on.onStart?.(); on.onText("Two things. The rel"); on.onText("ease and the review."); return "" } })

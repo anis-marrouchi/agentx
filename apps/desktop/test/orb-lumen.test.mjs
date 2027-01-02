@@ -18,6 +18,7 @@ let see // whether Lumen can show a drawing
 let posted // the body of each question
 let answer // the assistant row the question gets
 let late // what Lumen answers to a drawing after the start
+let moment // what the drawing they play with shows
 let say // what Lumen answers to "may the orb say this?"
 
 const reply = (body) => ({ ok: true, status: 200, headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) }, json: async () => body, text: async () => "", arrayBuffer: async () => new ArrayBuffer(4) })
@@ -38,6 +39,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 const lumen = {
   draws: () => see,
+  moment: () => moment,
   drawing: (draw) => (told.push(["drawing", draw]), late),
   turn: async (text) => (told.push(["turn", text]), say),
   started: (text, draw) => told.push(draw ? ["started", text, draw] : ["started", text]),
@@ -62,6 +64,7 @@ beforeEach(() => {
   see = false
   late = true
   say = true
+  moment = ""
 })
 
 test("an answer the orb says is told to Lumen as it starts and ends", async () => {
@@ -176,4 +179,25 @@ test("an answer that goes on is not said again from the start; its drawing goes 
   await settle(() => plays() > 1)
   handlers["orb:playing"](ORB)
   assert.deepEqual(told.at(-1), ["started", "Enjoy them."])
+})
+
+// --- A drawing that is played with (#3980) ---
+
+test("a question goes with what the drawing shows, and without one it goes as before", async () => {
+  ask()
+  await settle(() => plays())
+  assert.equal(posted[0].context, undefined)
+  moment = "The ball is rolling down."
+  ask()
+  await settle(() => posted.length > 1)
+  assert.deepEqual(posted[1].context, { drawing: "The ball is rolling down." })
+})
+
+test("Why? pressed beside the drawing is asked and answered aloud", async () => {
+  moment = "The ball is rolling down."
+  await voice.askWhy()
+  await settle(() => plays())
+  assert.equal(posted.length, 1)
+  assert.deepEqual([posted[0].message, posted[0].spoken, posted[0].context], ["Why?", true, { drawing: moment }])
+  assert.equal(plays(), 1)
 })

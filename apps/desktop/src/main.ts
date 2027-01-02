@@ -21,7 +21,7 @@ import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
 import { isAt, setupPicture } from "./orb-picture.js"
 import { focusOrb, hideOrb, isOrbContents, isOrbFrame, orbBall, orbElement, orbRest, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
-import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
+import { askWhy, nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { OrbFollow } from "./orb-follow.js"
 import { NodeSwitches } from "./node-switches.js"
 import { OrbSide } from "./orb-side.js"
@@ -266,6 +266,7 @@ const lumen =
           refreshTray()
           showPicture()
         },
+        onWhy: () => void askWhy(),
         log,
       })
     : null

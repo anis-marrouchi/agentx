@@ -1,7 +1,8 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
+import http from "node:http"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
@@ -37,7 +38,12 @@ const SAMPLES = {
 
 const port = await freePort(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lumen-check-"))
 fs.mkdirSync(out, { recursive: true })
-const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: "http://127.0.0.1:9" }, stdio: "ignore" })
+// stands in for AgentX: takes what a drawing that is played with shows, and answers "why?" in a talk when `talk` is set
+const told = []
+let talk = false
+const agentx = http.createServer(async (q, s) => { let b = ""; for await (const d of q) b += d; if (q.url !== "/voice/screen") { s.writeHead(404); return s.end() } told.push(JSON.parse(b)); s.end(JSON.stringify({ talk: talk && told.at(-1).why })) })
+await new Promise((r) => agentx.listen(0, "127.0.0.1", r))
+const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: `http://127.0.0.1:${agentx.address().port}` }, stdio: "ignore" })
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
 const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
 setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 150000)
@@ -61,7 +67,7 @@ await cmd("Page.navigate", { url: `http://127.0.0.1:${port}/` })
 for (let i = 0; i < 80 && !(await ev("window.ST?.ready")); i++) await sleep(100)
 
 const report = {}
-if (only !== "counts") {
+if (!only || only === "pictures") {
 for (const [name, s] of Object.entries(SAMPLES)) {
   const ms = s.text.length * 20 // about three times as fast as speech
   await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), ...(s.late ? {} : { draw: s.draw }) })
@@ -103,7 +109,128 @@ await sleep(200)
 const left = await waits()
 if (!open.some((ms) => ms > 10000) || left.some((ms) => ms > 10000)) errors.push(`timer: ${open} then ${left}`)
 }
-if (only !== "pictures") {
+if (!only || only === "living") {
+// the ball on a hill (#3980): a guess drawn by mouse, finger and keys, the real path beside it, the hill changed while it rolls, and "why?"
+const LIVING = { kind: "live", model: "hill", example: true, set: { height: 1.2 }, ask: "Draw where the ball will land", items: [{ part: "hill", t: "Hill", at: "hill" }, { part: "ball", t: "Ball", at: "ball" }] }
+const pressed = []
+const button = http.get(`http://127.0.0.1:${port}/button`, (res) => res.on("data", (d) => { for (const l of String(d).split("\n")) if (l.startsWith("data:")) pressed.push(JSON.parse(l.slice(5))) })).on("error", () => {})
+await ev("import('/living.mjs').then((m) => { window.L = m }).then(() => import('/hill.mjs')).then((m) => { window.H = m; return 0 })")
+const shoot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+const begin = async (name) => { await line({ talk: name, state: "start", text: "Here is a hill with a ball on top.", startsAt: Date.now(), draw: LIVING }); await sleep(900); await line({ talk: name, state: "end", ms: 900 }); await sleep(1100) }
+const hill = async () => JSON.parse(await ev("JSON.stringify((() => { const d = L.on(); if (!d) return null; const h = d.e.hill; return { ...h.now(), gap: h.gap, points: h.guess.length, before: h.before.length, came: d.e.came, says: document.querySelector('#play1 p').textContent, why: !document.getElementById('why').hidden, roll: !document.getElementById('roll').hidden, errs: ST.errs.slice() } })())"))
+const spot = async (x, y) => JSON.parse(await ev(`JSON.stringify(L.between(L.on().h).out(...H.toBox(${x}, ${y})))`))
+const middle = async (id) => JSON.parse(await ev(`JSON.stringify((() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height] })())`))
+const mouse = (type, [x, y], more = {}) => cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more })
+const click = async (id) => { const p = await middle(id); await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(150) }
+const arc = (to) => Array.from({ length: 12 }, (_, i) => [to * (i + 1) / 12, 1.6 * (1 - ((i + 1) / 12) ** 2)])
+const stroke = async (to, n = 12) => { await mouse("mousePressed", await spot(0.02, 1.6)); for (const p of arc(to).slice(0, n)) { await mouse("mouseMoved", await spot(...p)); await sleep(12) } await mouse("mouseReleased", await spot(...arc(to)[n - 1])); await sleep(60) }
+const key = async (k, code) => { for (const type of ["keyDown", "keyUp"]) await cmd("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }) }
+const landed = async () => { for (let i = 0; i < 80; i++) { const h = await hill(); if (h?.phase === "done") return h; await sleep(100) } return hill() }
+const want = (what, ok, got) => { report[`living: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`living, ${what}: ${JSON.stringify(got)}`) }
+const talkOver = async (name) => { await line({ talk: name, state: "cut" }); await ev("looks('orb'); looks('window'); 0"); await sleep(200) }
+
+await begin("hill-mouse")
+let h = await hill()
+want("waits for a guess", h?.phase === "guess" && h.came && !h.why && !h.roll, h)
+await shoot("living-1-guess")
+await sleep(2500)
+want("stays while it waits", (await hill())?.phase === "guess", await hill())
+await stroke(3, 5)
+h = await hill()
+want("a line that stops in the air is not a guess", h.phase === "guess" && h.says === "Draw on, down to the ground", h)
+await stroke(2)
+h = await hill()
+want("the ball rolls once the guess is down", h.phase === "roll" && Math.abs(h.guess - 2) < 0.1, h)
+await sleep(700)
+const slow = await hill(), g = await middle("grip"), to = await ev("(() => { const d = L.on(), b = L.between(d.h), H0 = d.e.hill.height; d.e.hill.height = 2; const p = b.out(...H.grip(d.e.hill)); d.e.hill.height = H0; return p[1] })()")
+await mouse("mousePressed", g)
+for (let i = 1; i <= 6; i++) { await mouse("mouseMoved", [g[0], g[1] + (to - g[1]) * i / 6]); await sleep(12) }
+const steep = await hill()
+await shoot("living-2-steeper")
+await mouse("mouseReleased", [g[0], to])
+want("the hill is pulled up while the ball rolls", steep.phase === "roll" && steep.height > 1.8 && steep.slope > slow.slope, [slow, steep])
+await click("why")
+h = await hill()
+await sleep(250)
+want("why? stops the ball and asks", h.held && pressed.at(-1)?.why === true && /rolling down|falling/.test(pressed.at(-1).moment), [h, pressed.at(-1)])
+want("the talk hears it too", told.some((t) => t.why && t.text === pressed.at(-1)?.moment), told.at(-1))
+await shoot("living-3-why")
+const still = await hill()
+await sleep(400)
+want("it stays where it was", (await hill()).x === still.x, still)
+// the answer comes as a line of its own, long after, with no drawing: the hill stays
+await sleep(6500)
+await line({ talk: "hill-answer", state: "start", text: "It is on the steepest part, so it gains speed fastest here.", startsAt: Date.now() })
+await sleep(700)
+h = await hill()
+want("it stays for the answer", h?.held && h.x === still.x, h)
+await shoot("living-4-answer")
+await line({ talk: "hill-answer", state: "end", ms: 1200 })
+await click("roll")
+h = await landed()
+want("the gap is shown", h.phase === "done" && Math.abs(h.gap) > 0.05 && /m (further|less far) than you guessed/.test(h.says) && h.why && h.roll, h)
+await shoot("living-5-gap")
+talk = true; pressed.length = 0
+await click("why")
+await sleep(200)
+want("an open talk answers, not the orb too", told.at(-1)?.why && /has landed/.test(told.at(-1).text) && !pressed.some((p) => p.why), [told.at(-1), pressed])
+talk = false
+await click("roll")
+want("roll again keeps the guess", (await hill()).phase === "roll" && Math.abs((await hill()).guess - 2) < 0.1, await hill())
+await landed()
+await ev("looks('orb'); 0")
+await sleep(300)
+want("the agent hears that it is gone", told.at(-1)?.text === "", told.at(-1))
+await talkOver("hill-mouse")
+
+// a finger, in a small window
+await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 300, deviceScaleFactor: 2, mobile: false })
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: true })
+await begin("hill-finger")
+const touch = (type, p) => cmd("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] })
+await shoot("living-6-small")
+await touch("touchStart", await spot(0.02, 1.6))
+for (const p of arc(2)) { await touch("touchMove", await spot(...p)); await sleep(12) }
+await touch("touchEnd")
+await sleep(100)
+h = await hill()
+want("a finger draws the guess", h?.phase === "roll" && Math.abs(h.guess - 2) < 0.15, h)
+const size = await middle("grip"), box = await middle("play1")
+want("the handle is large enough for a finger, and all is inside the window", size[2] >= 44 && size[3] >= 44 && box[0] - box[2] / 2 >= 0 && box[0] + box[2] / 2 <= 390 && box[1] - box[3] / 2 >= 0, [size, box])
+await touch("touchStart", size)
+for (let i = 1; i <= 5; i++) { await touch("touchMove", [size[0], size[1] + i * 5]); await sleep(12) }
+await touch("touchEnd")
+want("a finger pulls the hill down", (await hill()).height < 1.15, await hill())
+await landed()
+await shoot("living-7-small-gap")
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: false })
+await cmd("Emulation.setDeviceMetricsOverride", { width: 720, height: 405, deviceScaleFactor: 2, mobile: false })
+await talkOver("hill-finger")
+
+// keys only, and no movement for a person who asked for none
+await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+await begin("hill-keys")
+await ev("document.querySelector('#play1 input').focus(); 0")
+for (let i = 0; i < 4; i++) await key("ArrowRight", 39)
+h = await hill()
+want("the arrow keys set a guess", h.phase === "guess" && h.guess > 0, h)
+await key("Enter", 13)
+await sleep(100)
+h = await hill()
+want("with reduced motion the result is there at once", h.phase === "done" && h.gap != null, h)
+want("the keys stay beside the drawing", await ev("document.getElementById('play1').contains(document.activeElement) && document.activeElement.offsetParent !== null || document.activeElement.parentElement?.id === 'play1'"), await ev("document.activeElement.outerHTML"))
+await shoot("living-8-reduced")
+await ev("document.querySelector('#grip input').focus(); 0")
+for (let i = 0; i < 3; i++) await key("ArrowUp", 38)
+h = await hill()
+want("the arrow keys raise the hill", h.phase === "ready" && Math.abs(h.height - 1.5) < 0.05 && h.roll, h)
+await shoot("living-9-ready")
+await cmd("Emulation.setEmulatedMedia", { features: [] })
+const errs = await ev("JSON.stringify(ST.errs.splice(0))")
+if (errs !== "[]") errors.push(`living: ${errs}`)
+button.destroy()
+}
+if (!only || only === "counts") {
 // what happened to a drawing is kept: seen once, put away while it still has words to come, nothing when it is put away after them
 const counted = async () => (await (await fetch(`http://127.0.0.1:${port}/drawn`)).json()).kinds.ring ?? { shown: 0, closed: 0 }
 const putAway = async (talk, ms, wait) => {

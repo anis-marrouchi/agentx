@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import vm from "node:vm"
 import { drawing } from "../resources/lumen/drawing.mjs"
+import { HEIGHT, Hill, nameAt } from "../resources/lumen/hill.mjs"
 import { outlines, setMath } from "../resources/lumen/math.mjs"
 
 // A canvas that only measures: every letter is half as wide as it is high.
@@ -156,6 +157,14 @@ test("colours never change the text, and a comment is one in its own language on
   assert.equal(colours('say("if")', "js")['"if"'], "string")
   assert.equal(colours("SELECT name FROM shops -- all", "sql").SELECT, "word")
   for (const lang of ["", "html", "sh", "nonsense"]) for (const t of ["", "  ", "it's <b>bold</b> $5 `a", 'f"{x}" + \'\\\'\'', "اسم = 'تونس' # مدينة"]) colours(t, lang)
+})
+
+test("the names on a hill stay apart where the page puts them, on the lowest and the highest hill (#3980)", () => {
+  const O = lay({ kind: "live", model: "hill", items: [{ part: "hill", t: "The steep green hill" }, { part: "ball", t: "Heavy ball" }, { part: "edge", t: "The edge" }, { part: "ground", t: "The ground" }] })
+  for (const h of HEIGHT) {
+    const hill = new Hill(h)
+    apart(names(O.flatMap((o) => { const by = o.part ? nameAt(hill, o.part) : [0, 0]; return by ? [{ ...o, x: o.x + by[0], y: o.y + by[1] }] : [] })))
+  }
 })
 
 // --- math (#3978) ---

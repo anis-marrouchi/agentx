@@ -16,6 +16,7 @@ const REPLY_MS = 2_000
 /** The longest body its server takes (resources/lumen/live.mjs): a longer one would lose the words too. */
 const LINE_MAX = 60_000
 const LOOK_MS = 200
+const MOMENT_MAX = 1_000
 
 export interface LumenState {
   /** It answers here at all. */
@@ -44,17 +45,31 @@ export function readLumen(line: string): LumenState | null {
   }
 }
 
+/** What a drawing that is played with shows now (#3980), in words, and whether "Why?" was pressed beside it. */
+export function readMoment(line: string): { text: string; why: boolean } | null {
+  if (!line.startsWith("data:")) return null
+  try {
+    const d = JSON.parse(line.slice(5)) as Record<string, unknown> | null
+    return { text: typeof d?.moment === "string" ? d.moment.slice(0, MOMENT_MAX) : "", why: d?.why === true }
+  } catch {
+    return null
+  }
+}
+
 export interface LumenOptions {
   url?: string
   /** Starts the app when it is not running, or has no window left to show. */
   launch: () => void
   onChange: () => void
+  /** "Why?" was pressed beside a drawing (#3980). */
+  onWhy?: () => void
   log: (message: string, err?: unknown) => void
 }
 
 export class Lumen {
   state: LumenState = OFF
   private muted = false
+  private seen = ""
   /** The answer handed to the orb's voice, until it is over. */
   private line: { talk: string; text: string; at: number } | null = null
   /** Requests go out one after the other: an end never overtakes its start. */
@@ -74,8 +89,15 @@ export class Lumen {
       onLine: (line) => {
         const next = readLumen(line)
         if (next) this.set(next)
+        const now = readMoment(line)
+        if (!now) return
+        this.seen = now.text
+        if (now.why && now.text) this.o.onWhy?.()
       },
-      onEnd: () => this.set(OFF),
+      onEnd: () => {
+        this.seen = ""
+        this.set(OFF)
+      },
     })
   }
 
@@ -98,6 +120,11 @@ export class Lumen {
   /** True when an answer's drawing can be seen now: the agent may send one (#3967). */
   draws(): boolean {
     return this.state.on
+  }
+
+  /** The drawing the person plays with, as it is now, in words; "" when there is none (#3980). */
+  moment(): string {
+    return this.seen
   }
 
   /** True when the orb should say `text` now. Waits while Lumen plays an

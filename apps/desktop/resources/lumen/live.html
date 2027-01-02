@@ -39,12 +39,19 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 #work i:last-of-type{width:24px;height:24px;color:#fff;opacity:1;background:radial-gradient(circle at 35% 25%,#7fb4ff,#1f66e5 62%,#143f94);animation:up .28s cubic-bezier(.2,.9,.25,1),beat 1.6s .3s infinite}#work i:last-of-type svg{width:14px;height:14px}
 #work.done i:last-of-type{background:#1f9d63;animation:none}#work.stopped i:last-of-type{background:#b5642a;animation:none}#work span{padding:0 8px 0 2px;font-size:12px}
 @keyframes beat{0%{box-shadow:0 0 0 0 #4d94ff99}70%,100%{box-shadow:0 0 0 11px #4d94ff00}}
+/* a drawing that can be played with */
+#grip{position:fixed;width:44px;height:44px;margin:-22px;touch-action:none;cursor:ns-resize;z-index:1}#grip svg{position:absolute;inset:6px;width:32px;height:32px;padding:7px;border-radius:50%;color:#fff;background:radial-gradient(circle at 35% 25%,#7fb4ff,#1f66e5 62%,#143f94);box-shadow:0 2px 12px #0008;pointer-events:none;transition:transform .15s}#grip:hover svg,#grip.held svg{transform:scale(1.15)}#grip:focus-within svg{outline:2px solid #fff;outline-offset:3px}
+#grip input,#play1 input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}#grip[data-tip]::after{left:0!important;top:calc(100% + 4px);bottom:auto!important;transform:none!important}#grip.held::after{display:none}
+#play1{position:fixed;display:flex;width:max-content;align-items:center;gap:2px;padding:0 4px 0 14px;min-height:44px;border-radius:14px;max-width:calc(100% - 12px);z-index:1;pointer-events:none}#play1:focus-within:has(input:focus-visible){outline:2px solid var(--glow);outline-offset:2px}#play1 p{margin:0;padding-right:10px;font-size:clamp(13px,1.5vw,18px)}
+#play1 button{position:relative;min-width:44px;height:44px;padding:0 10px;border-radius:11px;font-weight:600;pointer-events:auto;display:grid;place-items:center}#play1 button:hover{background:#ffffff1c}
 @media (max-width:620px){#time{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
 </style>
 <canvas id=c width=1600 height=900 role=img aria-label="The answer in words and drawings"></canvas>
 <div id=text class=glass hidden aria-label="The words of this answer"></div>
 <div id=ask hidden><h2 id=q></h2><div id=sum></div><div id=next2></div></div>
+<div id=grip hidden data-tip="Drag to change the hill"><svg viewBox="0 0 24 24" aria-hidden=true><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg><input type=range min=.4 max=2.2 step=.1 aria-label="Height of the hill, in metres"></div>
+<div id=play1 class=glass hidden><p role=status></p><input type=range min=.1 max=5.1 step=.1 aria-label="Your guess: where the ball lands, in metres from the edge. Enter lets it roll."><button id=why>Why?</button><button id=roll></button></div>
 <p id=note class=glass role=status></p>
 <svg id=loop aria-hidden=true><path/></svg>
 <div id=work class="glass gone" role=status></div>
@@ -55,7 +62,7 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 <div id=pop class=glass hidden></div><button id=on hidden></button><audio id=a></audio>
 <script src=/engine.js></script><script src=/sets.js></script><script src=/pen.js></script><script src=/dua.js></script><script src=/solid.js></script><script src=/hall.js></script><script src=/code.js></script><script src=/equation.js></script><script src=/figure.js></script><script src=/draw.js></script><script>
 const $ = id => document.getElementById(id), a = $('a'), X = $('c').getContext('2d');
-let run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
+let living, run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
 window.ST = {errs: []};
 const note = t => { $('note').textContent = t || ''; };
 const native = m => window.webkit?.messageHandlers?.win?.postMessage(m);
@@ -135,7 +142,7 @@ async function load(id, play) {
 }
 /** Nothing on the surface: when it opens, and ten minutes after an answer was last played or touched. Older answers stay in the menu. */
 let seen = 0;
-const empty = () => { asked1++; live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); };
+const empty = () => { asked1++; live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); living?.frame(); };
 const start = async () => { waiting = false; clearTimeout(begin); tail = 0; if (poster) { poster = false; clock = 0; } if (a.ended) { sawAgain(0); a.currentTime = 0; clock = 0; } try { await a.play(); } catch (e) { if (e.name === 'NotAllowedError') note('Press Play to hear it.'); else if (e.name !== 'AbortError') throw e; } };
 const toggle = guard(() => !run || run.live ? undefined : a.paused ? start() : a.pause());
 const from = guard(async t => { if (!run || run.live) return; sawAgain(t); poster = false; a.currentTime = clock = Math.max(0, t - .15); await start(); });
@@ -150,7 +157,7 @@ $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localSto
 $('lost').onclick = () => tell({again: true, place: part()});
 $('on').onclick = guard(() => post('/settings', {on: !isOn}));
 $('close').onclick = () => { putAway(); native('small'); }; $('full').onclick = () => native('full');
-window.looks = l => { if (l === 'orb' && look !== 'orb') putAway(); look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } };
+window.looks = l => { if (l === 'orb' && look !== 'orb') putAway(); look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); };
 if (localStorage.font) LETTERS = localStorage.font; if (localStorage.words) { $('text').dataset.want = '1'; $('words').setAttribute('aria-pressed', true); }
 const place1 = (x, y) => { const P = $('pop'); P.hidden = false; P.style.left = Math.max(6, Math.min(innerWidth - P.offsetWidth - 6, x)) + 'px'; P.style.top = Math.max(6, Math.min(innerHeight - P.offsetHeight - 6, y)) + 'px'; };
 $('more').onclick = e => {
@@ -167,11 +174,11 @@ const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a
 (function tick(n) {
   requestAnimationFrame(tick); const d = Math.min(.1, (n - last) / 1000 || 0); last = n; if (!run) return;
   if (run.live ? live.lines.length && Date.now() / 1000 - live.t0 < live.lines.at(-1).end + 3 : !a.paused || waiting) seen = Date.now(); else if (Date.now() - Math.max(seen, opened) > 600000) { empty(); return; }
-  if (run.live) { if (live.lines.length) { clock = Date.now() / 1000 - live.t0; if (clock < live.lines.at(-1).end + 3) dirty = true; } }
+  if (run.live) { if (live.lines.length) { clock = Date.now() / 1000 - live.t0; const rest = live.lines.at(-1).end + 3; if (clock < rest) dirty = true; else if (living.on()) clock = rest; } /* one that is played with does not drift while it waits */ if (living.step(d)) dirty = true; }
   else if (a.ended && tail < 3) { tail += d; clock += d; dirty = true; }
   else if (!a.paused) { const gap = a.currentTime - clock - d; clock += d + (Math.abs(gap) > .3 ? gap : gap * .08); dirty = true; }
   else if (!poster && !a.ended && Math.abs(a.currentTime - clock) > .02) { clock = a.currentTime; dirty = true; }
-  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
+  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); living?.frame(); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
 })(0);
 
 // --- the live voice ---
@@ -195,12 +202,12 @@ async function said(m) {
   // the agent's own words do not push away an answer that waits for them to end, or photos just opened to be tapped
   if (waiting) { if (m.state === 'start') { said.from = m.startsAt; clearTimeout(begin); } else after(Math.max(0, (said.from || 0) + (m.ms || 0) - Date.now()) + 4000); return; }
   if (run && !run.live && photoPart() >= 0 && Date.now() - opened < 180000) return;
-  if (m.state === 'start') {
+  if (m.state === 'start') { let stay;
     closer(); if (!live && (!a.paused || !$('pop').hidden)) return;
-    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
+    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { stay = m.draw ? null : living.stay(); live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
     const L = {n: m.line, at: m.startsAt / 1000 - live.t0, words: []};
     L.places = split(m.text, live.mood).places.map(p => ({move: 'plain', set: p.set, lines: p.say.map(l => l.split(' ').map(t => { const w = {t, k: t === p.key ? 1 : 0}; L.words.push(w); return w; }))}));
-    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); redraw();
+    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); if (stay) living.carry(stay, m, draws.keep); redraw();
   } else if (live?.talk === m.talk) {
     if (m.state === 'draw') { addDraw(m, Math.max(.001, Date.now() / 1000 - live.t0)); if (live.lines.length) redraw(); }
     else if (m.state === 'end') { const i = live.lines.findIndex(L => L.n === m.line); if (i >= 0) { spread(live.lines[i], m.ms); if (i === live.lines.length - 1) talkOver(m.over ? 0 : PAUSE + Math.max(0, live.t0 + live.lines[i].end - Date.now() / 1000)); redraw(); } }
@@ -270,7 +277,7 @@ onkeydown = e => {
 };
 
 // --- what comes in ---
-Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
+Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
   ids = (await (await fetch('/state')).json()).list; const id = new URLSearchParams(location.search).get('id'); if (id) await load(id, false); else empty();
   const es = new EventSource('/events');
   es.onmessage = guard(async m => { const o = JSON.parse(m.data); if (o.settings) { isOn = o.settings.on; opens = o.settings.opens; } if (o.do) DO[o.do](); if (o.work) doing(o.work); if (o.line) await said(o.line); if (o.play) { fresh(); await load(o.play, !o.after); if (o.after) { waiting = true; after(120000); } } });

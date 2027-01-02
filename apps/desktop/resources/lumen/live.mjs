@@ -7,13 +7,14 @@ import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {plain} from './split.mjs';
+import {inWords} from './hill.mjs';
 import {setMath} from './math.mjs';
 
 const here = import.meta.dirname, port = +process.argv[2] || 18882, DAEMON = process.env.AGENTX_DAEMON_URL || 'http://127.0.0.1:18800';
 const DATA = process.env.LUMEN_DATA || path.join(os.homedir(), '.agentx/lumen'), AUDIO = process.env.LUMEN_AUDIO || DATA + '/audio', SETTINGS = DATA + '/settings.json';
 const CLAUDE = process.env.LUMEN_CLAUDE || os.homedir() + '/.local/bin/claude';
 const TYPE = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.m4a': 'audio/mp4', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4'};
-const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js'};
+const FILES = {'/': 'live.html', '/engine.js': 'engine.js', '/draw.js': 'draw.js', '/sets.js': 'sets.js', '/pen.js': 'pen.js', '/dua.js': 'dua.js', '/hall.js': 'hall.js', '/solid.js': 'solid.js', '/split.mjs': 'split.mjs', '/drawing.mjs': 'drawing.mjs', '/spoken-draw.mjs': 'spoken-draw.mjs', '/figure.js': 'figure.js', '/code.js': 'code.js', '/equation.js': 'equation.js', '/hill.mjs': 'hill.mjs', '/living.mjs': 'living.mjs'};
 /** A person's own typefaces and letter shapes, each with what is used when there is none. */
 const LATIN = '../orb/fonts/Geist-Variable.woff2', ARABIC = '../orb/fonts/IBMPlexSansArabic-500.woff2';
 const OWN = {'/latin.woff2': ['latin.woff2', LATIN], '/geist.woff2': ['Geist.woff2', LATIN], '/arabic.ttf': ['Reed.ttf', ARABIC], '/amiri.ttf': ['Amiri.ttf', ARABIC], '/reed.json': ['reed.json', {g: {}}], '/dua.json': ['dua-shapes.json', {}]};
@@ -34,7 +35,22 @@ const push = o => { for (const w of windows) w.write(`data: ${JSON.stringify(o)}
 let playing = false, heard = null, muted = false, soon;
 /** joined: there is no window of our own, the AgentX orb shows the page (agentx #3941). */
 const joined = process.env.LUMEN_JOINED === '1';
-const button = () => ({on: settings().on === true && windows.size > 0, playing, opens: settings().opens === true, joined});
+const button = () => ({on: settings().on === true && windows.size > 0, playing, opens: settings().opens === true, joined, moment});
+/** What a drawing that is played with shows now (#3980), in words: whoever answers the next question reads it. '' when there is none. */
+let moment = '', telling = null;
+const SCREEN = DAEMON + '/voice/screen';
+const tellTalk = async (text, why) => { const r = await fetch(SCREEN, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text, why}), signal: AbortSignal.timeout(3000)}); if (!r.ok) throw new Error(`/voice/screen answered ${r.status}`); return (await r.json()).talk === true; };
+/** The newest only, one at a time: an older moment never arrives last. An AgentX that is off or older does not know the address, and nothing is lost by that. */
+function setMoment(text) {
+  if (text === moment) return; moment = text; tellButtons(); if (telling) return;
+  telling = (async () => { let sent = null; while (sent !== moment) { sent = moment; await tellTalk(sent, false).catch(() => {}); } telling = null; })();
+}
+/** "Why?" was pressed: the talk that is open answers, else the talk button asks it. */
+async function askWhy() {
+  await telling; if (await tellTalk(moment, true).catch(() => false)) return;
+  if (!buttons.size) throw fail(503, 'AgentX is not open, so nobody can answer');
+  for (const b of buttons) b.write(`data: ${JSON.stringify({...button(), why: true})}\n\n`);
+}
 const tellButtons = () => { if (feed && feed.draws !== button().on) feed.stop.abort(); for (const b of buttons) b.write(`data: ${JSON.stringify(button())}\n\n`); };
 /** True once when these words were just played here as a drawn answer, so the talk button does not say them a second time. */
 const plainWords = t => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -56,7 +72,7 @@ async function body(q) {
 
 // What happened to the drawings, one line each: when, what, which kind. Nothing else is taken, so no words of an answer can end up here.
 const DRAWN = DATA + '/drawn.jsonl', DID = ['shown', 'replayed', 'closed', 'changed'];
-const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery'];
+const KINDS = ['steps', 'ring', 'tree', 'versus', 'time', 'bars', 'curve', 'sketch', 'flow', 'number', 'check', 'code', 'math', 'picture', 'clip', 'gallery', 'live'];
 function keepDrawn({did, kind}) {
   if (!DID.includes(did) || !KINDS.includes(kind)) throw fail(400, 'not a drawing');
   fs.mkdirSync(DATA, {recursive: true});
@@ -208,6 +224,8 @@ http.createServer(async (q, s) => {
         return send(200, {windows: windows.size}); }
       // the talk button: one line it is saying now, and "is this one still to be said?"
       if (p === '/line') { if (typeof o.talk !== 'string' || !['start', 'draw', 'end', 'cut'].includes(o.state) || o.state === 'draw' && !o.draw || o.state === 'start' && !(typeof o.text === 'string' && o.startsAt > 0)) throw fail(400, 'not a line'); if (settings().on) pushLine(o); return send(200, {windows: windows.size}); }
+      // where a drawing that is played with is now, and "why?" about it
+      if (p === '/moment') { let text = ''; if (o.gone !== true) try { text = inWords(o); } catch (e) { throw fail(400, e.message); } setMoment(text); if (o.why === true) { if (!text) throw fail(400, 'nothing to ask about'); await askWhy(); } return send(200, {ok: true}); }
       if (p === '/heard') return send(200, {heard: alreadyHeard(String(o.text || ''))});
       // the window says when an answer it plays itself starts and stops
       if (p === '/playing') { playing = o.on === true; if (playing && isId(o.id)) heard = {id: o.id, at: Date.now()}; tellButtons(); return send(200, {ok: true}); }
@@ -234,7 +252,7 @@ http.createServer(async (q, s) => {
       s.write(`data: ${JSON.stringify({settings: settings(), do: muted ? 'mute' : 'unmute'})}\n\n`);
       windows.add(s); tellButtons();
       // a page that loads again is back within a second: only then is it gone
-      q.on('close', () => { windows.delete(s); clearTimeout(soon); soon = setTimeout(() => { if (!windows.size) playing = false; tellButtons(); }, 1000); });
+      q.on('close', () => { windows.delete(s); clearTimeout(soon); soon = setTimeout(() => { if (!windows.size) { playing = false; setMoment(''); } tellButtons(); }, 1000); });
       return;
     }
     throw fail(404, 'not found');

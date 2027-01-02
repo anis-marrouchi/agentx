@@ -45,7 +45,8 @@ function open(D, places, all, after, over) {
 function build({D, words, at, p, lastSaid}, end, places, all, now, over) {
   const waits = at.includes(-1), lastAt = all[lastSaid].w.at;
   let q = Math.max(p, all[lastSaid].p);
-  while (q + 1 < places.length && (waits || places[q + 1].lines[0][0].at < lastAt + STAY)) q++;
+  // one that is played with stays: the words after it pass under it
+  while (q + 1 < places.length && (D.raw.kind === 'live' || waits || places[q + 1].lines[0][0].at < lastAt + STAY)) q++;
   q = Math.min(q, end);
   const a = all.findIndex(o => o.p === p), b = all.findLastIndex(o => o.p === q), W = all.map(o => o.w);
   const cue = (v, or) => { const i = find(words, v); return i < 0 ? or : i; };

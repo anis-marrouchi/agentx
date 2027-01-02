@@ -162,6 +162,10 @@ describe("isControlPost — daemon control routes need a mesh token off-box", ()
     }
   })
 
+  it("gates what a drawing on the screen says, which goes into a talk (#3980)", () => {
+    expect(isControlPost("/voice/screen")).toBe(true)
+  })
+
   it("gates cancelling and resuming a workflow run (#876)", () => {
     for (const p of ["/workflow-runs/r-1/cancel", "/workflow-runs/r-1/resume"]) {
       expect(isControlPost(p)).toBe(true)

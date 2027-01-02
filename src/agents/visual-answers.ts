@@ -16,8 +16,11 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8],
+  bars: [2, 6], curve: [1, 6], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4],
 } as const satisfies Record<string, readonly [number, number]>
+
+/** What a drawing that can be played with is made of (#3980), by its model. */
+export const LIVE_PARTS: Record<string, readonly string[]> = { hill: ["hill", "ball", "edge", "ground"] }
 
 export type DrawKind = keyof typeof DRAW_KINDS
 export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
@@ -51,6 +54,7 @@ const SPOKEN_GUIDE = [
   "- dates and order in time: time",
   "- a shape, a place or a simple map, a scene, a comparison from daily life, a thing that moves, notes on a drawing: sketch",
   "- code, a query or a command, explained line by line: code",
+  "- why something rolls, speeds up, falls or flies in a bow (slope, gravity, energy): live, which they play with: they draw a guess, then see what happens",
   "- a formula or a calculation worked step by step: math",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
@@ -71,6 +75,7 @@ const SPOKEN_FORMAT = [
   `- code: on the drawing "lang" and "code": ["line", ...], best 3 to 6 lines, at most ${CODE_LINES_MAX} of ${CODE_LINE_MAX} letters, indented with spaces. It is all there from the start; each of the 1 to 10 parts moves the highlight and has no "t" but "line": 1 for the first, and if useful "part": a piece of that line copied exactly, "note": a few words beside it, "val": a value after this step such as "total = 5", "out": what it prints, "to": the new text of the whole line when it changes. ` +
     'Example: {"kind": "code", "lang": "python", "code": ["total = 0", "for p in [2, 3]:", "    total += p"], "items": [{"line": 1, "at": "zero", "val": "total = 0"}, {"line": 3, "part": "+= p", "at": "adds", "note": "once for each price", "val": "total = 2"}]}. ' +
     "The code is only shown, never run: work out every value yourself. Say what a line does, never read its symbols aloud",
+  '- live: 1 to 4, on the drawing "model": "hill" (a ball rolls down a hill and off an edge; the only model), "set": {"height": 0.4 to 2.2, in metres} and "ask", the question they answer by drawing, at most 60 characters; each part has "part": "hill", "ball", "edge" or "ground". Always "example": true. It stays on the screen, so send it once, as the last drawing, and end by asking them to guess',
   `- math: 1 to 8 parts, each one line of a calculation under the one before, at most 6 different lines. No "t" but "tex": the whole line in TeX, at most ${MATH_CHARS_MAX} letters, with every backslash written twice, and if useful "note": a few words beside it. Put \\\\hl{...} around what changes or what you speak about. A part with the same line and another \\\\hl only moves the highlight. ` +
     'Example: {"kind": "math", "items": [{"tex": "\\\\hl{2x} + 3 = 11", "at": "twice"}, {"tex": "2x = 11 \\\\hl{- 3}", "at": "subtract", "note": "both sides"}, {"tex": "x = \\\\hl{\\\\frac{8}{2}} = 4", "at": "divide"}]}. ' +
     "Fractions, roots, powers, sums and matrices work; words belong in the note, not in the TeX. Work out every line yourself, and say the math in words",
@@ -158,7 +163,7 @@ function checkTex(v: unknown): string {
 }
 
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
-  if (kind === "bars" || kind === "number") return true
+  if (kind === "bars" || kind === "number" || kind === "live") return true
   if (kind === "curve") return true // a formula makes figures too
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
@@ -183,6 +188,11 @@ function readOne(raw: unknown): Drawing {
   if (!items.some((i) => textOf(i.at))) throw new Error(`${kind}: no part names its spoken word`)
   if (!LABEL_FREE.includes(kind) && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
   if (kind === "code") checkCode(raw, items)
+  if (kind === "live") {
+    const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
+    if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)
+    if (!items.every((i) => made.includes(textOf(i.part)))) throw new Error("live: no such part")
+  }
   if (kind === "math") for (const i of items) i.tex = checkTex(i.tex)
   const source = textOf(raw.source)
   if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
