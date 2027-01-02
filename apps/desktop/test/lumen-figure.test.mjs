@@ -12,7 +12,7 @@ import { outlines, setMath } from "../resources/lumen/math.mjs"
 // A canvas that only measures: every letter is half as wide as it is high.
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i }))
 const lay = (d) => context.figure(drawing({ example: true, ...d, items: d.items.map((q, i) => ({ at: i, ...q })) }, words, 0, 11), false)
@@ -303,4 +303,10 @@ test("the numbers on the axes are round and few", () => {
 test("a graph kept from before still draws", () => {
   const O = context.figure({ kind: "curve", x: [0, 2], y: [0, 2], items: [{ t: "Old", at: 1, dur: 1, pts: [[0, 0], [1, 1], [2, 2]] }, { t: "Here", at: 2, p: [1, 1] }] }, false)
   assert.ok(names(O).some((b) => b.name === "Old") && O.some((o) => o.dot))
+})
+
+test("a variation table marks a rounded turn and a rounded value with ≈, and a whole one not", () => {
+  const rows = [{ row: "x" }, { row: "f" }], shown = (f, x) => [...lay({ kind: "vary", f, x, items: rows }).filter((o) => o.T).map((o) => o.T[0])]
+  assert.deepEqual(shown("sin(x)", [0, 6]), ["x", "f(x)", "0", "≈ 1.57", "≈ 4.71", "6", "0", "1", "−1", "≈ −0.28", "Example"])
+  assert.deepEqual(shown("x^3-3*x", [-3, 3]), ["x", "f(x)", "−3", "−1", "1", "3", "−18", "2", "−2", "18", "Example"])
 })

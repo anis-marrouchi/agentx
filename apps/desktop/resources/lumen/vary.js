@@ -13,13 +13,14 @@ function varyFigure(d, rtl, O, {line, arrow, label}) {
   line([[left + head, top], [left + head, bottom]], start + .2, ink);
   for (const row of Object.keys(at_)) label(VARY_HEAD[row], left + head / 2, rows[row], at_[row], {max: head - 50, s: 64, rows: 1, k: 1});
   const say = (t, x, y, when, max = colW - 30) => label(t, x, y, when, {max, s: 64, rows: 1});
-  if (at_.x != null) places.forEach((p, i) => say(p.x.text, at(i), rows.x, at_.x + i * .12));
+  const shown = q => (q.about ? '≈ ' : '') + q.text;
+  if (at_.x != null) places.forEach((p, i) => say(shown(p.x), at(i), rows.x, at_.x + i * .12));
   if (at_.slope != null) {
     runs.forEach((s, i) => say(s > 0 ? '+' : '−', mid(i), rows.slope, at_.slope + i * .2));
     for (let i = 1; i < n - 1; i++) say('0', at(i), rows.slope, at_.slope + (i - .5) * .2);
   }
   if (at_.f != null) {
-    places.forEach((p, i) => say((p.v.about ? '≈ ' : '') + p.v.text, at(i), rows.f, at_.f + i * .25));
+    places.forEach((p, i) => say(shown(p.v), at(i), rows.f, at_.f + i * .25));
     runs.forEach((s, i) => { const x = mid(i), up = s > 0; arrow([[x - 60, rows.f + (up ? 34 : -34)], [x + 60, rows.f + (up ? -34 : 34)]], at_.f + i * .25 + .12, {...ink, head: 24}); });
   }
   if (d.xl) label(d.xl, 0, 299, start + .4, {max: 420, s: 40, rows: 1, axis: 1});
