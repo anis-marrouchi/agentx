@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 8],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 24],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
@@ -26,16 +26,24 @@ export const LIVE_PARTS: Record<string, readonly string[]> = { hill: ["hill", "b
 export const DIAGRAMS = {
   class: { items: [1, 8], links: 12, hows: ["is", "is a", "extends", "inherits", "implements", "owns", "composition", "has", "aggregation", "uses", "depends", "depends on"] },
   sequence: { items: [2, 6], links: 12, hows: ["call", "calls", "reply", "replies", "returns", "return"] },
+  mind: { items: [2, 24], links: 0, hows: [] },
 } as const
 /** Lines in one box of a class diagram. */
 export const DIAGRAM_MEMBERS_MAX = 6
+/** Branches of a mind map one behind the other, from its centre. */
+export const MIND_DEEP = 4
+/** What can happen to a diagram while they talk about it, and how often in one message. As in Lumen's change.mjs. */
+export const CHANGE_WAYS = ["open", "close", "add", "links", "remove", "set", "zoom", "select"] as const
+export const CHANGES_MAX = 8
 
 export type DrawKind = keyof typeof DRAW_KINDS
 export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
 /** The agent points at parts of a drawing, or circles them, by their names (#3993). */
 export interface DrawMark { point?: string | string[]; circle?: string | string[]; x?: number; at: string }
-/** `same`: no new drawing, only marks on the one that is there. */
-export interface Drawing { kind: DrawKind | "same"; items: DrawItem[]; marks?: DrawMark[]; source?: string; example?: true; [key: string]: unknown }
+/** One of CHANGE_WAYS with what it is about, and the spoken word it comes with (#3995). */
+export type DrawChange = { at: string; [key: string]: unknown }
+/** `same`: no new drawing, only marks on the one that is there, or changes of it. */
+export interface Drawing { kind: DrawKind | "same"; items: DrawItem[]; marks?: DrawMark[]; change?: DrawChange[]; source?: string; example?: true; [key: string]: unknown }
 
 /** Drawings in one answer, and the size of all of them together. */
 export const DRAWINGS_MAX = 6
@@ -73,6 +81,7 @@ const SPOKEN_GUIDE = [
   "- a formula or a calculation worked step by step: math",
   "- an issue, or a pull or merge request, on GitHub or GitLab that you speak about, or what is being worked on now in a project there: card",
   "- classes, tables or things with their properties and how they relate: diagram, type class; who sends what to whom, in order (a login, a payment, a call between services): diagram, type sequence",
+  "- a topic with its parts and what belongs to each, ideas, a plan seen as a whole: diagram, type mind",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -106,15 +115,20 @@ const SPOKEN_FORMAT = [
   '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, of one pull or merge request, or of a project (what is being worked on there now, apart from what waits), and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads it and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move); for an issue that is a test case "title", "steps", "tester" (who tested it) or "proves" (the issue it proves), and its result always shows; for a pull or merge request "title", "changes" (files and lines), "checks" or "blocks" (what holds the merge back); for a project "title" (how many), "work" (the three that moved last) or "waits" (blocked, on hold, in review); each at most once: the row your words speak about. ' +
     'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
     "When they then ask to open it, open its address. To comment, assign, close, review or merge, first say exactly what you will write or change, and do it only after their yes; before a merge, also say what blocks it and which checks failed",
-  `- diagram: "type": "class" or "sequence", the boxes in "items" and the lines between them in "links", at most 12. Each box has a short "id" and "t"; each link "from" and "to" (ids of boxes), "how", "t" and its own "at". Lumen places everything, so never give a place. ` +
+  `- diagram: "type": "class", "sequence" or "mind", the boxes in "items" and the lines between them in "links", at most 12. Each box has a short "id" and "t"; each link "from" and "to" (ids of boxes), "how", "t" and its own "at". Lumen places everything, so never give a place. ` +
     `Class: 1 to 8 boxes, each with "has" (its properties) and "does" (its methods), together at most ${DIAGRAM_MEMBERS_MAX} short lines; "how" is "is a", "implements", "owns" (the part cannot live without it), "has" or "uses", read from "from" to "to"; "t" may be how many ("1..*") or a word. ` +
     'Example: {"kind": "diagram", "type": "class", "items": [{"id": "order", "t": "Order", "has": ["total: number"], "does": ["pay()"], "at": "order"}, {"id": "line", "t": "OrderLine", "has": ["quantity: number"], "at": "lines"}], "links": [{"from": "order", "to": "line", "how": "owns", "t": "1..*", "at": "contains"}]}. ' +
     'Sequence: 2 to 6 who take part, and the messages in order, each with "t", what is sent; "how" is "call" or "reply". ' +
     'Example: {"kind": "diagram", "type": "sequence", "items": [{"id": "b", "t": "Browser", "at": "browser"}, {"id": "s", "t": "Server", "at": "server"}], "links": [{"from": "b", "to": "s", "t": "POST /login", "at": "sends"}, {"from": "s", "to": "b", "how": "reply", "t": "200 OK, token", "at": "returns"}]}. ' +
+    `Mind: 2 to 24 parts with short names and no links; the first is the topic in the middle, every other one has "in", the "id" of what it belongs to, at most ${MIND_DEEP} levels below the topic. "closed": true shows a part with only the number of what is inside. ` +
+    'Example: {"kind": "diagram", "type": "mind", "items": [{"id": "move", "t": "The move", "at": "move"}, {"id": "flat", "t": "The flat", "in": "move", "at": "flat"}, {"t": "Contract", "in": "flat", "at": "contract"}, {"id": "money", "t": "The money", "in": "move", "at": "money", "closed": true}, {"t": "Rent", "in": "money"}]}. ' +
     "Show only what the answer is about, not a whole system, and say what a line means, not its sign",
   `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row, in a list of work the number with its sign, as #12), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
+  `Changing a diagram: one that is on their screen changes while you speak, so do not send it again. "change" is a list of at most ${CHANGES_MAX}, each with "at" and one of these: "open" or "close": a part, to show or hide what is inside; "add": a new box, if useful with "links" to it; "links" alone; "remove": a part, or {"from", "to"} for a link; "set": a part, with its new "t", "has", "does" or "key"; "zoom": a part to look at closely, or "all"; "select": a part or a list, to light it. Name a part by its "id" or as it stands on the diagram. ` +
+    'Example: {"kind": "same", "change": [{"open": "The money", "at": "money"}, {"add": {"t": "Deposit", "in": "money"}, "at": "deposit"}, {"select": "Deposit", "at": "deposit#2"}]}. ' +
+    "The same list on a new diagram builds it up while you explain it. Say in words what changes",
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]
 
@@ -271,7 +285,53 @@ function checkDiagram(raw: Record<string, unknown>, items: DrawItem[]): void {
   const members = (i: DrawItem) => [i.has ?? [], i.does ?? []].flat().filter(textOf).length
   if (type === "class" && items.some((i) => members(i) > DIAGRAM_MEMBERS_MAX)) throw new Error(`diagram: a box with more than ${DIAGRAM_MEMBERS_MAX} lines`)
   for (const l of links) checkLink(l, type, ids)
+  if (type === "mind") checkMind(items, ids)
 }
+
+/** Every part of a mind map hangs on one that is there, and comes back to the centre. */
+function checkMind(items: DrawItem[], ids: string[]): void {
+  if (items[0].in != null) throw new Error('diagram: the first part of a mind map is its centre, without "in"')
+  const up = items.map((i, n) => (n === 0 ? -1 : i.in == null ? 0 : ids.indexOf(textOf(i.in))))
+  if (up.slice(1).includes(-1)) throw new Error('diagram: "in" names a part that is not there')
+  for (let n = 1; n < items.length; n++) {
+    let deep = 0
+    for (let k = n; k > 0 && deep <= MIND_DEEP; k = up[k]) deep++
+    if (deep > MIND_DEEP) throw new Error(`diagram: a part more than ${MIND_DEEP} levels below the centre, or one in itself`)
+  }
+}
+
+const isName = (v: unknown): boolean => !!textOf(v)
+/** What is wrong with a change as it is written, or null. Whether its part is there only Lumen knows: it leaves out a change that cannot be made. */
+function changeFault(c: unknown): string | null {
+  if (!isObject(c)) return "not a change"
+  const ways = CHANGE_WAYS.filter((w) => c[w] != null && !(w === "links" && c.add != null))
+  if (ways.length !== 1) return `one of ${CHANGE_WAYS.join(", ")}`
+  if (!textOf(c.at)) return "no spoken word"
+  const [way] = ways, v = c[way]
+  const good = way === "add" ? isObject(v) && isName(v.t)
+    : way === "links" ? Array.isArray(v) && v.length > 0
+    : way === "select" ? [v].flat().length > 0 && [v].flat().every(isName)
+    : isName(v) || (way === "remove" && isObject(v) && isName(v.from) && isName(v.to))
+  if (!good) return `"${way}" names no part`
+  const links = c.links ?? []
+  return Array.isArray(links) && links.every((l) => isObject(l) && isName(l.from) && isName(l.to)) ? null : "a link without its two ends"
+}
+
+/** The changes that can be made; `left` hears about the others. The diagram and the words stay. */
+function readChanges(raw: unknown, left: string[]): DrawChange[] {
+  if (raw == null) return []
+  const list = Array.isArray(raw) ? raw : [raw]
+  if (list.length > CHANGES_MAX) left.push(`change: ${list.length - CHANGES_MAX} more than ${CHANGES_MAX}`)
+  return list.slice(0, CHANGES_MAX).filter((c, n): c is DrawChange => {
+    const fault = changeFault(c)
+    if (fault) left.push(`change ${n + 1}: ${fault}`)
+    return !fault
+  })
+}
+
+/** The figures a change brings onto the drawing. */
+const changeFigures = (type: unknown, list: DrawChange[]): boolean =>
+  list.some((c) => diagramFigures({ type, links: c.links }, [...(isObject(c.add) ? [c.add] : []), ...(c.set != null ? [{ t: textOf(c.t) }] : [])]))
 
 /** Digits in a diagram that are no figures: how many a link joins (1..*), the answer of a server (200 OK, HTTP 404), a path (/v1/pay) and the name of a call (sha256). */
 const COUNTS = /(?<![\p{L}\p{N}.,])\d+\s?\.\.\s?(?:\d+|\*|n(?!\p{L}))/gu
@@ -311,17 +371,29 @@ function readMarks(raw: unknown): DrawMark[] {
   }).slice(0, MARKS_MAX)
 }
 
-function readOne(raw: unknown): Drawing {
+/** Where the figures come from, as it stands under a drawing. */
+function figuresFrom(raw: Record<string, unknown>): Pick<Drawing, "source" | "example"> {
+  const source = textOf(raw.source)
+  return raw.example === true ? { example: true } : source ? { source } : {}
+}
+
+function readOne(raw: unknown, left: string[]): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
   const marks = readMarks(raw.marks)
+  const change = raw.kind === "same" || raw.kind === "diagram" ? readChanges(raw.change, left) : []
+  const from = figuresFrom(raw)
+  const more = { ...(marks.length ? { marks } : {}), ...(change.length ? { change } : {}), ...from }
+  const marked = !!(from.example || from.source)
   if (raw.kind === "same") {
-    if (!marks.length) throw new Error("same: no mark with a part and its spoken word")
-    return { kind: "same", items: [], marks }
+    if (!marks.length && !change.length) throw new Error("same: no mark or change with a part and its spoken word")
+    // the type is that of the diagram on the screen: a count on a line is taken as one
+    if (!marked && changeFigures("class", change)) throw new Error("same: figures without a source and not marked as an example")
+    return { kind: "same", items: [], ...more }
   }
   const kind = raw.kind as DrawKind
   if (typeof raw.kind !== "string" || !Object.hasOwn(DRAW_KINDS, raw.kind)) throw new Error(`no such kind: ${String(raw.kind).slice(0, 20)}`)
   const [least, most] = DRAW_KINDS[kind]
-  const { items: listed, parts, source: _source, example: _example, marks: _marks, ...rest } = raw
+  const { items: listed, parts, source: _source, example: _example, marks: _marks, change: _change, ...rest } = raw
   const list = listed ?? parts // agents write either name
   if (!Array.isArray(list) || !list.every(isObject)) throw new Error(`${kind}: no list of parts`)
   if (list.length < least || list.length > most) throw new Error(`${kind}: ${list.length} parts, not ${least} to ${most}`)
@@ -339,15 +411,14 @@ function readOne(raw: unknown): Drawing {
     if (!items.every((i) => made.includes(textOf(i.part)))) throw new Error("live: no such part")
   }
   if (kind === "math") for (const i of items) i.tex = checkTex(i.tex)
-  const source = textOf(raw.source)
-  if (raw.example !== true && !source && hasFigures(kind, items, raw)) throw new Error(`${kind}: figures without a source and not marked as an example`)
-  return { ...rest, kind, items, ...(marks.length ? { marks } : {}), ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
+  if (!marked && (hasFigures(kind, items, raw) || changeFigures(raw.type, change))) throw new Error(`${kind}: figures without a source and not marked as an example`)
+  return { ...rest, kind, items, ...more }
 }
 
 export interface DrawResult {
   /** The drawings that passed, in order. */
   draw: Drawing[]
-  /** Why each of the others was left out. */
+  /** Why each of the others was left out, and each change of a diagram that could not be read. */
   refused: string[]
 }
 
@@ -358,7 +429,7 @@ export function readDraw(raw: unknown): DrawResult {
   if (JSON.stringify(raw ?? null).length > DRAW_CHARS_MAX) return { draw: [], refused: ["the drawings are too long"] }
   for (const one of list.slice(0, DRAWINGS_MAX)) {
     try {
-      out.draw.push(readOne(one))
+      out.draw.push(readOne(one, out.refused))
     } catch (e) {
       out.refused.push(e instanceof Error ? e.message : String(e))
     }

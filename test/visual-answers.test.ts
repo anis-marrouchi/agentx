@@ -3,11 +3,13 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
+import { CHANGE_WAYS, CHANGES_MAX, DIAGRAM_MEMBERS_MAX, DIAGRAMS, DRAW_CHARS_MAX, DRAW_KINDS, DRAWINGS_MAX, HUB_VISUAL_PROMPT, LIVE_PARTS, MARK_PARTS_MAX, MARKS_MAX, MIND_DEEP, SPOKEN_VISUAL_PROMPT, VISUAL_RULE, readDraw, visualsOn } from "../src/agents/visual-answers"
 // @ts-expect-error plain JavaScript of the desktop app
-import { DIAGRAMS as LUMEN_DIAGRAMS, HOWS, MEMBERS } from "../apps/desktop/resources/lumen/diagram-data.mjs"
+import { DEEP, DIAGRAMS as LUMEN_DIAGRAMS, HOWS, MEMBERS } from "../apps/desktop/resources/lumen/diagram-data.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { drawing, LIVE } from "../apps/desktop/resources/lumen/drawing.mjs"
+// @ts-expect-error plain JavaScript of the desktop app
+import { WAYS } from "../apps/desktop/resources/lumen/change.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
 import { marksOf, MARKS_MAX as LUMEN_MARKS } from "../apps/desktop/resources/lumen/parts.mjs"
 // @ts-expect-error plain JavaScript of the desktop app
@@ -79,7 +81,7 @@ describe("readDraw", () => {
   it("marks the drawing that is already there, without sending it again (#3993)", () => {
     const sample = /\{"kind": "same", "marks": \[\{.*?\}\]\}/.exec(SPOKEN_VISUAL_PROMPT)![0]
     expect(readDraw(JSON.parse(sample))).toEqual({ draw: [{ ...JSON.parse(sample), items: [] }], refused: [] })
-    expect(readDraw({ kind: "same" }).refused).toEqual(["same: no mark with a part and its spoken word"])
+    expect(readDraw({ kind: "same" }).refused).toEqual(["same: no mark or change with a part and its spoken word"])
   })
 
   it("refuses figures with neither a source nor the label example", () => {
@@ -500,6 +502,8 @@ describe("diagrams (#3995)", () => {
   type Diagram = { items: object[]; links?: object[] }
   const classes = (over: object = {}) => ({ kind: "diagram", type: "class", items: [{ id: "o", t: "Order", has: ["total: number"], does: ["pay()"], at: "a" }, { id: "l", t: "OrderLine", at: "a" }], links: [{ from: "o", to: "l", how: "owns", t: "1..*", at: "a" }], ...over })
   const sequence = (over: object = {}) => ({ kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser", at: "a" }, { id: "s", t: "Server", at: "a" }], links: [{ from: "b", to: "s", t: "POST /login", at: "a" }, { from: "s", to: "b", how: "reply", t: "200 OK, token", at: "a" }], ...over })
+  const mind = (over: object = {}) => ({ kind: "diagram", type: "mind", items: [{ t: "Plan", at: "a" }, { t: "Food", at: "a", closed: true }, { t: "Fruit", in: "Food" }], ...over })
+  const chain = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, t: `Part ${"abcdefghi"[i]}`, at: "a", ...(i ? { in: `p${i - 1}` } : {}) }))
   const lumenTakes = (d: Diagram) => {
     try {
       drawing({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })), ...(Array.isArray(d.links) ? { links: d.links.map((l) => ({ ...l, at: 1 })) } : {}) }, [{ at: 0 }, { at: 1 }], 0, 1)
@@ -515,6 +519,8 @@ describe("diagrams (#3995)", () => {
     expect(own).toEqual(LUMEN_DIAGRAMS)
     for (const [type, { hows }] of Object.entries(DIAGRAMS)) expect([...hows]).toEqual(Object.keys(HOWS[type]))
     expect(DIAGRAM_MEMBERS_MAX).toBe(MEMBERS)
+    expect(MIND_DEEP).toBe(DEEP)
+    expect([...CHANGE_WAYS]).toEqual(WAYS)
   })
 
   it.each<[string, object]>([
@@ -523,6 +529,9 @@ describe("diagrams (#3995)", () => {
     ["a box named by its title", classes({ items: [{ t: "Order", at: "a" }], links: [{ from: "Order", to: "Order", how: "has" }] })],
     ["a relation in other words", classes({ links: [{ from: "l", to: "o", how: "Depends on" }] })],
     ["a sequence", sequence()],
+    ["a mind map", mind()],
+    ["a branch that comes before the one it is in", mind({ items: [{ t: "Plan", at: "a" }, { t: "Fruit", in: "Food" }, { t: "Food" }] })],
+    ["a mind map four levels deep", mind({ items: chain(5) })],
   ])("takes %s, and so does Lumen", (_name, d) => {
     expect(readDraw(d)).toEqual({ draw: [d], refused: [] })
     expect(lumenTakes(d as Diagram)).toBe(true)
@@ -540,6 +549,13 @@ describe("diagrams (#3995)", () => {
     ["a sequence of one", sequence({ items: box(1), links: [{ from: "0", to: "0", t: "hi" }] })],
     ["a sequence without messages", sequence({ links: [] })],
     ["a message without words", sequence({ links: [{ from: "b", to: "s" }] })],
+    ["a class diagram of nine", classes({ items: box(9), links: [] })],
+    ["a mind map with links", mind({ links: [{ from: "Plan", to: "Food" }] })],
+    ["a mind map five levels deep", mind({ items: chain(6) })],
+    ["a branch in nothing that is there", mind({ items: [{ t: "Plan", at: "a" }, { t: "Food", in: "Home" }] })],
+    ["a centre that is in something", mind({ items: [{ t: "Plan", at: "a", in: "Food" }, { t: "Food" }] })],
+    ["branches that hang on each other", mind({ items: [{ t: "Plan", at: "a" }, { t: "A", in: "B" }, { t: "B", in: "A" }] })],
+    ["a mind map of one", mind({ items: [{ t: "Plan", at: "a" }] })],
   ])("refuses %s, and so does Lumen", (_name, d) => {
     expect(readDraw(d).refused).toHaveLength(1)
     expect(lumenTakes(d as Diagram)).toBe(false)
@@ -556,12 +572,50 @@ describe("diagrams (#3995)", () => {
     expect(readDraw(sequence({ example: true, links: [{ from: "b", to: "s", t: "pay 40 dinars" }] })).refused).toEqual([])
   })
 
-  it("both examples in the guide pass the check", () => {
+  it("the examples in the guide pass the check", () => {
     const samples = [...SPOKEN_VISUAL_PROMPT.matchAll(/Example: (\{"kind": "diagram".*?\]\})\. /g)].map((m) => JSON.parse(m[1]))
-    expect(samples.map((s) => s.type)).toEqual(["class", "sequence"])
+    expect(samples.map((s) => s.type)).toEqual(["class", "sequence", "mind"])
     for (const s of samples) {
       expect(readDraw(s).refused).toEqual([])
       expect(lumenTakes(s)).toBe(true)
     }
+  })
+
+  it("takes every change of a diagram, on a new one and on the one that is there", () => {
+    const change = [{ open: "Food", at: "a" }, { close: "Food", at: "a" }, { add: { t: "Rest", in: "Plan" }, at: "a" }, { add: { t: "Tax" }, links: [{ from: "Tax", to: "o" }], at: "a" }, { links: [{ from: "o", to: "l" }], at: "a" }, { remove: { from: "o", to: "l" }, at: "a" }, { set: "o", has: ["id"], at: "a" }, { select: ["Food", "Plan"], at: "a" }]
+    expect(change).toHaveLength(CHANGES_MAX)
+    expect(readDraw({ kind: "same", change })).toEqual({ draw: [{ kind: "same", items: [], change }], refused: [] })
+    expect(readDraw(mind({ change }))).toEqual({ draw: [mind({ change })], refused: [] })
+  })
+
+  it("leaves out a change that says nothing, says why, and keeps the diagram", () => {
+    const good = { zoom: "all", at: "a" }
+    const bad = [{ open: "Food" }, { open: "Food", close: "Plan", at: "a" }, { at: "a" }, { add: { id: "x" }, at: "a" }, { remove: { from: "o" }, at: "a" }, { add: { t: "Tax" }, links: [{ from: "Tax" }], at: "a" }, "open"]
+    const got = readDraw(mind({ change: [...bad, good, good] }))
+    expect(got.draw).toEqual([mind({ change: [good] })])
+    expect(got.refused).toHaveLength(bad.length + 1)
+    expect(readDraw({ kind: "same", change: bad }).draw).toEqual([])
+    expect(readDraw({ ...steps, change: [good] }).draw).toEqual([steps])
+  })
+
+  it("a figure that comes with a change needs its source too", () => {
+    const same = (c: object, more: object = {}) => readDraw({ kind: "same", change: [{ ...c, at: "a" }], ...more })
+    for (const c of [{ add: { t: "500 orders" } }, { set: "o", t: "500 orders" }, { add: { t: "Tax" }, links: [{ from: "o", to: "Tax", t: "40 %" }] }]) {
+      expect(same(c).refused).toHaveLength(1)
+      expect(readDraw(mind({ change: [{ ...c, at: "a" }] })).draw).toEqual([])
+      expect(same(c, { example: true }).draw).toMatchObject([{ kind: "same", example: true }])
+      expect(same(c, { source: "The shop" }).draw).toMatchObject([{ kind: "same", source: "The shop" }])
+    }
+    expect(same({ links: [{ from: "o", to: "l", t: "1..*" }] }).refused).toEqual([])
+  })
+
+  it("the example of a change in the guide passes the check, and Lumen makes each one", () => {
+    const d = JSON.parse(/Example: (\{"kind": "diagram", "type": "mind".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    const same = JSON.parse(/Example: (\{"kind": "same", "change".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(same).refused).toEqual([])
+    const at = (q: object) => ({ ...q, at: 0 })
+    const made = drawing({ ...d, items: d.items.map(at), change: same.change.map(at) }, [{ at: 0 }], 0, 0)
+    expect(made.missed).toBeUndefined()
+    expect(made.picks).toHaveLength(1)
   })
 })

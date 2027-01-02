@@ -19,6 +19,8 @@ function diagramRows(t, s, max) {
 function classBox(q, s) {
   const lines = [...(q.has ?? []), ...(q.does ?? [])], pad = s * .6, head = s * 1.2, rows = diagramRows(q.t, head, Math.max(s * 11, ...lines.map(t => diagramWide(t, s)))), top = head * 1.12 * rows.length + s * .5;
   const w = Math.max(s * 4.5, ...rows.map(t => diagramWide(t, head)), ...lines.map(t => diagramWide(t, s))) + pad * 2, cuts = [], members = [];
+  // closed: how many lines are inside
+  if (q.more) return {w, h: top + s * 1.74, pad, head, rows, top, cuts: [top], members, more: {t: `+${q.more}`, y: top + s * .87, s}};
   let y = top;
   for (const k of ['has', 'does']) {
     if (!q[k]) continue;
@@ -244,6 +246,7 @@ function classFigure(d, rtl, O, {line, mine}, lay) {
       line(diagramFrame(p), q.at, {...pen, ...k, D: .7});
       b.rows.forEach((t, r) => diagramText(O, t, p.x + p.w / 2, p.y + b.top / 2 + (r - (b.rows.length - 1) / 2) * b.head * 1.12, b.head, q.at + .15, k));
       for (const y of b.cuts) line([[p.x, p.y + y], [p.x + p.w, p.y + y]], q.at + .3, {w: .28, plain: 1});
+      if (b.more) diagramText(O, b.more.t, p.x + p.w / 2, p.y + b.more.y, b.more.s, q.at + .4, {k: 1});
     });
     b.members.forEach((m, n) => { const w = diagramWide(m.t, m.s); mine(`${i}.${n}`, () => diagramText(O, m.t, diagramRtl(m.t) ? p.x + p.w - b.pad - w / 2 : p.x + b.pad + w / 2, p.y + m.y, m.s, q.at + .4 + n * .12, {in: String(i)})); });
   });
@@ -269,7 +272,7 @@ function sequenceFigure(d, rtl, O, {line, mine}, lay) {
     // the line of its life, open where words stand on it
     const cuts = lay.rows.filter(r => Math.abs(r.x - X[i]) < r.w / 2 + 8).map(r => [r.y - r.s * .6, r.y + r.s * .6]);
     let y = top + high;
-    for (const [a, b] of [...cuts, [lay.bottom, lay.bottom]]) { if (a - y > 6) line(diagramPen([[X[i], y], [X[i], a]]), q.at + .3, {w: .22, plain: 1, dash: 28}); y = b; }
+    for (const [a, b] of [...cuts, [lay.bottom, lay.bottom]]) { if (a - y > 6) line(diagramPen([[X[i], y], [X[i], a]]), q.at + .3, {w: .22, plain: 1, dash: 28, life: i}); y = b; }
   });
   d.links.forEach((l, n) => mine(`l${n}`, () => {
     const r = lay.rows[n], k = l.key ? {k: 1} : {}, from = O.length;
@@ -281,8 +284,8 @@ function sequenceFigure(d, rtl, O, {line, mine}, lay) {
 }
 /** Where everything goes, kept for the content of the diagram: its times are not part of it. */
 function diagramLayout(d, rtl) {
-  const id = JSON.stringify([d.type, !!rtl, FACE, d.items.map(q => [q.t, q.has, q.does]), d.links.map(l => [l.from, l.to, l.how, l.t])]);
-  if (!DIAGRAM_KEPT.has(id)) { if (DIAGRAM_KEPT.size > 40) DIAGRAM_KEPT.clear(); DIAGRAM_KEPT.set(id, (d.type === 'class' ? classLayout : sequenceLayout)(d, rtl)); }
+  const id = JSON.stringify([d.type, !!rtl, FACE, d.items.map(q => [q.t, q.has, q.does, q.more, q.in, q.side]), d.links.map(l => [l.from, l.to, l.how, l.t])]);
+  if (!DIAGRAM_KEPT.has(id)) { if (DIAGRAM_KEPT.size > 120) DIAGRAM_KEPT.clear(); DIAGRAM_KEPT.set(id, ({class: classLayout, sequence: sequenceLayout, mind: mindLayout})[d.type](d, rtl)); }
   return DIAGRAM_KEPT.get(id);
 }
-function diagramFigure(d, rtl, O, pens) { (d.type === 'class' ? classFigure : sequenceFigure)(d, rtl, O, pens, diagramLayout(d, rtl)); }
+function diagramFigure(d, rtl, O, pens) { ({class: classFigure, sequence: sequenceFigure, mind: mindFigure})[d.type](d, rtl, O, pens, diagramLayout(d, rtl)); }

@@ -10,7 +10,7 @@ import { chosen, describe, partNamed, partsOf, partWords, roundX, valueAt } from
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 20 }, (_, i) => ({ at: i, to: i + 0.5 }))
@@ -28,6 +28,7 @@ const CURVE = { kind: "curve", x: [-1, 5], y: [-2, 5], xl: "Seconds", yl: "Metre
 const KINDS = {
   steps: { kind: "steps", items: [{ t: "Plant" }, { t: "Water" }, { t: "Flower" }] },
   flow: { kind: "flow", items: [{ t: "Plant" }, { t: "Water" }, { t: "Wait" }, { t: "Flower" }] },
+  "mind map": { kind: "diagram", type: "mind", items: [{ id: "p", t: "Plan" }, { id: "f", t: "Food", in: "p" }, { id: "w", t: "Work", in: "p" }, { t: "Apples", in: "f" }] },
   ring: { kind: "ring", items: [{ t: "Rain" }, { t: "River" }, { t: "Cloud" }] },
   tree: { kind: "tree", items: [{ t: "Wine" }, { t: "Water" }, { t: "Alcohol" }, { t: "Sugar" }] },
   versus: { kind: "versus", items: [{ t: "Red", side: 0 }, { t: "With skin", side: 0 }, { t: "White", side: 1 }, { t: "No skin", side: 1 }] },

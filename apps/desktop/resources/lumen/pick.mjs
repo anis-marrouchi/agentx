@@ -20,6 +20,7 @@ let sel = null, fresh = false, told = false, resting = 0;
 function on() {
   if (!run || look === 'orb') return null;
   const i = PH.findLastIndex((h, i) => h.fig && run.places[i]?.draw && clock >= h.a && clock <= h.end); if (i < 0) return null;
+  PH[i].fig.turn?.(clock);
   const D = run.places[i].draw, no = run.live ? live.draws[run.places[i].drawn]?.raw.no : undefined;
   return {key: run.live ? `live ${no}` : `${run.id} ${i}`, no, place: i, h: PH[i], D, O: PH[i].fig, can: !OTHER.has(D.kind) && !run.sent && (!run.live || no != null) && partsOf(D).length > 0};
 }
@@ -60,12 +61,25 @@ more.onclick = ask;
 const taken = () => run.live ? tellTalk(false) : ask();
 
 // --- each picture ---
+/** The parts the agent lights itself, each once when its word comes (#3995); going back in an answer makes them come again. */
+let picked = new Set();
+function picks(d) {
+  for (const p of d.can && d.D.picks || []) {
+    const id = `${d.key} ${p.n}`, late = clock - p.at;
+    if (late < 0) { if (picked.delete(id) && sel?.pick === id) clear(); continue; }
+    if (picked.has(id)) continue;
+    picked.add(id); if (late > 1.5) continue;
+    choose(d, p.ids.map(i => ({id: i})), 'selected'); sel.pick = id; if (run.live) tellTalk(false);
+  }
+}
+/** What is chosen can be seen: a diagram may have closed it, or gone near something else. */
+const seenNow = d => !d.O.turn || sel.parts.some(p => d.O.some(o => o.i === p.id && !o.mark));
 const marked = d => d.D.marks?.some(m => m.at <= clock && wall(m.at) > sel.at);
 /** Before a picture: the light follows what is chosen. True while it changes. */
 export function light(seconds) {
-  const d = on(); if (sel && d && d.key !== sel.key) clear(d.D.kind === 'live');
+  const d = on(); if (sel && d && d.key !== sel.key) clear(d.D.kind === 'live'); if (d) picks(d);
   const here = sel && d?.key === sel.key; if (here && marked(d)) sel.quiet = true;
-  const lit = here && !sel.quiet, was = LIT.u;
+  const lit = here && !sel.quiet && seenNow(d), was = LIT.u;
   if (lit && (fresh || LIT.O !== d.O)) { lightUp(d.O, d.D, sel.parts); fresh = false; dirty = true; }
   else if (!lit && LIT.O && LIT.O !== d?.O) { LIT.O = null; LIT.u = 0; }
   LIT.u = calm.matches ? +!!lit : Math.max(0, Math.min(1, LIT.u + (lit ? 1 : -1) * seconds / .25));
