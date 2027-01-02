@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
@@ -51,6 +51,7 @@ const SPOKEN_GUIDE = [
   "- how one thing changes with another, a trend, or a function that is studied (its roots, highest point, slope, area): curve",
   "- a process: steps or flow; something that repeats: ring; parts of a whole: tree",
   "- two options, before and after, a small table: versus; what is done or true and what is not: check",
+  "- how a function runs (where it goes up and down, its values at the turns): vary",
   "- dates and order in time: time",
   "- a shape, a place or a simple map, a scene, a comparison from daily life, a thing that moves, notes on a drawing: sketch",
   "- code, a query or a command, explained line by line: code",
@@ -75,6 +76,9 @@ const SPOKEN_FORMAT = [
     'A "t" that ends in "=" gets the value behind it ("Slope =", "Area ="), and a mark without "t" shows its value. Grid, numbers and colours come by themselves; best at most 3 curves. ' +
     'Example: {"kind": "curve", "example": true, "x": [-1, 5], "y": [-2, 5], "xl": "Seconds", "yl": "Metres", "items": [{"f": "4*x - x^2", "t": "Height", "at": "ball"}, {"mark": "highest", "t": "Top", "at": "top"}, {"mark": "root", "at": "lands"}, {"tangent": 1, "t": "Slope =", "at": "speed"}]}. ' +
     "A value you say must be right: it stands on the drawing",
+  '- vary: 1 to 3 parts; on the drawing "f": a formula of x as in curve, and "x": [from, to]. Each part shows one row, "row": "x" (the places where it turns, and both ends), "slope" (+ or − between them) or "f" (its value at each place, with an arrow up or down), each at most once. ' +
+    'Lumen works out every place and value, so never write one. Example: {"kind": "vary", "example": true, "f": "x^3 - 3*x", "x": [-3, 3], "items": [{"row": "x", "at": "places"}, {"row": "slope", "at": "goes"}, {"row": "f", "at": "value"}]}. ' +
+    "A formula with a gap, or with more than 4 turns, is not shown",
   '- sketch: 2 to 16, on a field 100 wide and 44 high, y down; "s": "path" or "arrow" with "d": [[x, y], ...] (also "smooth", "close", "fill", "dash"), "circle" with "c": [x, y] and "r", "label" with "c" and "t". Only a "label" shows its text: name the shapes that need it with one, beside them',
   `- code: on the drawing "lang" and "code": ["line", ...], best 3 to 6 lines, at most ${CODE_LINES_MAX} of ${CODE_LINE_MAX} letters, indented with spaces. It is all there from the start; each of the 1 to 10 parts moves the highlight and has no "t" but "line": 1 for the first, and if useful "part": a piece of that line copied exactly, "note": a few words beside it, "val": a value after this step such as "total = 5", "out": what it prints, "to": the new text of the whole line when it changes. ` +
     'Example: {"kind": "code", "lang": "python", "code": ["total = 0", "for p in [2, 3]:", "    total += p"], "items": [{"line": 1, "at": "zero", "val": "total = 0"}, {"line": 3, "part": "+= p", "at": "adds", "note": "once for each price", "val": "total = 2"}]}. ' +
@@ -152,6 +156,16 @@ function checkCurve(items: DrawItem[]): void {
   }
 }
 
+const VARY_ROWS = ["x", "slope", "f"]
+
+/** A variation table: one formula and its range, and the rows to show. Lumen works out the places and values (vary-data.mjs) and refuses a formula it cannot. */
+function checkVary(raw: Record<string, unknown>, items: DrawItem[]): void {
+  if (typeof raw.f !== "string" || !raw.f.trim()) throw new Error("vary: no formula")
+  if (!(Array.isArray(raw.x) && arePair(raw.x) && Number(raw.x[0]) < Number(raw.x[1]))) throw new Error('vary: "x" goes from one number to a larger one')
+  const rows = items.map((i) => String(i.row))
+  if (!rows.every((r) => VARY_ROWS.includes(r)) || new Set(rows).size !== rows.length) throw new Error(`vary: each part is a different one of ${VARY_ROWS.join(", ")}`)
+}
+
 /** The same check as in Lumen's drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 function checkCode(raw: Record<string, unknown>, items: DrawItem[]): void {
   const lines = typeof raw.code === "string" ? raw.code.trimEnd().split("\n") : raw.code
@@ -191,7 +205,7 @@ function checkTex(v: unknown): string {
 
 function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
   if (kind === "bars" || kind === "number" || kind === "live") return true
-  if (kind === "curve") return true // a formula makes figures too
+  if (kind === "curve" || kind === "vary") return true // a formula makes figures too
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
   // Digits in code are code, and those in a calculation follow from it; a note beside it can hold a figure.
@@ -200,7 +214,7 @@ function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
 }
 
 /** Kinds whose parts may have no label. */
-const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math"]
+const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math", "vary"]
 
 function readOne(raw: unknown): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
@@ -216,6 +230,7 @@ function readOne(raw: unknown): Drawing {
   if (!LABEL_FREE.includes(kind) && !items.every((i) => textOf(i.t))) throw new Error(`${kind}: a part without a label`)
   if (kind === "code") checkCode(raw, items)
   if (kind === "curve") checkCurve(items)
+  if (kind === "vary") checkVary(raw, items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)

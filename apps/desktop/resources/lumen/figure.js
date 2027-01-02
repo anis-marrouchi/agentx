@@ -30,6 +30,7 @@ function figure(d,rtl){const O=[],I=d.items,n=I.length,sg=rtl?-1:1;
  else if(d.kind=='gallery')O.push({gal:I.map(q=>{const h=Math.min(520,900/q.ratio);return{url:q.url,t:q.t,at:q.at,w:h*q.ratio,h}}),sg,at:I[0].at-.4,D:.7});
  else if(d.kind=='bars'){const c=Math.min(330,1300/n),mx=Math.max(...I.map(q=>q.v))||1;line([[-c*n/2-20,200],[c*n/2+20,200]],I[0].at-.1,AXIS);I.forEach((q,i)=>{const x=sg*(-c*n/2+c*(i+.5)),h=Math.max(6,400*q.v/mx),w=c*.54;O.push({bar:1,x:x-w/2,w,h,y:200,at:q.at,D:.8,k:q.key});{const l=label(q.t,x,0,q.at,{max:c-24,high:88,s:52});O.at(-1).y=216+l.h/2}{const l=label(q.say||String(q.v),x,0,q.at+.55,{max:c-16,high:92,s:58,k:q.key});O.at(-1).y=200-h-10-l.h/2}})}
  else if(d.kind=='curve')graphFigure(d,rtl,O,{line,arrow,label});
+ else if(d.kind=='vary')varyFigure(d,rtl,O,{line,arrow,label});
  // its model paints itself; only the names are laid out here. What has no name comes with the first
  else if(d.kind=='live'){O.push({living:d,at:I[0].at,D:.6,ats:Object.fromEntries(I.map(q=>[q.part,q.at]))});
   const spot={hill:[-505,205,300],ball:[-480,200,240],edge:[-150,-70,240],ground:[330,312,420]};for(const q of I){const [x,y,max]=spot[q.part];label(q.t,x,y,q.at+.15,{max,high:80,s:56,k:q.key,part:q.part})}}

@@ -312,6 +312,12 @@ Lumen can draw formulas with plus, minus, times, divide, powers, roots, sine, co
 
 **Check it worked:** ask "Draw x squared minus 4 and mark where it crosses zero". The curve appears with a dot at −2 and one at 2.
 
+**Variation tables.** Ask "Show me how x cubed minus 3x goes up and down" and the agent can draw a table with three rows: the places where the curve turns, the sign of its slope between them, and its values with an arrow up or down. Lumen works the turns out from the formula; the agent only says which rows to show and when. A formula with a gap (such as 1 divided by x), one that turns in more than four places, or one that never changes is refused, and the agent answers in words.
+
+![A variation table for x cubed minus 3x between minus 3 and 3](/screenshots/desktop-app/lumen-variation.png)
+
+**Check it worked:** ask "Draw the variation table of x cubed minus 3x". Rows for x, f′(x) and f(x) appear, with turns at −1 and 1.
+
 **If something is wrong:**
 
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
