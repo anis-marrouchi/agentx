@@ -130,3 +130,13 @@ test("a drawing to play with keeps its model and its limits, and stays to the en
   assert.ok(places.at(-1).draw, "it does not go away while they play")
   for (const model of ["rocket", "constructor", undefined]) assert.throws(() => drawing({ ...live, model }, [{ at: 0 }], 0, 1), /no such model/)
 })
+
+test("a drawing to play with ends when the next drawing starts (#3980)", () => {
+  const live = { kind: "live", model: "hill", example: true, items: [{ part: "hill", t: "Hill", at: "hill" }] }
+  const next = { kind: "steps", items: [{ t: "Push", at: "push" }, { t: "Roll", at: "roll" }] }
+  const places = withDrawings(line("This hill has a ball on it. We wait a while here. First you push it, then it starts to roll."), keep([live, next]))
+  const kinds = places.map((p) => p.draw?.kind)
+  const start = kinds.indexOf("steps")
+  assert.deepEqual(drawnIn(places).map((p) => p.draw.kind), ["live", "steps"])
+  assert.ok(start > 0 && !kinds.slice(start).includes("live"), kinds.join())
+})
