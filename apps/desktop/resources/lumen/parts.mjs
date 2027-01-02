@@ -46,7 +46,9 @@ function mathParts(d) {
 }
 /** The title and the rows of a card, as they stand on it. An agent may also use the plain name of the row. */
 function cardParts({card, items}) {
-  const one = (row, name, value) => ({id: row, item: items.findIndex(q => q.row === row), name, value, alias: [row]});
+  const one = (row, name, value, id = row, alias = row) => ({id, item: items.findIndex(q => q.row === row), name, value, alias: [alias]});
+  // in a list each piece of work is a part of its own, found by its number too
+  if (card.work) return [one('title', card.title, ''), ...card.work.map(([who, what], i) => one('work', what, who, 'work' + i, what.split(' · ')[0])), one('waits', ...card.rows.waits)];
   return [one('title', card.title, card.state), ...Object.entries(card.rows).map(([row, [name, value]]) => one(row, name, value))];
 }
 const step = (q, i, d) => ({about: `step ${i + 1} of ${d.items.length}`});

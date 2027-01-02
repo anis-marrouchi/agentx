@@ -343,6 +343,17 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 **Check it worked:** ask about a test you know. The card shows the same result as the label on its page.
 
+**What is being worked on now.** Ask "What is being worked on in the shop?" and the agent can show one card for the whole project, or on GitLab for a group of projects:
+
+- The title says how many issues are being worked on: the open ones with a label such as **Doing** or **In progress**. Below it stand the three that changed last, each with the person it is given to.
+- **Waiting** stands apart, under its own line: how many issues are blocked, on hold or in review, by their labels. An issue that is blocked counts here only, even when it also has the label **Doing**.
+- When no issue has such a label, the card shows the open pull or merge requests instead, each with the person who wrote it.
+- **100+** means at least that many.
+
+![Three cards: issues being worked on in a GitLab project, open pull requests in a GitHub project, and one in Arabic](/screenshots/desktop-app/lumen-work-cards.png)
+
+**Check it worked:** ask about a project you know. On GitLab, open its issues and filter on your label for work in progress: the card shows the same number, less the ones that are also blocked, on hold or in review.
+
 **Cards for changes that wait to go in.** A pull request (GitHub) or merge request (GitLab) is a set of changes that somebody wants to add to a project; adding them is called merging. Ask "Show me pull request 14 of the shop":
 
 - **Changes** is how many files it touches. On GitHub it also says how many lines are added and removed.
@@ -361,7 +372,8 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 - **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.
 - **A test shows as a plain issue card:** give the issue the label **Test Case**.
 - **A test says "No result yet" though somebody tested it:** nobody set the label **Pass** or **Fail**, or both are set and AgentX cannot tell which came last. Set the right one.
-- **No card shows for an issue, a pull request or a merge request:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
+- **The card of a project shows requests, not issues:** no open issue has a label for work in progress. Give those issues the label **Doing** or **In progress**.
+- **No card shows for an issue, a pull request, a merge request or a project:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 
@@ -404,7 +416,7 @@ The ball is a worked example, without air or slipping. Your guess is not saved. 
 
 **Point at a part of a drawing.** You can touch a bar, a curve, a step or a line of code and ask about exactly that part. This works while the agent is still talking, in a live talk too. The agent can also point back: it draws a circle or an arrow on the same drawing.
 
-1. Click a part of the drawing, or tap it with a finger. It stays bright, the others go quiet, and its name and exact value show beside it. On a curve you get the value at the place you touched. On a card you can touch the title and each row.
+1. Click a part of the drawing, or tap it with a finger. It stays bright, the others go quiet, and its name and exact value show beside it. On a curve you get the value at the place you touched. On a card you can touch the title and each row; in a list of work, each piece of work.
 
    ![Three bars: the bar Sweet is lit, and a small tag beside it says Sweet 40 and Explain](/screenshots/desktop-app/lumen-touch-part.png)
 

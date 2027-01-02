@@ -79,7 +79,8 @@ for (const rtl of [false, true]) test(`a long card stays inside the window with 
   const wide = change({ title: long.title, project: long.project, files: 1234, added: 123456, removed: 98765, checks: { passed: 120, failed: 0, running: 3 }, blocks: { why: "behind", by: "a-person-with-a-long-name" } })
   const proof = tested({ title: long.title, project: long.project, done: 12, steps: 16, tested: { at: READ - 3 * 864e5, by: "a-person-with-a-long-name" }, proves: { number: 12345, title: long.title } })
   const waits = tested({ title: long.title, project: long.project, result: "none", tested: undefined, owners: long.owners })
-  for (const card of [long, wide, proof, waits]) {
+  const work = list({ project: long.project, items: [1, 2, 3].map((n) => ({ ref: `a-long-project-name#1234${n}`, title: long.title, by: long.owners[0] })), working: 100, over: true, waits: { blocked: 100, hold: 145, review: 143 }, waitsOver: true })
+  for (const card of [long, wide, proof, waits, work]) {
   const B = lay(card, { rows: ["title"], rtl, lang: rtl ? "ar" : "en" }).filter((o) => o.T).map(box)
   // the line with the source stands under every drawing, lower than the drawing itself
   for (const b of B) assert.ok(b.l >= -701 && b.r <= 701 && b.t >= -301 && b.b <= (b.at === 0.4 && b.name.includes("10:24") ? 340 : 301), `${b.name} ${JSON.stringify(b)}`)
@@ -92,4 +93,19 @@ test("the card is there from its first word, and a row that is spoken about wait
   assert.equal(at("Show prices with tax"), 0)
   assert.equal(at("Last move"), 1)
   assert.ok(at("Checklist") < 1)
+})
+
+const list = (over = {}) => ({ what: "list", forge: "gitlab", project: "acme/shop", url: "https://git.example.com/acme/shop", of: "issues", working: 4, items: [{ ref: "#2", title: "Prices with tax", by: "Robin" }, { ref: "#3", title: "New basket" }], waits: { blocked: 1, hold: 2, review: 0 }, read: READ, ...over })
+const listWords = (c, lang = "en") => { const f = cardFacts(c, lang); return [f.title, f.rows.waits[1]] }
+
+test("a list says how many are in work, whose they are, and apart from them what waits", () => {
+  assert.deepEqual(listWords(list()), ["4 issues being worked on now", "3 · 1 blocked, 2 on hold"])
+  assert.deepEqual(cardFacts(list(), "en").work, [["Robin", "#2 · Prices with tax"], ["No one yet", "#3 · New basket"]])
+  assert.deepEqual(listWords(list({ of: "requests", working: 1, forge: "github", waits: { blocked: 0, hold: 0, review: 0 } })), ["1 open pull request", "Nothing"])
+  assert.equal(listWords(list({ of: "requests", working: 100, over: true }))[0], "100+ open merge requests")
+  assert.equal(listWords(list({ of: "requests", working: 0, items: [] }))[0], "Nothing is being worked on now")
+  assert.deepEqual(listWords(list(), "fr"), ["4 tickets en cours", "3 · 1 bloqué, 2 en pause"])
+  for (const bad of [{ of: "songs" }, { items: null }, { working: -1 }, { waits: {} }, { url: "javascript:alert(1)" }]) assert.throws(() => cardFacts(list(bad), "en"))
+  const B = lay(list(), { rows: ["title", "work", "waits"] }).filter((o) => o.T).map(box), at = (name) => B.find((b) => b.name === name).at
+  assert.ok(at("4 issues being worked on now") < at("Robin") && at("Robin") < at("No one yet") && at("No one yet") < at("Waiting"))
 })

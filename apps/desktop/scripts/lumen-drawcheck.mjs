@@ -17,6 +17,7 @@ const sum = { kind: "code", lang: "python", code: ["total = 0", "for p in prices
 // As AgentX sends it: the facts it read, and the link and time under them.
 const card = (facts, said) => ({ kind: "card", ref: facts.url, lang: "en", source: `${new URL(facts.url).host} · 09:00`, card: { what: "issue", project: "acme/shop", number: 12, title: "Show prices with tax in the basket", state: "open", owners: ["Robin"], done: 3, total: 5, moved: { at: 1767340800000 - 2 * 36e5, by: "Sam" }, read: 1767340800000, ...facts }, items: Object.entries(said).map(([row, at]) => ({ row, at })) })
 const trial = (facts, said) => { const d = card({ title: "Basket: prices with tax", ...facts }, said); d.card = { ...d.card, what: "test", number: 15, result: "passed", done: 4, steps: 5, tested: { at: 1767340800000 - 2 * 36e5, by: "Sam" }, proves: { number: 12, title: "Show prices with tax in the basket" }, ...facts }; return d }
+const work = (facts, said) => { const d = card(facts, said); d.card = { what: "list", project: "acme/shop", of: "issues", working: 7, items: [{ ref: "#12", title: "Show prices with tax in the basket", by: "Robin" }, { ref: "#18", title: "Send the bill by email", by: "Sam" }, { ref: "#9", title: "A faster start page" }], waits: { blocked: 1, hold: 5, review: 3 }, read: 1767340800000, ...facts }; return d }
 const change = (facts, said) => { const d = card({ title: "Show prices with tax in the basket", ...facts }, said); d.card = { ...d.card, what: "change", number: 14, files: 6, checks: { passed: 18, failed: 0, running: 4 }, blocks: { why: "running" }, ...facts }; return d }
 const SAMPLES = {
   code: { text: "We start at zero, then we take each price and add it to the total.", draw: { ...sum, items: [{ line: 1, at: "zero", val: "total = 0" }, { line: 2, part: "p", at: "each", note: "one price at a time" }, { line: 3, part: "+= p", at: "add", note: "the total grows", val: "total = 2" }] } },
@@ -42,6 +43,9 @@ const SAMPLES = {
   testpassed: { text: "This test passed. Four of five steps are ticked, Sam ran it, and it proves the prices.", draw: trial({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/issues/15" }, { title: "test", steps: "Four", tester: "Sam", proves: "proves" }) },
   testfailed: { text: "This test failed. It has five steps, and Sam ran it.", draw: trial({ forge: "github", url: "https://github.com/acme/shop/issues/15", result: "failed", done: 0 }, { title: "test", steps: "five", tester: "Sam" }) },
   testarabic: { text: "نجح هذا الاختبار وقد أُنجزت أربع خطوات وهو يثبت الأسعار.", draw: { ...trial({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/issues/15", title: "السلة والأسعار مع الضريبة", proves: { number: 12, title: "عرض الأسعار مع الضريبة" } }, { title: "الاختبار", steps: "أربع", proves: "يثبت" }), lang: "ar" } },
+  worklab: { text: "Seven issues are being worked on. Robin has the prices. Nine others wait.", draw: work({ forge: "gitlab", url: "https://git.example.com/acme/shop" }, { title: "Seven", work: "Robin", waits: "wait" }) },
+  workhub: { text: "Two pull requests are open, and nothing waits.", draw: work({ forge: "github", url: "https://github.com/acme/shop", of: "requests", working: 2, items: [{ ref: "#14", title: "Show prices with tax in the basket", by: "robin" }, { ref: "#16", title: "Send the bill by email", by: "sam" }], waits: { blocked: 0, hold: 0, review: 0 } }, { title: "Two", waits: "nothing" }) },
+  workarabic: { text: "هناك سبع مهام جارية الآن وتسع أخرى في الانتظار.", draw: { ...work({ forge: "gitlab", url: "https://git.example.com/acme/shop", items: [{ ref: "#12", title: "عرض الأسعار مع الضريبة", by: "سامي" }, { ref: "#18", title: "إرسال الفاتورة بالبريد", by: "ليلى" }, { ref: "#9", title: "صفحة أسرع" }] }, { title: "سبع", waits: "الانتظار" }), lang: "ar" } },
   testwaits: { text: "Nobody has tried this one yet, and its title is a long one.", draw: trial({ forge: "gitlab", url: "https://git.example.com/acme/shop/-/issues/15", result: "none", done: 0, steps: 11, tested: undefined, title: "Prices with tax on every page of the shop, in the basket and on the bill for companies" }, { title: "one" }) },
   cardbroken: { text: "This card was never filled in, so its words show as they always did.", draw: { kind: "card", ref: "https://github.com/acme/shop/issues/12", items: [{ row: "title", at: "card" }] }, words: true },
   flow: { text: "You plant the seed, you water it every day, and after some weeks comes the flower.", draw: plant },
@@ -361,7 +365,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic"]) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab"]) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {
