@@ -298,6 +298,25 @@ The agent works out the lines itself, so check a result that matters. Math that 
 
 ![Math in four spoken answers: an equation solved in four lines, the highlight on one part of a formula, a sum with a note in Arabic, and matrices](/screenshots/desktop-app/lumen-math.png)
 
+**Graphs.** Ask "Show me the curve of x squared minus 4, and where it crosses zero" and the agent can draw the graph while it talks:
+
+- A light grid with numbers stands behind the curve. Up to three curves each keep their own colour, and the same colour stands beside their name. A fourth is drawn in the colour of the words.
+- A curve with a gap, such as 1/x, is drawn on both sides of the gap.
+- The agent can mark where a curve crosses zero, its highest and lowest points, and where two curves meet. It can also shade an area, draw the line that touches the curve at a point (the tangent) with its slope, and dash a line the curve comes close to but never reaches (an asymptote).
+- Lumen works out these places and values from the formula; the agent does not place them by hand. **≈** before a value means it is rounded.
+- The axes read left to right, also in an Arabic answer. Names are in the language of the answer.
+
+Lumen can draw formulas with plus, minus, times, divide, powers, roots, sine, cosine, exponentials and logarithms. A mark that does not exist, such as a zero the curve never reaches, is left out and the rest of the graph stays. A graph Lumen cannot read is not shown, and you get the words only.
+
+![Four graphs in spoken answers: a curve with its zeros, top, bottom and slope, the area between two curves, a curve in two parts with dashed lines it never reaches, and a graph with Arabic names](/screenshots/desktop-app/lumen-graphs.png)
+
+**Check it worked:** ask "Draw x squared minus 4 and mark where it crosses zero". The curve appears with a dot at −2 and one at 2.
+
+**If something is wrong:**
+
+- **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
+- **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
+
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 
 **Check it worked:** press the orb and ask "Explain how a bicycle stays up". You hear the answer, and a drawing appears in Lumen in step with the words.

@@ -328,3 +328,51 @@ describe("math to teach with (#3978)", () => {
     expect(lumenTakes(sample)).toBe(true)
   })
 })
+
+describe("graphs to teach with (#3988)", () => {
+  const graph = (...items: object[]) => ({ kind: "curve", example: true, x: [-3, 3], y: [-5, 5], items: items.map((i) => ({ ...i, at: "a" })) })
+  const bow = { f: "x^2 - 1" }
+  const line = { f: "x" }
+  const lumenTakes = (d: { items: object[] }) => {
+    try {
+      drawing({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })) }, [{ at: 0 }, { at: 1 }], 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each<[string, ReturnType<typeof graph>]>([
+    ["marked places", graph(bow, { mark: "root" }, { mark: "lowest", t: "Lowest" }, { mark: "highest" })],
+    ["two curves and what is between them", graph(bow, line, { mark: "meet" }, { area: [0, 1], between: true, t: "Area =" })],
+    ["a tangent and the area under a curve", graph(bow, { tangent: 1, t: "Slope =" }, { area: [1, 2] })],
+    ["asymptotes, without a curve too", graph({ asymptote: "x = 2" }, { asymptote: "y = x + 1" })],
+    ["a point", graph(line, { p: [1, 1] })],
+  ])("takes %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d)).toEqual({ draw: [structuredClone(d)], refused: [] })
+    expect(lumenTakes(d)).toBe(true)
+  })
+
+  it.each<[string, ReturnType<typeof graph>]>([
+    ["a part that is nothing", graph(bow, { t: "Here" })],
+    ["a part that is two things", graph(bow, { mark: "root", tangent: 1 })],
+    ["a mark nobody knows", graph(bow, { mark: "middle" })],
+    ["a mark before its curve", graph({ mark: "root" }, bow)],
+    ["a meeting of one curve", graph(bow, { mark: "meet" })],
+    ["an area between one curve", graph(bow, { area: [0, 1], between: true })],
+    ["an area that runs backwards", graph(bow, { area: [2, 1] })],
+    ["an area without an end", graph(bow, { area: [2] })],
+    ["a tangent at a word", graph(bow, { tangent: "left" })],
+    ["a point with one number", graph(bow, { p: [1] })],
+    ["an asymptote without a side", graph(bow, { asymptote: "2" })],
+  ])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d)).toBe(false)
+  })
+
+  it("the example in the guide passes the check", () => {
+    const sample = JSON.parse(/Example: (\{"kind": "curve".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(sample).refused).toEqual([])
+    expect(lumenTakes(sample)).toBe(true)
+  })
+})
