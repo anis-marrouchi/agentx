@@ -24,11 +24,17 @@ export const LIVE_PARTS: Record<string, readonly string[]> = { hill: ["hill", "b
 
 export type DrawKind = keyof typeof DRAW_KINDS
 export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
-export interface Drawing { kind: DrawKind; items: DrawItem[]; source?: string; example?: true; [key: string]: unknown }
+/** The agent points at parts of a drawing, or circles them, by their names (#3993). */
+export interface DrawMark { point?: string | string[]; circle?: string | string[]; x?: number; at: string }
+/** `same`: no new drawing, only marks on the one that is there. */
+export interface Drawing { kind: DrawKind | "same"; items: DrawItem[]; marks?: DrawMark[]; source?: string; example?: true; [key: string]: unknown }
 
 /** Drawings in one answer, and the size of all of them together. */
 export const DRAWINGS_MAX = 6
 export const DRAW_CHARS_MAX = 24_000
+/** Marks on one drawing, and parts in one mark: as in Lumen's parts.mjs. */
+export const MARKS_MAX = 8
+export const MARK_PARTS_MAX = 6
 /** Lines of code in one drawing, and letters in one line: more cannot be read on a small window. */
 export const CODE_LINES_MAX = 10
 export const CODE_LINE_MAX = 44
@@ -91,6 +97,9 @@ const SPOKEN_FORMAT = [
   '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads the issue and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move), each at most once: the row your words speak about. ' +
     'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
     "When they then ask to open it, open its address. To comment, assign or close, first say exactly what you will write or change, and do it only after their yes",
+  `Pointing: on any drawing except live and card, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
+    'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
+    'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
   'A drawing with figures (every bars, number and curve, and any other with a number in a label) needs "source": "where they come from" (at most 60 characters) or "example": true. Without either it is not shown. Write figures in labels as digits, never in words.',
 ]
 
@@ -230,12 +239,29 @@ function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
 /** Kinds whose parts may have no label. */
 const LABEL_FREE: readonly DrawKind[] = ["sketch", "curve", "code", "math", "vary", "card"]
 
+/** Marks that can be drawn. Lumen finds the parts by name and leaves out a mark that names none; the drawing and the words stay. */
+function readMarks(raw: unknown): DrawMark[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isObject).flatMap((m) => {
+    const how = textOf(m.circle) || Array.isArray(m.circle) ? "circle" : "point"
+    const names = [m[how]].flat().map(textOf).filter(Boolean)
+    const at = textOf(m.at)
+    if (!at || !names.length || names.length > MARK_PARTS_MAX) return []
+    return [{ [how]: names.length === 1 ? names[0] : names, ...(isFigure(m.x) ? { x: Number(m.x) } : {}), at }]
+  }).slice(0, MARKS_MAX)
+}
+
 function readOne(raw: unknown): Drawing {
   if (!isObject(raw)) throw new Error("not a drawing")
+  const marks = readMarks(raw.marks)
+  if (raw.kind === "same") {
+    if (!marks.length) throw new Error("same: no mark with a part and its spoken word")
+    return { kind: "same", items: [], marks }
+  }
   const kind = raw.kind as DrawKind
   if (typeof raw.kind !== "string" || !Object.hasOwn(DRAW_KINDS, raw.kind)) throw new Error(`no such kind: ${String(raw.kind).slice(0, 20)}`)
   const [least, most] = DRAW_KINDS[kind]
-  const { items: listed, parts, source: _source, example: _example, ...rest } = raw
+  const { items: listed, parts, source: _source, example: _example, marks: _marks, ...rest } = raw
   const list = listed ?? parts // agents write either name
   if (!Array.isArray(list) || !list.every(isObject)) throw new Error(`${kind}: no list of parts`)
   if (list.length < least || list.length > most) throw new Error(`${kind}: ${list.length} parts, not ${least} to ${most}`)
@@ -254,7 +280,7 @@ function readOne(raw: unknown): Drawing {
   if (kind === "math") for (const i of items) i.tex = checkTex(i.tex)
   const source = textOf(raw.source)
   if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
-  return { ...rest, kind, items, ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
+  return { ...rest, kind, items, ...(marks.length ? { marks } : {}), ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
 }
 
 export interface DrawResult {

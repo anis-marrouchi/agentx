@@ -170,6 +170,7 @@ test("the moment of a drawing is kept as it is now, and Why? is passed on once",
   await until(() => lumen.moment() === "", "gone")
   assert.equal(why, 1, "nothing is on the screen to ask about")
   assert.equal(readMoment("data: nonsense"), null)
-  assert.deepEqual(readMoment('data: {"moment":5,"why":"yes"}'), { text: "", why: false })
+  assert.deepEqual(readMoment('data: {"moment":5,"why":"yes"}'), { text: "", why: false, part: false })
+  assert.equal(readMoment('data: {"moment":"They touched White.","why":true,"part":true}').part, true)
   assert.equal(readMoment(`data: ${JSON.stringify({ moment: "a".repeat(5000) })}`).text.length, 1000)
 })

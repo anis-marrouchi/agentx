@@ -154,7 +154,7 @@ function heart(shape) {
   return [shape[i][0], (shape[i][1] + shape[2 * n - 1 - i][1]) / 2];
 }
 
-function graphFigure(d, rtl, O, {line, arrow, label}) {
+function graphFigure(d, rtl, O, {line, arrow, label, mine}) {
   const {left, right, top, bottom} = GRAPH, [x0, x1] = d.x, [y0, y1] = d.y, start = d.items[0].at - .4;
   const X = v => left + (v - x0) / (x1 - x0) * (right - left), Y = v => bottom - (v - y0) / (y1 - y0) * (bottom - top), at = ([x, y]) => [X(x), Y(y)];
   const zero = (v, [a, b]) => Math.max(a, Math.min(b, v)), axisY = Y(zero(0, d.y)), axisX = X(zero(0, d.x)), free = [], shades = [];
@@ -184,7 +184,7 @@ function graphFigure(d, rtl, O, {line, arrow, label}) {
     p(q) { const [x, y] = at(q.p); dot(x, y, q.at, 16); name(q.t, q.at + .15, [[x, y]]); },
     spots(q) {
       const each = !q.t || /[=≈]\s*$/.test(q.t);
-      q.spots.forEach(([x, y, say], i) => { const p = at([x, y]), when = q.at + i * .25; dot(...p, when); if (each || !i) name(saying(q.t, say), when + .15, [p]); });
+      q.spots.forEach(([x, y, say], i) => { const p = at([x, y]), when = q.at + i * .25; mine(`${d.items.indexOf(q)}.${i}`, () => { dot(...p, when); if (each || !i) name(saying(q.t, say), when + .15, [p]); }); });
     },
     touch(q) {
       const [x, y, m] = q.touch, p = at([x, y]);
@@ -192,7 +192,7 @@ function graphFigure(d, rtl, O, {line, arrow, label}) {
       dot(...p, q.at);
       name(saying(q.t, q.say), q.at + .4, [p]);
     },
-    shape(q) { const P = q.shape.map(at); shades.push({area: P, hue: q.hue, at: q.at, D: .8}); name(saying(q.t, q.say), q.at + .3, [heart(P)], {inside: 1}); },
+    shape(q) { const P = q.shape.map(at); shades.push({area: P, hue: q.hue, at: q.at, D: .8, i: String(d.items.indexOf(q))}); name(saying(q.t, q.say), q.at + .3, [heart(P)], {inside: 1}); },
     guide(q) {
       const P = dense(q.guide.map(at)), spot = k => P[Math.round((P.length - 1) * k)];
       line(P, q.at, {w: .6, plain: 1, dash: 1, D: .8});
@@ -200,7 +200,7 @@ function graphFigure(d, rtl, O, {line, arrow, label}) {
     },
   };
   // an answer that was kept from before has one line of points
-  for (const q of d.items) { const kind = q.pts ? 'runs' : Object.keys(DRAW).find(k => q[k]); if (kind) DRAW[kind](q); }
+  for (const q of d.items) { const kind = q.pts ? 'runs' : Object.keys(DRAW).find(k => q[k]); if (kind) mine(d.items.indexOf(q), () => DRAW[kind](q)); }
   O.splice(1, 0, ...shades);
   const points = pointsOf(O), names = O.filter(o => o.T);
   settleCurves(O, names.filter(o => !free.some(f => f.me === o)), points, axisY);

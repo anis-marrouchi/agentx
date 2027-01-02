@@ -45,12 +45,12 @@ export function readLumen(line: string): LumenState | null {
   }
 }
 
-/** What a drawing that is played with shows now (#3980), in words, and whether "Why?" was pressed beside it. */
-export function readMoment(line: string): { text: string; why: boolean } | null {
+/** What a drawing that is played with shows now (#3980), or the part of one they chose (#3993), in words, and whether its button was pressed. */
+export function readMoment(line: string): { text: string; why: boolean; part: boolean } | null {
   if (!line.startsWith("data:")) return null
   try {
     const d = JSON.parse(line.slice(5)) as Record<string, unknown> | null
-    return { text: typeof d?.moment === "string" ? d.moment.slice(0, MOMENT_MAX) : "", why: d?.why === true }
+    return { text: typeof d?.moment === "string" ? d.moment.slice(0, MOMENT_MAX) : "", why: d?.why === true, part: d?.part === true }
   } catch {
     return null
   }
@@ -61,8 +61,8 @@ export interface LumenOptions {
   /** Starts the app when it is not running, or has no window left to show. */
   launch: () => void
   onChange: () => void
-  /** "Why?" was pressed beside a drawing (#3980). */
-  onWhy?: () => void
+  /** "Why?" was pressed beside a drawing (#3980), or "Explain" beside a part of one (#3993). */
+  onWhy?: (part: boolean) => void
   log: (message: string, err?: unknown) => void
 }
 
@@ -92,7 +92,7 @@ export class Lumen {
         const now = readMoment(line)
         if (!now) return
         this.seen = now.text
-        if (now.why && now.text) this.o.onWhy?.()
+        if (now.why && now.text) this.o.onWhy?.(now.part)
       },
       onEnd: () => {
         this.seen = ""

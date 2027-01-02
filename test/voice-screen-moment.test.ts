@@ -32,6 +32,18 @@ describe("ScreenMoment", () => {
     expect(open.said).toHaveLength(1)
   })
 
+  it("asks to explain the part they chose, not why it moves (#3993)", () => {
+    const s = new ScreenMoment()
+    const open = talk()
+    s.take({ text: 'They touched "White": 2.', part: true }, [open])
+    expect(open.said).toEqual([])
+    expect(s.now()).toBe('They touched "White": 2.')
+    expect(s.take({ text: 'They touched "White": 2.', part: true, why: true }, [open]).body).toEqual({ talk: true })
+    expect(open.said[0]).toContain('pressed "Explain"')
+    expect(open.said[0]).toContain(screenNote('They touched "White": 2.'))
+    expect(open.said[0]).not.toContain("at this moment")
+  })
+
   it("refuses what is no moment, and keeps the last one", () => {
     const s = new ScreenMoment()
     s.take({ text: "It rolls." }, [])

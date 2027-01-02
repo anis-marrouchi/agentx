@@ -10,6 +10,8 @@ import {plain} from './split.mjs';
 import {inWords} from './hill.mjs';
 import {setMath} from './math.mjs';
 import {endWhenChanged, keeping} from './fresh.mjs';
+import {Sent} from './sent.mjs';
+import {chosen, partWords} from './parts.mjs';
 
 const here = import.meta.dirname, port = +process.argv[2] || 18882, DAEMON = process.env.AGENTX_DAEMON_URL || 'http://127.0.0.1:18800';
 const DATA = process.env.LUMEN_DATA || path.join(os.homedir(), '.agentx/lumen'), AUDIO = process.env.LUMEN_AUDIO || DATA + '/audio', SETTINGS = DATA + '/settings.json';
@@ -31,25 +33,28 @@ const read = id => JSON.parse(fs.readFileSync(runFile(id), 'utf8'));
 /** on: answers come here. opens: the window opens by itself when one starts; off, it stays put away in the talk button. */
 const settings = () => ({on: true, opens: false, ...fs.existsSync(SETTINGS) && JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))});
 const list = () => (fs.existsSync(DATA + '/runs') ? fs.readdirSync(DATA + '/runs') : []).map(f => f.slice(0, -5)).filter(id => isId(id) && fs.existsSync(`${AUDIO}/${id}.m4a`)).sort();
-const pushLine = line => push({line: line.draw ? {...line, draw: setMath(line.draw)} : line});
+const talkDraws = new Sent();
+const pushLine = line => push({line: line.draw ? {...line, draw: talkDraws.number(setMath(line.draw))} : line});
 const push = o => { for (const w of windows) w.write(`data: ${JSON.stringify(o)}\n\n`); };
 /** What the talk button follows: whether answers open here (switched on, with the window there to show them), and whether one is playing. */
 let playing = false, heard = null, muted = false, soon;
 /** joined: there is no window of our own, the AgentX orb shows the page (agentx #3941). */
 const joined = process.env.LUMEN_JOINED === '1';
-const button = () => ({on: settings().on === true && windows.size > 0, playing, opens: settings().opens === true, joined, moment});
+const button = () => ({on: settings().on === true && windows.size > 0, playing, opens: settings().opens === true, joined, moment, part});
 /** What a drawing that is played with shows now (#3980), in words: whoever answers the next question reads it. '' when there is none. */
 let moment = '', telling = null;
+/** It is a part they touched or circled (#3993), not a drawing that is played with. */
+let part = false;
 const SCREEN = DAEMON + '/voice/screen';
-const tellTalk = async (text, why) => { const r = await fetch(SCREEN, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text, why}), signal: AbortSignal.timeout(3000)}); if (!r.ok) throw new Error(`/voice/screen answered ${r.status}`); return (await r.json()).talk === true; };
+const tellTalk = async (text, why, part) => { const r = await fetch(SCREEN, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text, why, part}), signal: AbortSignal.timeout(3000)}); if (!r.ok) throw new Error(`/voice/screen answered ${r.status}`); return (await r.json()).talk === true; };
 /** The newest only, one at a time: an older moment never arrives last. An AgentX that is off or older does not know the address, and nothing is lost by that. */
-function setMoment(text) {
-  if (text === moment) return; moment = text; tellButtons(); if (telling) return;
-  telling = (async () => { let sent = null; while (sent !== moment) { sent = moment; await tellTalk(sent, false).catch(() => {}); } telling = null; })();
+function setMoment(text, touched = false) {
+  if (text === moment) return; moment = text; part = touched; tellButtons(); if (telling) return;
+  telling = (async () => { let sent = null; while (sent !== moment) { sent = moment; await tellTalk(sent, false, part).catch(() => {}); } telling = null; })();
 }
 /** "Why?" was pressed: the talk that is open answers, else the talk button asks it. */
 async function askWhy() {
-  await telling; if (await tellTalk(moment, true).catch(() => false)) return;
+  await telling; if (await tellTalk(moment, true, part).catch(() => false)) return;
   if (!buttons.size) throw fail(503, 'AgentX is not open, so nobody can answer');
   for (const b of buttons) b.write(`data: ${JSON.stringify({...button(), why: true})}\n\n`);
 }
@@ -106,7 +111,7 @@ function edit(o) {
 
 /** A tapped part is explained at once by a small model with no tools: the agent's own chat may be busy with work, and a tap would wait behind it. */
 const explain = (text, whole) => new Promise((ok, no) => {
-  const c = execFile(CLAUDE, ['-p', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--system-prompt', 'You explain one part of a spoken answer, aloud, to the person who tapped it. Reply in the language of the answer. Two or three short plain sentences, no markdown, no greeting. State no number, date or fact about their work that is not in the answer; if you do not know, say so.'], {cwd: os.tmpdir(), timeout: 45000}, (e, out, err) => e ? no(fail(502, 'The explanation did not come: ' + (err.trim().split('\n').at(-1) || e.message))) : ok(out.trim()));
+  const c = execFile(CLAUDE, ['-p', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--system-prompt', 'You explain one part of a spoken answer, aloud, to the person who tapped it. Reply in the language of the answer. Two or three short plain sentences, no markdown, no greeting. State no number, date or fact about their work that is not in the answer or among the values of the part; if you do not know, say so.'], {cwd: os.tmpdir(), timeout: 45000}, (e, out, err) => e ? no(fail(502, 'The explanation did not come: ' + (err.trim().split('\n').at(-1) || e.message))) : ok(out.trim()));
   c.stdin.end(`The whole answer: "${whole.slice(0, 4000)}"\n\n${text}`);
 });
 /** A circled part of a photo: a small model with no tools looks at the whole photo and at that part, close up. */
@@ -130,6 +135,9 @@ const toAgent = async (run, text) => {
   return String(j.text ?? j.response ?? j.content ?? j.answer ?? '').trim();
 };
 
+/** What was touched or circled on a drawing of a kept answer, in words. */
+const inParts = (D, o) => { try { if (!D) throw new Error('no drawing there'); return partWords(D, chosen(D, o.parts), o.how); } catch (e) { throw fail(400, e.message); } };
+
 /** A clicked reply goes to the agent like spoken words; its answer comes back on the screen. */
 async function ask(o) {
   const run = isId(o.id) && fs.existsSync(runFile(o.id)) ? read(o.id) : null;
@@ -140,10 +148,11 @@ async function ask(o) {
   const D = run.places[o.place]?.draw, box = Array.isArray(o.box) ? o.box : null;
   const photo = again || o.word != null ? null : D?.kind === 'gallery' ? D.items[o.item] : box && D?.kind === 'picture' ? {url: D.url, t: D.items.find(q => q.t && !q.box)?.t || ''} : null;
   if (box && !(photo && box.length === 4 && box.every(v => typeof v === 'number' && v >= 0 && v <= 100) && box[2] >= 1 && box[3] >= 1 && box[0] + box[2] <= 100.01 && box[1] + box[3] <= 100.01)) throw fail(400, 'not a part of a photo');
-  const part = again ? undefined : o.word != null ? said1 : run.places[o.place]?.draw?.items[o.item]?.t;
-  const text = photo ? `They tapped the photo "${photo.t}" and want to hear more about it. ${photo.about ? `What is known about it: "${photo.about}". ` : ''}Say only what is written here about it, describe nothing else in it, and do not say that you cannot see it. You were saying: "${spoken(run.places[o.place]).slice(0, 1500)}"` : part ? `Explain only this part of your answer, in two or three short spoken sentences: "${part}". You were saying: "${spoken(run.places[o.place]).slice(0, 1500)}"` : again ? `This was not clear to me yet. Explain it another way, shorter and simpler, with an example or a drawing: "${(run.places[o.place] ? spoken(run.places[o.place]) : run.places.map(spoken).join(' ')).slice(0, 1500)}"` : String(o.text || '').trim();
-  if (!again && !part && !box && !run.choices?.includes(text)) throw fail(400, 'not one of the choices');
-  const said = box ? await lookAt(DATA + photo.url, box, `The photo is called "${photo.t}". ${photo.about ? `Known about it: "${photo.about}". ` : ''}The words around it: "${spoken(run.places[o.place]).slice(0, 1500)}"`) : part || again ? await explain(text, run.places.map(spoken).join(' ')) : await toAgent(run, text);
+  const touched = o.parts === undefined ? '' : inParts(D, o);
+  const part = again || touched ? undefined : o.word != null ? said1 : run.places[o.place]?.draw?.items[o.item]?.t;
+  const text = photo ? `They tapped the photo "${photo.t}" and want to hear more about it. ${photo.about ? `What is known about it: "${photo.about}". ` : ''}Say only what is written here about it, describe nothing else in it, and do not say that you cannot see it. You were saying: "${spoken(run.places[o.place]).slice(0, 1500)}"` : touched ? `${touched} Explain only what they ${o.how === 'circled' ? 'circled' : 'touched'}, in two or three short spoken sentences: what it shows and why it is so. Use only these names and values. You were saying: "${spoken(run.places[o.place]).slice(0, 1500)}"` : part ? `Explain only this part of your answer, in two or three short spoken sentences: "${part}". You were saying: "${spoken(run.places[o.place]).slice(0, 1500)}"` : again ? `This was not clear to me yet. Explain it another way, shorter and simpler, with an example or a drawing: "${(run.places[o.place] ? spoken(run.places[o.place]) : run.places.map(spoken).join(' ')).slice(0, 1500)}"` : String(o.text || '').trim();
+  if (!again && !part && !touched && !box && !run.choices?.includes(text)) throw fail(400, 'not one of the choices');
+  const said = box ? await lookAt(DATA + photo.url, box, `The photo is called "${photo.t}". ${photo.about ? `Known about it: "${photo.about}". ` : ''}The words around it: "${spoken(run.places[o.place]).slice(0, 1500)}"`) : part || touched || again ? await explain(text, run.places.map(spoken).join(' ')) : await toAgent(run, text);
   if (!said) throw fail(502, 'the agent gave no words');
   // more about a photo is said with that photo on the screen
   const tmp = photo && fs.mkdtempSync(os.tmpdir() + '/lumen-');
@@ -226,7 +235,7 @@ if (!kept) http.createServer(async (q, s) => {
       // the talk button: one line it is saying now, and "is this one still to be said?"
       if (p === '/line') { if (typeof o.talk !== 'string' || !['start', 'draw', 'end', 'cut'].includes(o.state) || o.state === 'draw' && !o.draw || o.state === 'start' && !(typeof o.text === 'string' && o.startsAt > 0)) throw fail(400, 'not a line'); if (settings().on) pushLine(o); return send(200, {windows: windows.size}); }
       // where a drawing that is played with is now, and "why?" about it
-      if (p === '/moment') { let text = ''; if (o.gone !== true) try { text = inWords(o); } catch (e) { throw fail(400, e.message); } setMoment(text); if (o.why === true) { if (!text) throw fail(400, 'nothing to ask about'); await askWhy(); } return send(200, {ok: true}); }
+      if (p === '/moment') { let text = ''; if (o.gone !== true) try { text = o.parts ? talkDraws.words(o.no, o.parts, o.how) : inWords(o); } catch (e) { throw fail(400, e.message); } setMoment(text, !!o.parts); if (o.why === true) { if (!text) throw fail(400, 'nothing to ask about'); await askWhy(); } return send(200, {ok: true}); }
       if (p === '/heard') return send(200, {heard: alreadyHeard(String(o.text || ''))});
       // the window says when an answer it plays itself starts and stops
       if (p === '/playing') { playing = o.on === true; if (playing && isId(o.id)) heard = {id: o.id, at: Date.now()}; tellButtons(); return send(200, {ok: true}); }
