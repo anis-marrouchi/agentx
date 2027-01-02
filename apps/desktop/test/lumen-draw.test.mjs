@@ -3,6 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { find, keep, withDrawings } from "../resources/lumen/spoken-draw.mjs"
 import { plain } from "../resources/lumen/split.mjs"
+import { drawing } from "../resources/lumen/drawing.mjs"
 
 /** A spoken line as the page keeps it: word scenes, half a second a word from `at`. */
 function line(text, n = 0, at = 0) {
@@ -119,4 +120,13 @@ test("a drawing of a later line does not take the same word of an earlier one", 
   const places = withDrawings(both, keep(steps(["Seed", "seed"], ["Water", "water"]), 1))
   assert.equal(places[0].draw, undefined)
   assert.equal(drawnIn(places)[0].draw.items[0].at, 2.5)
+})
+
+test("a drawing to play with keeps its model and its limits, and stays to the end of the answer (#3980)", () => {
+  const live = { kind: "live", model: "hill", example: true, set: { height: 99 }, ask: "a".repeat(200), items: [{ part: "hill", t: "Hill", at: "hill" }, { part: "ball", t: "Ball", at: "ball" }] }
+  const [d] = drawnIn(withDrawings(line("This hill has a ball on it. Then we talk about something else."), keep(live))).map((p) => p.draw)
+  assert.deepEqual([d.kind, d.model, d.set.height, d.ask.length], ["live", "hill", 2.2, 60])
+  const places = withDrawings(line("This hill has a ball on it. Then we talk about something else."), keep(live))
+  assert.ok(places.at(-1).draw, "it does not go away while they play")
+  for (const model of ["rocket", "constructor", undefined]) assert.throws(() => drawing({ ...live, model }, [{ at: 0 }], 0, 1), /no such model/)
 })

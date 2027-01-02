@@ -193,6 +193,8 @@ export function isControlPost(path: string): boolean {
     path === "/decisions/settings" || path === "/decisions/test" || path === "/voice/settings" || path === "/voice/preview" ||
     // The orb's side model (#3942): a post is a paid model call.
     path === "/voice/side" ||
+    // What a drawing on this screen shows goes into the talk's next turn (#3980).
+    path === "/voice/screen" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).
     path === "/voice/live/test" || path === "/voice/stt-models" ||
     /^\/api\/tasks\/[^/]+\/(cancel|followup)$/.test(path) ||

@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import lumenModule from "../dist/lumen.js"
 
-const { Lumen, readLumen } = lumenModule
+const { Lumen, readLumen, readMoment } = lumenModule
 
 const until = async (ok, what) => {
   for (let i = 0; i < 200; i++) {
@@ -152,4 +152,24 @@ test("a muted speaker is told to a Lumen that starts later, and its settings are
   assert.equal(readLumen('data: {"on":true,"joined":true}').joined, true, "its drawing is shown inside the orb (#3941)") // and came back
   await until(() => s.got.length === 1, "told again")
   assert.deepEqual(s.got[0], ["/do", { do: "mute" }])
+})
+
+// --- A drawing that is played with (#3980) ---
+
+test("the moment of a drawing is kept as it is now, and Why? is passed on once", async (t) => {
+  const { s, lumen } = await setup(t)
+  let why = 0
+  lumen.o.onWhy = () => why++
+  assert.equal(lumen.moment(), "")
+  s.say({ on: true, moment: "It rolls." })
+  await until(() => lumen.moment() === "It rolls.", "the moment")
+  assert.equal(why, 0)
+  s.say({ on: true, moment: "It rolls.", why: true })
+  await until(() => why === 1, "why")
+  s.say({ on: true, moment: "", why: true })
+  await until(() => lumen.moment() === "", "gone")
+  assert.equal(why, 1, "nothing is on the screen to ask about")
+  assert.equal(readMoment("data: nonsense"), null)
+  assert.deepEqual(readMoment('data: {"moment":5,"why":"yes"}'), { text: "", why: false })
+  assert.equal(readMoment(`data: ${JSON.stringify({ moment: "a".repeat(5000) })}`).text.length, 1000)
 })

@@ -282,6 +282,8 @@ export function liveSessionFactory(all: {
   onLine?: ClaudeVoiceDeps["onLine"]
   /** What the agents are running now, as the answer to say (#3767). */
   runs?: LiveSessionDeps["runs"]
+  /** The drawing they play with, in words (#3980). */
+  onScreen?: ClaudeVoiceDeps["onScreen"]
   /** The front window streamed into a Gemini talk (#3624); none off macOS. */
   screenFeed?: LiveSessionDeps["screenFeed"]
   /** The front app, window title and browser tab at the time of speaking (#3779). */
@@ -837,6 +839,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   tellRun?: ClaudeVoiceDeps["tellRun"]
   onLine?: ClaudeVoiceDeps["onLine"]
   runs?: ClaudeVoiceDeps["runs"]
+  onScreen?: ClaudeVoiceDeps["onScreen"]
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -872,6 +875,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     // Two-way with its running hand-over (#3572), as Gemini's tell_run.
     ...(o.tellRun ? { tellRun: o.tellRun } : {}),
     ...(o.runs ? { runs: o.runs } : {}),
+    ...(o.onScreen ? { onScreen: o.onScreen } : {}),
     ...(o.onLine ? { onLine: o.onLine } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {

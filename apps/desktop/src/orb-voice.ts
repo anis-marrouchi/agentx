@@ -28,7 +28,7 @@ export interface OrbVoiceOptions {
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
   /** Lumen, the answer window (lumen.ts), where there is one. */
-  lumen?: { draws: () => boolean; turn: (text: string, live: () => boolean) => Promise<boolean>; started: (text: string, draw?: unknown) => void; drawing: (draw: unknown) => boolean; ended: () => void; hush: () => void }
+  lumen?: { draws: () => boolean; turn: (text: string, live: () => boolean) => Promise<boolean>; started: (text: string, draw?: unknown) => void; drawing: (draw: unknown) => boolean; ended: () => void; hush: () => void; moment?: () => string }
   /** The wait between tries while AgentX restarts (#2731); tests swap it. */
   sleep?: (ms: number) => Promise<void>
 }
@@ -338,42 +338,67 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     if (!words) return note("Nothing was heard.", "Try again a little closer to the microphone.")
     // On a call, the calling agent hears it (#2523), not the Hub chat.
     if (hooks?.active()) return await hooks.words(words, live)
-    const picked = await kept(agentNow, live, { idempotent: true })
-    if (!picked || !live()) return
-    const agent = picked.value
-    if (!agent) return note("No agent to talk to.", "Add an agent on this node first.")
-    // The same conversation while the orb talks to the same agent.
-    if (thread && thread.agent !== agent.id) thread = null
-    const read = await kept(readThread, live, { idempotent: true })
-    if (!read || !live()) return
-    const before = read.value.length
-    // Its newest phrase; all of it on hover or focus (#2723).
-    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true })
-    const sendWords = async (): Promise<void> => {
-      const r = await call("/api/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true, ...(o.lumen?.draws() ? { draws: true } : {}) }),
-      })
-      if (!r.ok) throw await errorOf(r)
-      const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
-      if (d.error || !d.threadId) throw new Error(d.error || "The node gave no conversation.")
-      thread = { id: d.threadId, node: d.node || thread?.node, agent: agent.id }
-    }
-    // Sent again only when it cannot have been taken; an unsure send in a
-    // known conversation is looked for there first, so it never goes twice.
-    const taken = thread
-      ? async (): Promise<boolean> => (await readThread()).slice(before).some((m) => m.role === "user" && String(m.content || "").trim() === words)
-      : undefined
-    const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true }) })
-    if (!live() || (!sent && !taken)) return
-    await answer(agent.name, before, words, live)
+    await askAgent(words, live)
   } catch (err) {
-    if (!live()) return
-    if (err instanceof NotTaken) return note(err.note.title, err.note.text, err.note.tone)
-    o.log("orb: the message was not sent", err)
-    note("Not sent", err instanceof Error ? err.message : String(err), "error")
+    notSent(err, live)
   }
+}
+
+function notSent(err: unknown, live: () => boolean): void {
+  if (!live()) return
+  if (err instanceof NotTaken) return note(err.note.title, err.note.text, err.note.tone)
+  o.log("orb: the message was not sent", err)
+  note("Not sent", err instanceof Error ? err.message : String(err), "error")
+}
+
+/** "Why?" pressed beside a drawing in Lumen (#3980): asked as if it was said.
+ *  On a call, the calling agent hears it, as it hears words. */
+export async function askWhy(): Promise<void> {
+  if (recording) return
+  const live = newTurn()
+  try {
+    const moment = o.lumen?.moment?.() ?? ""
+    if (hooks?.active()) return await hooks.words(moment ? `Why? [On their screen: ${moment}]` : "Why?", live)
+    await askAgent("Why?", live)
+  } catch (err) {
+    notSent(err, live)
+  }
+}
+
+/** The words go to the orb's agent, and its answer is said. */
+async function askAgent(words: string, live: () => boolean): Promise<void> {
+  const picked = await kept(agentNow, live, { idempotent: true })
+  if (!picked || !live()) return
+  const agent = picked.value
+  if (!agent) return note("No agent to talk to.", "Add an agent on this node first.")
+  // The same conversation while the orb talks to the same agent.
+  if (thread && thread.agent !== agent.id) thread = null
+  const read = await kept(readThread, live, { idempotent: true })
+  if (!read || !live()) return
+  const before = read.value.length
+  // Its newest phrase; all of it on hover or focus (#2723).
+  o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true })
+  // What is on the screen as the question is asked, not when it is sent again.
+  const moment = o.lumen?.moment?.() ?? ""
+  const sendWords = async (): Promise<void> => {
+    const r = await call("/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true, ...(o.lumen?.draws() ? { draws: true } : {}), ...(moment ? { context: { drawing: moment } } : {}) }),
+    })
+    if (!r.ok) throw await errorOf(r)
+    const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
+    if (d.error || !d.threadId) throw new Error(d.error || "The node gave no conversation.")
+    thread = { id: d.threadId, node: d.node || thread?.node, agent: agent.id }
+  }
+  // Sent again only when it cannot have been taken; an unsure send in a
+  // known conversation is looked for there first, so it never goes twice.
+  const taken = thread
+    ? async (): Promise<boolean> => (await readThread()).slice(before).some((m) => m.role === "user" && String(m.content || "").trim() === words)
+    : undefined
+  const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true }) })
+  if (!live() || (!sent && !taken)) return
+  await answer(agent.name, before, words, live)
 }
 
 async function answer(name: string, before: number, words: string, live: () => boolean): Promise<void> {

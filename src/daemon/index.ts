@@ -426,6 +426,7 @@ import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { readTalkModels } from "@/voice/talk-models"
 import { LiveUsageStore } from "@/voice/live/usage-store"
+import { ScreenMoment } from "@/voice/live/screen-moment"
 import { TalkRecordStore } from "@/voice/live/talk-records"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
@@ -568,6 +569,8 @@ export class AgentXDaemon {
   /** The orb's live talks (#2796): /voice/live, and the seconds they used. */
   private voiceLive: VoiceLiveRoute | null = null
   private liveUsage = new LiveUsageStore()
+  /** The drawing they play with in Lumen, as it is now (#3980). */
+  private screenMoment = new ScreenMoment()
   /** Each live talk, saved when it ends (#2979). */
   private talkRecords = new TalkRecordStore()
   private attachSweep?: ReturnType<typeof setInterval>
@@ -6503,6 +6506,7 @@ export class AgentXDaemon {
         },
         // "What is running?" gets the real list, not the voice's guess (#3767).
         runs: () => runsSaid(this.registry.list()),
+        onScreen: () => this.screenMoment.now(),
         // The owner's other runs ending, and his requests changing state,
         // during a Gemini (#3565) or Claude voice (#3572) talk.
         otherRuns: (on) => {
@@ -12216,6 +12220,17 @@ export class AgentXDaemon {
 
         case "POST /voice/live/test": {
           this.json(res, 200, await testLive(this.config))
+          break
+        }
+
+        // What a drawing in Lumen shows now, and "Why?" about it (#3980).
+        case "POST /voice/screen": {
+          if (!isSameMachine(req.socket?.remoteAddress || "", req.socket?.localAddress || "")) {
+            this.json(res, 403, { error: "only from this computer" })
+            break
+          }
+          const r = this.screenMoment.take(await readBody(req), this.voiceLive?.talks() ?? [])
+          this.json(res, r.status, r.body)
           break
         }
 

@@ -69,6 +69,7 @@ import { progressLog, progressNews, progressSaid, type WorkProgress } from "./wo
 import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, SAY, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
 import { runMeant, type RunOffer } from "./session"
 import { asksWhatRuns } from "./running"
+import { screenNote } from "./screen-moment"
 import { EarlyAnswer, EarlyCount, passes, type EarlyAnswers } from "./early-answer"
 import { AheadListener, type AheadEar } from "./ahead"
 import { sameCommand } from "./side-ear"
@@ -256,6 +257,8 @@ export interface ClaudeVoiceDeps {
   tellRun?: (agent: string, message: string, chatId?: string) => RunOffer | null
   /** What the agents are running now (#3767): a turn that asks gets it. */
   runs?: () => string
+  /** What the drawing they play with shows now (#3980); "" when there is none. */
+  onScreen?: () => string
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Called once when the talk ends (e.g. clear marks drawn during it, #3776). */
@@ -1409,6 +1412,8 @@ export class ClaudeVoiceSession {
       ...room.notes,
       ...(t.agent === this.d.agent ? this.earlyTold.splice(0) : []),
     ]
+    const seen = this.d.onScreen?.()
+    if (seen) notes.push(screenNote(seen))
     this.otherNews = []
     this.tellNotes = []
     const said = t.words
