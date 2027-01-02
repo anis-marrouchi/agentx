@@ -89,6 +89,18 @@ const merge = (over: object = {}, jobs: string[] = ["success", "success"]): Reco
 const readPull = async (...a: Parameters<typeof pull>) => await read("https://github.com/acme/shop/pull/12", pull(...a)) as ChangeCard
 const readMerge = async (...a: Parameters<typeof merge>) => await read("https://git.example.com/acme/shop/-/merge_requests/12", merge(...a)) as ChangeCard
 
+describe("what the reviewer of the issue card asked about (#3982)", () => {
+  it("counts a box in a quote in a quote, and in a list in a list", () => {
+    expect(checklistOf("> > - [x] One\n- [ ] Two\n    - [x] Two and a half")).toEqual({ done: 2, total: 3 })
+  })
+
+  it("takes the issue's own time when GitLab has only lines it wrote itself", async () => {
+    const pages = Object.fromEntries(Object.entries(gitlab).map(([url, page]) => [url, Array.isArray(page) ? page.map((n: any) => ({ ...n, system: true })) : page]))
+    const card = await read(LAB, pages) as IssueCard
+    expect(card.moved).toEqual({ at: Date.parse(LAST) })
+  })
+})
+
 describe("the facts on the card of a pull or merge request (#3982)", () => {
   it("reads the same card from GitHub and from GitLab, which gives no lines", async () => {
     const hub = await readPull({ mergeable_state: "clean" }), lab = await readMerge()
