@@ -376,3 +376,44 @@ describe("graphs to teach with (#3988)", () => {
     expect(lumenTakes(sample)).toBe(true)
   })
 })
+
+describe("variation tables (#3988)", () => {
+  const table = (over: object = {}, ...items: object[]) => ({ kind: "vary", example: true, f: "x^3 - 3*x", x: [-3, 3], items: (items.length ? items : [{ row: "x" }, { row: "slope" }, { row: "f" }]).map((i) => ({ ...i, at: "a" })), ...over })
+  const lumenTakes = (d: { items: object[] }) => {
+    try {
+      drawing({ ...d, items: d.items.map((i, n) => ({ ...i, at: n })) }, [{ at: 0 }, { at: 1 }], 0, 1)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each<[string, object]>([
+    ["all three rows", table()],
+    ["one row", table({}, { row: "f" })],
+    ["a formula without a turn", table({ f: "x^3", x: [-2, 2] })],
+  ])("takes %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d)).toEqual({ draw: [structuredClone(d)], refused: [] })
+    expect(lumenTakes(d as { items: object[] })).toBe(true)
+  })
+
+  it.each<[string, object]>([
+    ["no formula", table({ f: undefined })],
+    ["axes that run backwards", table({ x: [3, -3] })],
+    ["a row nobody knows", table({}, { row: "middle" })],
+    ["a row twice", table({}, { row: "x" }, { row: "x" })],
+  ])("refuses %s, and so does Lumen", (_name, d) => {
+    expect(readDraw(d).refused).toHaveLength(1)
+    expect(lumenTakes(d as { items: object[] })).toBe(false)
+  })
+
+  it("Lumen refuses a gap, a flat formula, more turns than fit and a formula it cannot read, which the check cannot see", () => {
+    for (const bad of [table({ f: "1/x", x: [-1, 1] }), table({ f: "3" }), table({ f: "sin(x)", x: [0, 20] }), table({ f: "tan(x)" })]) expect(lumenTakes(bad as { items: object[] })).toBe(false)
+  })
+
+  it("the example in the guide passes the check", () => {
+    const sample = JSON.parse(/Example: (\{"kind": "vary".*?\]\})\. /.exec(SPOKEN_VISUAL_PROMPT)![1])
+    expect(readDraw(sample).refused).toEqual([])
+    expect(lumenTakes(sample)).toBe(true)
+  })
+})
