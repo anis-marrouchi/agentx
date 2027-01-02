@@ -9,7 +9,7 @@ import { AROUND, BAND, SOLIDS, solidOf, solidPart, valuesOf } from "../resources
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "geometry.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 12 }, (_, i) => ({ at: i, to: i + 0.5 }))

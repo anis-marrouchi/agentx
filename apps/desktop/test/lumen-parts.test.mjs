@@ -10,7 +10,7 @@ import { chosen, describe, partNamed, partsOf, partWords, roundX, valueAt } from
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "geometry.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 20 }, (_, i) => ({ at: i, to: i + 0.5 }))
@@ -37,6 +37,8 @@ const KINDS = {
   check: { kind: "check", items: [{ t: "Tested", ok: true }, { t: "Installed", ok: false }, { t: "Tried" }] },
   bars: BARS, curve: CURVE,
   solid: { kind: "solid", shape: "sphere", r: 3, unit: "cm", around: "cylinder", items: [{ part: "shape", t: "Sphere" }, { part: "radius", t: "Radius" }, { part: "height", t: "Height" }, { part: "side", t: "Side", value: true }] },
+  geometry: { kind: "geometry", shape: "triangle", given: { AB: 4, BC: 3, B: 90 }, unit: "cm", points: [{ name: "H", foot: "B", on: "AC" }], items: [{ angle: "B", t: "Right" }, { line: "AC", t: "Long", value: true }, { line: "BH", t: "Height" }, { area: "ABC", t: "Area" }] },
+  circle: { kind: "geometry", shape: "circle", points: [{ name: "A", round: 180 }, { name: "B", round: 0 }, { name: "C", round: 65 }], items: [{ point: "O", t: "Centre" }, { equal: ["OA", "OB"], t: "Radius" }, { circle: "O", t: "Circle" }, { angle: "ACB", t: "Always" }] },
   vary: { kind: "vary", f: "x^3 - 3*x", x: [-3, 3], items: [{ row: "x" }, { row: "slope" }, { row: "f" }] },
   code: { kind: "code", lang: "python", code: ["total = 0", "for p in [2, 3]:", "    total += p"], items: [{ line: 1, val: "total = 0" }, { line: 3, note: "once for each price" }] },
   math: setMath({ kind: "math", items: [{ tex: "\\hl{2x} + 3 = 11" }, { tex: "x = 4", note: "both sides" }] }),

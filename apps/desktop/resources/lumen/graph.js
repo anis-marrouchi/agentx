@@ -113,24 +113,27 @@ function crossed([x, y], [nx, ny], points) {
   const far = Math.hypot(nx - x, ny - y), u = (nx - x) / far, v = (ny - y) / far;
   return far <= LEAD_FROM ? 0 : points.filter(([a, b]) => { const along = (a - x) * u + (b - y) * v; return along > 24 && along < far && Math.abs((b - y) * u - (a - x) * v) < 12; }).length;
 }
-/** The name of a place: beside one of its anchors, where it covers the least. Returns the anchor it stands by. */
-function settleBeside(me, anchors, O, names, points, inside) {
-  const W = me.hw, H = halfOf(me), dots = O.filter(o => o.dot), others = names.filter(o => o !== me);
+/** The name of a place: beside one of its anchors, where it covers the least. Returns the anchor it stands by.
+ * room: how far it may go; on: what it costs to lie on a point of a line; over: what it costs to stand behind one, seen from the place. */
+function settleBeside(me, anchors, O, names, points, inside, {room = [-552, -298, 695, 228], on = 12, over = (a, edge) => crossed(a, edge, points) * 4} = {}) {
+  const W = me.hw, H = halfOf(me), dots = O.filter(o => o.dot), others = names.filter(o => o !== me), row = [...points].sort((a, b) => a[0] - b[0]);
+  // many places are tried and a picture has thousands of points: only those between its left and right edge are looked at
+  const under = (x, y) => { let lo = 0, hi = row.length, n = 0; const l = x - W - 12, r = x + W + 12, t = y - H - 4, b = y + H + 4; while (lo < hi) { const m = (lo + hi) >> 1; if (row[m][0] > l) hi = m; else lo = m + 1; } for (; lo < row.length && row[lo][0] < r; lo++) if (row[lo][1] > t && row[lo][1] < b) n++; return n; };
   const cost = (x, y) => others.filter(o => Math.abs(o.x - x) < o.hw + W + 10 && Math.abs(o.y - y) < halfOf(o) + H + 4).length * 1000
-    + points.filter(p => Math.abs(p[0] - x) < W + 12 && Math.abs(p[1] - y) < H + 4).length * 12 + dots.filter(o => Math.abs(o.x - x) < W + o.r + 4 && Math.abs(o.y - y) < H + o.r).length * 40;
+    + under(x, y) * on + dots.filter(o => Math.abs(o.x - x) < W + o.r + 4 && Math.abs(o.y - y) < H + o.r).length * 40;
   let best = Infinity, by = anchors[0];
   const offer = (x, y, a, extra) => {
-    if (x - W < -552 || x + W > 695 || y - H < -298 || y + H > 228) return;
-    const c = cost(x, y) + extra + crossed(a, edgeOf({...me, x, y}, a), points) * 4;
+    if (x - W < room[0] || y - H < room[1] || x + W > room[2] || y + H > room[3]) return;
+    let c = extra; if (c >= best || (c += cost(x, y)) >= best) return; const there = {...me, x, y}; c += over(a, edgeOf(there, a), there);
     if (c < best) { best = c; by = a; me.x = x; me.y = y; }
   };
   anchors.forEach((a, n) => {
-    if (inside) offer(...a, a, n);
+    if (inside) { offer(...a, a, n); if (n > 8) return; }
     for (const gap of [20, 44, 80, 130, 200, 290]) for (const [i, [u, v]] of AROUND.entries()) offer(a[0] + u * (W + (v ? gap * .5 : gap)), a[1] + v * (H + gap * (u ? .7 : 1)), a, gap / 8 + i * .3 + n * 2);
     // in the narrow room between two lines that leave the same place
     for (const gap of [150, 200, 290]) for (const [u, v] of AROUND.slice(0, 4)) offer(a[0] + u * (W + gap), a[1] + v * (H + 24), a, gap / 8 + n * 2);
   });
-  return by;
+  me.cost = best; return by;
 }
 /** A thin line from a name to its place, when the name had to stand away from it. */
 function leader(me, [x, y], line) {

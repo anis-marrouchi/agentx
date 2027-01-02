@@ -16,7 +16,7 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 24], solid: [1, 6],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 24], solid: [1, 6], geometry: [1, 8],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
@@ -31,6 +31,22 @@ export const SOLIDS: Record<string, { sizes: readonly string[]; parts: readonly 
   pyramid: { sizes: ["a", "h"], parts: ["shape", "volume", "cut", "edge", "height", "slant", "side", "base"] },
 }
 export const SOLID_AROUND: readonly string[] = ["around", "height", "side", "band"]
+
+/** The figures of plane geometry (#3988), their corners and the sizes each can be given; how a further point is found; what a part can be. As in Lumen's
+ *  geometry-data.mjs, which works out every place and value and refuses what does not fit together. */
+export const FIGURES: Record<string, { corners: string; given: readonly string[] }> = {
+  triangle: { corners: "ABC", given: ["AB", "BC", "CA", "A", "B", "C"] },
+  isosceles: { corners: "ABC", given: ["AB", "BC", "CA", "A", "B", "C"] },
+  equilateral: { corners: "ABC", given: ["AB", "BC", "CA"] },
+  square: { corners: "ABCD", given: ["AB", "BC", "CD", "DA"] },
+  rectangle: { corners: "ABCD", given: ["AB", "BC", "CD", "DA"] },
+  parallelogram: { corners: "ABCD", given: ["AB", "BC", "CD", "DA", "A", "B", "C", "D"] },
+  circle: { corners: "O", given: ["r"] },
+  points: { corners: "", given: [] },
+}
+export const POINT_WAYS: readonly string[] = ["mid", "foot", "bisect", "share", "cross", "around", "inside", "round", "xy"]
+export const GEOMETRY_PARTS: readonly string[] = ["line", "angle", "equal", "circle", "area", "point"]
+export const POINTS_MAX = 8
 
 /** What each type of diagram holds (#3995): boxes, links, and the words for a relation. As in Lumen's diagram-data.mjs. */
 export const DIAGRAMS = {
@@ -93,6 +109,7 @@ const SPOKEN_GUIDE = [
   "- classes, tables or things with their properties and how they relate: diagram, type class; who sends what to whom, in order (a login, a payment, a call between services): diagram, type sequence",
   "- a topic with its parts and what belongs to each, ideas, a plan seen as a whole: diagram, type mind",
   "- a sphere, cylinder, cone, cube or pyramid: its measures, its area or volume, what is inside: solid, which turns and can be cut open",
+  "- a triangle, a four-sided figure, a circle, angles, parallel lines, a proof or a task from plane geometry: geometry",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -139,6 +156,11 @@ const SPOKEN_FORMAT = [
     'Lumen writes the sizes behind their names, and with "value": true on a part also what follows from them (an area, a volume, the slant), so never write a number in "t"; a formula such as "4πr²" is fine. It turns by itself, and they can turn it by hand. ' +
     'Example: {"kind": "solid", "shape": "sphere", "r": 3, "unit": "cm", "around": "cylinder", "example": true, "items": [{"part": "radius", "t": "Radius", "at": "radius"}, {"part": "around", "t": "Cylinder", "at": "cylinder"}, {"part": "surface", "t": "Sphere", "value": true, "at": "skin"}, {"part": "side", "t": "Side", "value": true, "at": "same"}]}. ' +
     "Say what it means, not only the formula",
+  '- geometry: 1 to 8 parts; for a figure in the plane, which Lumen works out and draws exactly, so never say where a point is on the screen. On the drawing "shape": "triangle", "isosceles" (CA = CB), "equilateral", "square", "rectangle", "parallelogram", "circle" or "points" (no figure, only your own points), and "given": the sizes the answer has, a side by its two letters and an angle in degrees by its corner, such as {"AB": 4, "BC": 3, "B": 90}, or {"r": 5} for a circle, with "unit" when there is one. Give just enough to fix it (three sizes of a triangle, two sides of a rectangle), or leave it out for a figure in general. Corners are A, B, C (D), the centre of a circle O; "names": "PQR" gives other letters. ' +
+    `"points": at most ${POINTS_MAX} further points, each a "name" of one letter and one way to find it: "mid": "AB"; "foot": "C" with "on": "AB" (the foot of a height); "bisect": "A" with "on": "BC" (where the line that halves the angle arrives); "share": 0.3 with "on": "AB"; "cross": ["AM", "BN"]; "around": "ABC" or "inside": "ABC" (the centre of the circle around or in a triangle); "round": 60 (on the circle, in degrees); "xy": [2, 1] only with "points". ` +
+    'Each part has "t" and exactly one of: "line": "AB" ("long": true goes on past both ends, "dash": true); "angle": "ABC", or "B" at a corner, with a square when it is 90°; "equal": ["AB", "AC"] or two to four angles, which get the same marks; "circle": "O", around a further point with "through": "A" or "touch": "AB"; "area": "ABC" or "O"; "point": "M". ' +
+    'Lumen writes the given sizes, and with "value": true on a part also what follows (a length, an angle, an area), so never write a number in "t". ' +
+    'Example: {"kind": "geometry", "shape": "triangle", "given": {"AB": 4, "BC": 3, "B": 90}, "unit": "cm", "example": true, "points": [{"name": "H", "foot": "B", "on": "AC"}], "items": [{"angle": "B", "t": "Right angle", "at": "right"}, {"line": "AC", "t": "Long side", "value": true, "key": true, "at": "long"}, {"line": "BH", "t": "Height", "value": true, "dash": true, "at": "height"}]}',
   `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row, in a list of work the number with its sign, as #12), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
@@ -381,12 +403,57 @@ function checkSolid(raw: Record<string, unknown>, items: DrawItem[]): void {
   if (wrong !== undefined) throw new Error(`solid: no such part, or a second time: ${wrong.slice(0, 20)}`)
 }
 
+const lettersOf = (v: unknown): string[] => [...textOf(v)]
+
+/** A figure of plane geometry: known sizes, points that are found in one way, and parts between points that are there. Whether the sizes fit is for Lumen. */
+function checkGeometry(raw: Record<string, unknown>, items: DrawItem[]): void {
+  const made = typeof raw.shape === "string" && Object.hasOwn(FIGURES, raw.shape) ? FIGURES[raw.shape] : null
+  if (!made) throw new Error(`geometry: no such figure: ${String(raw.shape).slice(0, 20)}`)
+  const own = lettersOf(raw.names)
+  if (own.length && (own.length !== made.corners.length || new Set(own).size !== own.length)) throw new Error("geometry: one letter for each corner")
+  const corners = own.length ? own : [...made.corners]
+  checkGiven(raw, made, corners)
+  const known = new Set(corners)
+  const points = raw.points ?? []
+  if (!Array.isArray(points) || !points.every(isObject) || points.length > POINTS_MAX) throw new Error(`geometry: "points" is a list of at most ${POINTS_MAX}`)
+  for (const p of points) {
+    const name = lettersOf(p.name)
+    if (name.length !== 1 || known.has(name[0])) throw new Error("geometry: a point needs one letter of its own")
+    if (POINT_WAYS.filter((w) => p[w] != null).length !== 1) throw new Error(`geometry: point ${name[0]} needs one way to find it`)
+    known.add(name[0])
+  }
+  for (const i of items) {
+    const what = GEOMETRY_PARTS.filter((k) => i[k] != null)
+    if (what.length !== 1) throw new Error(`geometry: a part is one of ${GEOMETRY_PARTS.join(", ")}`)
+    const unknown = [i[what[0]]].flat().flatMap(lettersOf).find((c) => !known.has(c))
+    if (unknown) throw new Error(`geometry: no such point: ${unknown}`)
+  }
+}
+
+/** The sizes of a figure, by the letters it has. */
+function checkGiven(raw: Record<string, unknown>, made: { corners: string; given: readonly string[] }, corners: string[]): void {
+  if (raw.given != null && !isObject(raw.given)) throw new Error('geometry: "given" names each size')
+  for (const [key, v] of Object.entries(raw.given ?? {})) {
+    const plain = key === "r" ? [key] : lettersOf(key).map((c) => made.corners[corners.indexOf(c)] ?? "?")
+    if (!made.given.includes(plain.join("")) && !made.given.includes([...plain].reverse().join(""))) throw new Error(`geometry: not a size of this figure: ${key.slice(0, 8)}`)
+    if (!(Number(v) > 0 && Number(v) <= 1e6)) throw new Error(`geometry: not a size above 0: ${key.slice(0, 8)}`)
+  }
+}
+
+/** A right angle is what a figure is, not a figure from somewhere; so are the letters of its points. */
+function geometryFigures(raw: Record<string, unknown>, items: DrawItem[]): boolean {
+  const sizes = Object.entries(isObject(raw.given) ? raw.given : {})
+  const placed = (Array.isArray(raw.points) ? raw.points : []).some((p) => p.xy != null)
+  return placed || sizes.some(([k, v]) => k === "r" || lettersOf(k).length > 1 || Number(v) !== 90) || items.some((i) => MEASURED.test(textOf(i.t)) || /\d\s*°/.test(textOf(i.t).replace(/\b(?:90|180|360)\s*°/g, "")))
+}
+
 function hasFigures(kind: DrawKind, items: DrawItem[], raw: Record<string, unknown>): boolean {
   if (kind === "diagram") return diagramFigures(raw, items)
   if (kind === "bars" || kind === "number" || kind === "live") return true
   if (kind === "curve" || kind === "vary") return true // a formula makes figures too
   // the numbers of a formula such as 4πr² are not figures
   if (kind === "solid") return isSized(raw) || items.some((i) => MEASURED.test(textOf(i.t)))
+  if (kind === "geometry") return geometryFigures(raw, items)
   // Dates are what a time line is made of.
   if (kind === "time") return items.some((i) => figureIn(withoutYears(textOf(i.t))) || AMOUNT.test(textOf(i.when)))
   // Digits in code are code, and those in a calculation follow from it; a note beside it can hold a figure.
@@ -444,6 +511,7 @@ function readOne(raw: unknown, left: string[]): Drawing {
   if (kind === "card") checkCard(raw, items)
   if (kind === "diagram") checkDiagram(raw, items)
   if (kind === "solid") checkSolid(raw, items)
+  if (kind === "geometry") checkGeometry(raw, items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)
