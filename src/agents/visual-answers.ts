@@ -16,11 +16,19 @@
  *  apps/desktop/resources/lumen/drawing.mjs; test/visual-answers.test.ts keeps both in step. */
 export const DRAW_KINDS = {
   steps: [2, 5], flow: [2, 5], time: [2, 5], ring: [3, 6], tree: [3, 6], versus: [2, 8],
-  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4],
+  bars: [2, 6], curve: [1, 8], number: [1, 3], check: [2, 6], sketch: [2, 16], code: [1, 10], math: [1, 8], live: [1, 4], vary: [1, 3], card: [1, 4], diagram: [1, 8],
 } as const satisfies Record<string, readonly [number, number]>
 
 /** What a drawing that can be played with is made of (#3980), by its model. */
 export const LIVE_PARTS: Record<string, readonly string[]> = { hill: ["hill", "ball", "edge", "ground"] }
+
+/** What each type of diagram holds (#3995): boxes, links, and the words for a relation. As in Lumen's diagram-data.mjs. */
+export const DIAGRAMS = {
+  class: { items: [1, 8], links: 12, hows: ["is", "is a", "extends", "inherits", "implements", "owns", "composition", "has", "aggregation", "uses", "depends", "depends on"] },
+  sequence: { items: [2, 6], links: 12, hows: ["call", "calls", "reply", "replies", "returns", "return"] },
+} as const
+/** Lines in one box of a class diagram. */
+export const DIAGRAM_MEMBERS_MAX = 6
 
 export type DrawKind = keyof typeof DRAW_KINDS
 export interface DrawItem { t?: string; at?: string; [key: string]: unknown }
@@ -64,6 +72,7 @@ const SPOKEN_GUIDE = [
   "- why something rolls, speeds up, falls or flies in a bow (slope, gravity, energy): live, which they play with: they draw a guess, then see what happens",
   "- a formula or a calculation worked step by step: math",
   "- an issue, or a pull or merge request, on GitHub or GitLab that you speak about, or what is being worked on now in a project there: card",
+  "- classes, tables or things with their properties and how they relate: diagram, type class; who sends what to whom, in order (a login, a payment, a call between services): diagram, type sequence",
   "A longer explanation should mix several: for example a sketch of the daily-life comparison, then a curve, then steps.",
 ]
 
@@ -97,6 +106,12 @@ const SPOKEN_FORMAT = [
   '- card: 1 to 4 parts; on the drawing "ref": the full web address of one issue, of one pull or merge request, or of a project (what is being worked on there now, apart from what waits), and "lang": "en", "fr" or "ar", the language of the answer. AgentX reads it and fills the card in itself, so never write its title, state or figures. Each part has no "t" but "row": "title", "owner", "progress" (its checklist) or "last" (the last move); for an issue that is a test case "title", "steps", "tester" (who tested it) or "proves" (the issue it proves), and its result always shows; for a pull or merge request "title", "changes" (files and lines), "checks" or "blocks" (what holds the merge back); for a project "title" (how many), "work" (the three that moved last) or "waits" (blocked, on hold, in review); each at most once: the row your words speak about. ' +
     'Example: {"kind": "card", "ref": "https://github.com/acme/shop/issues/12", "lang": "en", "items": [{"row": "title", "at": "issue"}, {"row": "progress", "at": "three"}]}. ' +
     "When they then ask to open it, open its address. To comment, assign, close, review or merge, first say exactly what you will write or change, and do it only after their yes; before a merge, also say what blocks it and which checks failed",
+  `- diagram: "type": "class" or "sequence", the boxes in "items" and the lines between them in "links", at most 12. Each box has a short "id" and "t"; each link "from" and "to" (ids of boxes), "how", "t" and its own "at". Lumen places everything, so never give a place. ` +
+    `Class: 1 to 8 boxes, each with "has" (its properties) and "does" (its methods), together at most ${DIAGRAM_MEMBERS_MAX} short lines; "how" is "is a", "implements", "owns" (the part cannot live without it), "has" or "uses", read from "from" to "to"; "t" may be how many ("1..*") or a word. ` +
+    'Example: {"kind": "diagram", "type": "class", "items": [{"id": "order", "t": "Order", "has": ["total: number"], "does": ["pay()"], "at": "order"}, {"id": "line", "t": "OrderLine", "has": ["quantity: number"], "at": "lines"}], "links": [{"from": "order", "to": "line", "how": "owns", "t": "1..*", "at": "contains"}]}. ' +
+    'Sequence: 2 to 6 who take part, and the messages in order, each with "t", what is sent; "how" is "call" or "reply". ' +
+    'Example: {"kind": "diagram", "type": "sequence", "items": [{"id": "b", "t": "Browser", "at": "browser"}, {"id": "s", "t": "Server", "at": "server"}], "links": [{"from": "b", "to": "s", "t": "POST /login", "at": "sends"}, {"from": "s", "to": "b", "how": "reply", "t": "200 OK, token", "at": "returns"}]}. ' +
+    "Show only what the answer is about, not a whole system, and say what a line means, not its sign",
   `Pointing: on any drawing except live, "marks" points at parts of it, or circles them, while you speak about them: a list of at most ${MARKS_MAX}, each with "point" or "circle" and the name of the part as it stands on the drawing (in code and math the number of the line, on a card the row, in a list of work the number with its sign, as #12), or a list of names to circle together, and "at", the word it comes with. On a curve, "x" gives the place. ` +
     'To point at the drawing that is already on their screen, also when they ask about a part they touched or circled, do not send it again: send {"kind": "same", "marks": [...]}. ' +
     'Example: {"kind": "same", "marks": [{"circle": ["By bus", "By bike"], "at": "both"}, {"point": "By bike", "at": "fastest"}]}. Best one to three marks, only where it helps to see which part you mean',
@@ -234,7 +249,44 @@ function checkTex(v: unknown): string {
   return t
 }
 
-function hasFigures(kind: DrawKind, items: DrawItem[]): boolean {
+/** A link of a diagram joins two boxes that are there, in a way that can be drawn. */
+function checkLink(link: unknown, type: keyof typeof DIAGRAMS, ids: string[]): void {
+  if (!isObject(link) || !ids.includes(textOf(link.from)) || !ids.includes(textOf(link.to))) throw new Error("diagram: a link to a box that is not there")
+  const how = link.how == null ? null : String(link.how).trim().toLowerCase()
+  if (how !== null && !(DIAGRAMS[type].hows as readonly string[]).includes(how)) throw new Error(`diagram: no such relation: ${how.slice(0, 20)}`)
+  if (type === "sequence" && !textOf(link.t)) throw new Error("diagram: a message without words")
+}
+
+/** The same rules as in Lumen's diagram-data.mjs; test/visual-answers.test.ts keeps both in step. Refused whole: a diagram with a line missing teaches something false. */
+function checkDiagram(raw: Record<string, unknown>, items: DrawItem[]): void {
+  if (typeof raw.type !== "string" || !Object.hasOwn(DIAGRAMS, raw.type)) throw new Error(`diagram: no such type: ${String(raw.type).slice(0, 20)}`)
+  const type = raw.type as keyof typeof DIAGRAMS
+  const { items: [least, most], links: linksMax } = DIAGRAMS[type]
+  if (items.length < least || items.length > most) throw new Error(`diagram: ${items.length} boxes, not ${least} to ${most}`)
+  const links = raw.links ?? []
+  if (!Array.isArray(links) || links.length > linksMax) throw new Error(`diagram: "links" is a list of at most ${linksMax}`)
+  if (type === "sequence" && !links.length) throw new Error("diagram: a sequence without messages")
+  const ids = items.map((i) => textOf(i.id ?? i.t))
+  if (new Set(ids).size < ids.length) throw new Error("diagram: two boxes with the same id")
+  const members = (i: DrawItem) => [i.has ?? [], i.does ?? []].flat().filter(textOf).length
+  if (type === "class" && items.some((i) => members(i) > DIAGRAM_MEMBERS_MAX)) throw new Error(`diagram: a box with more than ${DIAGRAM_MEMBERS_MAX} lines`)
+  for (const l of links) checkLink(l, type, ids)
+}
+
+/** Digits in a diagram that are no figures: how many a link joins (1..*), the answer of a server (200 OK, HTTP 404), a path (/v1/pay) and the name of a call (sha256). */
+const COUNTS = /(?<![\p{L}\p{N}.,])\d+\s?\.\.\s?(?:\d+|\*|n(?!\p{L}))/gu
+const STATUS = /\bHTTP\s?[1-5]\d\d\b|\b[1-5]\d\d(?=\s(?:OK|Created|Accepted|No Content|Moved|Found|Not Modified|Bad Request|Unauthorized|Forbidden|Not Found|Conflict|Gone|Unprocessable|Too Many|Internal|Bad Gateway|Service Unavailable|Gateway Timeout)\b)/gi
+const CODE_NAME = /(?<!\S)\/[^\s?]+|[\p{L}_][\p{L}\p{N}_.]*(?=\()/gu
+const inDiagram = (t: unknown): boolean => figureIn(textOf(t).replace(COUNTS, "").replace(STATUS, "").replace(CODE_NAME, ""))
+
+function diagramFigures(raw: Record<string, unknown>, items: DrawItem[]): boolean {
+  const words = (Array.isArray(raw.links) ? raw.links : []).map((l) => textOf(l.t))
+  // "1" alone on a line between classes counts what it joins
+  return items.some((i) => inDiagram(i.t)) || words.some((t) => !(raw.type === "class" && /^\d{1,2}$/.test(t)) && inDiagram(t))
+}
+
+function hasFigures(kind: DrawKind, items: DrawItem[], raw: Record<string, unknown>): boolean {
+  if (kind === "diagram") return diagramFigures(raw, items)
   if (kind === "bars" || kind === "number" || kind === "live") return true
   if (kind === "curve" || kind === "vary") return true // a formula makes figures too
   // Dates are what a time line is made of.
@@ -280,6 +332,7 @@ function readOne(raw: unknown): Drawing {
   if (kind === "curve") checkCurve(items)
   if (kind === "vary") checkVary(raw, items)
   if (kind === "card") checkCard(raw, items)
+  if (kind === "diagram") checkDiagram(raw, items)
   if (kind === "live") {
     const made = typeof raw.model === "string" && Object.hasOwn(LIVE_PARTS, raw.model) ? LIVE_PARTS[raw.model] : null
     if (!made) throw new Error(`live: no such model: ${String(raw.model).slice(0, 20)}`)
@@ -287,7 +340,7 @@ function readOne(raw: unknown): Drawing {
   }
   if (kind === "math") for (const i of items) i.tex = checkTex(i.tex)
   const source = textOf(raw.source)
-  if (raw.example !== true && !source && hasFigures(kind, items)) throw new Error(`${kind}: figures without a source and not marked as an example`)
+  if (raw.example !== true && !source && hasFigures(kind, items, raw)) throw new Error(`${kind}: figures without a source and not marked as an example`)
   return { ...rest, kind, items, ...(marks.length ? { marks } : {}), ...(raw.example === true ? { example: true as const } : source ? { source } : {}) }
 }
 

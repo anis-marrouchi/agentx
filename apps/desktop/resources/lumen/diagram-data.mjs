@@ -1,0 +1,48 @@
+// What a diagram may hold (#3995), checked: known boxes, known relations, nothing that points nowhere. Refused whole when a part is wrong: a diagram with a
+// line missing teaches something false. The same rules are in src/agents/visual-answers.ts, where the agent hears what was wrong; visual-answers.test.ts keeps both in step.
+
+/** How many boxes and links each type holds. */
+export const DIAGRAMS = {class: {items: [1, 8], links: 12}, sequence: {items: [2, 6], links: 12}};
+export const MEMBERS = 6;
+const MEMBER = 40, TEXT = 34;
+/** The words for a relation, as people write them, and the one each is drawn as. */
+export const HOWS = {
+  class: {is: 'is', 'is a': 'is', extends: 'is', inherits: 'is', implements: 'implements', owns: 'owns', composition: 'owns', has: 'has', aggregation: 'has', uses: 'uses', depends: 'uses', 'depends on': 'uses'},
+  sequence: {call: 'call', calls: 'call', reply: 'reply', replies: 'reply', returns: 'reply', return: 'reply'},
+};
+const USUAL = {class: 'uses', sequence: 'call'};
+const cut = (t, n) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+function boxOfDiagram(q, i, type, sec, a) {
+  const t = cut(q?.t, TEXT);
+  if (!t) throw new Error('a box without a name');
+  const o = {id: String(q.id ?? t).trim(), t, at: sec(q.at ?? a), ...q.key ? {key: 1} : {}};
+  if (type !== 'class') return o;
+  for (const k of ['has', 'does']) {
+    const L = [q[k] ?? []].flat().map(v => cut(v, MEMBER)).filter(Boolean);
+    if (L.length) o[k] = L;
+  }
+  if ((o.has?.length ?? 0) + (o.does?.length ?? 0) > MEMBERS) throw new Error('a box with too many lines');
+  return o;
+}
+function linkOf(q, type, items, sec) {
+  const end = v => items.findIndex(o => o.id === String(v ?? '').trim()), from = end(q?.from), to = end(q?.to), t = cut(q?.t, TEXT);
+  if (from < 0 || to < 0) throw new Error('a link to a box that is not there');
+  const word = String(q.how ?? USUAL[type]).trim().toLowerCase(), how = Object.hasOwn(HOWS[type], word) ? HOWS[type][word] : null;
+  if (!how) throw new Error('no such relation: ' + word.slice(0, 20));
+  if (type === 'sequence' && !t) throw new Error('a message without words');
+  // a line never comes before what it joins
+  const both = Math.max(items[from].at, items[to].at) + .3;
+  return {from, to, how, ...t ? {t} : {}, ...q.key ? {key: 1} : {}, at: q.at == null ? both : Math.max(both, sec(q.at))};
+}
+/** {type, items, links} of a checked diagram. sec: the second of a spoken word, a: the first word. */
+export function diagramOf(d, sec, a) {
+  const type = Object.hasOwn(DIAGRAMS, d.type) ? d.type : null;
+  if (!type) throw new Error('no such diagram: ' + String(d.type).slice(0, 20));
+  const {items: [least, most], links} = DIAGRAMS[type], L = d.links ?? [];
+  if (d.items.length < least || d.items.length > most) throw new Error('too few or too many boxes');
+  if (!Array.isArray(L) || L.length > links || (type === 'sequence' && !L.length)) throw new Error('links');
+  const items = d.items.map((q, i) => boxOfDiagram(q, i, type, sec, a));
+  if (new Set(items.map(o => o.id)).size < items.length) throw new Error('two boxes with the same id');
+  return {type, items, links: L.map(q => linkOf(q, type, items, sec))};
+}

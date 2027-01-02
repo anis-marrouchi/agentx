@@ -95,6 +95,9 @@ function placesOf(O, d, id, x) {
   const line = own.find(o => isCurve(d, o));
   if (x != null && line) return spotsOn(O, d, id, [x]).map(([a, b]) => [a - 16, b - 16, a + 16, b + 16]);
   if (line) { const name = own.find(o => o.T), P = line.P, m = P[P.length >> 1]; return [name ? boxOf(name) : [m[0] - 16, m[1] - 16, m[0] + 16, m[1] + 16]]; }
+  // a link of a diagram is its words, or the middle of its line: around the whole line there is half the diagram
+  const link = own.filter(o => o.link);
+  if (link.length) { const words = link.find(o => o.T), P = link.reduce((a, b) => (b.len ?? 0) > (a.len ?? 0) ? b : a).P, m = P?.[P.length >> 1]; return [words ? boxOf(words) : [m[0] - 22, m[1] - 22, m[0] + 22, m[1] + 22]]; }
   return own.map(boxOf).filter(Boolean);
 }
 /** The places of x values on a curve, as it is drawn. */
@@ -116,7 +119,7 @@ function lightUp(O, d, sel) {
   LIT.dots = sel.flatMap(s => s.x == null ? [] : spotsOn(O, d, s.id, [s.x].flat()));
 }
 /** How strong an object is painted while parts are lit: those full, the others quiet, still easy to read. */
-const lightOf = o => LIT.ids.has(o.i) || o.mark || o.code || o.math ? 1 : 1 - LIT.u * (o.i != null ? .62 : .35);
+const lightOf = o => LIT.ids.has(o.i) || LIT.ids.has(o.in) || o.mark || o.code || o.math ? 1 : 1 - LIT.u * (o.i != null ? .62 : .35);
 function paintLight(c, S, al) {
   c.save();
   c.fillStyle = c.strokeStyle = S.key;
@@ -132,7 +135,7 @@ const SIDES = [[0, -1], [.75, -.66], [-.75, -.66], [1, 0], [-1, 0], [.75, .66], 
 const ROOM = [-725, -322, 725, 322];
 /** Lays the agent's circles and arrows over a drawing with its own pen. Each goes when the next one comes, or when the drawing moves on to a new part. */
 function layMarks(d, O, {arrow, loop}) {
-  const names = O.filter(o => o.T && !o.axis).map(o => ({i: o.i, b: boxOf(o)})), later = at => Math.min(...d.marks.map(m => m.at).filter(v => v > at + .05), ...d.items.map(q => q.at).filter(v => v > at + 1.5));
+  const names = O.filter(o => o.T && !o.axis).map(o => ({i: o.i, b: boxOf(o)})), later = at => Math.min(...d.marks.map(m => m.at).filter(v => v > at + .05), ...[...d.items, ...d.links ?? []].map(q => q.at).filter(v => v > at + 1.5));
   for (const mark of d.marks) {
     // never before what it is about
     const m = {...mark, at: Math.max(mark.at, ...O.filter(o => !o.mark && mark.ids.includes(o.i) && !isCurve(d, o)).map(o => o.at + .35))};
