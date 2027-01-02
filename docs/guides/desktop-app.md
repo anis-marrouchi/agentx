@@ -318,6 +318,25 @@ Lumen can draw formulas with plus, minus, times, divide, powers, roots, sine, co
 
 **Check it worked:** ask "Draw the variation table of x cubed minus 3x". Rows for x, f′(x) and f(x) appear, with turns at −1 and 1.
 
+**Cards.** An issue, a test, a pull request or a whole project comes as a card. Every card works the same way:
+
+1. Click a row with an arrow. It opens into more detail in the same place. The words above the rows show where you are: click **Overview** to go back.
+2. Click the round button at the top right. The card turns over and shows the facts on its back, such as the project and the number. Click it again to turn it back.
+3. Click the speech bubble on a row. The agent explains that row.
+
+Opening a row and turning the card never ask the agent anything; only the speech bubble does. While the agent talks, the row it speaks about lights up.
+
+You can also do it by voice or with the keys:
+
+- **By voice:** say "Open the checks" or "Turn it over".
+- **With the keys:** the up and down arrows go through the rows, Enter opens one, and Esc goes back one step.
+
+A card is light or dark like your Mac. Colour shows only what matters: a failed check is red, a merged change is purple.
+
+![A merge request card three times: its front with the failed checks first, the checks opened one level down, and its back with the facts](/screenshots/desktop-app/lumen-card-open-turn.png)
+
+**Check it worked:** ask "Show me pull request 14 of the shop", with one of your own. Click **Checks**: the number that failed and the number that passed appear. Press Esc: the whole card is back.
+
 **Issue cards.** An issue is one written piece of work on GitHub or GitLab, the sites where teams keep their code and tasks. Ask "Show me issue 12 of the shop" and the agent can show it as a card while it talks:
 
 - The card has the title, open or closed, who it is given to, how much of its checklist is ticked, and the last thing that happened.
@@ -332,7 +351,7 @@ Cards work for github.com and for the one GitLab this AgentX is connected to. Fo
 
 **Test cards.** A test case is an issue that says how to try something and what should happen. Ask "Show me test 15 of the shop":
 
-- At the top right stands the result: passed, failed, or no result yet. AgentX takes it from the label **Pass** or **Fail** on the issue, or else from the ticked box **Pass** or **Fail** in its text.
+- At the top left stands the result: passed, failed, or no result yet. AgentX takes it from the label **Pass** or **Fail** on the issue, or else from the ticked box **Pass** or **Fail** in its text.
 - **Steps** is how many steps the test has. When some are ticked, it says how many.
 - **Tested by** is who set the result label, and when. Before there is a result, it says who the test is given to.
 - **Proves** is the issue the test was written for: the one named in its title or its text, or else linked to it.
@@ -345,8 +364,8 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 
 **What is being worked on now.** Ask "What is being worked on in the shop?" and the agent can show one card for the whole project, or on GitLab for a group of projects:
 
-- The title says how many issues are being worked on: the open ones with a label such as **Doing** or **In progress**. Below it stand the three that changed last, each with the person it is given to.
-- **Waiting** stands apart, under its own line: how many issues are blocked, on hold or in review, by their labels. An issue that is blocked counts here only, even when it also has the label **Doing**.
+- The title says how many issues are being worked on: the open ones with a label such as **Doing** or **In progress**. Below it stand the three that changed last, each with the person it is given to. Open one to read its whole title.
+- **Waiting** is the last row: how many issues are blocked, on hold or in review, by their labels. An issue that is blocked counts here only, even when it also has the label **Doing**.
 - When no issue has such a label, the card shows the open pull or merge requests instead, each with the person who wrote it.
 - **100+** means at least that many.
 
@@ -357,7 +376,7 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 **Cards for changes that wait to go in.** A pull request (GitHub) or merge request (GitLab) is a set of changes that somebody wants to add to a project; adding them is called merging. Ask "Show me pull request 14 of the shop":
 
 - **Changes** is how many files it touches. On GitHub it also says how many lines are added and removed.
-- **Checks** is how many of the automatic tests passed or failed.
+- **Checks** is how many of the automatic tests passed or failed. When one failed, this row comes first.
 - **Blocked by** is what holds the merge back: a review, changes somebody asked for, a check that failed or still runs, conflicts with newer work, or a rule of the project. Once it is merged or closed, this row says when.
 - To open, review or merge it, say so. The agent is told to say first exactly what it will do, and to do it only after your yes.
 
@@ -399,6 +418,8 @@ AgentX knows a test by the label **Test Case**, by a title that begins with "Tes
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
 - **A change does not show:** the diagram may be full, or the agent named a part that is not on it. Say the name as it stands on the diagram, or ask for the part you need: "Show only the money".
 - **A large diagram is missing:** it may have more boxes or messages than fit. Ask for one part: "Only the payment classes".
+- **A row has no arrow:** there is no more detail for it. Ask about it with its speech bubble.
+- **"Open the checks" does nothing:** the card must still be on the screen. Ask for it again, then say it.
 - **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.
 - **A test shows as a plain issue card:** give the issue the label **Test Case**.
 - **A test says "No result yet" though somebody tested it:** nobody set the label **Pass** or **Fail**, or both are set and AgentX cannot tell which came last. Set the right one.

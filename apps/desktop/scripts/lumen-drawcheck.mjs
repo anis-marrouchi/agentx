@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|turning|picks|finger] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|turning|picks|finger|cards] [samples, a pattern]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -99,6 +99,8 @@ const agentx = http.createServer(async (q, s) => { let b = ""; for await (const 
 await new Promise((r) => agentx.listen(0, "127.0.0.1", r))
 const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: `http://127.0.0.1:${agentx.address().port}` }, stdio: "ignore" })
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
+// a check that breaks must not leave its browser running, nor its profile (about 160 MB) on the disk
+process.on("exit", () => { server.kill(); chrome.kill("SIGKILL"); try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch {} })
 const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
 setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 240000)
 
@@ -435,8 +437,8 @@ const g2 = await tag()
 want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow/.test(g2.says), [g, g2])
 await over("pick-curve")
 
-// every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic", "worklab", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic", "mind", "mindarabic", "changemind", "changeclass", "solidsphere", "solidcone", "solidcube", "solidarabic"].filter((k) => which.test(k))) {
+// every kind that has parts on the canvas (a card is a part of the page: see `cards`): each can be touched, its tag is inside the window and beside what is lit
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "classorder", "classself", "classarabic", "sequencelogin", "sequencearabic", "mind", "mindarabic", "changemind", "changeclass", "solidsphere", "solidcone", "solidcube", "solidarabic"].filter((k) => which.test(k))) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {
@@ -601,6 +603,69 @@ await ev("start().then(() => 0)")
 await sleep(300)
 await ended()
 await counts("Play again with a photo", "replayed gallery,replayed steps,shown gallery,shown steps")
+errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
+}
+
+if (!only || only === "cards") {
+// a card opens into more detail and turns over (#4012), by mouse, by keys and by the agent's marks; only the speech bubble asks anybody
+const want = (what, ok, got) => { report[`cards: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`cards, ${what}: ${JSON.stringify(got)}`) }
+const theme = (value, motion = "no-preference") => cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: motion }] })
+const card = async () => JSON.parse(await ev(`JSON.stringify((() => { const E = document.getElementById('deck'), f = E.querySelector('.face:not([inert])'), r = E.getBoundingClientRect(); return { hidden: E.hidden, over: E.classList.contains('over'), path: [...f.querySelectorAll('.path > :not(svg)')].map((e) => e.textContent), rows: [...f.querySelectorAll('.row')].map((e) => e.querySelector('.k').textContent + ': ' + e.querySelector('.v').textContent), lit: [...E.querySelectorAll('.row.lit')].map((e) => e.dataset.id), focus: document.activeElement?.textContent || document.activeElement?.title, scrolls: [...f.querySelectorAll('.rows')].some((e) => e.scrollHeight > e.clientHeight + 1), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, names: [...E.querySelectorAll('button')].every((b) => (b.ariaLabel || b.textContent).trim()) } })())`))
+const at = async (find) => JSON.parse(await ev(`JSON.stringify((() => { const r = document.querySelector('#deck .face:not([inert]) ${find}')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : [0, 0] })())`))
+const tap = async (find) => { const p = await at(find); await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(400) }
+const begin = async (name, draw) => { await line({ talk: name, state: "start", text: SAMPLES[name.replace(/-.*/, "")].text, startsAt: Date.now(), draw }); await sleep(2600) }
+const over = (name) => line({ talk: name, state: "cut" })
+const asked = () => told.filter((t) => t.why).length
+
+for (const mode of ["light", "dark"]) {
+  await theme(mode)
+  const name = `changegitlab-${mode}`, before = asked()
+  await begin(name, SAMPLES.changegitlab.draw)
+  let c = await card()
+  want(`${mode}: the front, whole`, !c.hidden && !c.over && c.inside && !c.scrolls && c.names && c.rows[0].startsWith("Checks:"), c)
+  await shoot(`card-${mode}-front`)
+  await tap(".row .main")
+  c = await card()
+  want(`${mode}: the arrow opens one level down`, c.path.length === 2 && c.rows[0].startsWith("Failed:"), c)
+  await shoot(`card-${mode}-down`)
+  await tap(".turn")
+  c = await card()
+  want(`${mode}: the round button turns it over`, c.over && c.rows[0].startsWith("Project:"), c)
+  await shoot(`card-${mode}-back`)
+  await key("Escape", 27); await sleep(100)
+  want(`${mode}: Esc turns it back, still one level down`, !(await card()).over && (await card()).path.length === 2, await card())
+  await key("Escape", 27); await sleep(100)
+  c = await card()
+  want(`${mode}: Esc goes up, to the row it came from`, !c.path.length && c.focus.startsWith("Checks"), c)
+  await key("ArrowDown", 40)
+  want(`${mode}: down goes to the next row`, (await card()).focus === "Ask about Changes", await card())
+  await key("ArrowUp", 38); await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 }); await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await sleep(100)
+  want(`${mode}: Enter opens the row`, (await card()).path.length === 2, await card())
+  want(`${mode}: none of it asked anybody`, asked() === before, [before, told, pressed])
+  await tap(".bubble"); await sleep(300)
+  want(`${mode}: the speech bubble asks about its row`, asked() > before && told.at(-1).text.includes('"Failed": 2 (in Checks)'), [told.at(-1), pressed.at(-1)])
+  await over(name); await sleep(400)
+}
+await theme("dark", "reduce")
+// by voice: the agent's marks, on its own line and on the next one
+const said = { ...SAMPLES.changegitlab.draw, marks: [{ open: "checks", at: "checks" }, { turn: "back", at: "asked" }] }
+await line({ talk: "voice", state: "start", text: SAMPLES.changegitlab.text, startsAt: Date.now(), draw: said })
+await sleep(SAMPLES.changegitlab.text.length * 20); await line({ talk: "voice", state: "end", ms: SAMPLES.changegitlab.text.length * 20 })
+await sleep(500)
+want("the agent opens a row and turns it over", (await card()).over, await card())
+await line({ talk: "voice", line: 1, state: "start", text: "Here are the checks again.", startsAt: Date.now(), draw: { kind: "same", marks: [{ open: "checks", at: "checks" }] } })
+await sleep(1500)
+want("and opens a row on the card that is there", !(await card()).over && (await card()).path.at(-1) === "Checks", await card())
+await over("voice"); await sleep(400)
+for (const name of ["changearabic", "cardgithub", "testpassed", "worklab", "changemerged", "cardclosed"]) {
+  await theme(name === "cardgithub" ? "light" : "dark", "reduce")
+  await begin(name, SAMPLES[name].draw)
+  const c = await card()
+  want(`${name}: whole`, !c.hidden && c.inside && !c.scrolls && c.names, c)
+  await shoot(`card-${name}-front`)
+  await tap(".row button.main"); await shoot(`card-${name}-down`)
+  await over(name); await sleep(400)
+}
 errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
 }
 

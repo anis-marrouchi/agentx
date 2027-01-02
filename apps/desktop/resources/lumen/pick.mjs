@@ -17,7 +17,7 @@ const G = $('tag'), says = G.querySelector('p'), more = G.querySelector('button'
 let sel = null, fresh = false, told = false, resting = 0;
 
 /** The drawing on the screen now: {key, no | place, h: its place, D, O: its layout}, can: its parts can be touched. */
-function on() {
+export function on() {
   if (!run || look === 'orb') return null;
   const i = PH.findLastIndex((h, i) => h.fig && run.places[i]?.draw && clock >= h.a && clock <= h.end); if (i < 0) return null;
   PH[i].fig.turn?.(clock);
@@ -57,6 +57,9 @@ const ask = guard(async () => {
   try { await (run.live ? tellTalk(true) : tell({place: s.place, ...body()})); } finally { if (run && !run.sent) { s.asked = false; dirty = true; } }
 });
 more.onclick = ask;
+/** On a card (deck.mjs): the speech bubble of a row asks about that row. What is chosen on it now, and letting go. */
+export const askAbout = id => { const d = touchable(); if (d) { if (!run.live) $('a').pause(); choose(d, [{id}], 'touched'); ask(); } };
+export const chosenOn = key => sel?.key === key && !sel.quiet ? sel.parts.map(p => p.id) : [];
 /** A hand chose it. A kept answer explains it at once; in a talk they may want to say their own question. */
 const taken = () => run.live ? tellTalk(false) : ask();
 

@@ -10,7 +10,7 @@ import { chosen, describe, partNamed, partsOf, partWords, roundX, valueAt } from
 
 const pen = { font: "", measureText: (t) => ({ width: t.length * parseFloat(pen.font) * 0.5 }) }
 const context = vm.createContext({ document: { createElement: () => ({ getContext: () => pen }) } })
-for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "card.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
+for (const file of ["code.js", "equation.js", "graph.js", "vary.js", "layered.js", "diagram.js", "mind.js", "turns.js", "touch.js", "pen.js", "solids.js", "figure.js"]) vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, "../resources/lumen", file), "utf8"), context)
 const run = (code, vars) => { Object.assign(context, vars); return vm.runInContext(code, context) }
 
 const words = Array.from({ length: 20 }, (_, i) => ({ at: i, to: i + 0.5 }))
@@ -47,7 +47,8 @@ const KINDS = {
   "sequence diagram": { kind: "diagram", type: "sequence", items: [{ id: "b", t: "Browser" }, { id: "s", t: "Server" }], links: [{ from: "b", to: "s", t: "POST /login" }, { from: "s", to: "s", t: "check" }, { from: "s", to: "b", how: "reply", t: "200 OK" }] },
 }
 
-for (const [kind, d] of Object.entries(KINDS)) test(`${kind}: every part has a name and a place, and a touch there finds it`, () => {
+// a card is a part of the page: a touch on it is the page's own
+for (const [kind, d] of Object.entries(KINDS).filter(([, d]) => d.kind !== "card")) test(`${kind}: every part has a name and a place, and a touch there finds it`, () => {
   const draw = make(d)
   for (const rtl of [false, true]) {
     const O = lay(draw, rtl), parts = partsOf(draw)
@@ -80,8 +81,9 @@ test("the values are the exact ones", () => {
   assert.deepEqual(Object.keys(curve).filter((n) => n.startsWith("where")), ["where it is 0 1", "where it is 0 2"])
   assert.deepEqual(value(KINDS.card).slice(0, 3), [["Show prices with tax in the basket", "Open", ""], ["Owner", "Robin", ""], ["Checklist", "3 of 5 done", ""]])
   assert.equal(partNamed(make(KINDS.card), "progress").name, "Checklist", "an agent may say the row itself")
-  assert.deepEqual(value(KINDS.list).slice(1), [["#2 · Prices with tax", "Robin", ""], ["#3 · New basket", "No one yet", ""], ["Waiting", "1 · 1 blocked", ""]])
+  assert.deepEqual(value(KINDS.list).slice(1, 4), [["#2 · Prices with tax", "Robin", ""], ["#3 · New basket", "No one yet", ""], ["Waiting", "1 · 1 blocked", ""]])
   assert.equal(partNamed(make(KINDS.list), "#3").name, "#3 · New basket", "a piece of work is found by its number")
+  assert.deepEqual([partNamed(make(KINDS.card), "Checklist > Left").value, partNamed(make(KINDS.card), "Number").about], ["2", "in At a glance"])
   const vary = Object.fromEntries(value(KINDS.vary))
   assert.equal(vary["f(−1)"], "2")
   assert.equal(vary["f′(x) between −1 and 1"], "− (going down)")
@@ -151,7 +153,7 @@ test("the agent names a part as it wrote it", () => {
 
 const strokes = (O) => O.filter((o) => o.mark)
 test("its circle goes around the part and its arrow ends beside it, and each goes when the next comes", () => {
-  for (const [kind, d] of Object.entries(KINDS)) for (const rtl of [false, true]) {
+  for (const [kind, d] of Object.entries(KINDS).filter(([, d]) => d.kind !== "card")) for (const rtl of [false, true]) {
     const names = partsOf(make(d)).map((p) => p.name)
     for (const name of names) {
       const draw = make({ ...d, marks: [{ circle: name, at: 15 }, { point: name, at: 17 }] }), O = lay(draw, rtl), M = strokes(O)

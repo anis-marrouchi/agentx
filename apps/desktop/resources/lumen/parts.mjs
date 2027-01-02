@@ -44,12 +44,14 @@ function mathParts(d) {
     return {id: `R${r}`, item: d.items.findIndex(q => q.row === r), name: `line ${r + 1}`, value: tex, show: note, about: note};
   });
 }
-/** The title and the rows of a card, as they stand on it. An agent may also use the plain name of the row. */
+/** The title and every row of a card, also those one or more levels down and on its back; the top rows come first. An agent may also say the plain name of a row, or the way to it: "Checks > Build". */
 function cardParts({card, items}) {
-  const one = (row, name, value, id = row, alias = row) => ({id, item: items.findIndex(q => q.row === row), name, value, alias: [alias]});
-  // in a list each piece of work is a part of its own, found by its number too
-  if (card.work) return [one('title', card.title, ''), ...card.work.map(([who, what], i) => one('work', what, who, 'work' + i, what.split(' · ')[0])), one('waits', ...card.rows.waits)];
-  return [one('title', card.title, card.state), ...Object.entries(card.rows).map(([row, [name, value]]) => one(row, name, value))];
+  const at = row => items.findIndex(q => q.row === row), out = [{id: 'title', item: at('title'), name: card.title, value: card.state, alias: ['title']}];
+  for (let level = [...card.front.map(r => [r, [], r.row]), ...card.back.map(r => [r, [card.say.back], null])]; level.length;) {
+    out.push(...level.map(([r, way, row]) => ({id: r.id, item: row ? at(row) : -1, name: r.k, value: r.v, alias: [r.row, r.alias, ...way.length ? [[...way, r.k].join(' ')] : []].filter(Boolean), about: way.length ? `in ${way.join(', ')}` : ''})));
+    level = level.flatMap(([r, way, row]) => (r.kids ?? []).map(k => [k, [...way, r.k], row]));
+  }
+  return out;
 }
 const step = (q, i, d) => ({about: `step ${i + 1} of ${d.items.length}`});
 const ARABIC = /[\u0600-\u06ff]/;
@@ -168,9 +170,12 @@ export function partNamed(draw, name) {
   return line ?? parts.find(p => same(p.name) === want) ?? parts.find(p => p.alias?.some(a => same(a) === want)) ?? parts.find(p => same(p.value) === want) ?? null;
 }
 export const MARKS_MAX = 8;
-/** Marks as an agent wrote them, {point | circle: a name or a list of names, x, at}, made ready to draw. One that names nothing on the drawing is left out: the drawing and the words stay. `when`: the second of a word. */
+/** Marks as an agent wrote them, {point | circle: a name or a list of names, x, at}, made ready to draw. A card also takes {open: a row} and {turn: "back" | "front"}. One that names nothing on the drawing is left out: the drawing and the words stay. `when`: the second of a word. */
 export function marksOf(draw, raw, when) {
   return (Array.isArray(raw) ? raw : []).slice(0, MARKS_MAX).flatMap((m, n) => {
+    if (draw.kind === 'card' && ['back', 'front'].includes(m?.turn)) return [{n, how: 'turn', ids: [], side: m.turn, at: when(m)}];
+    const open = draw.kind === 'card' && m?.open != null && partNamed(draw, m.open);
+    if (open) return [{n, how: 'open', ids: [open.id], at: when(m)}];
     const how = m?.circle != null ? 'circle' : m?.point != null ? 'point' : null, names = how ? [m[how]].flat().slice(0, 6) : [];
     const found = names.map(t => partNamed(draw, t)).filter(Boolean);
     if (!found.length || found.length < names.length) return [];
