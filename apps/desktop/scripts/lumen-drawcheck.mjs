@@ -356,7 +356,7 @@ want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow
 await over("pick-curve")
 
 // every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
-for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic"]) {
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic", "cardgithub", "cardarabic"]) {
   await say(`pick-${name}`, SAMPLES[name])
   const all = await ids(), bad = []
   for (const id of all) {

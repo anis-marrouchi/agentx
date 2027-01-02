@@ -1,7 +1,7 @@
 // A card of an issue, or of a pull or merge request: where it is and its state on top, its title, and three rows under a thin line. card-data.mjs wrote the words;
-// this only lays them out. The card is whole from its first word on; a row the agent speaks about waits for that word. In Arabic it reads from the right.
+// this only lays them out. The title and each row are parts to touch (touch.js). The card is whole from its first word on; a row the agent speaks about waits for that word. In Arabic it reads from the right.
 const CARD = {edge: 690, value: -330, top: -268, title: -160, rule: -48, rows: [30, 125, 220]};
-function cardFigure(d, rtl, O, {line, label}) {
+function cardFigure(d, rtl, O, {line, label, mine}) {
   const c = d.card, sg = rtl ? -1 : 1, start = d.items[0].at, {edge} = CARD;
   const said = Object.fromEntries(d.items.map(q => [q.row, q.at])), thin = {w: .3, plain: 1};
   // text that begins at x (0 is the middle of the card), on the side reading starts
@@ -17,15 +17,15 @@ function cardFigure(d, rtl, O, {line, label}) {
   // a long title takes two rows, and both begin at the same edge
   const when = said.title ?? start, fit = from(c.title, -edge, CARD.title, when, {max: 2 * edge, high: 150, rows: 2, s: 84});
   O.pop();
-  fit.T.forEach((t, i) => from(t, -edge, CARD.title + (i - (fit.T.length - 1) / 2) * fit.lh, when + i * .15, {max: 2 * edge, s: fit.s}));
+  mine('title', () => fit.T.forEach((t, i) => from(t, -edge, CARD.title + (i - (fit.T.length - 1) / 2) * fit.lh, when + i * .15, {max: 2 * edge, s: fit.s})));
   line([[-sg * edge, CARD.rule], [sg * edge, CARD.rule]], start + .2, thin);
-  for (const [i, row] of Object.keys(c.rows).entries()) {
+  for (const [i, row] of Object.keys(c.rows).entries()) mine(row, () => {
     const at = CARD.rows[i], when = said[row] ?? start + .3, [name, value] = c.rows[row], bar = row === c.bar && c.share != null;
     from(name, -edge, at, when, {max: 330, s: 46});
     const v = from(value, CARD.value, at, when + .1, {max: bar ? 480 : edge - CARD.value, s: 56});
-    if (!bar) continue;
+    if (!bar) return;
     const a = CARD.value + 2 * v.hw + 40, end = edge;
     line([[sg * a, at], [sg * end, at]], when + .15, thin);
     if (c.share) line([[sg * a, at], [sg * (a + (end - a) * c.share), at]], when + .3, {w: 1.1, plain: 1, k: 1});
-  }
+  });
 }

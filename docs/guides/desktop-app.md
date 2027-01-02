@@ -389,7 +389,7 @@ The ball is a worked example, without air or slipping. Your guess is not saved. 
 
 **Point at a part of a drawing.** You can touch a bar, a curve, a step or a line of code and ask about exactly that part. This works while the agent is still talking, in a live talk too. The agent can also point back: it draws a circle or an arrow on the same drawing.
 
-1. Click a part of the drawing, or tap it with a finger. It stays bright, the others go quiet, and its name and exact value show beside it. On a curve you get the value at the place you touched.
+1. Click a part of the drawing, or tap it with a finger. It stays bright, the others go quiet, and its name and exact value show beside it. On a curve you get the value at the place you touched. On a card you can touch the title and each row.
 
    ![Three bars: the bar Sweet is lit, and a small tag beside it says Sweet 40 and Explain](/screenshots/desktop-app/lumen-touch-part.png)
 
