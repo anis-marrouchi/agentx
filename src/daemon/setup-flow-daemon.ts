@@ -4,6 +4,7 @@ import { spawn } from "child_process"
 import { existingConfigPath, pickAgent } from "@/commands/start-plan"
 import { findBinary } from "@/voice/transcribe"
 import { cliLoggedIn } from "@/utils/cli-login"
+import { envWithoutDotEnv } from "./config"
 import { readRawConfig } from "./setup-flow"
 import { codexSignedIn, setupTestCallFor } from "./setup-test-call"
 import type { DaemonState, SetupApiDeps } from "./setup-flow-api"
@@ -41,7 +42,7 @@ function runCli(dir: string, args: string[]): boolean {
   if (!cli || !configPath) return false
   mkdirSync(resolve(dir, ".agentx"), { recursive: true })
   const fd = openSync(resolve(dir, ".agentx", "daemon.log"), "a")
-  spawn(process.execPath, [cli, "daemon", ...args, "-c", configPath], { cwd: dir, detached: true, stdio: ["ignore", fd, fd] }).unref()
+  spawn(process.execPath, [cli, "daemon", ...args, "-c", configPath], { cwd: dir, env: envWithoutDotEnv(), detached: true, stdio: ["ignore", fd, fd] }).unref()
   return true
 }
 

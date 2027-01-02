@@ -5,7 +5,7 @@ import { spawn } from "child_process"
 import type { IncomingMessage, ServerResponse } from "http"
 import { mutateAgentxConfig, writeAgentxConfig } from "./config-mutate"
 import { renderSetupPage } from "./ui/pages/setup"
-import { loadDaemonConfig } from "./config"
+import { envWithoutDotEnv, loadDaemonConfig } from "./config"
 import { freshHubSetting } from "@/hub/layout"
 
 /** Shape of the pre-render state snapshot — exported so the page file can
@@ -343,6 +343,7 @@ export async function handleStartDaemonPost(_req: IncomingMessage, res: ServerRe
       detached: true,
       stdio: "ignore",
       cwd: process.cwd(),
+      env: envWithoutDotEnv(),
     })
     child.unref()
   } catch (e: any) {

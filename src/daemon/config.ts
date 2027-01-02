@@ -67,6 +67,20 @@ export function setOutsideDotEnv(key: string, env: NodeJS.ProcessEnv = process.e
   return !!env[key] && env[key] !== fromDotEnv.get(key)
 }
 
+/** Use a value just written to .env in this process too, as loadDotEnv would.
+ *  A key set where AgentX is started stays marked as such. */
+export function useDotEnvValue(key: string, value: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!setOutsideDotEnv(key, env)) fromDotEnv.set(key, value)
+  env[key] = value
+}
+
+/** The environment for a daemon or dashboard this process starts: without the
+ *  keys it took from .env. The child loads .env itself; an inherited key would
+ *  look set by the shell there, and a replaced one would never be used (#3962). */
+export function envWithoutDotEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key, value]) => !value || fromDotEnv.get(key) !== value))
+}
+
 // --- Daemon configuration schema & loader ---
 
 /** A list of agentx MCP tool names (session.lean.agentxTools,

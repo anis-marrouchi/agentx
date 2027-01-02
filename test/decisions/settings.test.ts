@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { daemonConfigSchema, loadDotEnv, setOutsideDotEnv } from "../../src/daemon/config"
+import { daemonConfigSchema, envWithoutDotEnv, loadDotEnv, setOutsideDotEnv } from "../../src/daemon/config"
+import { writeEnvSecret } from "../../src/daemon/secrets-env"
 import { decisionKeyNames, decisionsSettingsView, saveDecisionKey, saveDecisionsSettings, testDecisionService } from "../../src/daemon/decisions-settings"
 import { _resetDecisionBackendsForTesting, registerDecisionBackend } from "../../src/decisions/backend"
 import { DECISIONS, DECISION_GROUPS, NOT_SHOWN, seatServices } from "../../src/decisions/catalogue"
@@ -172,6 +173,52 @@ describe("a service's key", () => {
         expect(env.FILE_3962).toBe(value)
       }
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("can be corrected again and again without a restart, a new one and one from .env", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
+    try {
+      const envPath = join(dir, ".env")
+      for (const [service, name, start] of [["jev", "OPENROUTER_API_KEY", ""], ["typesafe", "TYPESAFE_API_KEY", "TYPESAFE_API_KEY=first\n"]] as const) {
+        const env: NodeJS.ProcessEnv = {}
+        writeFileSync(envPath, start)
+        loadDotEnv(dir, env)
+        const d = {
+          readConfig: () => ({}),
+          reload: async () => loadDotEnv(dir, env),
+          setOutside: (key: string) => setOutsideDotEnv(key, env),
+          writeSecret: (key: string, value: string, replace: boolean) => writeEnvSecret({ name: key, value, replace }, { envPath, referenced: new Set([key]), env }).replaced,
+        }
+        for (const [i, value] of ["wrong", "right", "newer"].entries()) {
+          await saveDecisionKey({ service, value, replace: !!start || i > 0 }, d)
+          expect(env[name]).toBe(value)
+          expect(readFileSync(envPath, "utf-8")).toBe(`${name}=${value}\n`)
+        }
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("set by the shell stays so after another Settings page writes it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
+    try {
+      const env: NodeJS.ProcessEnv = { OUTSIDE_3962: "shell" }
+      writeEnvSecret({ name: "OUTSIDE_3962", value: "new", replace: true }, { envPath: join(dir, ".env"), referenced: new Set(["OUTSIDE_3962"]), env })
+      expect(setOutsideDotEnv("OUTSIDE_3962", env)).toBe(true)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it("from .env is not handed to a daemon or dashboard started from here; a shell key is", () => {
+    const dir = mkdtempSync(join(tmpdir(), "decision-key-"))
+    try {
+      const env: NodeJS.ProcessEnv = { SHELL_C_3962: "shell", EMPTY_C_3962: "" }
+      writeFileSync(join(dir, ".env"), "SHELL_C_3962=shell\nFILE_C_3962=file\n")
+      loadDotEnv(dir, env)
+      expect(env.FILE_C_3962).toBe("file")
+      expect(envWithoutDotEnv(env)).toEqual({ SHELL_C_3962: "shell", EMPTY_C_3962: "" })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+    for (const file of ["commands/start", "commands/setup", "commands/daemon-restart", "daemon/setup-flow-daemon", "daemon/setup-wizard"]) {
+      expect(readFileSync(new URL(`../../src/${file}.ts`, import.meta.url), "utf-8")).toContain("env: envWithoutDotEnv()")
+    }
   })
 
   it("written twice in .env, the first line with a value counts", () => {
