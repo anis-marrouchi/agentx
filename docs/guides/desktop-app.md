@@ -324,17 +324,29 @@ Lumen can draw formulas with plus, minus, times, divide, powers, roots, sine, co
 - AgentX reads these facts from GitHub or GitLab at that moment; the agent does not write them. Under the card stand the site and the time it was read.
 - To open the issue, write a comment, give it to someone or close it, say so. The agent is told to say first exactly what it will write or change, and to do it only after your yes.
 
-Cards work for github.com and for the one GitLab this AgentX is connected to. For private projects AgentX needs the GitHub or GitLab connection set up: see [GitHub](../reference/config-channels.md#github) and [GitLab](../reference/config-channels.md#gitlab). Pull requests and merge requests have no card yet.
+Cards work for github.com and for the one GitLab this AgentX is connected to. For private projects AgentX needs the GitHub or GitLab connection set up: see [GitHub](../reference/config-channels.md#github) and [GitLab](../reference/config-channels.md#gitlab).
 
 ![Four issue cards: an open issue on GitHub, one on GitLab, one in Arabic, and a closed one with a long title](/screenshots/desktop-app/lumen-issue-cards.png)
 
 **Check it worked:** ask about an issue you know: "Show me issue 12 of the shop on GitHub". The card shows the same title and the same number of ticked boxes as the page on GitHub.
 
+**Cards for changes that wait to go in.** A pull request (GitHub) or merge request (GitLab) is a set of changes that somebody wants to add to a project; adding them is called merging. Ask "Show me pull request 14 of the shop":
+
+- **Changes** is how many files it touches. On GitHub it also says how many lines are added and removed.
+- **Checks** is how many of the automatic tests passed or failed.
+- **Blocked by** is what holds the merge back: a review, changes somebody asked for, a check that failed or still runs, conflicts with newer work, or a rule of the project. Once it is merged or closed, this row says when.
+- To open, review or merge it, say so. The agent is told to say first exactly what it will do, and to do it only after your yes.
+
+![Four cards: an open pull request on GitHub, a merge request on GitLab with failed checks, one in Arabic, and a merged one](/screenshots/desktop-app/lumen-change-cards.png)
+
+**Check it worked:** ask about a pull request you know. The card shows the same title and the same number of files as its page.
+
 **If something is wrong:**
 
 - **The graph has no marks:** the agent chooses what to mark. Ask for it: "Mark the highest point" or "Shade the area under it".
 - **Only words show:** the formula may use something Lumen cannot draw. Ask the agent to write it in a simpler way.
-- **No card shows for an issue:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
+- **Checks says "Not known":** AgentX may not read the checks of that project. Set up the GitHub or GitLab connection, or give its token the right to read them.
+- **No card shows for an issue, a pull request or a merge request:** AgentX could not read it within five seconds, or has no access to that project. The AgentX log has a line with `card:` and the reason.
 
 To turn drawings off, set `visualAnswers` to `false` in `agentx.json`: at the top level for all agents, or in one agent's settings for that agent. See [Settings: agents and runtime](../reference/config-agents.md).
 

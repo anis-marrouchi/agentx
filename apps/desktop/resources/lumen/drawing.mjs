@@ -1,6 +1,6 @@
 import {graphPart} from './graph-data.mjs';
 import {varyTable} from './vary-data.mjs';
-import {cardFacts,CARD_ROWS} from './card-data.mjs';
+import {cardFacts} from './card-data.mjs';
 import {marksOf} from './parts.mjs';
 // what the director may draw, checked: known kinds, short labels, finite numbers, every part timed by a word of its own place
 const num=(v,a=-1e9,b=1e9)=>{if(v===null||v===''||!Number.isFinite(+v))throw new Error('not a number: '+v);return Math.max(a,Math.min(b,+v))},pt=q=>{if(!Array.isArray(q))throw new Error('no point');return[num(q[0]),num(q[1])]};
@@ -57,7 +57,7 @@ export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],v
  if(d.kind=='vary'){if(typeof d.f!='string')throw new Error('no formula');r.vary=varyTable(d.f,pt(d.x));r.xl=tx(d.xl)}
  if(d.kind=='card')r.card=cardFacts(d.card,d.lang);
  const graphs=[],seen=new Set();let now;if(d.kind=='code'){r.code=codeLines(d.code);now=[...r.code];if(d.lang)r.lang=String(d.lang).toLowerCase().slice(0,20)}
- r.items=d.items.slice(0,KIND[1]).map(q=>{const o={at:sec(q.at??a)};if(now)return Object.assign(o,codeStep(q,now));if(d.kind=='math')return Object.assign(o,mathStep(q));if(d.kind=='vary'){if(!VARY_ROWS.includes(q.row)||seen.has(q.row))throw new Error('a row that is not x, slope or f, or a second time');seen.add(q.row);o.row=q.row;return o}if(d.kind=='card'){if(!CARD_ROWS.includes(q.row)||seen.has(q.row))throw new Error('not a row of a card, or a second time');seen.add(q.row);o.row=q.row;return o}if(q.t!=null)o.t=tx(q.t);if(q.key)o.key=1;if(d.kind=='versus')o.side=q.side?1:0;if(q.when)o.when=tx(q.when);
+ r.items=d.items.slice(0,KIND[1]).map(q=>{const o={at:sec(q.at??a)};if(now)return Object.assign(o,codeStep(q,now));if(d.kind=='math')return Object.assign(o,mathStep(q));if(d.kind=='vary'){if(!VARY_ROWS.includes(q.row)||seen.has(q.row))throw new Error('a row that is not x, slope or f, or a second time');seen.add(q.row);o.row=q.row;return o}if(d.kind=='card'){if((q.row!=='title'&&!Object.hasOwn(r.card.rows,q.row))||seen.has(q.row))throw new Error('not a row of a card, or a second time');seen.add(q.row);o.row=q.row;return o}if(q.t!=null)o.t=tx(q.t);if(q.key)o.key=1;if(d.kind=='versus')o.side=q.side?1:0;if(q.when)o.when=tx(q.when);
   if(d.kind=='number'){o.v=num(q.v);o.from=num(q.from??0);for(const k of['pre','post'])if(q[k])o[k]=String(q[k]).slice(0,6)}if(d.kind=='check'&&q.ok!=null)o.ok=q.ok?1:0;if(d.kind=='picture'&&q.box){if(!Array.isArray(q.box)||q.box.length!=4)throw new Error('box');o.box=q.box.map(v=>num(v,0,100))}
   if(d.kind=='gallery'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp)$/.test(q.url||''))throw new Error('no picture');o.url=q.url;o.ratio=num(q.ratio,.2,5);if(q.about)o.about=String(q.about).slice(0,600)}
   if(M){if(!M.parts.includes(q.part))throw new Error('no such part: '+String(q.part).slice(0,20));o.part=q.part}

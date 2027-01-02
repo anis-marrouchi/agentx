@@ -31,7 +31,7 @@ export interface CommitChecks {
 /** Reads the checks of one commit of a pull or merge request, or says why not. */
 export type ChecksReader = (provider: ChecksSpec["provider"], project: string, number: number, commit: string) => Promise<CommitChecks | { error: string }>
 
-const PASSED = new Set(["success", "neutral", "skipped"])
+export const PASSED = new Set(["success", "neutral", "skipped"])
 const PER_PAGE = 100
 /** A commit with more checks than this is not read to the end. */
 const PAGES_MAX = 10
