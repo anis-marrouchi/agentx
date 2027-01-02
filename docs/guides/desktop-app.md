@@ -362,6 +362,36 @@ The ball is a worked example, without air or slipping. Your guess is not saved. 
 - **The agent shows an ordinary drawing:** it chooses. Ask "Let me play with a ball on a hill".
 - **Nobody answers Why?:** the AgentX app is not open. Open it and press **Why?** again.
 
+**Point at a part of a drawing.** You can touch a bar, a curve, a step or a line of code and ask about exactly that part. This works while the agent is still talking, in a live talk too. The agent can also point back: it draws a circle or an arrow on the same drawing.
+
+1. Click a part of the drawing, or tap it with a finger. It stays bright, the others go quiet, and its name and exact value show beside it. On a curve you get the value at the place you touched.
+
+   ![Three bars: the bar Sweet is lit, and a small tag beside it says Sweet 40 and Explain](/screenshots/desktop-app/lumen-touch-part.png)
+
+2. To choose more than one, hold the button or your finger down and draw a circle around them.
+
+   ![The bars Red and White are lit together, and the tag says 2 parts, Red 6, White 2](/screenshots/desktop-app/lumen-touch-circle.png)
+
+3. Press **Explain**, or ask in your own words, such as "Why is this one so much longer?". In a live talk, asking aloud needs **Agent voice**.
+4. Listen. Your part stays on the screen while the agent answers, and the agent may circle or point at what it means.
+
+   ![The agent has drawn a blue circle around the bar Sweet while it says that this one is far longer](/screenshots/desktop-app/lumen-agent-points.png)
+
+5. Click an empty place to let go.
+
+Without a mouse: make Lumen the front window. The up and down arrows go from part to part, left and right move along a curve, **Enter** asks, and **Esc** lets go.
+
+What you chose goes in words, its name and its exact value, to AgentX on your own computer, and to the agent together with your question. Photos cannot be touched in this way, and the ball on the hill has its own handles.
+
+**Check it worked:** ask "Compare 6, 2 and 40 with bars", then click the tallest bar. It stays bright, and the small tag says its name and 40. Press **Explain**: the answer is about that bar.
+
+**If something is wrong:**
+
+- **Nothing lights up:** the part is not drawn yet, or the page is from before the update. Wait for the part; if it still does not light, quit Lumen and open it again.
+- **Lumen says "Nothing is inside that circle":** draw it again, all the way around the part.
+- **The agent answers about the whole drawing:** the part was let go before you asked. A choice is kept for three minutes after you last touched it. Choose it again, then ask.
+- **Nobody answers Explain:** the AgentX app is not open. Open it and press **Explain** again.
+
 **Which drawings help.** Lumen keeps a small count on your own computer, so the drawings can be made better from facts. For each drawing it notes the time, its kind (bars, a curve, steps and so on) and what happened: it was shown, you played it again, you closed it before the end, or you asked for another kind of drawing or another explanation. Correcting a word is not counted. While an agent is talking live, only shown and closed are counted. No words, no question and no answer are kept, and nothing is sent anywhere. The count changes nothing by itself.
 
 1. While Lumen is open, see the count: `curl http://127.0.0.1:18882/drawn`

@@ -44,6 +44,9 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 #grip input,#play1 input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}#grip[data-tip]::after{left:0!important;top:calc(100% + 4px);bottom:auto!important;transform:none!important}#grip.held::after{display:none}
 #play1{position:fixed;display:flex;width:max-content;align-items:center;gap:2px;padding:0 4px 0 14px;min-height:44px;border-radius:14px;max-width:calc(100% - 12px);z-index:1;pointer-events:none}#play1:focus-within:has(input:focus-visible){outline:2px solid var(--glow);outline-offset:2px}#play1 p{margin:0;padding-right:10px;font-size:clamp(13px,1.5vw,18px)}
 #play1 button{position:relative;min-width:44px;height:44px;padding:0 10px;border-radius:11px;font-weight:600;pointer-events:auto;display:grid;place-items:center}#play1 button:hover{background:#ffffff1c}
+/* what is touched on a drawing: its name and its value */
+#tag{position:fixed;display:flex;align-items:center;gap:2px;width:max-content;max-width:min(420px,calc(100% - 12px));min-height:36px;padding:0 4px 0 12px;border-radius:12px;z-index:1;pointer-events:none}#tag p{margin:0;padding:7px 8px 7px 0;font-size:clamp(13px,1.4vw,17px);line-height:1.3;overflow-wrap:anywhere}#tag b{font-weight:600;color:var(--glow)}
+#tag button{min-width:44px;height:36px;padding:0 10px;border-radius:9px;font-weight:600;pointer-events:auto}#tag button:hover{background:#ffffff1c}@media (pointer:coarse){#tag button{height:44px}}
 @media (max-width:620px){#time{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
 </style>
@@ -52,6 +55,7 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 <div id=ask hidden><h2 id=q></h2><div id=sum></div><div id=next2></div></div>
 <div id=grip hidden data-tip="Drag to change the hill"><svg viewBox="0 0 24 24" aria-hidden=true><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg><input type=range min=.4 max=2.2 step=.1 aria-label="Height of the hill, in metres"></div>
 <div id=play1 class=glass hidden><p role=status></p><input type=range min=.1 max=5.1 step=.1 aria-label="Your guess: where the ball lands, in metres from the edge. Enter lets it roll."><button id=why>Why?</button><button id=roll></button></div>
+<div id=tag class=glass hidden><p role=status></p><button aria-label="Explain this part (Enter)">Explain</button></div>
 <p id=note class=glass role=status></p>
 <svg id=loop aria-hidden=true><path/></svg>
 <div id=work class="glass gone" role=status></div>
@@ -60,9 +64,9 @@ body.hot #bar,body.still #bar,#bar:focus-within{opacity:1;transform:translate(-5
 <button id=back class=ic aria-label="Say that again" data-tip="Say that again"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" /></svg></button><button id=play class=ic aria-label=Play><svg class=p viewBox="0 0 24 24" aria-hidden=true><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg><svg class=s viewBox="0 0 24 24" aria-hidden=true><rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /></svg></button><button id=skip class=ic aria-label="Next part" data-tip="Next part"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /></svg></button><span id=time></span><span class=sp></span>
 <button id=speed data-tip=Speed class=ic aria-label=Speed>1×</button><button id=words class=ic aria-label="Read the words (T)" data-tip="Read the words (T)" aria-pressed=false><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 5H3" /> <path d="M15 12H3" /> <path d="M17 19H3" /></svg></button><button id=lost class=ic aria-label="Explain it another way" data-tip="Explain it another way"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /></svg></button><button id=more class=ic aria-label="More" data-tip="More"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" /></svg></button></div></div>
 <div id=pop class=glass hidden></div><button id=on hidden></button><audio id=a></audio>
-<script src=/engine.js></script><script src=/sets.js></script><script src=/pen.js></script><script src=/dua.js></script><script src=/solid.js></script><script src=/hall.js></script><script src=/code.js></script><script src=/equation.js></script><script src=/graph.js></script><script src=/vary.js></script><script src=/figure.js></script><script src=/draw.js></script><script>
+<script src=/engine.js></script><script src=/sets.js></script><script src=/pen.js></script><script src=/dua.js></script><script src=/solid.js></script><script src=/hall.js></script><script src=/code.js></script><script src=/equation.js></script><script src=/graph.js></script><script src=/vary.js></script><script src=/touch.js></script><script src=/figure.js></script><script src=/draw.js></script><script>
 const $ = id => document.getElementById(id), a = $('a'), X = $('c').getContext('2d');
-let living, run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
+let living, pick, run = null, ids = [], clock = 0, tail = 0, dirty = true, last = 0, poster = false, cool, hits = [], isOn = true;
 window.ST = {errs: []};
 const note = t => { $('note').textContent = t || ''; };
 const native = m => window.webkit?.messageHandlers?.win?.postMessage(m);
@@ -135,14 +139,14 @@ let waiting = false, begin, opened = 0;
 const after = ms => { clearTimeout(begin); begin = setTimeout(() => { if (waiting) guard(start)(); }, ms); };
 async function load(id, play) {
   waiting = false; clearTimeout(begin); opened = Date.now();
-  const mine = ++asked1, r = await fetch('/run?id=' + id), j = await r.json(); if (!r.ok) throw new Error(j.error); await media(j.places); const all = (await (await fetch('/state')).json()).list; if (mine !== asked1) return; live = null; closer(); lasso();
+  const mine = ++asked1, r = await fetch('/run?id=' + id), j = await r.json(); if (!r.ok) throw new Error(j.error); await media(j.places); const all = (await (await fetch('/state')).json()).list; if (mine !== asked1) return; pick?.clear(); live = null; closer(); lasso();
   ids = all; run = j; clock = tail = 0; poster = !play; note(); $('pop').hidden = true; if ($('text').dataset.want) $('text').hidden = false; document.body.classList.toggle('text', !$('text').hidden);
   SEED = [...id].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7) % 997; setPlaces(run.places); if (poster) clock = Math.max(0, Math.min(PH[0].end, PH[0].W.at(-1).T + 1.2) - .05);
   a.src = '/audio/' + id; a.loop = run.loop === true; $('parts').style.gap = a.loop ? '0' : ''; a.playbackRate = a.defaultPlaybackRate = +(localStorage.speed || 1); lay1(); state(); if (play) await start();
 }
 /** Nothing on the surface: when it opens, and ten minutes after an answer was last played or touched. Older answers stay in the menu. */
 let seen = 0;
-const empty = () => { asked1++; live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); living?.frame(); };
+const empty = () => { asked1++; pick?.clear(); live = null; run = null; ids = ids.filter(i => i !== 'live'); closer(); lasso(); a.pause(); a.removeAttribute('src'); a.load(); clock = tail = 0; poster = false; hits = []; note(); $('text').hidden = $('pop').hidden = true; document.body.classList.remove('text'); state(); $('play').disabled = $('back').disabled = $('skip').disabled = $('lost').disabled = $('seek').disabled = $('track').hidden = true; X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, $('c').width, $('c').height); living?.frame(); pick?.frame(); };
 const start = async () => { waiting = false; clearTimeout(begin); tail = 0; if (poster) { poster = false; clock = 0; } if (a.ended) { sawAgain(0); a.currentTime = 0; clock = 0; } try { await a.play(); } catch (e) { if (e.name === 'NotAllowedError') note('Press Play to hear it.'); else if (e.name !== 'AbortError') throw e; } };
 const toggle = guard(() => !run || run.live ? undefined : a.paused ? start() : a.pause());
 const from = guard(async t => { if (!run || run.live) return; sawAgain(t); poster = false; a.currentTime = clock = Math.max(0, t - .15); await start(); });
@@ -157,7 +161,7 @@ $('words').onclick = () => { const T = $('text'); T.hidden = !T.hidden; localSto
 $('lost').onclick = () => tell({again: true, place: part()});
 $('on').onclick = guard(() => post('/settings', {on: !isOn}));
 $('close').onclick = () => { putAway(); native('small'); }; $('full').onclick = () => native('full');
-window.looks = l => { if (l === 'orb' && look !== 'orb') putAway(); look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); };
+window.looks = l => { if (l === 'orb' && look !== 'orb') { putAway(); pick?.clear(); } look = l; $('full').dataset.tip = l === 'full' ? 'Leave full screen (F)' : 'Full screen (F)'; const w = l === 'full' ? 2560 : 1600; if ($('c').width !== w) { $('c').width = w; $('c').height = w * 9 / 16; dirty = true; } living?.frame(); pick?.frame(); };
 if (localStorage.font) LETTERS = localStorage.font; if (localStorage.words) { $('text').dataset.want = '1'; $('words').setAttribute('aria-pressed', true); }
 const place1 = (x, y) => { const P = $('pop'); P.hidden = false; P.style.left = Math.max(6, Math.min(innerWidth - P.offsetWidth - 6, x)) + 'px'; P.style.top = Math.max(6, Math.min(innerHeight - P.offsetHeight - 6, y)) + 'px'; };
 $('more').onclick = e => {
@@ -174,11 +178,12 @@ const DO = {reset: plainLook, mute: () => { a.muted = true; }, unmute: () => { a
 (function tick(n) {
   requestAnimationFrame(tick); const d = Math.min(.1, (n - last) / 1000 || 0); last = n; if (!run) return;
   if (run.live ? live.lines.length && Date.now() / 1000 - live.t0 < live.lines.at(-1).end + 3 : !a.paused || waiting) seen = Date.now(); else if (Date.now() - Math.max(seen, opened) > 600000) { empty(); return; }
-  if (run.live) { if (live.lines.length) { clock = Date.now() / 1000 - live.t0; const rest = live.lines.at(-1).end + 3; if (clock < rest) dirty = true; else if (living.on()) clock = rest; } /* one that is played with does not drift while it waits */ if (living.step(d)) dirty = true; }
+  if (run.live) { if (live.lines.length) { clock = Date.now() / 1000 - live.t0; const rest = live.lines.at(-1).end + 3; if (clock < rest) dirty = true; else clock = rest; } /* what is on the screen does not drift on while it waits */ if (living.step(d)) dirty = true; }
   else if (a.ended && tail < 3) { tail += d; clock += d; dirty = true; }
   else if (!a.paused) { const gap = a.currentTime - clock - d; clock += d + (Math.abs(gap) > .3 ? gap : gap * .08); dirty = true; }
   else if (!poster && !a.ended && Math.abs(a.currentTime - clock) > .02) { clock = a.currentTime; dirty = true; }
-  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); living?.frame(); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
+  if (pick?.light(d)) dirty = true;
+  if (dirty) { dirty = false; hallLoop = run.loop && a.duration || 0; paint(X, clock); living?.frame(); pick?.frame(); if (run.live || !a.paused) sawDrawing(); if (!run.live) track(); ST.t = clock; }
 })(0);
 
 // --- the live voice ---
@@ -188,6 +193,7 @@ let live = null, talked, split, draws, opens = false;
 const fresh = () => { if (opens) native('new'); };
 const spread = (L, ms) => { const w = L.words, n = w.reduce((s, x) => s + x.t.length + 2, 0); let at = L.at; for (const x of w) { x.at = at; at += ms / 1000 * (x.t.length + 2) / n; x.to = at; } L.end = at; };
 const redraw = () => {
+  for (const D of live.draws) D.held = pick.holds(D.raw.no);
   run.places = draws.withDrawings(live.lines.flatMap(L => L.places.map(p => ({...p, n: L.n}))), live.draws, Date.now() / 1000 - live.t0, live.over);
   for (const D of live.draws) if (D.failed && !D.told) { D.told = true; ST.errs.push('drawing: ' + D.failed); console.warn('drawing not shown: ' + D.failed); }
   setPlaces(run.places); dirty = true;
@@ -197,17 +203,17 @@ const redraw = () => {
 const PAUSE = 6; let quiet = 0;
 const talkOver = s => { const L = live; clearTimeout(quiet); if (!s) live.over = true; else quiet = setTimeout(() => { if (live === L) { live.over = true; redraw(); } }, s * 1000); };
 /** A drawing for this talk, with a line or after it. Its words never wait for it. */
-const addDraw = (m, since) => { if (m.draw) live.draws.push(...draws.keep(m.draw, m.line ?? 0, since)); };
+const addDraw = (m, since) => { if (m.draw) draws.add(live.draws, m.draw, m.line ?? 0, since); };
 async function said(m) {
   // the agent's own words do not push away an answer that waits for them to end, or photos just opened to be tapped
   if (waiting) { if (m.state === 'start') { said.from = m.startsAt; clearTimeout(begin); } else after(Math.max(0, (said.from || 0) + (m.ms || 0) - Date.now()) + 4000); return; }
   if (run && !run.live && photoPart() >= 0 && Date.now() - opened < 180000) return;
-  if (m.state === 'start') { let stay;
+  if (m.state === 'start') { let stay, chose;
     closer(); if (!live && (!a.paused || !$('pop').hidden)) return;
-    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { stay = m.draw ? null : living.stay(); live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
+    if (live?.talk !== m.talk || m.startsAt / 1000 - live.t0 - (live.lines.at(-1)?.end ?? 0) > PAUSE) { stay = m.draw ? null : living.stay(); chose = m.draw ? null : pick.stay(); live = {talk: m.talk, t0: m.startsAt / 1000, lines: [], draws: []}; run = {id: 'live', live: true, places: []}; clock = tail = 0; poster = false; a.removeAttribute('src'); a.load(); clearTimeout(endless); $('ask').hidden = true; document.body.classList.remove('asked'); $('text').hidden = true; document.body.classList.remove('text'); note(); if (m.talk !== talked) { talked = m.talk; fresh(); } state(); }
     const L = {n: m.line, at: m.startsAt / 1000 - live.t0, words: []};
     L.places = split(m.text, live.mood).places.map(p => ({move: 'plain', set: p.set, lines: p.say.map(l => l.split(' ').map(t => { const w = {t, k: t === p.key ? 1 : 0}; L.words.push(w); return w; }))}));
-    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); if (stay) living.carry(stay, m, draws.keep); redraw();
+    live.mood = L.places.at(-1)?.set; spread(L, m.ms || m.text.length * 62); live.lines.push(L); live.over = false; clearTimeout(quiet); addDraw(m, 0); if (stay) living.carry(stay, m, draws.keep); if (chose) live.draws.push(draws.carried(chose, m.line ?? 0)); redraw();
   } else if (live?.talk === m.talk) {
     if (m.state === 'draw') { addDraw(m, Math.max(.001, Date.now() / 1000 - live.t0)); if (live.lines.length) redraw(); }
     else if (m.state === 'end') { const i = live.lines.findIndex(L => L.n === m.line); if (i >= 0) { spread(live.lines[i], m.ms); if (i === live.lines.length - 1) talkOver(m.over ? 0 : PAUSE + Math.max(0, live.t0 + live.lines[i].end - Date.now() / 1000)); redraw(); } }
@@ -267,17 +273,17 @@ addEventListener('mousemove', e => { if (!loop) return; const l = loop.P.at(-1);
 addEventListener('mouseup', () => { const l = loop; loop = null; if (l && drew) guard(circled)(l.b, l.P); }); addEventListener('mousemove', e => { if (grab && e.buttons === 0) grab = null; if (grab && Math.hypot(e.screenX - grab[0], e.screenY - grab[1]) > 4) { grab = null; native('drag'); } }); addEventListener('mouseup', () => { grab = null; });
 $('c').onclick = e => { clearTimeout(once); if (drew) { drew = false; return; } if (e.detail === 2) { native('full'); return; } if (!$('pop').hidden) { $('pop').hidden = true; return; } if (!run || run.live) return; opened = Date.now(); if (photoPart() >= 0 && !run.sent && !boxes().some(b => b.photo)) { hold(); return; } const b = hit(e); if (!b) once = setTimeout(toggle, 230); else guard(explain)(b); };
 $('c').oncontextmenu = e => { e.preventDefault(); if (!run || run.live) return; const b = hit(e); if (b?.item != null) menu(e, b); };
-document.onmousemove = e => { seen = Date.now(); document.body.classList.add('hot'); clearTimeout(cool); cool = setTimeout(() => document.body.classList.remove('hot'), 2500); if (run && !run.live && e.target === $('c')) $('c').style.cursor = under(e).some(b => b.photo) ? 'crosshair' : hit(e) ? 'pointer' : 'default'; };
+document.onmousemove = e => { seen = Date.now(); document.body.classList.add('hot'); clearTimeout(cool); cool = setTimeout(() => document.body.classList.remove('hot'), 2500); if (run && e.target === $('c')) $('c').style.cursor = pick?.over(e) || (run.live ? 'default' : under(e).some(b => b.photo) ? 'crosshair' : hit(e) ? 'pointer' : 'default'); };
 document.documentElement.onmouseleave = () => document.body.classList.remove('hot');
 addEventListener('mousedown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && !$('more').contains(e.target) && e.target !== $('c')) $('pop').hidden = true; });
 onkeydown = e => {
-  seen = Date.now();
+  seen = Date.now(); if (pick?.key(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape') { if ($('pop').hidden) { if (look === 'window') putAway(); native('esc'); } else $('pop').hidden = true; return; } if (/INPUT|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = {' ': e.target.tagName === 'BUTTON' ? null : toggle, f: () => native('full'), t: () => $('words').click(), ArrowLeft: () => $('back').click(), ArrowRight: () => $('skip').click()}[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { e.preventDefault(); k(); }
 };
 
 // --- what comes in ---
-Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
+Promise.all([fetch('/reed.json').then(r => r.json()).then(j => { REED = j; }), ...Object.values(IMG).flat().map(i => i.decode().catch(() => {})) /* a photo that is not there: its plain colour shows */, import('/split.mjs').then(m => { split = m.plain; }), import('/spoken-draw.mjs').then(m => { draws = m; }), import('/living.mjs').then(m => { living = m; }), import('/pick.mjs').then(m => { pick = m; }), fetch('/dua.json').then(r => r.json()).then(j => { DUA_SHAPES = j; }).catch(() => {}), document.fonts.load('200px "Noqta Origin"', 'A'), document.fonts.load('200px "Lecture"', 'بسم الله'), document.fonts.load('200px "Noqta Dua Base"', 'بسم الله')]).then(guard(async () => {
   ids = (await (await fetch('/state')).json()).list; const id = new URLSearchParams(location.search).get('id'); if (id) await load(id, false); else empty();
   const es = new EventSource('/events'); let build;
   es.onmessage = guard(async m => { const o = JSON.parse(m.data); if (o.build) { if (build && build !== o.build) return location.reload(); /* AgentX was updated: this page is the old one */ build = o.build; } if (o.settings) { isOn = o.settings.on; opens = o.settings.opens; } if (o.do) DO[o.do](); if (o.work) doing(o.work); if (o.line) await said(o.line); if (o.play) { fresh(); await load(o.play, !o.after); if (o.after) { waiting = true; after(120000); } } });

@@ -1,4 +1,4 @@
-// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
+// node scripts/lumen-drawcheck.mjs <out folder> [pictures|counts|living|picks|finger]   Drawings on a spoken line, in Lumen's own page in a headless browser: one picture per
 // sample, taken when its last part is in. It starts its own server on a free port with an empty data folder, and stops it. Exit 1 on an error.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -56,7 +56,7 @@ await new Promise((r) => agentx.listen(0, "127.0.0.1", r))
 const server = spawn(process.execPath, [path.join(import.meta.dirname, "../resources/lumen/live.mjs"), String(port)], { env: { ...process.env, LUMEN_DATA: `${tmp}/data`, LUMEN_APP: "", AGENTX_DAEMON_URL: `http://127.0.0.1:${agentx.address().port}` }, stdio: "ignore" })
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--use-angle=metal", "--enable-gpu", "--window-size=720,405", `--user-data-dir=${tmp}/chrome`, "about:blank"])
 const stop = (code) => { server.kill(); chrome.kill(); setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); process.exit(code) }, 500) }
-setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 150000)
+setTimeout(() => { console.error("TIMEOUT"); stop(2) }, 240000)
 
 const debug = await new Promise((ok) => { let s = ""; chrome.stderr.on("data", (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)/); if (m) ok(m[1]) }) })
 let page
@@ -77,6 +77,15 @@ await cmd("Page.navigate", { url: `http://127.0.0.1:${port}/` })
 for (let i = 0; i < 80 && !(await ev("window.ST?.ready")); i++) await sleep(100)
 
 const report = {}
+// the hand, the keys and the talk button, for what can be played with and touched
+const pressed = []
+const button = http.get(`http://127.0.0.1:${port}/button`, (res) => res.on("data", (d) => { for (const l of String(d).split("\n")) if (l.startsWith("data:")) pressed.push(JSON.parse(l.slice(5))) })).on("error", () => {})
+await ev("import('/living.mjs').then((m) => { window.L = m }).then(() => import('/hill.mjs')).then((m) => { window.H = m; return 0 })")
+const shoot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
+const middle = async (id) => JSON.parse(await ev(`JSON.stringify((() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height] })())`))
+const mouse = (type, [x, y], more = {}) => cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more })
+const click = async (id) => { const p = await middle(id); await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(150) }
+const key = async (k, code) => { for (const type of ["keyDown", "keyUp"]) await cmd("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }) }
 if (!only || only === "pictures") {
 for (const [name, s] of Object.entries(SAMPLES)) {
   const ms = s.text.length * 20 // about three times as fast as speech
@@ -122,19 +131,11 @@ if (!open.some((ms) => ms > 10000) || left.some((ms) => ms > 10000)) errors.push
 if (!only || only === "living") {
 // the ball on a hill (#3980): a guess drawn by mouse, finger and keys, the real path beside it, the hill changed while it rolls, and "why?"
 const LIVING = { kind: "live", model: "hill", example: true, set: { height: 1.2 }, ask: "Draw where the ball will land", items: [{ part: "hill", t: "Hill", at: "hill" }, { part: "ball", t: "Ball", at: "ball" }] }
-const pressed = []
-const button = http.get(`http://127.0.0.1:${port}/button`, (res) => res.on("data", (d) => { for (const l of String(d).split("\n")) if (l.startsWith("data:")) pressed.push(JSON.parse(l.slice(5))) })).on("error", () => {})
-await ev("import('/living.mjs').then((m) => { window.L = m }).then(() => import('/hill.mjs')).then((m) => { window.H = m; return 0 })")
-const shoot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"))
 const begin = async (name) => { await line({ talk: name, state: "start", text: "Here is a hill with a ball on top.", startsAt: Date.now(), draw: LIVING }); await sleep(900); await line({ talk: name, state: "end", ms: 900 }); await sleep(1100) }
 const hill = async () => JSON.parse(await ev("JSON.stringify((() => { const d = L.on(); if (!d) return null; const h = d.e.hill; return { ...h.now(), gap: h.gap, points: h.guess.length, before: h.before.length, came: d.e.came, says: document.querySelector('#play1 p').textContent, why: !document.getElementById('why').hidden, roll: !document.getElementById('roll').hidden, errs: ST.errs.slice() } })())"))
 const spot = async (x, y) => JSON.parse(await ev(`JSON.stringify(L.between(L.on().h).out(...H.toBox(${x}, ${y})))`))
-const middle = async (id) => JSON.parse(await ev(`JSON.stringify((() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height] })())`))
-const mouse = (type, [x, y], more = {}) => cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more })
-const click = async (id) => { const p = await middle(id); await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(150) }
 const arc = (to) => Array.from({ length: 12 }, (_, i) => [to * (i + 1) / 12, 1.6 * (1 - ((i + 1) / 12) ** 2)])
 const stroke = async (to, n = 12) => { await mouse("mousePressed", await spot(0.02, 1.6)); for (const p of arc(to).slice(0, n)) { await mouse("mouseMoved", await spot(...p)); await sleep(12) } await mouse("mouseReleased", await spot(...arc(to)[n - 1])); await sleep(60) }
-const key = async (k, code) => { for (const type of ["keyDown", "keyUp"]) await cmd("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }) }
 const landed = async () => { for (let i = 0; i < 80; i++) { const h = await hill(); if (h?.phase === "done") return h; await sleep(100) } return hill() }
 const want = (what, ok, got) => { report[`living: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`living, ${what}: ${JSON.stringify(got)}`) }
 const talkOver = async (name) => { await line({ talk: name, state: "cut" }); await ev("looks('orb'); looks('window'); 0"); await sleep(200) }
@@ -238,7 +239,165 @@ await shoot("living-9-ready")
 await cmd("Emulation.setEmulatedMedia", { features: [] })
 const errs = await ev("JSON.stringify(ST.errs.splice(0))")
 if (errs !== "[]") errors.push(`living: ${errs}`)
-button.destroy()
+}
+if (!only || only === "picks" || only === "finger") {
+// the parts of a drawing (#3993): touched, circled and chosen by keys in a talk and in a kept answer, and the agent pointing back
+pressed.length = told.length = 0
+talk = false
+await ev("import('/parts.mjs').then((m) => { window.P = m; return 0 })")
+const want = (what, ok, got) => { report[`picks: ${what}`] = ok ? "ok" : got; if (!ok) errors.push(`picks, ${what}: ${JSON.stringify(got)}`) }
+const say = async (name, s, more = {}) => { const ms = s.text.length * 20; await line({ talk: name, state: "start", text: s.text, startsAt: Date.now(), draw: s.draw, ...more }); await sleep(ms); await line({ talk: name, state: "end", ms, ...more }); await sleep(700) }
+const over = async (name) => { await line({ talk: name, state: "cut" }); await ev("looks('orb'); looks('window'); 0"); await sleep(200) }
+/** Where a part is on the screen: its middle, and its corners. */
+const where = async (id, x) => JSON.parse(await ev(`JSON.stringify((() => { const i = PH.findLastIndex((h, i) => h.fig && run.places[i].draw), b = boxAround(PH[i].fig, run.places[i].draw, [${JSON.stringify({ id, x })}]), out = L.between(PH[i]).out; return { at: out((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), box: [...out(b[0], b[1]), ...out(b[2], b[3])] } })())`))
+const ids = async () => JSON.parse(await ev("JSON.stringify(P.partsOf(run.places.findLast((p) => p.draw).draw).map((p) => p.id))"))
+const tag = async () => JSON.parse(await ev("JSON.stringify((() => { const g = document.getElementById('tag'), r = g.getBoundingClientRect(); return { up: !g.hidden, says: g.textContent.replace('Explain', '').trim(), ask: !g.querySelector('button').hidden, box: [r.left, r.top, r.right, r.bottom], lit: LIT.u } })())"))
+const tap = async (p) => { await mouse("mousePressed", p); await mouse("mouseReleased", p); await sleep(400) }
+let innerW = 720
+/** A loop around a box on the screen, inside the window. */
+const loop = ([l, t, r, b], more = 14) => { const c = [(l + r) / 2, (t + b) / 2], w = (Math.abs(r - l) / 2 + more) * 1.42, h = (Math.abs(b - t) / 2 + more) * 1.42; return Array.from({ length: 33 }, (_, i) => [Math.max(2, Math.min(innerW - 2, c[0] + w * Math.cos(i * Math.PI / 16))), c[1] + h * Math.sin(i * Math.PI / 16)]) }
+const circle = async (pts) => { await mouse("mousePressed", pts[0]); for (const p of pts) { await mouse("mouseMoved", p); await sleep(8) } await mouse("mouseReleased", pts.at(-1)); await sleep(400) }
+const apart = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
+
+const wine = { text: "Red wine rests six years, white wine two, and a sweet wine rests forty.", draw: { kind: "bars", example: true, items: [{ t: "Red", v: 6, at: "red" }, { t: "White", v: 2, at: "white" }, { t: "Sweet", v: 40, at: "sweet" }] } }
+let [red, white, sweet] = [], w, g
+if (only !== "finger") {
+await say("pick-bars", wine)
+;[red, white, sweet] = await ids()
+w = await where(sweet)
+await tap(w.at)
+g = await tag()
+want("a touched bar says its name and value", g.up && /Sweet/.test(g.says) && /40/.test(g.says) && g.lit === 1, g)
+want("the agent hears which one", /Sweet/.test(told.at(-1)?.text) && /40/.test(told.at(-1)?.text) && /example/i.test(told.at(-1)?.text) && !told.at(-1)?.why, told.at(-1))
+await shoot("picks-1-bar")
+await sleep(5000)
+want("it stays while they think", (await tag()).up, await tag())
+await tap(await ev("(() => { const r = document.querySelector('#tag button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()"))
+want("Explain asks about the part", told.at(-1)?.why === true && told.at(-1).part === true && pressed.at(-1)?.why === true && pressed.at(-1).part === true && /Sweet/.test(pressed.at(-1).moment), [told.at(-1), pressed.at(-1)])
+const a1 = (await where(red)).box, a2 = (await where(white)).box
+await circle(loop([Math.min(a1[0], a2[0]), Math.min(a1[1], a2[1]), Math.max(a1[2], a2[2]), Math.max(a1[3], a2[3])], 6))
+g = await tag()
+want("a circle takes what is inside, and nothing else", g.up && /^2 parts/.test(g.says) && /Red 6/.test(g.says) && /White 2/.test(g.says) && !/Sweet/.test(g.says) && !/Sweet/.test(told.at(-1).text.split("Also on it")[0]), [g, told.at(-1)])
+await shoot("picks-2-circle")
+await ev("document.activeElement?.blur(); 0")
+await key("Escape", 27)
+await sleep(400)
+want("Escape lets go", !(await tag()).up && told.at(-1).text === "", [await tag(), told.at(-1)])
+const before = told.length
+for (const k of ["ArrowDown", "ArrowDown"]) await key(k, 40)
+await sleep(600)
+g = await tag()
+want("the keys choose, and only the last one is told", /White/.test(g.says) && told.length === before + 1 && /White/.test(told.at(-1).text), [g, told.slice(before)])
+await key("Enter", 13)
+await sleep(200)
+want("Enter asks", told.at(-1).why === true && /White/.test(told.at(-1).text), told.at(-1))
+// the next line of the talk, with no drawing: what is chosen stays; then the agent points at another part of the same drawing
+await line({ talk: "pick-bars", line: 1, state: "start", text: "It rests so short because it is light.", startsAt: Date.now() })
+await sleep(500)
+want("it stays for the answer", (await tag()).up, await tag())
+await line({ talk: "pick-bars", line: 1, state: "end", ms: 700 })
+await sleep(400)
+await line({ talk: "pick-bars", line: 2, state: "start", text: "Now look at the sweet one, it is far longer.", startsAt: Date.now(), draw: { kind: "same", marks: [{ circle: "Sweet", at: "sweet" }] } })
+await sleep(60)
+const seen = await ev("run.places.findLast((p) => p.draw).draw.items.every((q) => q.at <= clock)")
+want("the same drawing does not build up again", seen, seen)
+await line({ talk: "pick-bars", line: 2, state: "end", ms: 900 })
+await sleep(1300)
+g = await tag()
+want("the agent's own circle takes over", !g.up && !g.lit, g)
+await shoot("picks-3-agent")
+await tap((await where(red)).at)
+g = await tag()
+want("and a hand takes it back, by the same names", g.up && /Red/.test(g.says) && /Red/.test(told.at(-1).text), [g, told.at(-1)])
+// an answer after a pause: the touched drawing is still there, whole, and the agent can circle on it
+await sleep(8000)
+await line({ talk: "pick-bars", line: 3, state: "start", text: "The red one needs its time, and the white one does not.", startsAt: Date.now() })
+await sleep(300)
+const kept = JSON.parse(await ev("JSON.stringify({ lines: live.lines.length, all: run.places[0].draw?.items.every((q) => q.at <= clock) })"))
+want("an answer after a pause keeps what was touched", kept.lines === 1 && kept.all && /Red/.test((await tag()).says) && (await tag()).up, [kept, await tag()])
+await line({ talk: "pick-bars", line: 3, state: "draw", draw: { kind: "same", marks: [{ circle: "White", at: "white" }] } })
+await line({ talk: "pick-bars", line: 3, state: "end", ms: 1100 })
+await sleep(1500)
+want("and the agent circles on that one", await ev("run.places[0].draw?.marks?.length === 1 && run.places[0].draw.marks[0].at <= clock && ST.errs.length === 0") && !(await tag()).up, [await ev("JSON.stringify([run.places.map((p) => p.draw?.marks), ST.errs])"), await tag()])
+await shoot("picks-3b-after-pause")
+await tap((await where(red)).at)
+// a press on empty paper belongs to the window
+const empty = await ev("(() => { window.took = null; addEventListener('mousedown', (e) => { took = e.defaultPrevented }, { once: true }); return 1 })()")
+await mouse("mousePressed", [4, 60]); await mouse("mouseReleased", [4, 60])
+want("empty paper still moves the window", empty && (await ev("took")) === false, await ev("took"))
+await over("pick-bars")
+want("nothing is left when it goes", !(await tag()).up && told.at(-1).text === "", [await tag(), told.at(-1)])
+
+// a place on a curve, and along it with the keys
+await say("pick-curve", SAMPLES.grapharea)
+const curve = (await ids())[0]
+w = await where(curve, 2)
+await tap(w.at)
+g = await tag()
+want("a place on a curve has its value", /Bow/.test(g.says) && /4/.test(g.says) && /Metres/.test(told.at(-1).text), [g, told.at(-1)])
+await shoot("picks-4-curve")
+await key("ArrowRight", 39)
+await sleep(500)
+const g2 = await tag()
+want("the right arrow goes along the curve", g2.up && g2.says !== g.says && /Bow/.test(g2.says), [g, g2])
+await over("pick-curve")
+
+// every kind that has parts: each can be touched, its tag is inside the window and beside what is lit
+for (const name of ["flow", "versus", "number", "code", "math", "varytable", "graphstudy", "arabic", "grapharabic", "matharabic", "codearabic"]) {
+  await say(`pick-${name}`, SAMPLES[name])
+  const all = await ids(), bad = []
+  for (const id of all) {
+    w = await where(id)
+    await ev("dirty = true; 0")
+    await key("ArrowDown", 40)
+    await sleep(330)
+    g = await tag()
+    if (!g.up || !g.says || g.box[0] < 0 || g.box[1] < 0 || g.box[2] > 720 || g.box[3] > 405) bad.push([id, g])
+  }
+  want(`${name}: every part by keys`, all.length && !bad.length, bad)
+  await key("Escape", 27)
+  await tap((await where(all[0])).at)
+  want(`${name}: the first part by hand`, (await tag()).up && told.at(-1).text, [await tag(), (await where(all[0]))])
+  // the light must be on top: a part of code sits on a dark panel
+  if (/^(code|math)/.test(name)) {
+    const b = (await where(all[0])).box, colour = () => ev(`JSON.stringify((() => { const k = document.getElementById('c'), r = k.getBoundingClientRect(), at = (v, a, n, m) => Math.round((v - a) * m / n); return [...k.getContext('2d').getImageData(at(${Math.min(b[0], b[2]) + 4}, r.left, r.width, k.width), at(${(b[1] + b[3]) / 2}, r.top, r.height, k.height), 1, 1).data] })())`)
+    const on = JSON.parse(await colour())
+    await key("Escape", 27); await sleep(500)
+    const off = JSON.parse(await colour())
+    want(`${name}: the chosen line is seen to be lit`, on.some((v, i) => Math.abs(v - off[i]) > 12), [on, off])
+    await tap((await where(all[0])).at)
+  }
+  await shoot(`picks-kind-${name}`)
+  await over(`pick-${name}`)
+}
+
+}
+// a finger in a small window, and a person who wants no movement
+await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 300, deviceScaleFactor: 2, mobile: false })
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: true })
+await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+innerW = 390
+await say("pick-finger", wine)
+;[red, white, sweet] = await ids()
+const touch = (type, p) => cmd("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] })
+w = await where(white)
+await touch("touchStart", [w.at[0] + 4, w.at[1] + 4]); await touch("touchEnd")
+// the first frame that shows the tag has the whole light: nothing fades in
+for (let i = 0; i < 100 && !(g = await tag()).up; i++) await sleep(10)
+want("a finger near a small bar takes it, lit at once", g.up && /White/.test(g.says) && g.lit === 1, g)
+const button2 = await middle("tag")
+want("the tag is inside a small window", g.box[0] >= 0 && g.box[2] <= 390 && g.box[1] >= 0 && g.box[3] <= 300, [g, button2])
+const pts = loop((await where(sweet)).box, 4)
+await touch("touchStart", pts[0]); for (const p of pts) { await touch("touchMove", p); await sleep(8) } await touch("touchEnd")
+await sleep(150)
+g = await tag()
+want("a finger circles", g.up && /Sweet/.test(g.says), g)
+await shoot("picks-5-finger")
+await cmd("Emulation.setTouchEmulationEnabled", { enabled: false })
+await cmd("Emulation.setEmulatedMedia", { features: [] })
+await cmd("Emulation.setDeviceMetricsOverride", { width: 720, height: 405, deviceScaleFactor: 2, mobile: false })
+await over("pick-finger")
+want("no errors on the page", (await ev("ST.errs.length")) === 0, await ev("JSON.stringify(ST.errs.splice(0))"))
 }
 if (!only || only === "counts") {
 // what happened to a drawing is kept: seen once, put away while it still has words to come, nothing when it is put away after them
@@ -324,5 +483,6 @@ await counts("Play again with a photo", "replayed gallery,replayed steps,shown g
 errors.push(...JSON.parse(await ev("JSON.stringify(ST.errs.splice(0))")))
 }
 
+button.destroy()
 console.log(JSON.stringify({ report, errors }, null, 1))
 stop(errors.length ? 1 : 0)

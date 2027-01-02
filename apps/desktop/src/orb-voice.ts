@@ -351,15 +351,16 @@ function notSent(err: unknown, live: () => boolean): void {
   note("Not sent", err instanceof Error ? err.message : String(err), "error")
 }
 
-/** "Why?" pressed beside a drawing in Lumen (#3980): asked as if it was said.
+/** "Why?" pressed beside a drawing in Lumen (#3980), or "Explain" beside a part of one (#3993): asked as if it was said.
  *  On a call, the calling agent hears it, as it hears words. */
-export async function askWhy(): Promise<void> {
+export async function askWhy(part = false): Promise<void> {
   if (recording) return
+  const words = part ? "Explain this." : "Why?"
   const live = newTurn()
   try {
     const moment = o.lumen?.moment?.() ?? ""
-    if (hooks?.active()) return await hooks.words(moment ? `Why? [On their screen: ${moment}]` : "Why?", live)
-    await askAgent("Why?", live)
+    if (hooks?.active()) return await hooks.words(moment ? `${words} [On their screen: ${moment}]` : words, live)
+    await askAgent(words, live)
   } catch (err) {
     notSent(err, live)
   }

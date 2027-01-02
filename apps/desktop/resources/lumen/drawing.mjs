@@ -1,5 +1,6 @@
 import {graphPart} from './graph-data.mjs';
 import {varyTable} from './vary-data.mjs';
+import {marksOf} from './parts.mjs';
 // what the director may draw, checked: known kinds, short labels, finite numbers, every part timed by a word of its own place
 const num=(v,a=-1e9,b=1e9)=>{if(v===null||v===''||!Number.isFinite(+v))throw new Error('not a number: '+v);return Math.max(a,Math.min(b,+v))},pt=q=>{if(!Array.isArray(q))throw new Error('no point');return[num(q[0]),num(q[1])]};
 /** Lines of code as they will be shown: text only, short enough to read. Refused whole when one does not fit: half a line would teach something wrong. */
@@ -26,7 +27,7 @@ export const LIVE={hill:{parts:['hill','ball','edge','ground'],set:{height:[.4,2
 /** One line of a calculation, already set by the server (math.mjs). */
 function mathStep(q) {
   if (q.bad || !q.set) throw new Error(q.bad || 'math that was not set');
-  const o = {row: q.row, set: q.set}, note = q.note ?? q.t;
+  const o = {row: q.row, set: q.set, ...q.tex ? {tex: String(q.tex)} : {}}, note = q.note ?? q.t;
   if (note != null && String(note).trim()) o.note = String(note).trim().slice(0, 34);
   return o;
 }
@@ -34,6 +35,19 @@ function mathStep(q) {
 function readable(items) {
   const rows = new Map(items.map(o => [o.row, o.set]));
   if (Math.max(...items.map(o => o.set.w)) > 24000 || [...rows.values()].reduce((n, s) => n + s.up + s.down + 620, 0) > 14500) throw new Error('math too large to read');
+}
+/** A shape of a sketch belongs to the label whose thin line ends on it, or that stands in it: touching the shape is touching that name. */
+function nameShapes(items) {
+  const labels = items.flatMap((q, i) => q.s === 'label' && q.t ? [{i, p: q.to ?? q.c, far: q.to ? 2 : 0}] : []);
+  for (const q of items) {
+    if (q.s === 'label') continue;
+    const P = q.d ?? [], box = q.c ? [q.c[0] - q.r, q.c[1] - q.r, q.c[0] + q.r, q.c[1] + q.r] : [Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[0])), Math.max(...P.map(p => p[1]))];
+    const on = ({p: [x, y], far}) => q.c ? Math.hypot(x - q.c[0], y - q.c[1]) <= q.r + far : q.close || q.fill ? x >= box[0] - far && x <= box[2] + far && y >= box[1] - far && y <= box[3] + far
+      : far > 0 && P.some((b, k) => { const a = P[k - 1] ?? b, l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, u = l ? Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l)) : 0; return Math.hypot(a[0] + (b[0] - a[0]) * u - x, a[1] + (b[1] - a[1]) * u - y) <= far; });
+    const found = labels.filter(on);
+    // a shape that holds more than one name is the scene around them, not one of them
+    if (found.length === 1) q.of = found[0].i;
+  }
 }
 const VARY_ROWS=['x','slope','f'];
 export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],versus:[2,8],time:[2,5],bars:[2,6],curve:[1,8],sketch:[2,16],flow:[2,5],number:[1,3],check:[2,6],code:[1,10],math:[1,8],picture:[1,4],clip:[1,1],gallery:[2,8],live:[1,4],vary:[1,3]}[d.kind];if(!KIND||!Array.isArray(d.items)||d.items.length<KIND[0])throw new Error('kind or items');
@@ -46,6 +60,6 @@ export function drawing(d,W,a,b){const KIND={steps:[2,5],ring:[3,6],tree:[3,6],v
   if(d.kind=='gallery'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp)$/.test(q.url||''))throw new Error('no picture');o.url=q.url;o.ratio=num(q.ratio,.2,5);if(q.about)o.about=String(q.about).slice(0,600)}
   if(M){if(!M.parts.includes(q.part))throw new Error('no such part: '+String(q.part).slice(0,20));o.part=q.part}
   if(d.kind=='bars'){o.v=num(q.v,0);if(q.say)o.say=tx(q.say)}
-  if(d.kind=='curve')Object.assign(o,graphPart(q,r,graphs));
+  if(d.kind=='curve'){Object.assign(o,graphPart(q,r,graphs));if(o.spots)o.mark=q.mark}
   if(d.kind=='sketch'){o.s=q.s;if(q.s=='path'||q.s=='arrow'){if(!Array.isArray(q.d)||q.d.length<2)throw new Error('path');o.d=q.d.slice(0,40).map(pt)}else if(q.s=='circle'){o.c=pt(q.c);o.r=num(q.r,.3,40)}else if(q.s=='label'){o.c=pt(q.c);o.c=[Math.max(9,Math.min(91,o.c[0])),Math.max(3,Math.min(41,o.c[1]))];if(q.to)o.to=pt(q.to)}else throw new Error('shape '+q.s);for(const k of['smooth','close','fill','dash'])if(q[k])o[k]=1;if(q.go)o.go={by:pt(q.go.by),at:sec(q.go.at??q.at),dur:num(q.go.dur??1.4,.2,20)};if(q.spin)o.spin={c:pt(q.spin.c),every:num(q.spin.every??6,1,60),at:sec(q.spin.at??q.at)}}
-  return o});if(r.kind=='math')readable(r.items);if(r.kind=='picture'||r.kind=='clip'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp|mp4)$/.test(d.url||''))throw new Error('no picture');r.url=d.url;r.ratio=num(d.ratio,.2,5)}else if(r.kind!='sketch'&&r.kind!='curve'&&r.kind!='code'&&r.kind!='math'&&r.kind!='vary'&&r.items.some(o=>!o.t))throw new Error('a part without a label');if(r.kind=='versus'&&!(r.items.some(o=>o.side)&&r.items.some(o=>!o.side)))throw new Error('one side only');return r}
+  return o});if(r.kind=='math')readable(r.items);if(r.kind=='picture'||r.kind=='clip'){if(!/^\/media\/rpl[a-z0-9]{8}-\d+\.(?:png|jpg|webp|mp4)$/.test(d.url||''))throw new Error('no picture');r.url=d.url;r.ratio=num(d.ratio,.2,5)}else if(r.kind!='sketch'&&r.kind!='curve'&&r.kind!='code'&&r.kind!='math'&&r.kind!='vary'&&r.items.some(o=>!o.t))throw new Error('a part without a label');if(r.kind=='versus'&&!(r.items.some(o=>o.side)&&r.items.some(o=>!o.side)))throw new Error('one side only');if(r.kind=='sketch')nameShapes(r.items);const marks=marksOf(r,d.marks,m=>sec(m.at??b));if(marks.length)r.marks=marks;return r}

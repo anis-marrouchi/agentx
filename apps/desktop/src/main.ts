@@ -266,7 +266,7 @@ const lumen =
           refreshTray()
           showPicture()
         },
-        onWhy: () => void askWhy(),
+        onWhy: (part) => void askWhy(part),
         log,
       })
     : null
